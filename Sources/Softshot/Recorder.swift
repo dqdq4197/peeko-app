@@ -43,6 +43,7 @@ final class Recorder: ObservableObject {
     private var stream: SCStream?
     private var sink: StreamSink?
     private var panels: [KeyPanel] = []
+    private(set) var marks: AreaMarks?
     private var timer: Timer?
 
     private init(rect: CGRect, screen: NSScreen, options: RecordOptions, custom: URL?) {
@@ -57,7 +58,8 @@ final class Recorder: ObservableObject {
         onChange?()
         // 권한 창이 녹화가 시작된 뒤에 뜨지 않도록 카운트다운보다 먼저 묻는다.
         if #available(macOS 15, *), options.microphone != nil, !options.gif { _ = await AVCaptureDevice.requestAccess(for: .audio) }
-        if options.countdown > 0, !(await Countdown.run(options.countdown, over: rect)) {
+        r.marks = AreaMarks(rect, limit: screen.frame)
+        if options.countdown > 0, !(await Countdown.run(options.countdown, over: rect, marks: r.marks)) {
             r.close()
             HUD.show("녹화를 취소했습니다")
             return
@@ -75,8 +77,7 @@ final class Recorder: ObservableObject {
             microphone = await AVCaptureDevice.requestAccess(for: .audio)
             if !microphone { HUD.show("마이크 권한이 없어 마이크 없이 녹화합니다") }
         }
-        panels = [makeFrameIndicator(rect, color: .systemRed),
-                  makeControlPanel(RecorderPanel(model: self), near: rect, on: screen)]
+        panels = [makeControlPanel(RecorderPanel(model: self), near: rect, on: screen)]
         if options.dim, let p = makeDimPanel(around: rect, on: screen) { panels.append(p) }
         var keys = options.keys
         if keys != .off, !KeyAccess.allowed, custom == nil {
@@ -128,6 +129,7 @@ final class Recorder: ObservableObject {
         self.stream = stream
         self.sink = sink
         ready = true
+        marks?.set(.active)   // 실제로 녹화가 시작된 순간
         timer = .scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { if let self, !self.paused { self.elapsed += 1 } }
         }
@@ -136,6 +138,7 @@ final class Recorder: ObservableObject {
     func togglePause() {
         guard let sink else { return }
         paused.toggle()
+        marks?.set(paused ? .paused : .active)
         let now = CMClockGetTime(CMClockGetHostTimeClock()), pause = paused
         sink.queue.async { pause ? sink.writer.pause(at: now) : sink.writer.resume(at: now) }
     }
@@ -187,6 +190,8 @@ final class Recorder: ObservableObject {
 
     private func close() {
         timer?.invalidate()
+        marks?.close()
+        marks = nil
         panels.forEach { $0.close() }
         panels = []
         overlay?.close()

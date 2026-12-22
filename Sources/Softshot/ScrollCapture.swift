@@ -1,20 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// 영역 둘레 표시. 영역 바깥에만 그리고 마우스를 통과시킨다.
-@MainActor
-func makeFrameIndicator(_ rect: CGRect, color: NSColor) -> KeyPanel {
-    let p = KeyPanel.overlay(frame: rect.insetBy(dx: -3, dy: -3), level: .statusBar)
-    p.ignoresMouseEvents = true
-    let v = NSView()
-    v.wantsLayer = true
-    v.layer?.borderColor = color.cgColor
-    v.layer?.borderWidth = 3
-    p.contentView = v
-    p.orderFrontRegardless()
-    return p
-}
-
 /// 조작 패널을 영역 바로 아래(자리가 없으면 위, 그래도 없으면 화면 안쪽 하단)에 놓는다.
 @MainActor
 func makeControlPanel<V: View>(_ view: V, near rect: CGRect, on screen: NSScreen) -> KeyPanel {
@@ -42,6 +28,7 @@ final class ScrollCapture: ObservableObject {
     private let rect: CGRect
     private let screen: NSScreen
     private var panels: [KeyPanel] = []
+    private var marks: AreaMarks?
     private var loop: Task<Void, Never>?
     private var stitcher: Stitcher?
 
@@ -56,8 +43,8 @@ final class ScrollCapture: ObservableObject {
     private init(rect: CGRect, screen: NSScreen) { self.rect = rect; self.screen = screen }
 
     private func begin() {
-        panels = [makeFrameIndicator(rect, color: .systemBlue),
-                  makeControlPanel(ScrollPanel(model: self), near: rect, on: screen)]
+        marks = AreaMarks(rect, limit: screen.frame)
+        panels = [makeControlPanel(ScrollPanel(model: self), near: rect, on: screen)]
         loop = Task { [weak self] in
             // 패널이 화면에 올라온 뒤 목록을 받아야 우리 앱을 캡처에서 뺄 수 있다.
             try? await Task.sleep(for: .milliseconds(250))
@@ -118,6 +105,7 @@ final class ScrollCapture: ObservableObject {
         Self.current = nil
         let running = loop
         running?.cancel()
+        marks?.close()
         panels.forEach { $0.close() }
         panels = []
         guard save else { return }

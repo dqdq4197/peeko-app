@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 
 /// 영역 계산과 선택 화면을 화면 밖 창에서 조작한다.
 @MainActor
@@ -186,6 +187,26 @@ enum SelectionTest {
         let cancelled = Countdown.cancel()
         let result = await stopped
         check("타이머 완료와 취소", finished && cancelled && !result, "")
+        async let escaped = Countdown.run(3, over: CGRect(x: -20000, y: -20000, width: 200, height: 200))
+        try? await Task.sleep(for: .milliseconds(200))
+        let held = HotKeys.shared.escape != nil
+        pressEscape()
+        let began = Date(), kept = await escaped
+        check("카운트다운 중 Esc로 취소", held && !kept && Date().timeIntervalSince(began) < 0.5 && HotKeys.shared.escape == nil, "")
+
+                let whole = AreaMarks(b, limit: b), edge = AreaMarks(CGRect(x: 0, y: 200, width: 300, height: 200), limit: b)
+        check("모서리 표시 자리", whole.panel == nil && edge.outline(gap: 5) == CGRect(x: 2, y: 195, width: 303, height: 210), "\(edge.outline(gap: 5))")
+        whole.close(); edge.close()
+    }
+
+    /// 등록한 전역 Esc가 눌렸을 때 시스템이 보내는 이벤트를 그대로 보낸다.
+    static func pressEscape() {
+        var event: EventRef?
+        var id = EventHotKeyID(signature: 0x53465348, id: 0)
+        CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed), 0, 0, &event)
+        SetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), MemoryLayout<EventHotKeyID>.size, &id)
+        SendEventToEventTarget(event, GetApplicationEventTarget())
+        ReleaseEvent(event)
     }
 
     private static func snapshot(_ v: NSView, _ url: URL) {

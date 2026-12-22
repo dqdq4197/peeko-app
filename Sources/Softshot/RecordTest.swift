@@ -70,6 +70,27 @@ enum RecordTest {
         else { check("Return으로 녹화 시작", false, "") }
     }
 
+    /// 카운트다운, 녹화 중, 일시정지 때의 모서리 표시를 실제 화면에서 찍는다.
+    private static func marks(_ rect: CGRect, on screen: NSScreen, dir: URL) async {
+        let m = AreaMarks(rect, limit: screen.frame)
+        async let count = Countdown.run(3, over: rect, marks: m)
+        try? await Task.sleep(for: .milliseconds(500))
+        let ids = NSApp.windows.filter { $0 is KeyPanel && $0.isVisible && $0.frame.intersects(rect) }.map { CGWindowID($0.windowNumber) }
+        Capture.visibleWindows.formUnion(ids)
+        if let content = try? await Capture.content() {
+            for (i, state) in [AreaMarks.State.waiting, .active, .paused].enumerated() {
+                if i == 1 { _ = Countdown.cancel(); _ = await count }
+                m.set(state)
+                try? await Task.sleep(for: .milliseconds(400))
+                if let shot = try? await Capture.image(of: screen, rect: rect.insetBy(dx: -30, dy: -30), content: content) {
+                    try? Library.writePNG(shot, to: dir.appendingPathComponent("marks-\(i).png"), scale: 1)
+                }
+            }
+        }
+        Capture.visibleWindows.subtract(ids)
+        m.close()
+    }
+
     static func run(dir: URL) async {
         var lines: [String] = []
         func check(_ name: String, _ ok: Bool, _ note: String) { lines.append("\(ok ? "PASS" : "FAIL")  \(name)  \(note)") }
@@ -81,9 +102,16 @@ enum RecordTest {
         let options = RecordOptions(countdown: 1, clicks: true, keys: .all, dim: true)
 
         await bar(rect, on: screen, dir: dir, check: check)
+        lines.append("INFO  손쉬운 사용 \(KeyAccess.allowed), 입력 모니터링 \(CGPreflightListenEventAccess())")
+        await marks(rect, on: screen, dir: dir)
+        async let cancelled: Void = Recorder.start(rect, on: screen, options: RecordOptions(countdown: 3), url: url)
+        try? await Task.sleep(for: .milliseconds(600))
+        SelectionTest.pressEscape()
+        await cancelled
+        check("Esc로 녹화 시작 취소", Recorder.current == nil && !FileManager.default.fileExists(atPath: url.path), "")
         await Recorder.start(rect, on: screen, options: options, url: url)
         guard let first = Recorder.current, first.ready else { check("녹화 시작", false, ""); return }
-        check("카운트다운 뒤 녹화 시작", true, "")
+        check("카운트다운 뒤 녹화 시작", first.marks?.state == .active, "")
         try? await Task.sleep(for: .seconds(1.5))
         await first.discard(restart: true)
         guard let r = Recorder.current, r !== first, r.ready, let overlay = r.overlay else { check("다시 녹화", false, ""); return }

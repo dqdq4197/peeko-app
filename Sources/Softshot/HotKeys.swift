@@ -78,7 +78,7 @@ final class HotKeys {
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                               nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
             let key = id.id
-            DispatchQueue.main.async { MainActor.assumeIsolated { HotKeys.shared.actions[key]?() } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { key == 0 ? HotKeys.shared.escape?() : HotKeys.shared.actions[key]?() } }
             return noErr
         }, 1, &spec, nil, nil)
     }
@@ -93,6 +93,20 @@ final class HotKeys {
         actions[id] = action
         refs.append(ref)
         return true
+    }
+    /// 잠깐 동안만 어느 앱에서든 Esc를 받는다. 다 쓰면 바로 놓아 주어야 다른 앱의 Esc가 동작한다.
+    private(set) var escape: (() -> Void)?
+    private var escapeRef: EventHotKeyRef?
+    func holdEscape(_ action: @escaping () -> Void) -> Bool {
+        releaseEscape()
+        guard RegisterEventHotKey(UInt32(kVK_Escape), 0, EventHotKeyID(signature: 0x53465348, id: 0),
+                                  GetApplicationEventTarget(), 0, &escapeRef) == noErr else { escapeRef = nil; return false }
+        escape = action
+        return true
+    }
+    func releaseEscape() {
+        if let escapeRef { UnregisterEventHotKey(escapeRef) }
+        escapeRef = nil; escape = nil
     }
     func removeAll() {
         refs.forEach { UnregisterEventHotKey($0) }
