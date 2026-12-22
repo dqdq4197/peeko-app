@@ -55,7 +55,7 @@ enum SelfTest {
         c.setFillColor(CGColor(gray: 1, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 900, height: 260))
         for (i, t) in ["화면 캡처 테스트", "Hello Softshot 2026"].enumerated() {
             let m = Mark(tool: .text, start: CGPoint(x: 40, y: 160 - i * 100), end: .zero, color: CGColor(gray: 0, alpha: 1), width: 9, text: t)
-            c.textPosition = m.start; CTLineDraw(m.line, c)
+            Renderer.paint(m, in: c)
         }
         let text = (try? await OCR.recognize(c.makeImage()!)) ?? ""
         check("OCR", text.contains("화면 캡처") && text.contains("Softshot"), text.replacingOccurrences(of: "\n", with: " / "))
@@ -148,7 +148,7 @@ enum SelfTest {
         while y > 0 {
             let words = (0..<(3 + rnd(5))).map { _ in String(UInt64(rnd(1 << 30)), radix: 36) }.joined(separator: " ")
             let m = Mark(tool: .text, start: CGPoint(x: 20, y: y), end: .zero, color: CGColor(gray: 0.1, alpha: 1), width: 2.6, text: "\(line). \(words)")
-            c.textPosition = m.start; CTLineDraw(m.line, c)
+            Renderer.paint(m, in: c)
             y -= 24 + (rnd(6) == 0 ? 70 : 0); line += 1
         }
         return c.makeImage()!

@@ -11,6 +11,11 @@ final class Editor: ObservableObject {
         var highlight: [CGFloat] = [1, 0.84, 0.1]
         var widths: [String: CGFloat] = [:]
         var filled = false
+        /// 도구 이름마다의 모양. 형광펜은 글자 줄에 맞추는 것으로 시작한다.
+        var styles: [String: Int] = [Tool.highlight.rawValue: 2]
+        var font = 0
+        var shadow = false
+        var strength: CGFloat = 0
     }
     private static let memoryKey = "editorStyle"
     private let defaults: UserDefaults?
@@ -23,6 +28,16 @@ final class Editor: ObservableObject {
     @Published var color = Color.red { didSet { restyle { $0.color = markColor } } }
     @Published var thickness: CGFloat = 4 { didSet { restyle { $0.width = markWidth } } }
     @Published var filled = false { didSet { restyle { if $0.canFill { $0.filled = filled } } } }
+    /// 도구마다의 모양. Tool.variants의 값.
+    @Published var style = 0 { didSet { restyle { m in
+        guard m.tool.variants.contains(where: { $0.value == style }) else { return }
+        m.style = style
+        if m.isCurved, m.bend == .zero { m.bend = Mark.defaultBend }
+    } } }
+    @Published var font = 0 { didSet { restyle { if $0.tool == .text { $0.font = font } } } }
+    @Published var shadow = false { didSet { restyle { if $0.tool.hasShadow { $0.shadow = shadow } } } }
+    /// 모자이크와 흐림의 세기(0~1).
+    @Published var strength: CGFloat = 0 { didSet { restyle { if $0.tool == .pixelate { $0.strength = strength } } } }
     /// 표시를 고르면 옵션 막대도 그 표시의 색과 굵기로 바뀐다.
     @Published var selected: UUID? { didSet { if selected != oldValue { syncStyle() } } }
     @Published var showsBackdrop = false
@@ -39,6 +54,7 @@ final class Editor: ObservableObject {
         for list in [memory.color, memory.highlight] where list.count != 3 || !list.allSatisfy(\.isFinite) { memory = Memory() }
         tool = memory.tool
         syncStyle()
+        findText()
     }
 
     var markWidth: CGFloat { thickness * scale }
@@ -49,7 +65,21 @@ final class Editor: ObservableObject {
 
     // MARK: 모양
 
-    private func widthGroup(_ t: Tool) -> String { t == .text || t == .counter ? t.rawValue : "stroke" }
+    private func widthGroup(_ t: Tool) -> String { [.text, .counter, .highlight].contains(t) ? t.rawValue : "stroke" }
+    /// 굵기를 정할 수 있는지. 형광펜은 자유롭게 그을 때만 굵기가 있다.
+    var usesWidth: Bool { styledTool.hasWidth || styledTool == .highlight && style == 1 }
+    /// 새 표시에 지금 모양을 입힌다.
+    func newMark(_ p: CGPoint) -> Mark {
+        var m = Mark(tool: tool, start: p, end: p, color: markColor, width: markWidth, filled: filled && tool.canFill)
+        m.style = tool.variants.contains { $0.value == style } ? style : 0
+        if tool == .text { m.font = font }
+        m.shadow = shadow && tool.hasShadow
+        if tool == .pixelate { m.strength = strength }
+        if m.isCurved { m.bend = Mark.defaultBend }
+        if m.isStroke { m.points = [p] }
+        if tool == .counter { m.number = nextNumber }
+        return m
+    }
 
     /// 색과 굵기를 고른 표시나 지금 도구에 맞춘다.
     private func syncStyle() {
@@ -59,11 +89,19 @@ final class Editor: ObservableObject {
             color = Color(cgColor: m.color)
             thickness = m.width / scale
             if m.canFill { filled = m.filled }
+            style = m.style
+            if m.tool == .text { font = m.font }
+            if m.tool.hasShadow { shadow = m.shadow }
+            if m.tool == .pixelate { strength = m.strength }
         } else {
             let c = tool == .highlight ? memory.highlight : memory.color
             color = Color(red: c[0], green: c[1], blue: c[2])
             thickness = min(12, max(2, memory.widths[widthGroup(tool)] ?? 4))
             filled = memory.filled
+            style = memory.styles[tool.rawValue] ?? 0
+            font = memory.font
+            shadow = memory.shadow
+            strength = memory.strength
         }
     }
     private func restyle(_ change: (inout Mark) -> Void) {
@@ -71,8 +109,12 @@ final class Editor: ObservableObject {
         let t = styledTool
         var m = memory
         if t.hasColor, let c = markColor.components, c.count >= 3 { if t == .highlight { m.highlight = Array(c[0..<3]) } else { m.color = Array(c[0..<3]) } }
-        if t.hasWidth { m.widths[widthGroup(t)] = thickness }
+        if usesWidth { m.widths[widthGroup(t)] = thickness }
         if t.canFill { m.filled = filled }
+        if t.variants.contains(where: { $0.value == style }) { m.styles[t.rawValue] = style }
+        if t == .text { m.font = font }
+        if t.hasShadow { m.shadow = shadow }
+        if t == .pixelate { m.strength = strength }
         memory = m
         changeSelected(change)
     }
@@ -84,6 +126,18 @@ final class Editor: ObservableObject {
             cropDraft = drawing.crop?.intersection(renderer.full) ?? renderer.full
         } else if tool != .select { memory.tool = tool }
         syncStyle()
+        findText()
+    }
+
+    // MARK: 글자 줄
+
+    /// 형광펜이 붙을 글자. 형광펜을 처음 고를 때 한 번 찾는다.
+    @Published private(set) var textLines: TextLines?
+    private var finding = false
+    func findText() {
+        guard tool == .highlight, textLines == nil, !finding else { return }
+        finding = true
+        Task { textLines = await TextLines.find(in: renderer.base) }
     }
 
     /// 고른 표시를 바꾼다. 슬라이더처럼 이어지는 조작은 실행 취소 한 번으로 묶는다.
@@ -111,7 +165,15 @@ final class Editor: ObservableObject {
 
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
-    var nextNumber: Int { (drawing.marks.map(\.number).max() ?? 0) + 1 }
+    /// 다음 번호. 직접 정하지 않으면 마지막에 놓은 번호의 다음이다.
+    var nextNumber: Int { chosenNumber ?? min(9999, (drawing.marks.last { $0.tool == .counter }?.number ?? 0) + 1) }
+    @Published var chosenNumber: Int?
+    /// 고른 번호를 바꾸거나, 고른 것이 없으면 다음 번호를 정한다.
+    func setNumber(_ n: Int) {
+        let n = min(9999, max(0, n))
+        if selectedMark?.tool == .counter { changeSelected { $0.number = n } } else { chosenNumber = n }
+    }
+    var shownNumber: Int { selectedMark.flatMap { $0.tool == .counter ? $0.number : nil } ?? nextNumber }
 
     func checkpoint() { undoStack.append(drawing); redoStack = []; lastTouch = nil }
     func dropCheckpointIfUnchanged() { if undoStack.last == drawing { undoStack.removeLast() } }

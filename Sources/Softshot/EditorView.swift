@@ -181,12 +181,15 @@ struct OptionBar: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     /// 같은 값이면 막대를 다시 만들지 않는다.
-    private struct Shape: Hashable { var crop = false, color = false, width = false, fill = false, selected = false }
+    private struct Shape: Hashable { var crop = false, color = false, width = false, fill = false, selected = false, shadow = false, dim = false, strength = false, styles: Tool? }
     private var shape: Shape? {
         if editor.tool == .crop { return Shape(crop: true) }
         let t = editor.styledTool
-        let s = Shape(color: t.hasColor, width: t.hasWidth, fill: t.canFill, selected: editor.selectedMark != nil)
-        return s == Shape() ? nil : s
+        guard t != .select else { return nil }
+        // 이미 칠한 형광펜은 상자와 줄이 서로 바뀔 수 없어 모양을 고르지 않는다.
+        let picks = !t.variants.isEmpty && !(t == .highlight && editor.selectedMark != nil)
+        return Shape(color: t.hasColor, width: editor.usesWidth, fill: t.canFill, selected: editor.selectedMark != nil, shadow: t.hasShadow,
+                     dim: t == .spotlight, strength: t == .pixelate && editor.style != 2, styles: picks ? t : nil)
     }
     private static let palette: [(String, Color)] = [
         ("빨강", Color(red: 0.95, green: 0.2, blue: 0.2)), ("주황", Color(red: 1, green: 0.55, blue: 0.1)), ("노랑", Color(red: 1, green: 0.84, blue: 0.1)),
@@ -212,17 +215,55 @@ struct OptionBar: View {
 
     private func style(_ s: Shape) -> some View {
         HStack(spacing: 9) {
+            if let t = s.styles {
+                VariantPicker(editor: editor, tool: t).id(t).transition(Self.swap)
+                if t == .text { FontPicker(editor: editor).transition(Self.swap) }
+                if t == .counter { NumberStepper(editor: editor, focus: focus).transition(Self.swap) }
+                if s.color || s.strength || s.dim { line.transition(Self.swap) }
+            }
             if s.color { colors.transition(Self.swap) }
             if s.width { line.transition(Self.swap); width.transition(Self.swap) }
-            if s.fill { line.transition(Self.swap); fill.transition(Self.swap) }
-            if s.selected {
-                if s.color { line.transition(Self.swap) }
+            if s.strength { strength.transition(Self.swap) }
+            if s.dim { dim.transition(Self.swap) }
+            if s.fill || s.shadow {
+                line.transition(Self.swap)
                 HStack(spacing: 2) {
+                    if s.fill { fill.transition(Self.swap) }
+                    if s.shadow { shadow }
+                }.transition(Self.swap)
+            }
+            if s.selected {
+                line.transition(Self.swap)
+                HStack(spacing: 2) {
+                    if s.styles == .arrow { small("arrow.left.arrow.right", "방향 뒤집기") { editor.changeSelected { $0.flip() } } }
                     small("plus.square.on.square", "복제  ⌘D") { editor.duplicateSelected() }
                     small("trash", "삭제  ⌫") { editor.deleteSelected() }
                 }.transition(Self.swap)
             }
         }
+    }
+    private var shadow: some View {
+        Button { editor.shadow.toggle() } label: {
+            ZStack {
+                RoundedRectangle(cornerRadius: 3.5).fill(.white.opacity(0.32)).frame(width: 13, height: 13).offset(x: 2.5, y: 2.5)
+                RoundedRectangle(cornerRadius: 3.5).fill(.white).frame(width: 13, height: 13).offset(x: -1.5, y: -1.5)
+            }.frame(width: 30, height: 30).contentShape(Rectangle())
+        }
+        .buttonStyle(BarButtonStyle(fill: editor.shadow ? 0.2 : 0)).help("그림자").accessibilityLabel("그림자").accessibilityAddTraits(editor.shadow ? .isSelected : [])
+        .animation(.easeOut(duration: 0.15), value: editor.shadow)
+    }
+    private var strength: some View {
+        slide("circle.grid.3x3", "circle.grid.2x2", "세기  [  ]", Binding(get: { editor.strength }, set: { editor.strength = $0 }), 0...1)
+    }
+    private var dim: some View {
+        slide("sun.max", "moon.fill", "바깥 어둡기", Binding(get: { editor.drawing.dim }, set: { v in editor.changeBackdrop { $0.dim = v } }), 0.2...0.9)
+    }
+    private func slide(_ low: String, _ high: String, _ name: String, _ value: Binding<CGFloat>, _ range: ClosedRange<CGFloat>) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: low).foregroundStyle(.white.opacity(0.6))
+            Slider(value: value, in: range).frame(width: 110).controlSize(.small).tint(.white.opacity(0.8)).accessibilityLabel(name)
+            Image(systemName: high).foregroundStyle(.white.opacity(0.6))
+        }.font(.system(size: 12)).padding(.horizontal, 4).help(name)
     }
     private var line: some View { Capsule().fill(.white.opacity(0.14)).frame(width: 1, height: 20) }
 
@@ -257,7 +298,7 @@ struct OptionBar: View {
         HStack(spacing: 6) {
             // 실제 굵기를 눈으로 가늠할 수 있게 점 크기로 보여 준다.
             Circle().fill(.white).frame(width: editor.thickness + 2, height: editor.thickness + 2).frame(width: 16, height: 20)
-            Slider(value: $editor.thickness, in: 2...12).frame(width: 88).controlSize(.small).tint(.white.opacity(0.8))
+            Slider(value: $editor.thickness, in: 2...12).frame(width: 76).controlSize(.small).tint(.white.opacity(0.8))
                 .accessibilityLabel([.text, .counter].contains(editor.styledTool) ? "크기" : "굵기")
         }.help([.text, .counter].contains(editor.styledTool) ? "크기  [  ]" : "굵기  [  ]")
     }
@@ -270,6 +311,94 @@ struct OptionBar: View {
     private func small(_ symbol: String, _ name: String, on: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.system(size: 13, weight: .medium)).frame(width: 30, height: 30).contentShape(Rectangle()) }
             .buttonStyle(BarButtonStyle(fill: on ? 0.2 : 0)).help(name).accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// 고른 칸이 미끄러져 옮겨 가는 작은 고르기 막대.
+private struct Segments<Content: View>: View {
+    let count: Int, selected: Int?
+    let name: (Int) -> String, pick: (Int) -> Void
+    @ViewBuilder let content: (Int) -> Content
+    @Namespace private var space
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        HStack(spacing: 1) {
+            ForEach(0..<count, id: \.self) { i in
+                let on = selected == i
+                Button { pick(i) } label: {
+                    content(i).frame(width: 32, height: 28).opacity(on ? 1 : 0.65)
+                        .background { if on { RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.2)).matchedGeometryEffect(id: "on", in: space) } }
+                        .contentShape(Rectangle())
+                }.buttonStyle(BarButtonStyle(fill: 0)).help(name(i)).accessibilityLabel(name(i)).accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(2).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+        .animation(still ? nil : .snappy(duration: 0.22), value: selected)
+    }
+}
+
+private struct VariantPicker: View {
+    @ObservedObject var editor: Editor
+    let tool: Tool
+    var body: some View {
+        let all = tool.variants
+        Segments(count: all.count, selected: all.firstIndex { $0.value == editor.style }, name: { all[$0].name }, pick: { editor.style = all[$0].value }) { i in
+            if let symbol = all[i].symbol { Image(systemName: symbol).font(.system(size: 13, weight: .medium)) } else { MarkIcon(mark: Self.sample(tool, all[i].value)) }
+        }
+    }
+    static func sample(_ tool: Tool, _ style: Int) -> Mark {
+        let white = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+        var m = Mark(tool: tool, start: CGPoint(x: 6, y: 6), end: CGPoint(x: 26, y: 22), color: white, width: style == 3 ? 1.9 : 2)
+        m.style = style
+        switch tool {
+        case .arrow: if style == 1 { m.bend = CGPoint(x: 0, y: 0.26) }
+        case .text: m.text = "가"; m.width = style == 2 ? 2 : 2.5; m.start = style == 2 ? CGPoint(x: 10.5, y: 9.8) : CGPoint(x: 9, y: 8.8)
+        case .counter: m.number = 1; m.width = 2.2; m.start = CGPoint(x: 16, y: 14)
+        default: break
+        }
+        return m
+    }
+}
+private struct FontPicker: View {
+    @ObservedObject var editor: Editor
+    var body: some View {
+        let names = ["기본 글꼴", "둥근 글꼴", "고정폭 글꼴"]
+        Segments(count: 3, selected: editor.font, name: { names[$0] }, pick: { editor.font = $0 }) { i in
+            Text("Aa").font(.system(size: 13, weight: .bold, design: [.default, .rounded, .monospaced][i]))
+        }
+    }
+}
+/// 실제로 그려질 모양을 작게 보여 준다.
+private struct MarkIcon: View {
+    let mark: Mark
+    var body: some View {
+        Canvas { context, size in
+            context.withCGContext { ctx in
+                ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: 1, y: -1)
+                Renderer.paint(mark, in: ctx)
+            }
+        }.frame(width: 32, height: 28)
+    }
+}
+/// 고른 번호나 다음에 놓을 번호.
+private struct NumberStepper: View {
+    @ObservedObject var editor: Editor
+    let focus: () -> Void
+    var body: some View {
+        HStack(spacing: 0) {
+            step("minus", "번호 줄이기", -1).disabled(editor.shownNumber <= 0)
+            TextField("번호", value: Binding(get: { editor.shownNumber }, set: { if $0 != editor.shownNumber { editor.setNumber($0) } }), format: .number.grouping(.never))
+                .textFieldStyle(.plain).multilineTextAlignment(.center).monospacedDigit().labelsHidden().frame(width: 30, height: 28).onSubmit(focus)
+                .accessibilityLabel(editor.selectedMark == nil ? "다음 번호" : "번호")
+            step("plus", "번호 늘리기", 1)
+        }
+        .padding(2).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+        .help(editor.selectedMark == nil ? "다음에 놓을 번호" : "이 표시의 번호")
+    }
+    private func step(_ symbol: String, _ name: String, _ d: Int) -> some View {
+        Button { editor.setNumber(editor.shownNumber + d) } label: { Image(systemName: symbol).font(.system(size: 10, weight: .bold)).frame(width: 22, height: 28).contentShape(Rectangle()) }
+            .buttonStyle(BarButtonStyle(fill: 0)).accessibilityLabel(name)
     }
 }
 

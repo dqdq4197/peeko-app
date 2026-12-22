@@ -10,11 +10,11 @@ struct CanvasHost: NSViewRepresentable {
 
 /// 그림을 보여 주고 마우스와 자판을 받는 면.
 @MainActor
-final class CanvasView: NSView, NSTextFieldDelegate {
+final class CanvasView: NSView, NSTextViewDelegate {
     private let editor: Editor
     private var draft: Mark?
     private var lastPoint: CGPoint?
-    private(set) var field: NSTextField?
+    private(set) var field: TextEntry?
     private var textOrigin = CGPoint.zero
     private var editing: UUID?
     private var grabbed: Int?
@@ -219,10 +219,12 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             guard alpha < 1 else { return }
             ctx.setLineWidth(m.width + 6 / k); ctx.setLineCap(.round)
             ctx.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(0.3).cgColor)
-            ctx.move(to: m.start); ctx.addLine(to: m.end); ctx.strokePath()
+            ctx.addPath(m.shaft()); ctx.strokePath()
+        } else if !m.bands.isEmpty {
+            for b in m.bands { ctx.stroke(b) }
         } else {
-            // 손잡이가 있는 표시는 테두리가 손잡이를 지나게 한다.
-            let r = m.handles.isEmpty ? m.bounds.insetBy(dx: -4 / k, dy: -4 / k) : m.rect, c = min(3 / k, r.width / 2, r.height / 2)
+            // 상자 모양은 테두리가 손잡이를 지나게 한다.
+            let r = m.handles.isEmpty || m.tool == .text ? m.bounds.insetBy(dx: -4 / k, dy: -4 / k) : m.rect, c = min(3 / k, r.width / 2, r.height / 2)
             ctx.addPath(CGPath(roundedRect: r, cornerWidth: c, cornerHeight: c, transform: nil)); ctx.strokePath()
         }
     }
@@ -282,10 +284,13 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         switch editor.tool {
         case .select:
             if let i = grip(at: p), let m = editor.selectedMark {
-                return m.isLine ? .crosshair : [AreaMath.Handle(x: -1, y: -1), .init(x: 1, y: -1), .init(x: 1, y: 1), .init(x: -1, y: 1)][i].cursor
+                if m.isLine { return .crosshair }
+                if m.tool == .text { return .resizeLeftRight }
+                return [AreaMath.Handle(x: -1, y: -1), .init(x: 1, y: -1), .init(x: 1, y: 1), .init(x: -1, y: 1)][i].cursor
             }
             return hovered != nil ? .openHand : .arrow
         case .text: return .iBeam
+        case .highlight where editor.style == 2 && editor.textLines?.line(at: p) != nil: return .iBeam
         case .crop: return cropHandle(at: p)?.cursor ?? .crosshair
         default: return .crosshair
         }
@@ -295,7 +300,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         window?.makeFirstResponder(self)
         if spaceHeld { panFrom = convert(event.locationInWindow, from: nil); NSCursor.closedHand.set(); return }
         commitText()
-        let p = point(event), color = editor.markColor
+        let p = point(event)
         lastPoint = p
         pulled = false
         switch editor.tool {
@@ -303,6 +308,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             grabbed = grip(at: p)
             if let i = grabbed, let m = editor.selectedMark {
                 editor.checkpoint()
+                if m.tool == .text || i == 2 && m.isLine { return }
                 let fixed = m.anchor(for: i), moving = m.handles[i]
                 // 항상 end가 움직이는 쪽이 되게 한다. 화살표는 방향이 뒤집히지 않도록 그대로 둔다.
                 if !m.isLine { update(m.id) { $0.start = fixed; $0.end = moving } }
@@ -324,11 +330,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             beginText(at: p)
         case .counter:
             editor.checkpoint()
-            editor.drawing.marks.append(Mark(tool: .counter, start: p, end: p, color: color,
-                                             width: editor.markWidth, number: editor.nextNumber))
+            editor.drawing.marks.append(editor.newMark(p))
+            editor.chosenNumber = nil
         default:
-            draft = Mark(tool: editor.tool, start: p, end: p, color: color, width: editor.markWidth,
-                         filled: editor.filled && editor.tool.canFill, points: editor.tool == .pen ? [p] : [])
+            draft = editor.newMark(p)
         }
         needsDisplay = true
     }
@@ -371,6 +376,17 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         if let g = cropGrab {
             dragCrop(g, to: p, square: shift, snaps: snaps)
         } else if editor.tool == .select, let i = grabbed, let m = editor.selectedMark {
+            if m.tool == .text {   // 글이 접히는 폭
+                let pad = m.style == 2 ? m.fontSize * 0.36 : 0
+                update(m.id) { $0.wrap = max(m.fontSize * 1.5, p.x - m.start.x - pad) }
+                needsDisplay = true
+                return
+            }
+            if m.isLine, i == 2 {   // 곡선의 가운데. 거의 곧으면 곧게 붙는다.
+                update(m.id) { $0.bendTo(p); if snaps, abs($0.bend.y) < 0.025 { $0.bend = CGPoint(x: 0, y: 0.0001) } }
+                needsDisplay = true
+                return
+            }
             let fixed = m.isLine ? m.anchor(for: i) : m.start
             if shift { p = constrain(p, from: fixed, line: m.isLine) } else if snaps { (p, guides) = snap(without: m.id).point(p) }
             update(m.id) { if m.isLine, i == 0 { $0.start = p } else { $0.end = p } }
@@ -391,9 +407,14 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             }
             update(m.id) { $0 = m }
         } else if let d = draft {
-            if d.tool == .pen {
+            if d.tool == .highlight, d.style == 2, snaps, let bands = editor.textLines?.select(from: d.start, to: p) {
+                draft?.points = bands.flatMap { [$0.origin, CGPoint(x: $0.maxX, y: $0.maxY)] }
+            } else if d.isStroke {
                 if let q = d.points.last, hypot(p.x - q.x, p.y - q.y) >= 2 { draft?.points.append(p) }
-            } else if shift { p = constrain(p, from: d.start, line: d.isLine) } else if snaps { (p, guides) = snap(without: nil).point(p) }
+            } else {
+                draft?.points = []
+                if shift { p = constrain(p, from: d.start, line: d.isLine) } else if snaps { (p, guides) = snap(without: nil).point(p) }
+            }
             draft?.end = p
         }
         needsDisplay = true
@@ -436,9 +457,14 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             grabbed = nil; moving = nil; cloning = false
         }
         lastPoint = nil
-        guard let m = draft else { return }
+        guard var m = draft else { return }
         draft = nil
-        guard m.tool == .pen ? m.points.count > 2 : hypot(m.end.x - m.start.x, m.end.y - m.start.y) > 4 else { return }
+        if let first = m.bands.first {   // 글자 줄은 칠한 자리 전체를 테두리로 삼는다.
+            let all = m.bands.reduce(first) { $0.union($1) }
+            m.start = all.origin
+            m.end = CGPoint(x: all.maxX, y: all.maxY)
+        } else if m.tool == .highlight, m.style == 2 { m.style = 0 }
+        guard m.isStroke ? m.points.count > 2 : hypot(m.end.x - m.start.x, m.end.y - m.start.y) > 4 else { return }
         editor.checkpoint()
         editor.drawing.marks.append(m)
     }
@@ -455,6 +481,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         case 53:   // 자르기 → 선택 해제 → 선택 도구 순서로 한 단계씩 물러난다.
             if editor.tool == .crop { editor.cancelCrop() } else if editor.selected != nil { editor.selected = nil } else { editor.tool = .select }
         case 36, 76: editor.settleCrop()
+        case 33 where plain && editor.styledTool == .pixelate: editor.strength = max(0, editor.strength - 0.125)
+        case 30 where plain && editor.styledTool == .pixelate: editor.strength = min(1, editor.strength + 0.125)
         case 33 where plain: editor.thickness = max(2, editor.thickness.rounded() - 1)
         case 30 where plain: editor.thickness = min(12, editor.thickness.rounded() + 1)
         case 11 where plain: editor.settleCrop(); editor.showsBackdrop.toggle()
@@ -489,55 +517,126 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     // MARK: 텍스트 입력
 
+    /// 입력하는 동안의 표시. 색이나 모양을 바꾸면 바로 따라간다.
+    private var writing: Mark {
+        var m = editing.flatMap { id in editor.drawing.marks.first { $0.id == id } } ?? editor.newMark(textOrigin)
+        m.tool = .text
+        m.text = field?.string ?? m.text
+        return m
+    }
     /// 이미 있는 텍스트를 주면 그 글을 고친다.
     private func beginText(at p: CGPoint, editing m: Mark? = nil) {
         textOrigin = p
         editing = m?.id
         needsDisplay = true
-        let f = NSTextField(frame: .zero)
-        f.isBordered = false; f.drawsBackground = false; f.focusRingType = .none
-        f.placeholderString = "텍스트"
-        f.stringValue = m?.text ?? ""
+        let f = TextEntry(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
+        f.setUp()
+        f.string = m?.text ?? ""
         f.delegate = self
-        f.target = self; f.action = #selector(textEntered)
         addSubview(f)
         field = f
         styleField()
         window?.makeFirstResponder(f)
+        if m != nil { f.selectAll(nil) }
     }
-    /// 입력하는 동안 색이나 크기를 바꾸면 바로 보이게 한다.
-    private func styleField() {
-        guard let f = field else { return }
-        let c = NSColor(cgColor: editor.markColor)
-        if f.textColor != c { f.textColor = c }
-        placeField()
-    }
+    private func styleField() { placeField() }
+    /// 글자가 그림에 들어갈 자리와 같은 곳, 같은 크기로 보이게 한다.
     private func placeField() {
         guard let f = field else { return }
-        let t = transform, v = textOrigin.applying(t)
-        let width = editing.flatMap { id in editor.drawing.marks.first { $0.id == id }?.width } ?? editor.markWidth
-        let size = width * 6 * t.a
-        if abs((f.font?.pointSize ?? 0) - size) > 0.01 { f.font = .boldSystemFont(ofSize: size) }
-        f.frame = CGRect(x: v.x - 2, y: v.y - size * 0.35, width: max(200, bounds.maxX - v.x - 10), height: size * 1.5)
+        let m = writing, t = transform, k = t.a, box = m.textBox, pad = m.style == 2 ? m.fontSize * 0.36 : 0
+        f.style(m, zoom: k)
+        let width = m.wrap > 0 ? m.wrap * k : max(f.placeholderWidth, box.width * k + m.fontSize * k)
+        let top = (m.start.y + Mark.font(m.font, m.fontSize).ascender) * k + t.ty
+        let height = m.lineHeight * k * CGFloat(m.lines.count) + 4
+        let frame = CGRect(x: m.start.x * k + t.tx, y: top - height + f.lift, width: width, height: height)
+        if f.frame != frame { f.frame = frame }
+        f.box = m.style == 2 ? CGRect(x: -pad * k, y: 4 - m.fontSize * 0.14 * k, width: (f.string.isEmpty ? f.placeholderWidth : (box.width - pad * 2) * k) + pad * 2 * k, height: box.height * k) : nil
+        f.needsDisplay = true
     }
-    @objc private func textEntered() { commitText(); window?.makeFirstResponder(self) }
+    func textDidChange(_ notification: Notification) { placeField() }
+    func textView(_ view: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            // Return은 마치기, ⇧Return과 ⌥Return은 줄바꿈.
+            if NSApp.currentEvent?.modifierFlags.contains(.shift) == true { view.insertNewlineIgnoringFieldEditor(nil); return true }
+            fallthrough
+        case #selector(NSResponder.cancelOperation(_:)):
+            commitText()
+            window?.makeFirstResponder(self)
+            return true
+        default: return false
+        }
+    }
 
     func commitText() {
         guard let f = field else { return }
+        let text = f.string.trimmingCharacters(in: .newlines), empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        var new = writing
+        new.text = text
         field = nil
-        let text = f.stringValue
+        f.delegate = nil
         f.removeFromSuperview()
         needsDisplay = true
         if let id = editing {
             editing = nil
             guard let old = editor.drawing.marks.first(where: { $0.id == id }), old.text != text else { return }
             editor.checkpoint()
-            if text.trimmingCharacters(in: .whitespaces).isEmpty { editor.drawing.marks.removeAll { $0.id == id } } else { update(id) { $0.text = text } }
+            if empty { editor.drawing.marks.removeAll { $0.id == id } } else { update(id) { $0.text = text } }
             return
         }
-        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        guard !empty else { return }
         editor.checkpoint()
-        editor.drawing.marks.append(Mark(tool: .text, start: textOrigin, end: textOrigin,
-            color: editor.markColor, width: editor.markWidth, text: text))
+        editor.drawing.marks.append(new)
+    }
+}
+
+/// 그림 위에서 바로 쓰는 입력 칸. 여러 줄을 쓸 수 있고 상자 모양이면 상자도 그린다.
+final class TextEntry: NSTextView {
+    static let hint = "텍스트  ⇧↩ 줄바꿈"
+    var box: CGRect?
+    private var boxColor = NSColor.clear
+    /// 줄 높이를 고정하면 글자가 위아래로 밀리는 만큼.
+    private(set) var lift: CGFloat = 0
+    private var hintAttributes: [NSAttributedString.Key: Any] = [:]
+    var placeholderWidth: CGFloat { NSAttributedString(string: Self.hint, attributes: hintAttributes).size().width + 6 }
+
+    func setUp() {
+        isRichText = false; importsGraphics = false; drawsBackground = false; focusRingType = .none
+        isAutomaticQuoteSubstitutionEnabled = false; isAutomaticDashSubstitutionEnabled = false; isAutomaticTextReplacementEnabled = false
+        isContinuousSpellCheckingEnabled = false; isAutomaticSpellingCorrectionEnabled = false
+        isVerticallyResizable = false; isHorizontallyResizable = false
+        textContainerInset = .zero
+        textContainer?.lineFragmentPadding = 0
+        textContainer?.widthTracksTextView = true
+        clipsToBounds = false
+        setAccessibilityLabel("텍스트")
+    }
+    @MainActor func style(_ m: Mark, zoom k: CGFloat) {
+        let size = m.fontSize * k, face = Mark.font(m.font, size), line = m.lineHeight * k
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.minimumLineHeight = line; paragraph.maximumLineHeight = line
+        let color = NSColor(cgColor: m.style == 2 ? Mark.contrast(m.color) : m.color) ?? .red
+        // 남는 높이는 줄 위쪽에 붙는다.
+        lift = line - (face.ascender - face.descender)
+        boxColor = NSColor(cgColor: m.color) ?? .red
+        hintAttributes = [.font: face, .foregroundColor: color.withAlphaComponent(0.45), .paragraphStyle: paragraph]
+        guard font != face || textColor != color || defaultParagraphStyle != paragraph else { return }
+        defaultParagraphStyle = paragraph
+        insertionPointColor = color
+        var all: [NSAttributedString.Key: Any] = [.font: face, .foregroundColor: color, .paragraphStyle: paragraph]
+        if m.font == 1 { all[.strokeWidth] = -Mark.roundness * 100 }
+        typingAttributes = all
+        // 한글을 조합하는 중에는 글자를 건드리지 않는다.
+        if !hasMarkedText() { textStorage?.setAttributes(all, range: NSRange(location: 0, length: textStorage?.length ?? 0)) }
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        if let box {
+            // 뷰는 위쪽이 0이라 상자를 뒤집어 놓는다.
+            let r = CGRect(x: box.minX, y: bounds.height - box.maxY, width: box.width, height: box.height), c = min(r.height / 2, (font?.pointSize ?? 0) * 0.28)
+            boxColor.setFill()
+            NSBezierPath(roundedRect: r, xRadius: c, yRadius: c).fill()
+        }
+        super.draw(dirtyRect)
+        if string.isEmpty, !hasMarkedText() { NSAttributedString(string: Self.hint, attributes: hintAttributes).draw(at: .zero) }
     }
 }

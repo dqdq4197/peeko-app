@@ -36,7 +36,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         if !drawing.marks.isEmpty { editor.tool = .select }
         canvas = CanvasView(editor: editor)
         let visible = NSScreen.main!.visibleFrame
-        let w = min(visible.width * 0.85, max(920, CGFloat(image.width) / scale + 60))
+        let w = min(visible.width * 0.85, max(1000, CGFloat(image.width) / scale + 60))
         let h = min(visible.height * 0.85, max(520, CGFloat(image.height) / scale + 160))
         window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: w, height: h),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -46,7 +46,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.contentMinSize = CGSize(width: 920, height: 440)
+        window.contentMinSize = CGSize(width: 1000, height: 440)
         window.contentView = NSHostingView(rootView: EditorView(
             editor: editor, canvas: canvas,
             copy: { [weak self] in self?.copy() }, save: { [weak self] in self?.save() },

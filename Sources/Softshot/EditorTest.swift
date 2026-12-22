@@ -58,7 +58,7 @@ enum EditorTest {
         let origin = CGPoint(x: 560, y: 320)
         canvas.mouseDown(with: event(.leftMouseDown, origin))
         let opened = canvas.field != nil
-        canvas.field?.stringValue = "편집기 점검"
+        canvas.field?.string = "편집기 점검"
         canvas.commitText()
         check("텍스트 입력", opened && canvas.field == nil && editor.drawing.marks.last?.text == "편집기 점검", "")
 
@@ -151,8 +151,8 @@ enum EditorTest {
         let inside = CGPoint(x: label.bounds.midX, y: label.bounds.midY)
         canvas.mouseDown(with: event(.leftMouseDown, inside)); canvas.mouseUp(with: event(.leftMouseUp, inside))
         canvas.mouseDown(with: event(.leftMouseDown, inside, clicks: 2))
-        let loaded = canvas.field?.stringValue
-        canvas.field?.stringValue = "고친 글"
+        let loaded = canvas.field?.string
+        canvas.field?.string = "고친 글"
         canvas.commitText()
         check("텍스트 다시 고치기", loaded == "편집기 점검" && editor.drawing.marks.first { $0.id == label.id }?.text == "고친 글", "")
         await settle()
@@ -250,6 +250,9 @@ enum EditorTest {
         check("모양 기억", kind == .rect && size3 == 3 && size9 == 9 && full && blue[2] > 0.99 && blue[0] < 0.01
               && yellow[1] > 0.8 && zip(yellow, second.markColor.components!).allSatisfy { abs($0 - $1) < 0.01 }, "\(kind) \(size3) \(size9)")
 
+        await styles(editor, canvas, host, dir: dir, event: { event($0, $1, $2, clicks: $3) }, drag: { drag($0, $1, $2) }, check: check)
+        editor.drawing = kept; editor.selected = nil; editor.chosenNumber = nil
+
         // 자르기: 그리고, 옮기고, 비율을 정하고, 취소하고, 마친다.
         let whole = editor.renderer.full
         editor.tool = .crop
@@ -285,6 +288,176 @@ enum EditorTest {
         check("자르기", crop.size == CGSize(width: 540, height: 480) && editor.tool == .select, "\(crop)")
         snapshot(host, dir.appendingPathComponent("editor-crop.png"))
         window.close()
+    }
+
+    /// 도구마다의 모양.
+    private static func styles(_ editor: Editor, _ canvas: CanvasView, _ host: NSView, dir: URL,
+                               event: (NSEvent.EventType, CGPoint, NSEvent.ModifierFlags, Int) -> NSEvent,
+                               drag: (CGPoint, CGPoint, NSEvent.ModifierFlags) -> Void, check: (String, Bool, String) -> Void) async {
+        func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+        func near(_ a: CGPoint, _ b: CGPoint, _ d: CGFloat = 1) -> Bool { hypot(a.x - b.x, a.y - b.y) < d }
+        func pause(_ ms: Int = 450) async { host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(ms)) }
+        let base = editor.renderer.base
+        editor.drawing = Drawing()
+
+        // 화살표
+        editor.tool = .arrow
+        editor.color = Color(red: 0.95, green: 0.2, blue: 0.2)
+        for (i, v) in [0, 1, 2, 3].enumerated() { editor.style = v; drag(P(520, 80 + CGFloat(i) * 60), P(700, 120 + CGFloat(i) * 60), .command) }
+        check("화살표 모양 4가지", editor.drawing.marks.map(\.style) == [0, 1, 2, 3] && editor.drawing.marks[1].bend == Mark.defaultBend, "")
+        let curve = editor.drawing.marks[1], m = curve.middle
+        editor.tool = .select
+        drag(m, m, [])
+        let picked = editor.selected
+        drag(m, P(m.x - 6, m.y - 90), .command)
+        let bent = editor.drawing.marks[1]
+        check("곡선 손잡이", picked == curve.id && near(bent.middle, P(m.x - 6, m.y - 90)) && bent.start == curve.start && bent.end == curve.end
+              && bent.hit(bent.along(0.25)) && !bent.hit(P((bent.start.x + bent.end.x) / 2, (bent.start.y + bent.end.y) / 2)), "\(m) → \(bent.middle)")
+        editor.changeSelected { $0.flip() }
+        let flipped = editor.drawing.marks[1]
+        check("방향 뒤집기", near(flipped.start, bent.end) && near(flipped.middle, bent.middle), "")
+        await pause()
+        snapshot(host, dir.appendingPathComponent("style-arrow.png"))
+        editor.selected = nil
+
+        // 글자: 여러 줄, 폭, 입력 칸과 그림의 자리
+        editor.tool = .text
+        var shift: CGFloat = 0, seen = true, sizes: [CGFloat] = []
+        for (i, look) in [(0, 0), (1, 1), (2, 0), (2, 2)].enumerated() {
+            editor.style = look.0; editor.font = look.1
+            let at = P(740, 560 - CGFloat(i) * 80)
+            canvas.mouseDown(with: event(.leftMouseDown, at, [], 1))
+            if i == 0 { await pause(100); snapshot(canvas, dir.appendingPathComponent("style-entry-empty.png")) }
+            canvas.field?.string = "여러 줄 Text\n둘째 줄"
+            canvas.textDidChange(Notification(name: NSText.didChangeNotification))
+            await pause(100)
+            // 입력 중인 화면과 그려진 화면에서 글자 색이 있는 자리를 견준다.
+            let writing = ink(canvas), shot = "style-entry\(i).png"
+            snapshot(canvas, dir.appendingPathComponent(shot))
+            canvas.commitText()
+            await pause(100)
+            let done = ink(canvas)
+            shift = max(shift, abs(writing.minX - done.minX), abs(writing.minY - done.minY), abs(writing.maxY - done.maxY))
+            seen = seen && writing.height > 20 && done.height > 20
+            sizes.append(editor.drawing.marks.last!.textBox.height)
+        }
+        let words = editor.drawing.marks.suffix(4)
+        check("여러 줄 글자", words.allSatisfy { $0.lines.count == 2 } && words.map(\.style) == [0, 1, 2, 2] && words.map(\.font) == [0, 1, 0, 2], "\(sizes)")
+        check("입력 칸과 그림의 자리 일치", seen && shift <= 2, "최대 차이 \(shift)pt")
+        let label = editor.drawing.marks.last!
+        editor.tool = .select
+        drag(P(label.textBox.midX, label.textBox.midY), P(label.textBox.midX, label.textBox.midY), [])
+        let grip = editor.selectedMark!.handles[0]
+        drag(grip, P(label.start.x + 90, grip.y), .command)
+        let folded = editor.selectedMark!
+        check("글자 폭 조절", folded.lines.count > 2 && folded.wrap > 60 && folded.wrap < 95 && folded.start == label.start, "\(folded.lines.count)줄, 폭 \(folded.wrap)")
+        await pause()
+        snapshot(host, dir.appendingPathComponent("style-text.png"))
+        editor.undo()
+
+        // 번호
+        editor.selected = nil
+        editor.tool = .counter
+        for (i, v) in [0, 1, 2].enumerated() { editor.style = v; if i == 1 { editor.setNumber(9) }; drag(P(540 + CGFloat(i) * 50, 360), P(540 + CGFloat(i) * 50, 360), []) }
+        check("번호 모양과 시작 번호", editor.drawing.marks.suffix(3).map(\.number) == [1, 9, 10] && editor.drawing.marks.suffix(3).map(\.style) == [0, 1, 2] && editor.nextNumber == 11, "")
+        await pause()
+        snapshot(host, dir.appendingPathComponent("style-counter.png"))
+
+        // 가리기
+        editor.tool = .pixelate
+        let firstCover = editor.drawing.marks.count
+        for (i, v) in [0, 1, 2].enumerated() { editor.style = v; editor.strength = 0; drag(P(20 + CGFloat(i) * 130, 540), P(140 + CGFloat(i) * 130, 625), .command) }
+        let covered = editor.renderer.export(editor.drawing)!
+        check("검게 칠하기", pixel(covered, 340, 580) == [0, 0, 0, 255], "\(pixel(covered, 340, 580))")
+        // 흐린 곳에 원본의 또렷한 가장자리가 남지 않아야 한다.
+        func contrast(_ image: CGImage, _ x: Range<Int>, _ y: Int) -> Int { x.map { abs(Int(pixel(image, $0, y)[0]) - Int(pixel(image, $0 + 1, y)[0])) }.max()! }
+        let sharp = (550..<620).map { contrast(base, 160..<260, $0) }.max()!, soft = stride(from: 550, to: 620, by: 7).map { contrast(covered, 160..<260, $0) }.max()!
+        check("흐림에 글자가 남지 않음", sharp > 80 && soft < 14, "가장자리 \(sharp) → \(soft)")
+        editor.tool = .select
+        drag(P(80, 580), P(80, 580), [])
+        for v in [0.3, 0.6, 1.0] { editor.strength = v }
+        let coarse = editor.renderer.export(editor.drawing)!
+        func steps(_ image: CGImage) -> Int { (25..<135).filter { pixel(image, $0, 580) != pixel(image, $0 + 1, 580) }.count }
+        check("모자이크 세기", editor.drawing.marks[firstCover].strength == 1 && steps(coarse) < steps(covered), "칸 경계 \(steps(covered)) → \(steps(coarse))")
+        await pause()
+        snapshot(host, dir.appendingPathComponent("style-cover.png"))
+
+        // 형광펜: 글자 줄, 자유롭게, 상자
+        editor.selected = nil
+        editor.tool = .highlight
+        for _ in 0..<100 where editor.textLines == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        let found = editor.textLines?.lines ?? []
+        check("글자 줄 찾기", found.count >= 10, "\(found.count)줄")
+        let left = found.filter { $0[0].minX < 40 && $0[0].midY < 520 }.sorted { $0[0].midY > $1[0].midY }
+        if left.count > 3, left[1].count > 2 {
+            editor.style = 2
+            let a = left[1][1], b = left[2][1]
+            drag(P(a.midX, a.midY), P(b.midX, b.midY), [])
+            let band = editor.drawing.marks.last!.bands
+            check("글자 줄에 맞춘 형광펜", band.count == 2 && abs(band[0].minX - a.minX) < 5 && band[0].maxX >= left[1].last!.maxX - 1 && abs(band[1].maxX - b.maxX) < 5
+                  && editor.drawing.marks.last!.style == 2, "\(band.count)줄")
+        } else { check("글자 줄에 맞춘 형광펜", false, "글자를 찾지 못함") }
+        drag(P(560, 420), P(660, 470), .command)
+        check("글자가 없으면 상자", editor.drawing.marks.last!.style == 0 && editor.drawing.marks.last!.rect.width > 99, "")
+        editor.style = 1
+        canvas.mouseDown(with: event(.leftMouseDown, P(30, 60), [], 1))
+        for i in 1...15 { canvas.mouseDragged(with: event(.leftMouseDragged, P(30 + CGFloat(i) * 14, 60 + 6 * sin(CGFloat(i) / 2)), [], 1)) }
+        canvas.mouseUp(with: event(.leftMouseUp, P(240, 60), [], 1))
+        let free = editor.drawing.marks.last!
+        check("자유 형광펜", free.isStroke && free.points.count > 10 && free.strokeWidth == free.width * 5 && editor.usesWidth, "점 \(free.points.count)개")
+        await pause()
+        snapshot(host, dir.appendingPathComponent("style-highlight.png"))
+
+        // 그림자와 스포트라이트
+        editor.tool = .rect
+        editor.shadow = true; editor.filled = false
+        drag(P(850, 60), P(960, 130), .command)
+        check("그림자", editor.drawing.marks.last!.shadow, "")
+        editor.shadow = false
+        editor.tool = .spotlight
+        editor.style = 1
+        drag(P(500, 40), P(980, 320), .command)
+        editor.changeBackdrop { $0.dim = 0.8 }
+        let lit = editor.renderer.export(editor.drawing)!, before = Int(pixel(base, 505, 45)[0])
+        check("타원 스포트라이트와 어둡기", abs(Int(pixel(lit, 505, 45)[0]) - before / 5) < 4 && pixel(lit, 740, 60)[0] > 200, "\(pixel(lit, 505, 45)[0])/\(before)")
+        await pause()
+        snapshot(host, dir.appendingPathComponent("style-spot.png"))
+
+        // 저장하고 다시 열기, 새 값이 없는 예전 파일 열기
+        let file = dir.appendingPathComponent("style-\(getpid()).softshot")
+        defer { try? FileManager.default.removeItem(at: file) }
+        do {
+            try Project(scale: 1, png: Project.png(base)!, drawing: editor.drawing).write(to: file)
+            let back = try Project.load(file)
+            let a = Renderer(back.image).export(back.drawing)?.dataProvider?.data as Data?
+            check("모양까지 저장하고 열기", a != nil && a == lit.dataProvider?.data as Data?, "")
+            var root = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil) as! [String: Any]
+            var old = root["drawing"] as! [String: Any]
+            old["dim"] = nil
+            old["marks"] = (old["marks"] as! [[String: Any]]).map { m in m.filter { !["style", "font", "shadow", "strength", "bend", "wrap"].contains($0.key) } }
+            root["drawing"] = old
+            try PropertyListSerialization.data(fromPropertyList: root, format: .binary, options: 0).write(to: file)
+            let older = try Project.load(file).drawing
+            check("예전 프로젝트 열기", older.marks.count == editor.drawing.marks.count && older.dim == 0.6 && older.marks.allSatisfy { $0.style == 0 }, "")
+        } catch { check("모양까지 저장하고 열기", false, "\(error)") }
+        // 다음 점검에 남지 않게 되돌린다.
+        for t in Tool.allCases where !t.variants.isEmpty { editor.tool = t; editor.style = 0 }
+        editor.tool = .text; editor.font = 0
+        editor.tool = .select
+    }
+
+    /// 뷰에서 빨간 표시가 차지하는 자리(뷰 좌표). 오른쪽 위쪽 글자 구역만 본다.
+    private static func ink(_ view: NSView) -> CGRect {
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return .zero }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let data = rep.bitmapData else { return .zero }
+        let k = CGFloat(rep.pixelsWide) / view.bounds.width, n = rep.samplesPerPixel
+        var r = CGRect.null
+        for y in 0..<rep.pixelsHigh { for x in Int(CGFloat(rep.pixelsWide) * 0.69)..<rep.pixelsWide {
+            let p = data + y * rep.bytesPerRow + x * n
+            if p[0] > 190, p[1] < 90, p[2] < 90 { r = r.union(CGRect(x: CGFloat(x) / k, y: CGFloat(y) / k, width: 1 / k, height: 1 / k)) }
+        } }
+        return r
     }
 
     /// 실제 창에서 배율, 자르기, 옵션 막대가 끊기지 않고 이어서 움직이는지 본다.

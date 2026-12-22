@@ -42,11 +42,17 @@ extension Drawing {
     /// 파일에서 읽은 값이 그리기에 안전한지 확인하고, 범위를 벗어난 값은 고친다.
     func checked(in full: CGRect) -> Drawing? {
         func ok(_ v: CGFloat...) -> Bool { v.allSatisfy { $0.isFinite && abs($0) < 1_000_000 } }
-        guard ok(padding, corner, shadow), solidColor.count == 4, solidColor.allSatisfy({ ok($0) }),
-              marks.allSatisfy({ m in ok(m.start.x, m.start.y, m.end.x, m.end.y, m.width) && m.width > 0 && m.width < 1000 && m.points.allSatisfy { ok($0.x, $0.y) } })
+        guard ok(padding, corner, shadow, dim), solidColor.count == 4, solidColor.allSatisfy({ ok($0) }),
+              marks.allSatisfy({ m in ok(m.start.x, m.start.y, m.end.x, m.end.y, m.width) && m.width > 0 && m.width < 1000 && ok(m.strength, m.bend.x, m.bend.y, m.wrap) && (0...9999).contains(m.number) && m.points.allSatisfy { ok($0.x, $0.y) } })
         else { return nil }
         var d = self
-        d.padding = min(0.3, max(0, padding)); d.corner = min(0.5, max(0, corner)); d.shadow = min(1, max(0, shadow))
+        d.padding = min(0.3, max(0, padding)); d.corner = min(0.5, max(0, corner)); d.shadow = min(1, max(0, shadow)); d.dim = min(0.95, max(0, dim))
+        for i in d.marks.indices {
+            // 모르는 모양은 기본으로 그린다.
+            if !d.marks[i].tool.variants.contains(where: { $0.value == d.marks[i].style }) { d.marks[i].style = 0 }
+            if !(0...2).contains(d.marks[i].font) { d.marks[i].font = 0 }
+            d.marks[i].bend = CGPoint(x: min(2, max(-2, d.marks[i].bend.x)), y: min(2, max(-2, d.marks[i].bend.y)))
+        }
         if let b = backdrop, b != Self.solid, !Self.backdrops.indices.contains(b) { d.backdrop = nil }
         if let c = crop {
             guard ok(c.minX, c.minY, c.width, c.height) else { return nil }
@@ -57,8 +63,19 @@ extension Drawing {
     }
 }
 
+extension Drawing {
+    /// 전에 저장한 파일에는 없는 값이 있어도 열 수 있게 한다.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(marks: try c.decode([Mark].self, forKey: .marks), crop: try c.decodeIfPresent(CGRect.self, forKey: .crop),
+                  backdrop: try c.decodeIfPresent(Int.self, forKey: .backdrop), solidColor: try c.decode([CGFloat].self, forKey: .solidColor),
+                  padding: try c.decode(CGFloat.self, forKey: .padding), corner: try c.decode(CGFloat.self, forKey: .corner),
+                  shadow: try c.decode(CGFloat.self, forKey: .shadow), dim: try c.decodeIfPresent(CGFloat.self, forKey: .dim) ?? 0.6)
+    }
+}
+
 extension Mark: Codable {
-    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points }
+    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points, style, font, shadow, strength, bend, wrap }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -69,7 +86,10 @@ extension Mark: Codable {
         self.init(tool: try c.decode(Tool.self, forKey: .tool), start: try c.decode(CGPoint.self, forKey: .start), end: try c.decode(CGPoint.self, forKey: .end),
                   color: CGColor(srgbRed: rgba[0], green: rgba[1], blue: rgba[2], alpha: rgba[3]), width: try c.decode(CGFloat.self, forKey: .width),
                   text: try c.decode(String.self, forKey: .text), number: try c.decode(Int.self, forKey: .number),
-                  filled: try c.decode(Bool.self, forKey: .filled), points: try c.decode([CGPoint].self, forKey: .points))
+                  filled: try c.decode(Bool.self, forKey: .filled), points: try c.decode([CGPoint].self, forKey: .points),
+                  style: try c.decodeIfPresent(Int.self, forKey: .style) ?? 0, font: try c.decodeIfPresent(Int.self, forKey: .font) ?? 0,
+                  shadow: try c.decodeIfPresent(Bool.self, forKey: .shadow) ?? false, strength: try c.decodeIfPresent(CGFloat.self, forKey: .strength) ?? 0,
+                  bend: try c.decodeIfPresent(CGPoint.self, forKey: .bend) ?? .zero, wrap: try c.decodeIfPresent(CGFloat.self, forKey: .wrap) ?? 0)
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Key.self)
@@ -78,5 +98,7 @@ extension Mark: Codable {
         try c.encode(tool, forKey: .tool); try c.encode(start, forKey: .start); try c.encode(end, forKey: .end)
         try c.encode(width, forKey: .width); try c.encode(text, forKey: .text); try c.encode(number, forKey: .number)
         try c.encode(filled, forKey: .filled); try c.encode(points, forKey: .points)
+        try c.encode(style, forKey: .style); try c.encode(font, forKey: .font); try c.encode(shadow, forKey: .shadow)
+        try c.encode(strength, forKey: .strength); try c.encode(bend, forKey: .bend); try c.encode(wrap, forKey: .wrap)
     }
 }
