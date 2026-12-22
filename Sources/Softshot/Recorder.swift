@@ -44,10 +44,13 @@ final class Recorder: ObservableObject {
     private var sink: StreamSink?
     private var panels: [KeyPanel] = []
     private(set) var marks: AreaMarks?
-    var controls: KeyPanel? { panels.first }
+    private(set) var controls: KeyPanel?
     /// 다시 녹화할 때 옮겨 둔 조작 막대의 자리를 잇는다.
     private static var controlsOrigin: CGPoint?
     private var timer: Timer?
+    /// 멈추기 전까지 녹화한 시간과, 지금 이어서 녹화하기 시작한 시각.
+    private var before = 0.0, since: Double?
+    private var activity: NSObjectProtocol?
 
     private init(rect: CGRect, screen: NSScreen, options: RecordOptions, custom: URL?) {
         self.rect = rect; self.screen = screen; self.options = options; self.custom = custom
@@ -83,8 +86,12 @@ final class Recorder: ObservableObject {
             microphone = await AVCaptureDevice.requestAccess(for: .audio)
             if !microphone { HUD.show("마이크 권한이 없어 마이크 없이 녹화합니다") }
         }
-        panels = [makeControlPanel(RecorderPanel(model: self), near: rect, on: screen)]
-        if let o = Self.controlsOrigin { controls?.setFrameOrigin(o) }
+        if options.notch { Island.on(screen).attach(self) } else {
+            let p = makeControlPanel(RecorderPanel(model: self), near: rect, on: screen)
+            if let o = Self.controlsOrigin { p.setFrameOrigin(o) }
+            controls = p
+            panels.append(p)
+        }
         if options.dim, let p = makeDimPanel(around: rect, on: screen) { panels.append(p) }
         var keys = options.keys
         if keys != .off, !KeyAccess.allowed, custom == nil {
@@ -137,13 +144,22 @@ final class Recorder: ObservableObject {
         self.sink = sink
         ready = true
         marks?.set(.active)   // 실제로 녹화가 시작된 순간
-        timer = .scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { if let self, !self.paused { self.elapsed += 1 } }
-        }
+        since = CACurrentMediaTime()
+        // 뒤에 있는 앱이라고 macOS가 타이머를 늦추지 않게 한다.
+        activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "화면 녹화")
+        let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.count() } }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
+    /// 타이머가 늦거나 빠져도 틀리지 않게 시계로 잰다.
+    private func count() {
+        let s = Int(before + (since.map { CACurrentMediaTime() - $0 } ?? 0))
+        if s != elapsed { elapsed = s }
+    }
     func togglePause() {
         guard let sink else { return }
+        if let s = since { before += CACurrentMediaTime() - s; since = nil } else { since = CACurrentMediaTime() }
         paused.toggle()
         marks?.set(paused ? .paused : .active)
         let now = CMClockGetTime(CMClockGetHostTimeClock()), pause = paused
@@ -202,10 +218,14 @@ final class Recorder: ObservableObject {
 
     private func close() {
         timer?.invalidate()
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
         marks?.close()
         marks = nil
         panels.forEach { $0.close() }
         panels = []
+        controls = nil
+        Island.end(self)
         overlay?.close()
         overlay = nil
         Self.current = nil
