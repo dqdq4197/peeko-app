@@ -36,6 +36,7 @@ softshot
 | 없음 | 전체 화면 녹화 | `softshot://record-screen` |
 | ⌃⇧9 | 데스크탑 아이콘 숨기기 | `softshot://toggle-desktop-icons` |
 | ⌃⇧0 | 마지막 카드 다시 보기 | `softshot://restore-last-capture` |
+| 없음 | 캡처 기록 보기 | `softshot://open-history` |
 
 단축키는 메뉴의 **설정… > 단축키**에서 바꾸거나 없앨 수 있습니다. 위 표는 기본값입니다.
 

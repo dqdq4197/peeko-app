@@ -120,6 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Command(title: "전체 화면 녹화", url: "record-screen", key: nil, run: Actions.recordScreen),
         Command(title: "데스크탑 아이콘 숨기기", url: "toggle-desktop-icons", key: kVK_ANSI_9, run: DesktopIcons.toggle),
         Command(title: "마지막 카드 다시 보기", url: "restore-last-capture", key: kVK_ANSI_0, run: { QuickAccess.shared.restoreLast() }),
+        Command(title: "캡처 기록 보기", url: "open-history", key: nil, run: HistoryWindow.show),
     ]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -171,15 +172,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if [4, 6, 8].contains(i) { menu.addItem(.separator()) }
         }
         menu.addItem(.separator())
-        let history = NSMenu()
-        for url in Library.recent() {
-            let item = add(history, url.lastPathComponent, #selector(openHistory(_:)))
-            item.representedObject = url
-        }
-        if history.items.isEmpty { history.addItem(withTitle: "아직 없습니다", action: nil, keyEquivalent: "") }
-        history.addItem(.separator())
-        add(history, "Finder에서 보기", #selector(revealHistory))
-        menu.addItem(withTitle: "캡처 기록", action: nil, keyEquivalent: "").submenu = history
         add(menu, "이미지 열어 편집…", #selector(openImage))
         menu.addItem(.separator())
         add(menu, "설정…", #selector(openSettings), key: ",")
@@ -198,10 +190,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // 메뉴가 화면에서 사라진 다음에 찍는다.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { run() }
     }
-    @objc private func openHistory(_ sender: NSMenuItem) {
-        if let url = sender.representedObject as? URL { QuickAccess.shared.show(url) }
-    }
-    @objc private func revealHistory() { NSWorkspace.shared.open(Library.folder) }
     @objc private func openSettings() { SettingsWindow.show() }
     @objc private func openImage() {
         let panel = NSOpenPanel()
