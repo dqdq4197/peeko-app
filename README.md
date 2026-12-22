@@ -8,9 +8,21 @@ macOS 14 이상과 Xcode 또는 Command Line Tools가 필요합니다. 설치하
 
 ```bash
 brew tap dqdq4197/softshot https://github.com/dqdq4197/softshot
+brew trust --formula dqdq4197/softshot/softshot
 brew install dqdq4197/softshot/softshot
 softshot
 ```
+
+`brew trust`는 공식 저장소가 아닌 곳의 앱을 읽도록 허용하는 명령으로, 한 번만 하면 됩니다. `brew trust`가 없는 이전 버전의 Homebrew에서는 이 줄을 건너뜁니다.
+
+업데이트할 때는 다음을 실행합니다.
+
+```bash
+brew update
+brew upgrade softshot
+```
+
+업데이트 목록에 나오지 않거나 `untrusted tap` 오류가 나면 위의 `brew trust` 줄을 먼저 실행하세요.
 
 `softshot`은 앱을 여는 명령입니다. 임시 서명으로 빌드되므로 업데이트한 뒤에는 화면 기록 권한을 다시 켜야 할 수 있습니다.
 
