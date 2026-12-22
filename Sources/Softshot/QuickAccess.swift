@@ -419,14 +419,17 @@ enum HUD {
 @MainActor
 enum PinWindow {
     private static var pins: [KeyPanel] = []
-    static func show(_ url: URL) {
-        guard let (image, scale) = Library.loadImage(url) else { return }
+    /// rect를 주면 찍은 자리에 원래 크기 그대로 얹는다.
+    @discardableResult
+    static func show(_ url: URL, over rect: CGRect? = nil) -> NSWindow? {
+        guard let (image, scale) = Library.loadImage(url) else { return nil }
         let screen = NSScreen.main!
         var size = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         let fit = min(1, screen.visibleFrame.width * 0.6 / size.width, screen.visibleFrame.height * 0.6 / size.height)
         size = CGSize(width: size.width * fit, height: size.height * fit)
         let p = KeyPanel.overlay(frame: CGRect(x: screen.frame.midX - size.width / 2, y: screen.frame.midY - size.height / 2,
                                                width: size.width, height: size.height), level: .floating)
+        if let rect { p.setFrame(rect, display: false); size = rect.size }
         p.hasShadow = true
         p.isMovableByWindowBackground = true
         let view = PinView(frame: CGRect(origin: .zero, size: size))
@@ -444,6 +447,7 @@ enum PinWindow {
         p.orderFrontRegardless()
         Capture.visibleWindows.insert(CGWindowID(p.windowNumber))
         pins.append(p)
+        return p
     }
 }
 

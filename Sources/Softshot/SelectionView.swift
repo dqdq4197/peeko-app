@@ -23,7 +23,8 @@ final class SelectionView: NSView {
     private(set) var copies = false
     private var controlFresh = !NSEvent.modifierFlags.contains(.control)
     /// 찍은 이미지를 받는 모드인지. 녹화, 스크롤, 텍스트를 고를 때는 상관없다.
-    private var canCopy: Bool { takesWindow || mode == .window || mode == .adjust }
+    var allowsCopy = true
+    private var canCopy: Bool { allowsCopy && (takesWindow || mode == .window || mode == .adjust) }
     func control(_ flags: NSEvent.ModifierFlags) {
         let down = flags.contains(.control)
         if !down { controlFresh = true }

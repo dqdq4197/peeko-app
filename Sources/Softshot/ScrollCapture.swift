@@ -10,7 +10,7 @@ func makeControlPanel<V: View>(_ view: V, near rect: CGRect, on screen: NSScreen
     if y < area.minY { y = rect.maxY + 12 }
     if y + size.height > area.maxY { y = area.minY + 16 }
     let x = min(max(rect.midX - size.width / 2, area.minX + 8), area.maxX - size.width - 8)
-    let p = KeyPanel.overlay(frame: CGRect(x: x, y: y, width: size.width, height: size.height), level: .statusBar)
+    let p = KeyPanel.overlay(frame: CGRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height), level: .statusBar)
     p.contentView = host
     p.isMovableByWindowBackground = true
     // 버튼을 눌러도 쓰던 앱이 키보드를 계속 받는다. 포커스를 가져오면 키 표시도 끊긴다.

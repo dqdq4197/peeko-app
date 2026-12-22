@@ -4,7 +4,7 @@ import ScreenCaptureKit
 /// 메뉴 항목 앞의 아이콘. 상태에 따라 하는 일이 바뀌면 아이콘도 함께 바뀐다.
 enum MenuIcon {
     static let names = [
-        "capture-area": "rectangle.dashed", "capture-adjust": "crop", "capture-previous-area": "arrow.counterclockwise",
+        "capture-area": "rectangle.dashed", "capture-area-next": "bolt", "capture-area-edit": "pencil.and.outline", "capture-area-pin": "pin", "capture-area-save": "square.and.arrow.down", "capture-adjust": "crop", "capture-previous-area": "arrow.counterclockwise",
         "capture-window": "macwindow", "capture-fullscreen": "display", "scrolling-capture": "arrow.up.and.down.text.horizontal",
         "capture-text": "text.viewfinder", "record-area": "record.circle", "record-screen": "menubar.dock.rectangle.badge.record",
         "toggle-desktop-icons": "eye.slash", "restore-last-capture": "rectangle.stack", "open-history": "clock.arrow.circlepath",

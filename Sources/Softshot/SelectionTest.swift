@@ -291,6 +291,42 @@ enum SelectionTest {
     }
 
     /// 등록한 전역 Esc가 눌렸을 때 시스템이 보내는 이벤트를 그대로 보낸다.
+    /// 찍고 바로 편집, 고정, 저장을 실제 화면에서 끝까지 해 본다. 만든 파일은 지우고 설정은 되돌린다.
+    static func next(dir: URL) async {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var lines: [String] = []
+        func check(_ name: String, _ ok: Bool, _ note: String) { lines.append("\(ok ? "PASS" : "FAIL")  \(name)  \(note)") }
+        let last = UserDefaults.standard.string(forKey: Pref.lastArea), board = NSPasteboard.general.changeCount
+        let screen = NSScreen.main!, f = screen.frame
+        for next in Actions.Next.allCases {
+            let before = Set(NSApp.windows.map(\.windowNumber))
+            async let made = Actions.pick(then: next)
+            var found: (NSWindow, SelectionView)?
+            for _ in 0..<50 where found == nil {
+                try? await Task.sleep(for: .milliseconds(100))
+                for w in NSApp.windows { if let v = w.contentView as? SelectionView, w.frame == screen.frame { found = (w, v) } }
+            }
+            guard let (w, _) = found else { check("선택 화면: \(next)", false, ""); continue }
+            for (t, p) in [(NSEvent.EventType.leftMouseDown, CGPoint(x: 300, y: 300)), (.leftMouseDragged, CGPoint(x: 450, y: 400)), (.leftMouseDragged, CGPoint(x: 620, y: 500)), (.leftMouseUp, CGPoint(x: 620, y: 500))] {
+                w.sendEvent(NSEvent.mouseEvent(with: t, location: p, modifierFlags: .control, timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+            }
+            let files = (try? await made) ?? []
+            try? await Task.sleep(for: .milliseconds(600))
+            let fresh = NSApp.windows.filter { !before.contains($0.windowNumber) && $0.isVisible }, size = files.first.flatMap(Library.loadImage)
+            let right = size.map { CGFloat($0.image.width) / $0.scale == 320 && CGFloat($0.image.height) / $0.scale == 200 } ?? false
+            let place = CGRect(x: f.minX + 300, y: f.minY + 300, width: 320, height: 200)
+            switch next {
+            case .edit: check("찍고 바로 편집", right && files.count == 1 && fresh.contains { $0.title == files[0].lastPathComponent }, "")
+            case .pin: check("찍은 자리에 고정", right && fresh.contains { $0.frame == place }, "\(fresh.map(\.frame))")
+            case .save: check("데스크탑에 저장", right && files.count == 2 && FileManager.default.fileExists(atPath: files.last!.path), "")
+            }
+            for u in files { try? FileManager.default.removeItem(at: u) }
+        }
+        check("클립보드는 그대로", NSPasteboard.general.changeCount == board, "")
+        if let last { UserDefaults.standard.set(last, forKey: Pref.lastArea) } else { UserDefaults.standard.removeObject(forKey: Pref.lastArea) }
+        UserDefaults.standard.synchronize()
+        try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("next.txt"), atomically: true, encoding: .utf8)
+    }
     static func pressEscape() {
         var event: EventRef?
         var id = EventHotKeyID(signature: 0x53465348, id: 0)

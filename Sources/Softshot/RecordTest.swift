@@ -193,7 +193,7 @@ enum RecordTest {
         check("카운트다운 뒤 녹화 시작", first.marks?.state == .active, "")
         let origin = await controls(first, on: screen, dir: dir, check: check)
         await first.discard(restart: true)
-        check("다시 녹화해도 막대 자리 유지", Recorder.current?.controls?.frame.origin == origin, "")
+        check("다시 녹화해도 막대 자리 유지", Recorder.current?.controls?.frame.origin == origin, "\(origin.map { "\($0)" } ?? "없음") → \((Recorder.current?.controls?.frame.origin).map { "\($0)" } ?? "없음")")
         guard let r = Recorder.current, r !== first, r.ready, let overlay = r.overlay else { check("다시 녹화", false, ""); return }
         try? await Task.sleep(for: .milliseconds(500))
         overlay.down(at: CGPoint(x: rect.minX + 100, y: rect.minY + 200))

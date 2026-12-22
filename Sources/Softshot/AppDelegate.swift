@@ -25,6 +25,43 @@ enum Actions {
         } catch { HUD.show(error.localizedDescription) }
     }
 
+    /// 찍고 나서 카드를 거치지 않고 바로 할 일. 이미지는 캡처 기록에도 남는다.
+    enum Next: String, CaseIterable {
+        case edit, pin, save
+        var hint: String {
+            switch self {
+            case .edit: "편집할 영역을 드래그하거나 창을 클릭하세요"
+            case .pin: "화면에 고정할 영역을 드래그하거나 창을 클릭하세요"
+            case .save: "데스크탑에 저장할 영역을 드래그하거나 창을 클릭하세요"
+            }
+        }
+    }
+    static func area(then next: Next) { perform { _ = try await pick(then: next) } }
+    /// 만든 파일을 돌려준다. 취소하면 비어 있다.
+    static func pick(then next: Next) async throws -> [URL] {
+        switch try await SelectionOverlay.pick(.area, hint: next.hint, takesWindow: true, copies: false) {
+        case let .area(rect, screen, image):
+            UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastArea)
+            return try finish(image, scale: screen.backingScaleFactor, next, from: rect)
+        case let .window(id, screen):
+            let frame = Capture.windowsFrontToBack().first { $0.id == id }?.frame
+            return try finish(try await Capture.image(ofWindow: id, scale: screen.backingScaleFactor), scale: screen.backingScaleFactor, next, from: frame)
+        default: return []
+        }
+    }
+    private static func finish(_ image: CGImage, scale: CGFloat, _ next: Next, from rect: CGRect?) throws -> [URL] {
+        let url = Library.newURL("png")
+        try Library.writePNG(image, to: url, scale: scale)
+        switch next {
+        case .edit: AnnotateWindow.open(url)
+        case .pin: PinWindow.show(url, over: rect); HUD.show("화면에 고정했습니다. 더블클릭하면 닫힙니다")
+        case .save:
+            do { let copy = try Library.saveToDesktop(url); HUD.show("데스크탑에 저장했습니다"); return [url, copy] }
+            catch { QuickAccess.shared.show(url); throw CaptureError("데스크탑에 저장하지 못해 카드로 남겼습니다.") }
+        }
+        return [url]
+    }
+
     private static func perform(_ work: @escaping () async throws -> Void) {
         guard Capture.ensurePermission() else { return }
         Task { do { try await work() } catch { HUD.show("캡처 실패: \(error.localizedDescription)") } }
@@ -145,10 +182,13 @@ enum Actions {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
-    private struct Command { let title: String, url: String, key: Int?; let run: () -> Void }
+    private struct Command { let title: String, url: String, key: Int?; var next: String? = nil; let run: () -> Void }
 
     private lazy var commands: [Command] = [
-        Command(title: "영역 캡처", url: "capture-area", key: kVK_ANSI_4, run: Actions.area),
+        Command(title: "영역 캡처", url: "capture-area", key: kVK_ANSI_4, run: { Actions.area() }),
+        Command(title: "영역 캡처하고 편집", url: "capture-area-edit", key: kVK_ANSI_E, next: "편집", run: { Actions.area(then: .edit) }),
+        Command(title: "영역 캡처하고 화면에 고정", url: "capture-area-pin", key: kVK_ANSI_P, next: "화면에 고정", run: { Actions.area(then: .pin) }),
+        Command(title: "영역 캡처하고 데스크탑에 저장", url: "capture-area-save", key: kVK_ANSI_S, next: "데스크탑에 저장", run: { Actions.area(then: .save) }),
         Command(title: "영역 조절해서 캡처", url: "capture-adjust", key: kVK_ANSI_1, run: Actions.adjust),
         Command(title: "이전 영역 다시 캡처", url: "capture-previous-area", key: kVK_ANSI_8, run: Actions.previousArea),
         Command(title: "창 캡처", url: "capture-window", key: kVK_ANSI_7, run: Actions.window),
@@ -176,6 +216,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--record-test"), i + 1 < args.count {
             Task { await RecordTest.run(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+        }
+        if let i = args.firstIndex(of: "--next-test"), i + 1 < args.count {
+            Task { await SelectionTest.next(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
         if let i = args.firstIndex(of: "--rescue-test"), i + 1 < args.count {
             Task { await RescueTest.record(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)) }
@@ -225,16 +268,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        // 찍고 바로 할 일은 한 줄로 접어 둔다.
+        let quick = NSMenu()
         for (i, c) in commands.enumerated() {
             var title = c.title, icon = c.url
             if c.url == "record-area", Recorder.current != nil { title = "녹화 중지"; icon = "stop" }
             if c.url == "scrolling-capture", ScrollCapture.isRunning { title = "스크롤 캡처 완료"; icon = "scrolling-done" }
             if c.url == "toggle-desktop-icons", DesktopIcons.hidden { title = "데스크탑 아이콘 보이기"; icon = "show-desktop-icons" }
             let combo = Shortcuts.shared.blocked.contains(c.url) ? nil : Shortcuts.shared.combos[c.url]
-            let item = add(menu, title, #selector(runCommand(_:)), key: combo?.menuKey ?? "", icon: icon)
+            if c.next != nil, quick.items.isEmpty {
+                let parent = add(menu, "영역 캡처하고 바로", #selector(runCommand(_:)), icon: "capture-area-next")
+                parent.action = nil
+                parent.submenu = quick
+            }
+            let item = add(c.next == nil ? menu : quick, c.next ?? title, #selector(runCommand(_:)), key: combo?.menuKey ?? "", icon: icon)
             item.keyEquivalentModifierMask = combo?.modifiers ?? []
             item.tag = i
-            if [4, 6, 8].contains(i) { menu.addItem(.separator()) }
+            if ["capture-fullscreen", "capture-text", "record-screen"].contains(c.url) { menu.addItem(.separator()) }
         }
         menu.addItem(.separator())
         add(menu, "파일 열어 편집…", #selector(openImage), icon: "open-image")
