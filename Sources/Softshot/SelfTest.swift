@@ -132,6 +132,7 @@ enum SelfTest {
         await PaletteTest.run(dir: dir, check: check)
         await TextTest.run(base: base, dir: dir, check: check)
         await RescueTest.run(dir: dir, check: check)
+        await WindowStyleTest.run(dir: dir, check: check)
         await OCRTest.run(dir: dir, check: check)
         await PinTest.run(image: base, dir: dir, check: check)
         await HistoryTest.run(image: base, dir: dir, check: check)

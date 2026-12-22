@@ -37,10 +37,13 @@ final class SelectionOverlay {
     /// 마지막으로 고를 때 ⌃를 누르고 있었는지. 그러면 클립보드에만 복사한다.
     private(set) static var copies = false
 
+    /// 마지막으로 창을 고를 때 ⇧를 누르고 있었는지. 그러면 창 둘레를 다른 모양으로 찍는다.
+    private(set) static var swaps = false
+
     private var panels: [KeyPanel] = []
     private var continuation: CheckedContinuation<SelectionResult?, Never>?
 
-    static func pick(_ mode: Mode, hint: String, initial: CGRect? = nil, resume: Bool = false, takesWindow: Bool = false, copies: Bool = true) async throws -> SelectionResult? {
+    static func pick(_ mode: Mode, hint: String, initial: CGRect? = nil, resume: Bool = false, takesWindow: Bool = false, copies: Bool = true, style: WindowStyle? = nil) async throws -> SelectionResult? {
         guard current == nil else { return nil }
         let overlay = SelectionOverlay()
         current = overlay
@@ -50,10 +53,10 @@ final class SelectionOverlay {
         for screen in NSScreen.screens {
             shots.append((screen, try await Capture.image(of: screen, content: content)))
         }
-        return await overlay.run(mode, shots: shots, hint: hint, initial: initial, resume: resume, takesWindow: takesWindow, allowsCopy: copies)
+        return await overlay.run(mode, shots: shots, hint: hint, initial: initial, resume: resume, takesWindow: takesWindow, allowsCopy: copies, style: style)
     }
 
-    private func run(_ mode: Mode, shots: [(NSScreen, CGImage)], hint: String, initial: CGRect?, resume: Bool, takesWindow: Bool, allowsCopy: Bool) async -> SelectionResult? {
+    private func run(_ mode: Mode, shots: [(NSScreen, CGImage)], hint: String, initial: CGRect?, resume: Bool, takesWindow: Bool, allowsCopy: Bool, style: WindowStyle?) async -> SelectionResult? {
         let windows = Capture.windowsFrontToBack()
         for (screen, image) in shots {
             let panel = KeyPanel.overlay(frame: screen.frame, level: .screenSaver)
@@ -62,10 +65,12 @@ final class SelectionOverlay {
             view.onFinish = { [weak self, weak view] in
                 if mode == .record, let view { RecordBarModel.lastRatio = view.recording.ratioIndex }
                 Self.copies = view?.copies ?? false
+                Self.swaps = view?.swaps ?? false
                 self?.finish($0)
             }
             view.takesWindow = takesWindow
             view.allowsCopy = allowsCopy
+            view.style = style
             view.onGuides = { [weak self] on in self?.views.forEach { $0.showGuides(on) } }
             view.onControl = { [weak self] f in self?.views.forEach { $0.control(f) } }
             view.onBegin = { [weak self, weak view] in self?.views.filter { $0 !== view }.forEach { $0.clear() } }

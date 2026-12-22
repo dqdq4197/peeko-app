@@ -7,19 +7,19 @@ enum Pref {
     static let cardSeconds = "cardSeconds", cardSaves = "cardSaves", cardSize = "cardSize", cardFollows = "cardFollows"
     static let recordCountdown = "recordCountdown", recordClicks = "recordClicks", recordKeys = "recordKeys", recordDim = "recordDim"
     static let microphoneID = "microphoneID", recordBar = "recordBar", lastRecordArea = "lastRecordArea"
-    static let islandStyle = "islandStyle", welcomed = "welcomed", welcomeStep = "welcomeStep"
+    static let windowStyle = "windowStyle", windowPadding = "windowPadding", islandStyle = "islandStyle", welcomed = "welcomed", welcomeStep = "welcomeStep"
 }
 
 @MainActor
 enum Actions {
-    static func deliver(_ image: CGImage, scale: CGFloat, copyOnly: Bool = false) {
+    static func deliver(_ image: CGImage, scale: CGFloat, copyOnly: Bool = false, framed: Bool = false) {
         if copyOnly {
             do { try Library.copyImage(image, scale: scale); HUD.show("클립보드에 복사했습니다") } catch { HUD.show(error.localizedDescription) }
             return
         }
         let url = Library.newURL("png")
         do {
-            try Library.writePNG(image, to: url, scale: scale)
+            try Library.writePNG(image, to: url, scale: scale, framed: framed)
             if UserDefaults.standard.bool(forKey: Pref.autoCopy) { Library.copyToPasteboard(url) }
             QuickAccess.shared.show(url)
         } catch { HUD.show(error.localizedDescription) }
@@ -39,19 +39,21 @@ enum Actions {
     static func area(then next: Next) { perform { _ = try await pick(then: next) } }
     /// 만든 파일을 돌려준다. 취소하면 비어 있다.
     static func pick(then next: Next) async throws -> [URL] {
-        switch try await SelectionOverlay.pick(.area, hint: next.hint, takesWindow: true, copies: false) {
+        switch try await SelectionOverlay.pick(.area, hint: next.hint, takesWindow: true, copies: false, style: next == .save ? .load() : nil) {
         case let .area(rect, screen, image):
             UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastArea)
             return try finish(image, scale: screen.backingScaleFactor, next, from: rect)
         case let .window(id, screen):
             let frame = Capture.windowsFrontToBack().first { $0.id == id }?.frame
-            return try finish(try await Capture.image(ofWindow: id, scale: screen.backingScaleFactor), scale: screen.backingScaleFactor, next, from: frame)
+            // 편집기에는 배경 도구가 있고, 고정할 때는 창이 있던 자리에 꼭 맞아야 하므로 창만 찍는다.
+            let style = next == .save ? chosenStyle : .plain
+            return try finish(try await Capture.image(ofWindow: id, on: screen, style: style), scale: screen.backingScaleFactor, next, from: frame, framed: style != .plain)
         default: return []
         }
     }
-    private static func finish(_ image: CGImage, scale: CGFloat, _ next: Next, from rect: CGRect?) throws -> [URL] {
+    private static func finish(_ image: CGImage, scale: CGFloat, _ next: Next, from rect: CGRect?, framed: Bool = false) throws -> [URL] {
         let url = Library.newURL("png")
-        try Library.writePNG(image, to: url, scale: scale)
+        try Library.writePNG(image, to: url, scale: scale, framed: framed)
         switch next {
         case .edit: AnnotateWindow.open(url)
         case .pin: PinWindow.show(url, over: rect); HUD.show("화면에 고정했습니다. 더블클릭하면 닫힙니다")
@@ -72,15 +74,19 @@ enum Actions {
         return (rect, screen, image)
     }
 
+    /// 방금 창을 고를 때 정해진 모양. ⇧를 누르고 있었으면 설정과 반대다.
+    private static var chosenStyle: WindowStyle { let s = WindowStyle.load(); return SelectionOverlay.swaps ? s.swapped : s }
+
     /// 영역을 드래그하거나 창을 클릭해 찍는다. 취소하면 false.
     private static func areaOrWindow(_ hint: String) async throws -> Bool {
-        let picked = try await SelectionOverlay.pick(.area, hint: hint, takesWindow: true), copy = SelectionOverlay.copies
+        let picked = try await SelectionOverlay.pick(.area, hint: hint, takesWindow: true, style: .load()), copy = SelectionOverlay.copies
         switch picked {
         case let .area(rect, screen, image):
             UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastArea)
             deliver(image, scale: screen.backingScaleFactor, copyOnly: copy)
         case let .window(id, screen):
-            deliver(try await Capture.image(ofWindow: id, scale: screen.backingScaleFactor), scale: screen.backingScaleFactor, copyOnly: copy)
+            let style = chosenStyle
+            deliver(try await Capture.image(ofWindow: id, on: screen, style: style), scale: screen.backingScaleFactor, copyOnly: copy, framed: style != .plain)
         default: return false
         }
         return true
@@ -122,9 +128,10 @@ enum Actions {
     }
     static func window() {
         perform {
-            guard case let .window(id, screen)? = try await SelectionOverlay.pick(.window, hint: "캡처할 창을 클릭하세요") else { return }
+            guard case let .window(id, screen)? = try await SelectionOverlay.pick(.window, hint: "캡처할 창을 클릭하세요", style: .load()) else { return }
             let copy = SelectionOverlay.copies
-            deliver(try await Capture.image(ofWindow: id, scale: screen.backingScaleFactor), scale: screen.backingScaleFactor, copyOnly: copy)
+            let style = chosenStyle
+            deliver(try await Capture.image(ofWindow: id, on: screen, style: style), scale: screen.backingScaleFactor, copyOnly: copy, framed: style != .plain)
         }
     }
     static func fullscreen() {
@@ -227,6 +234,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let i = args.firstIndex(of: "--ocr-test"), i + 1 < args.count {
             Task { await OCRTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+        }
+        if let i = args.firstIndex(of: "--window-test"), i + 1 < args.count {
+            Task { await WindowStyleTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
         if let i = args.firstIndex(of: "--rescue-test"), i + 1 < args.count {
             Task { await RescueTest.record(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)) }

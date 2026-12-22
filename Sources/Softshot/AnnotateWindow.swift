@@ -26,7 +26,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
             } catch { HUD.show("편집 정보를 읽지 못해 이미지만 엽니다") }
         }
         guard let (image, scale) = Library.loadImage(url) else { HUD.show("이미지를 열 수 없습니다"); return false }
-        open.insert(AnnotateWindow(image: image, scale: scale, title: url.lastPathComponent, fresh: true))
+        open.insert(AnnotateWindow(image: image, scale: scale, title: url.lastPathComponent, fresh: !Library.isFramed(url)))
         return true
     }
 

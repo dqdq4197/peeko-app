@@ -35,17 +35,7 @@ struct IslandStylePicker: View {
         }.padding(.vertical, 4)
     }
     private func choice(_ s: IslandStyle) -> some View {
-        let on = s == style
-        return Button { withAnimation(still ? nil : .snappy(duration: 0.25)) { style = s } } label: {
-            VStack(spacing: 7) {
-                IslandPicture(style: s).frame(height: 88).frame(maxWidth: .infinity)
-                    .background(.primary.opacity(on ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? Color.accentColor : .primary.opacity(0.08), lineWidth: on ? 2.5 : 1) }
-                Text(s.title).font(.system(size: 12, weight: on ? .semibold : .regular)).foregroundStyle(on ? .primary : .secondary)
-            }.contentShape(Rectangle())
-        }
-        .buttonStyle(BarButtonStyle(fill: 0, tint: .clear))
-        .accessibilityLabel(s.title).accessibilityHint(s.note).accessibilityAddTraits(on ? .isSelected : [])
+        PictureChoice(title: s.title, note: s.note, on: s == style) { withAnimation(still ? nil : .snappy(duration: 0.25)) { style = s } } picture: { IslandPicture(style: s) }
     }
 }
 

@@ -29,7 +29,19 @@ final class SelectionView: NSView {
         let down = flags.contains(.control)
         if !down { controlFresh = true }
         let now = down && controlFresh && canCopy
-        if now != copies { copies = now; refresh() }
+        let shift = flags.contains(.shift)
+        if !shift { shiftFresh = true }
+        let swap = shift && shiftFresh && style != nil
+        if now != copies || swap != swaps { copies = now; swaps = swap; refresh() }
+    }
+    /// 창을 찍을 모양. ⇧를 누르고 있으면 이번만 바꾼다. 정해 주지 않으면 바꿀 수 없다.
+    var style: WindowStyle?
+    private(set) var swaps = false
+    private var shiftFresh = !NSEvent.modifierFlags.contains(.shift)
+    /// 지금 마우스가 올라간 창에 적용될 모양.
+    private var swappedTitle: String? {
+        guard swaps, anchor == nil || tiny, selection.isEmpty || tiny, hovered != nil, let style else { return nil }
+        return style.swapped == .wallpaper ? "바탕화면과 함께" : "투명 배경"
     }
 
     private(set) var selection = CGRect.zero
@@ -399,9 +411,9 @@ final class SelectionView: NSView {
         }
 
         // 녹화 막대에는 크기가 적혀 있다.
-        sizeBadge.isHidden = hole.isEmpty || (mode == .window && !copies) || (mode == .record && !busy)
+        sizeBadge.isHidden = hole.isEmpty || (mode == .window && !copies && swappedTitle == nil) || (mode == .record && !busy)
         if !sizeBadge.isHidden {
-            sizeBadge.set("\(Int(hole.width)) × \(Int(hole.height))" + (copies ? "  ·  클립보드에만 복사" : ""))
+            sizeBadge.set("\(Int(hole.width)) × \(Int(hole.height))" + (swappedTitle.map { "  ·  \($0)" } ?? "") + (copies ? "  ·  클립보드에만 복사" : ""))
             // 조절 모드에서는 아래쪽에 도구 막대가 오므로 크기는 위에 둔다.
             let below = mode == .area
             var y = below ? hole.minY - 22 : hole.maxY + 22
@@ -410,7 +422,7 @@ final class SelectionView: NSView {
         }
         hintBadge.isHidden = !hole.isEmpty
         if !hintBadge.isHidden {
-            hintBadge.set(copies ? "찍으면 클립보드에만 복사됩니다" : hint + (canCopy ? "  ·  ⌃ 복사만" : "") + "  ·  Esc 취소")
+            hintBadge.set(copies ? "찍으면 클립보드에만 복사됩니다" : hint + (canCopy ? "  ·  ⌃ 복사만" : "") + (mode == .window ? style.map { "  ·  ⇧ " + ($0.swapped == .wallpaper ? "바탕화면과 함께" : "투명 배경") } ?? "" : "") + "  ·  Esc 취소")
             hintBadge.center(CGPoint(x: bounds.midX, y: bounds.height - 80), in: bounds)
         }
 

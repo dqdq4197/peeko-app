@@ -28,13 +28,21 @@ enum Library {
         return candidate
     }
 
-    static func writePNG(_ image: CGImage, to url: URL, scale: CGFloat) throws {
+    static func writePNG(_ image: CGImage, to url: URL, scale: CGFloat, framed: Bool = false) throws {
         guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)
         else { throw CaptureError("PNG 파일을 만들 수 없습니다.") }
         let dpi = 72 * scale
-        CGImageDestinationAddImage(dest, image,
-            [kCGImagePropertyDPIWidth: dpi, kCGImagePropertyDPIHeight: dpi] as CFDictionary)
+        var info: [CFString: Any] = [kCGImagePropertyDPIWidth: dpi, kCGImagePropertyDPIHeight: dpi]
+        if framed { info[kCGImagePropertyPNGDictionary] = [kCGImagePropertyPNGDescription: frameNote] }
+        CGImageDestinationAddImage(dest, image, info as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { throw CaptureError("PNG 저장에 실패했습니다.") }
+    }
+
+    /// 그림자나 바탕화면을 이미 넣은 창. 편집기가 배경을 한 겹 더 입히지 않게 한다.
+    private static let frameNote = "Softshot window frame"
+    static func isFramed(_ url: URL) -> Bool {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil), let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return false }
+        return (props[kCGImagePropertyPNGDictionary] as? [CFString: Any])?[kCGImagePropertyPNGDescription] as? String == frameNote
     }
 
     /// 파일로 남기지 않고 이미지만 클립보드에 넣는다.

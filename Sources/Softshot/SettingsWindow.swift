@@ -97,6 +97,10 @@ private struct GeneralSettings: View {
                 Toggle("캡처 후 자동으로 복사", isOn: $autoCopy)
                 Toggle("영역 선택에 돋보기 표시", isOn: $loupe)
             }
+            Section("창 캡처") {
+                WindowStylePicker()
+                Text("⇧를 누른 채 창을 찍으면 그때만 바탕화면과 투명 배경을 바꿔 찍습니다.").font(.callout).foregroundStyle(.secondary)
+            }
             Section("자동화") {
                 Toggle("다른 앱이 softshot:// 주소로 캡처하도록 허용", isOn: $urlAllowed)
             }
