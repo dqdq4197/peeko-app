@@ -27,7 +27,8 @@ final class CardView: NSView, NSDraggingSource {
     /// 결과와 손을 뗀 순간의 속도(pt/초, 화면 좌표).
     var onSwipeEnd: (Swipe, CGVector) -> Void = { _, _ in }
     /// 왼쪽에 다른 화면이 없을 때만 마우스로 밀어 치울 수 있다. 있으면 그쪽으로 파일을 끌 수 있어야 한다.
-    var canPushLeft: () -> Bool = { true }
+    /// 왼쪽에 다른 모니터가 있으면 그 경계의 x좌표.
+    var leftScreenEdge: () -> CGFloat? = { nil }
     /// 밀리는 동안 창이 움직이므로 창 좌표 대신 화면 좌표로 잰다.
     var pointer: (NSEvent) -> CGPoint = { _ in NSEvent.mouseLocation }
     var makeMenu: () -> NSMenu? = { nil }
@@ -174,7 +175,9 @@ final class CardView: NSView, NSDraggingSource {
         let p = pointer(event), dx = p.x - pressPoint.x, dy = p.y - pressPoint.y
         if let from = pushPoint {
             // 밀다가 오른쪽이나 위아래로 끌고 나가면 파일 끌기로 바꾼다.
-            if dx > 16 || abs(dy) > 60 {
+            // 왼쪽 모니터 안으로 확실히 들어갔으면 닫으려는 것이 아니라 그쪽에 놓으려는 것이다.
+            let crossed = leftScreenEdge().map { p.x < $0 - 80 } ?? false
+            if dx > 16 || abs(dy) > 60 || crossed {
                 pushPoint = nil; pressed = nil
                 endSwipe(at: event.timestamp, cancelled: true)
                 startDrag(start)
@@ -185,7 +188,7 @@ final class CardView: NSView, NSDraggingSource {
             return
         }
         guard hypot(dx, dy) > 4 else { return }
-        if dx < 0, -dx > 1.5 * abs(dy), canPushLeft() {
+        if dx < 0, -dx > 1.5 * abs(dy) {
             beginSwipe(at: start.timestamp)
             horizontal = true
             swipe(by: CGSize(width: dx, height: 0), at: event.timestamp)

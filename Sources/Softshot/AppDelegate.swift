@@ -4,7 +4,7 @@ import Carbon.HIToolbox
 enum Pref {
     static let autoCopy = "autoCopy", systemAudio = "systemAudio", microphone = "microphone"
     static let urlAllowed = "urlCommandsAllowed", lastArea = "lastArea", loupe = "loupe"
-    static let cardSeconds = "cardSeconds", cardSaves = "cardSaves", cardSize = "cardSize"
+    static let cardSeconds = "cardSeconds", cardSaves = "cardSaves", cardSize = "cardSize", cardFollows = "cardFollows"
     static let recordCountdown = "recordCountdown", recordClicks = "recordClicks", recordKeys = "recordKeys", recordDim = "recordDim"
     static let microphoneID = "microphoneID", recordBar = "recordBar", lastRecordArea = "lastRecordArea"
     static let islandStyle = "islandStyle", welcomed = "welcomed", welcomeStep = "welcomeStep"
@@ -157,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         UserDefaults.standard.register(defaults: [Pref.autoCopy: true, Pref.systemAudio: true, Pref.loupe: true,
-                                                 Pref.recordCountdown: 3, Pref.recordClicks: true, Pref.recordDim: true, Pref.recordBar: true])
+                                                 Pref.recordCountdown: 3, Pref.recordClicks: true, Pref.recordDim: true, Pref.recordBar: true, Pref.cardFollows: true])
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let menu = NSMenu()
         menu.delegate = self
@@ -180,7 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Task { await MenuIcon.look(menu, dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
         if let i = args.firstIndex(of: "--card-test"), i + 1 < args.count {
-            Task { await CardTest.look(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+            Task { let dir = URL(fileURLWithPath: args[i + 1], isDirectory: true); await CardTest.look(dir: dir); await CardTest.screens(dir: dir); exit(0) }
         }
         if !args.contains(where: { $0.hasSuffix("-test") }) { WelcomeWindow.showIfNew() }
     }

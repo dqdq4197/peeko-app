@@ -34,12 +34,72 @@ final class QuickAccess: NSObject, NSWindowDelegate {
     static let shared = QuickAccess()
     private struct Item { let panel: KeyPanel, card: CardView, mover: CardMover; var timer = AutoClose(limit: 0) }
     private var items: [Item] = []
-    private var screen: NSScreen?
+    private(set) var screen: NSScreen?
+    /// 카드를 놓을 때의 활성 화면. 이것이 바뀔 때만 옮겨서, 마우스가 있던 화면에 띄운 카드가 바로 튀어 가지 않는다.
+    private var activeID: CGDirectDisplayID?
+    private var moving = 0
+    /// 점검할 때만 바꾼다.
+    var active: () -> NSScreen? = { ActiveScreen.current() }
+    var frames: [CGRect] { items.map(\.panel.frame) }
+    var cards: [CardView] { items.map(\.card) }
     private var stashed = false
     private var tab: KeyPanel?
     private let limit = 4
     private var closed = ClosedCards()
     private var clock: Timer?
+
+    private override init() {
+        super.init()
+        let space = NSWorkspace.shared.notificationCenter
+        for (center, name) in [(space, NSWorkspace.didActivateApplicationNotification), (space, NSWorkspace.activeSpaceDidChangeNotification),
+                               (NotificationCenter.default, NSApplication.didChangeScreenParametersNotification)] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] n in
+                let screens = n.name == NSApplication.didChangeScreenParametersNotification
+                // 앱이 바뀐 직후에는 창 순서가 아직 옛것일 수 있다.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { if screens { self?.screensChanged() } else { self?.follow() } }
+            }
+        }
+    }
+
+    // MARK: 활성 화면 따라가기
+
+    func follow() {
+        guard !items.isEmpty, UserDefaults.standard.bool(forKey: Pref.cardFollows), let to = active(), to.displayID != activeID,
+              !items.contains(where: { $0.card.inUse }) else { return }
+        activeID = to.displayID
+        if to.displayID != screen?.displayID { move(to: to) }
+    }
+    /// 모니터 사이를 가로지르지 않고, 옅어진 뒤 새 화면의 왼쪽에서 다시 들어온다.
+    private func move(to next: NSScreen) {
+        moving += 1
+        let mine = moving
+        if stashed {
+            screen = next
+            tab?.setFrameOrigin(base)
+            for item in items { item.mover.follow(CGPoint(x: base.x, y: base.y - 110 - Self.margin), alpha: 0) }
+            return
+        }
+        for item in items {
+            let p = item.panel.frame.origin
+            item.mover.go(to: CGPoint(x: p.x - 24, y: p.y), alpha: 0, response: 0.3, damping: 1, fade: 26)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.16)) { [weak self] in
+            guard let self, moving == mine else { return }
+            screen = next
+            for (i, item) in items.reversed().enumerated() {
+                item.card.setHover(false)
+                item.mover.follow(CGPoint(x: base.x - (leftEdge == nil ? 90 : 30), y: target(i).y), alpha: 0)
+            }
+            layout()
+        }
+    }
+    /// 카드가 있던 모니터를 뽑거나 배치를 바꿨을 때.
+    private func screensChanged() {
+        guard !items.isEmpty else { return }
+        let id = screen?.displayID
+        if let same = NSScreen.screens.first(where: { $0.displayID == id }) { screen = same; tab?.setFrameOrigin(base); layout() }
+        else if let to = active() ?? NSScreen.main { activeID = to.displayID; move(to: to) }
+    }
 
     /// 마지막에 닫은 카드를 다시 꺼낸다. 앱을 새로 켠 뒤라면 가장 최근 캡처를 꺼낸다.
     func restoreLast() {
@@ -52,7 +112,9 @@ final class QuickAccess: NSObject, NSWindowDelegate {
 
     func show(_ url: URL) {
         if items.contains(where: { $0.card.url == url }) { if stashed { unstash() }; return }
+        moving += 1
         screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        activeID = active()?.displayID
         let card = makeCard(url)
         let panel = KeyPanel.overlay(frame: card.frame, level: .floating)
         CardView.softShadow(panel)
@@ -60,7 +122,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         panel.contentView = card
         panel.initialFirstResponder = card
         panel.delegate = self
-        let mover = CardMover(panel, at: CGPoint(x: base.x - 90, y: base.y), alpha: 0)
+        let mover = CardMover(panel, at: CGPoint(x: base.x - (leftEdge == nil ? 90 : 30), y: base.y), alpha: 0)
         items.append(Item(panel: panel, card: card, mover: mover, timer: AutoClose(limit: UserDefaults.standard.double(forKey: Pref.cardSeconds))))
         startClock()
         if items.count > limit { close(items[0].card) }
@@ -100,7 +162,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         ref.card = card
         card.onOpen = open; card.onClose = close; card.onPreview = preview; card.onCopy = copy; card.onSave = save
         card.onSwipe = { [weak self] d in self?.drag(ref.card, d) }
-        card.canPushLeft = { [weak self] in self?.leftIsEdge ?? true }
+        card.leftScreenEdge = { [weak self] in self?.leftEdge }
         card.onSwipeEnd = { [weak self] result, velocity in
             guard let self, let c = ref.card else { return }
             switch result {
@@ -139,9 +201,16 @@ final class QuickAccess: NSObject, NSWindowDelegate {
     private func target(_ i: Int) -> CGPoint {
         CGPoint(x: base.x, y: base.y + items.reversed().prefix(i).reduce(0) { $0 + $1.card.frame.height + 12 })
     }
-    private var leftIsEdge: Bool {
-        guard let f = (screen ?? NSScreen.main)?.frame else { return true }
-        return !NSScreen.screens.contains { $0.frame.maxX <= f.minX + 1 && $0.frame.minY < f.maxY && $0.frame.maxY > f.minY }
+    /// 왼쪽에 이어진 모니터가 있으면 그 경계. 없으면 화면 밖으로 마음껏 내보내도 된다.
+    private var leftEdge: CGFloat? {
+        guard let f = (screen ?? NSScreen.main)?.frame else { return nil }
+        return NSScreen.screens.contains { $0.frame.maxX <= f.minX + 1 && $0.frame.minY < f.maxY && $0.frame.maxY > f.minY } ? f.minX : nil
+    }
+    /// 왼쪽 모니터로 넘어가 보이지 않게, 카드의 절반이 넘게 경계를 지나지 못하게 한다.
+    private func held(_ x: CGFloat, _ card: CardView) -> CGFloat {
+        guard let edge = leftEdge else { return x }
+        let stop = edge - card.frame.width * 0.3
+        return x >= stop ? x : stop - card.frame.width * 0.15 * (1 - exp((x - stop) / 60))
     }
     private func layout(released: CardView? = nil, velocity: CGVector = .zero) {
         guard !stashed else { return }
@@ -157,7 +226,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
     private func drag(_ card: CardView?, _ d: CGSize) {
         guard let i = items.reversed().map(\.card).firstIndex(where: { $0 === card }) else { return }
         let item = Array(items.reversed())[i], p = target(i)
-        item.mover.follow(CGPoint(x: p.x + d.width, y: p.y - d.height), alpha: max(0.35, 1 - max(-d.width, d.height, 0) / 320))
+        item.mover.follow(CGPoint(x: held(p.x + d.width, item.card), y: p.y - d.height), alpha: max(0.35, 1 - max(-d.width, d.height, 0) / 320))
     }
 
     // MARK: 닫기와 숨기기
@@ -168,9 +237,10 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         let item = items.remove(at: i), from = item.panel.frame.origin
         closed.push(card.url)
         item.panel.ignoresMouseEvents = true
-        item.mover.go(to: CGPoint(x: from.x - card.frame.width - Self.margin - 20, y: from.y), alpha: 0,
-                      velocity: CGVector(dx: max(-2600, min(0, velocity.dx)), dy: 0),
-                      response: 0.5, damping: 1, fade: 13) { item.panel.close() }
+        let beside = leftEdge != nil
+        item.mover.go(to: CGPoint(x: held(from.x - card.frame.width - Self.margin - 20, card), y: from.y), alpha: 0,
+                      velocity: CGVector(dx: max(beside ? -500 : -2600, min(0, velocity.dx)), dy: 0),
+                      response: beside ? 0.36 : 0.5, damping: 1, fade: beside ? 18 : 13) { item.panel.close() }
         layout()
     }
     private func closeAll() { items.map(\.card).forEach { close($0) } }
@@ -218,6 +288,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
     }
     private func tick(_ dt: TimeInterval) {
         if items.isEmpty { clock?.invalidate(); clock = nil; return }
+        follow()   // 같은 앱의 다른 창으로 옮긴 것은 알림이 오지 않는다
         var expired: [CardView] = []
         for i in items.indices where items[i].timer.advance(dt, inUse: stashed || converting.contains(items[i].card.url) || items[i].card.inUse) {
             expired.append(items[i].card)

@@ -4,6 +4,71 @@ import ScreenCaptureKit
 /// 카드를 화면 밖 창에 놓고 실제 이벤트 경로로 조작한다.
 @MainActor
 enum CardTest {
+    /// 연결된 모든 화면에 실제 카드를 띄우고, 활성 화면을 바꿔 따라가는지와 밀어서 닫히는지 본다. 결과: cards.txt
+    static func screens(dir: URL) async {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var lines: [String] = []
+        func check(_ name: String, _ ok: Bool, _ note: String) { lines.append("\(ok ? "PASS" : "FAIL")  \(name)  \(note)") }
+        func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        let c = CGContext(data: nil, width: 440, height: 292, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.setFillColor(CGColor(srgbRed: 0.5, green: 0.5, blue: 0.95, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 440, height: 292))
+        let urls = (0..<2).map { dir.appendingPathComponent("card\($0).png") }
+        urls.forEach { try? Library.writePNG(c.makeImage()!, to: $0, scale: 2) }
+        let q = QuickAccess.shared
+        lines.append("INFO  지금 활성 화면 \(ActiveScreen.current()?.localizedName ?? "없음"), 화면 \(NSScreen.screens.count)개")
+        guard let start = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) else { return }
+        var now = start
+        q.active = { now }
+        urls.forEach { q.show($0) }
+        await wait(900)
+        func placed(_ s: NSScreen) -> Bool { q.frames.count == 2 && q.frames.allSatisfy { s.visibleFrame.contains($0) && abs($0.minX - s.visibleFrame.minX - QuickAccess.margin) < 1 } }
+        check("카드가 마우스가 있는 화면에 나옴", placed(start), "\(q.frames)")
+        for next in NSScreen.screens.filter({ $0 != start }) + [start] {
+            now = next
+            q.cards[0].setHover(true); q.follow(); let stay = q.screen != next
+            q.cards[0].setHover(false); q.follow()
+            var stray = 0
+            for _ in 0..<60 {   // 화면 사이를 가로지르며 보이지 않는지
+                await wait(16)
+                stray += q.frames.filter { f in !NSScreen.screens.contains { $0.frame.insetBy(dx: -120, dy: -120).contains(f) } }.count
+            }
+            check("활성 화면으로 이동: \(next.localizedName)", stay && placed(next) && stray == 0, "\(q.frames.map(\.origin))")
+        }
+        for s in NSScreen.screens {
+            now = s; q.follow(); await wait(900)
+            if q.frames.count < 2 { urls.forEach { q.show($0) }; await wait(900); if q.screen != s { now = start; q.follow(); now = s; q.follow(); await wait(900) } }
+            guard let card = q.cards.last, let w = card.window else { check("밀어서 닫기: \(s.localizedName)", false, "카드 없음"); continue }
+            var at = CGPoint(x: w.frame.midX, y: w.frame.midY), t: TimeInterval = 100, dragged = false
+            card.pointer = { _ in at }; card.startDrag = { _ in dragged = true }
+            func send(_ type: NSEvent.EventType) {
+                t += 0.016
+                let e = NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: [], timestamp: t, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                switch type { case .leftMouseDown: card.mouseDown(with: e); case .leftMouseUp: card.mouseUp(with: e); default: card.mouseDragged(with: e) }
+            }
+            send(.leftMouseDown)
+            var crossed = false
+            for _ in 0..<12 { at.x -= 10; send(.leftMouseDragged); await wait(16); if w.frame.midX < s.frame.minX { crossed = NSScreen.screens.contains { $0 != s && $0.frame.contains(CGPoint(x: w.frame.midX, y: w.frame.midY)) } } }
+            send(.leftMouseUp)
+            for _ in 0..<40 { await wait(16); if w.isVisible, w.frame.midX < s.frame.minX { crossed = crossed || NSScreen.screens.contains { $0 != s && $0.frame.contains(CGPoint(x: w.frame.midX, y: w.frame.midY)) } } }
+            check("밀어서 닫기: \(s.localizedName)", !dragged && q.cards.count == 1 && !crossed, "파일 끌기 \(dragged), 옆 화면에 보임 \(crossed)")
+        }
+        // 실제 창을 화면마다 앞에 띄워, 정해 준 값이 아니라 진짜 활성 화면을 따라가는지 본다.
+        if q.cards.isEmpty { q.show(urls[0]); await wait(900) }
+        q.active = { ActiveScreen.current() }
+        let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        for s in NSScreen.screens.reversed() + NSScreen.screens {
+            w.setFrameOrigin(CGPoint(x: s.frame.midX - 150, y: s.frame.midY - 100))
+            NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil)
+            await wait(2000)   // 같은 앱 안의 이동은 1초마다 확인한다
+            check("실제 창을 따라 이동: \(s.localizedName)", ActiveScreen.current() == s && q.screen == s && q.frames.allSatisfy { s.visibleFrame.contains($0) }, "\(q.frames.map(\.origin))")
+        }
+        w.close()
+        q.cards.forEach { $0.onClose() }
+        await wait(700)
+        try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("cards.txt"), atomically: true, encoding: .utf8)
+    }
+
     /// 밝은 배경과 어두운 배경에 실제로 띄워 테두리와 그림자를 찍는다: open build/Softshot.app --args --card-test <폴더>
     static func look(dir: URL) async {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -131,10 +196,12 @@ enum CardTest {
         }
         push([CGPoint(x: 90, y: 73), CGPoint(x: 50, y: 74), CGPoint(x: 10, y: 74)])
         push([CGPoint(x: 90, y: 73), CGPoint(x: 100, y: 150)])
-        card.canPushLeft = { false }
+        card.leftScreenEdge = { 0 }
         push([CGPoint(x: 90, y: 73), CGPoint(x: 10, y: 74)])
+        push([CGPoint(x: 90, y: 73), CGPoint(x: -100, y: 74)])
+        card.leftScreenEdge = { nil }
         let pushes = take()
-        check("마우스로 밀어 치우기", pushes == ["dismiss", "none", "drag", "drag"], "\(pushes)")
+        check("마우스로 밀어 치우기", pushes == ["dismiss", "none", "drag", "dismiss", "none", "drag"], "\(pushes)")
 
         // 스프링: 지나침이 작고, 도중에 목표가 바뀌어도 속도가 이어진다.
         var spring = Spring(value: 0, target: 100), peak: CGFloat = 0, frames = 0

@@ -164,6 +164,7 @@ private struct RecordSettings: View {
 private struct CardSettings: View {
     @AppStorage(Pref.cardSize) private var size = "normal"
     @AppStorage(Pref.cardSeconds) private var seconds = 0.0
+    @AppStorage(Pref.cardFollows) private var follows = true
     @AppStorage(Pref.cardSaves) private var saves = false
 
     var body: some View {
@@ -173,6 +174,9 @@ private struct CardSettings: View {
                     Text("작게").tag("small"); Text("보통").tag("normal"); Text("크게").tag("large")
                 }.pickerStyle(.segmented)
             } footer: { note("다음에 나오는 카드부터 적용됩니다.") }
+            Section {
+                Toggle("쓰고 있는 모니터로 카드 옮기기", isOn: $follows)
+            } footer: { note("다른 모니터의 창을 쓰기 시작하면 카드도 따라갑니다. 카드에 마우스를 올려 둔 동안에는 옮기지 않습니다.") }
             Section {
                 Picker("자동으로 닫기", selection: $seconds) {
                     Text("안 함").tag(0.0)
