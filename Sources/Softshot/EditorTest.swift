@@ -13,7 +13,7 @@ enum EditorTest {
                               styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .aqua)
-        let host = NSHostingView(rootView: EditorView(editor: editor, canvas: canvas, copy: {}, save: {}, pin: {}))
+        let host = NSHostingView(rootView: EditorView(editor: editor, canvas: canvas, copy: {}, save: {}, pin: {}, saveProject: {}))
         window.contentView = host
         window.setContentSize(size)
         func settle() async { host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(80)) }
@@ -121,6 +121,31 @@ enum EditorTest {
         editor.undo()
         check("고른 표시 바꾸고 한 번에 취소", styled.width == 7 && styled.color.components![2] == 1
               && editor.drawing.marks.last!.width == 4 && editor.drawing.marks.last!.color == box.color, "")
+
+        // 저장했다가 다시 열어도 같은 그림이고 표시를 고칠 수 있어야 한다.
+        let file = dir.appendingPathComponent("test-\(getpid()).softshot")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var project = Project(scale: 1, png: Project.png(base)!, drawing: editor.drawing)
+        project.drawing.backdrop = 2
+        project.drawing.crop = CGRect(x: 10, y: 10, width: 700, height: 500)
+        do {
+            try project.write(to: file)
+            let back = try Project.load(file)
+            let a = editor.renderer.export(project.drawing)?.dataProvider?.data as Data?
+            let b = Renderer(back.image).export(back.drawing)?.dataProvider?.data as Data?
+            check("프로젝트 저장하고 다시 열기", a != nil && a == b && back.drawing.marks.map(\.text) == editor.drawing.marks.map(\.text), "표시 \(back.drawing.marks.count)개")
+            project.drawing.backdrop = 7; project.drawing.crop = CGRect(x: 9000, y: 9000, width: 5, height: 5); project.drawing.padding = 50
+            try project.write(to: file)
+            let fixed = try Project.load(file).drawing
+            project.drawing.marks[0].start.x = .infinity
+            try project.write(to: file)
+            let bad = (try? Project.load(file)) == nil
+            try Data("x".utf8).write(to: file)
+            check("잘못된 프로젝트 파일", fixed.backdrop == nil && fixed.crop == nil && fixed.padding == 0.3 && bad && (try? Project.load(file)) == nil, "")
+        } catch { check("프로젝트 저장하고 다시 열기", false, "\(error)") }
+        let media = URL(fileURLWithPath: "/tmp/m"), projects = URL(fileURLWithPath: "/tmp/p")
+        check("프로젝트 짝 찾기", Project.sidecar(for: media.appendingPathComponent("a b.png"), in: media, projects: projects)?.path == "/tmp/p/a b.softshot"
+              && Project.sidecar(for: URL(fileURLWithPath: "/tmp/other/a.png"), in: media, projects: projects) == nil, "")
 
         let label = editor.drawing.marks.first { $0.tool == .text }!
         let inside = CGPoint(x: label.bounds.midX, y: label.bounds.midY)

@@ -172,7 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if [4, 6, 8].contains(i) { menu.addItem(.separator()) }
         }
         menu.addItem(.separator())
-        add(menu, "이미지 열어 편집…", #selector(openImage))
+        add(menu, "이미지나 프로젝트 열기…", #selector(openImage))
         menu.addItem(.separator())
         add(menu, "설정…", #selector(openSettings), key: ",")
         menu.addItem(withTitle: "Softshot 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
@@ -193,7 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openSettings() { SettingsWindow.show() }
     @objc private func openImage() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image]
+        panel.allowedContentTypes = [.image, Project.type]
         NSApp.activate(ignoringOtherApps: true)
         if panel.runModal() == .OK, let url = panel.url { AnnotateWindow.open(url) }
     }

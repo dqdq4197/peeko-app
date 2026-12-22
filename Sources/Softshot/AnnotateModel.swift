@@ -1,7 +1,7 @@
 import AppKit
 import CoreText
 
-enum Tool: String, CaseIterable {
+enum Tool: String, CaseIterable, Codable {
     case select, arrow, line, pen, rect, ellipse, text, counter, highlight, pixelate, spotlight, crop
 
     var symbol: String {
@@ -126,7 +126,7 @@ struct Mark: Identifiable, Equatable {
 }
 
 /// 이미지 픽셀 좌표(왼쪽 아래 원점)로 편집 내용을 보관한다. 화면 표시와 내보내기가 같은 draw를 쓴다.
-struct Drawing: Equatable {
+struct Drawing: Equatable, Codable {
     var marks: [Mark] = []
     var crop: CGRect?
     /// backdrops의 번호 또는 solid. nil이면 배경 없음.

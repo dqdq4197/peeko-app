@@ -27,6 +27,18 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleURLName</key><string>local.softshot.app</string>
 <key>CFBundleURLSchemes</key><array><string>softshot</string></array>
 </dict></array>
+<key>UTExportedTypeDeclarations</key><array><dict>
+<key>UTTypeIdentifier</key><string>local.softshot.project</string>
+<key>UTTypeDescription</key><string>Softshot 프로젝트</string>
+<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>softshot</string></array></dict>
+</dict></array>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>Softshot 프로젝트</string>
+<key>CFBundleTypeRole</key><string>Editor</string>
+<key>LSHandlerRank</key><string>Owner</string>
+<key>LSItemContentTypes</key><array><string>local.softshot.project</string></array>
+</dict></array>
 </dict></plist>
 P
 # 유효한 Apple Development 인증서가 있으면 그것으로 서명해 다시 빌드해도 화면 기록 권한이 유지되게 한다.

@@ -76,17 +76,33 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     private let window: NSWindow
     private let editor: Editor
     private let canvas: CanvasView
-    private var saved = Drawing()
+    private var saved: Drawing
+    private lazy var original = Project.png(editor.renderer.base)
 
     @discardableResult
     static func open(_ url: URL) -> Bool {
+        // 전에 편집해서 저장한 것이면 표시를 고칠 수 있는 상태로 연다.
+        let side = Project.sidecar(for: url).flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+        if let file = url.pathExtension == "softshot" ? url : side {
+            do {
+                let p = try Project.load(file)
+                open.insert(AnnotateWindow(image: p.image, scale: p.scale, title: url.lastPathComponent, drawing: p.drawing))
+                return true
+            } catch where side == nil {
+                HUD.show("프로젝트를 열 수 없습니다: \((error as? CaptureError)?.localizedDescription ?? "Softshot 파일이 아니거나 손상되었습니다")")
+                return false
+            } catch { HUD.show("편집 정보를 읽지 못해 이미지만 엽니다") }
+        }
         guard let (image, scale) = Library.loadImage(url) else { HUD.show("이미지를 열 수 없습니다"); return false }
         open.insert(AnnotateWindow(image: image, scale: scale, title: url.lastPathComponent))
         return true
     }
 
-    private init(image: CGImage, scale: CGFloat, title: String) {
+    private init(image: CGImage, scale: CGFloat, title: String, drawing: Drawing = Drawing()) {
         editor = Editor(image: image, scale: scale)
+        editor.drawing = drawing
+        saved = drawing
+        if !drawing.marks.isEmpty { editor.tool = .select }
         canvas = CanvasView(editor: editor)
         let visible = NSScreen.main!.visibleFrame
         let w = min(visible.width * 0.85, max(920, CGFloat(image.width) / scale + 60))
@@ -101,7 +117,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         window.contentView = NSHostingView(rootView: EditorView(
             editor: editor, canvas: canvas,
             copy: { [weak self] in self?.copy() }, save: { [weak self] in self?.save() },
-            pin: { [weak self] in self?.pin() }))
+            pin: { [weak self] in self?.pin() }, saveProject: { [weak self] in self?.saveProject() }))
         window.center()
         AppWindows.present(window)
         window.makeFirstResponder(canvas)
@@ -114,7 +130,25 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         do { try Library.writePNG(image, to: url, scale: editor.scale) }
         catch { HUD.show(error.localizedDescription); return nil }
         saved = editor.drawing
+        if editor.drawing != Drawing(), let side = Project.sidecar(for: url), let png = original {
+            do { try Project(scale: editor.scale, png: png, drawing: editor.drawing).write(to: side) }
+            catch { NSLog("편집 정보를 저장하지 못했습니다: %@", error.localizedDescription) }
+        }
         return url
+    }
+    private func saveProject() {
+        canvas.commitText()
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [Project.type]
+        panel.nameFieldStringValue = (window.title as NSString).deletingPathExtension + ".softshot"
+        panel.message = "모자이크나 자르기로 가린 부분도 원본 그대로 들어갑니다. 다른 사람에게는 PNG로 보내세요."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            guard let png = original else { throw CaptureError("원본 이미지를 담지 못했습니다.") }
+            try Project(scale: editor.scale, png: png, drawing: editor.drawing).write(to: url)
+            saved = editor.drawing
+            HUD.show("프로젝트를 저장했습니다")
+        } catch { HUD.show("프로젝트 저장 실패: \(error.localizedDescription)") }
     }
     private func copy() { if let u = export() { Library.copyToPasteboard(u); HUD.show("복사했습니다") } }
     private func save() {
@@ -205,7 +239,7 @@ struct BackdropPanel: View {
 struct EditorView: View {
     @ObservedObject var editor: Editor
     let canvas: CanvasView
-    let copy: () -> Void, save: () -> Void, pin: () -> Void
+    let copy: () -> Void, save: () -> Void, pin: () -> Void, saveProject: () -> Void
     @State private var showsBackdrop = false
 
     var body: some View {
@@ -231,6 +265,9 @@ struct EditorView: View {
                 Button { editor.redo() } label: { Image(systemName: "arrow.uturn.forward") }
                     .keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!editor.canRedo).help("다시 실행")
                 Spacer(minLength: 8)
+                Button(action: saveProject) { Image(systemName: "square.and.arrow.down.on.square") }
+                    .keyboardShortcut("s", modifiers: [.command, .shift])
+                    .help("다시 편집할 수 있는 프로젝트로 저장").accessibilityLabel("프로젝트로 저장")
                 Button("고정", action: pin)
                 Button("복사", action: copy).keyboardShortcut("c")
                 Button("저장", action: save).keyboardShortcut("s").buttonStyle(.borderedProminent)

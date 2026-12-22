@@ -83,7 +83,9 @@ final class HistoryModel: ObservableObject {
 
     /// 휴지통으로 옮긴다. 되돌릴 수 있도록 바로 지우지 않는다.
     func trash(_ item: HistoryItem) {
-        NSWorkspace.shared.recycle([item.url]) { _, error in
+        // 가리기 전 원본이 남지 않도록 편집 정보도 함께 옮긴다.
+        let side = Project.sidecar(for: item.url).flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+        NSWorkspace.shared.recycle([item.url] + [side].compactMap { $0 }) { _, error in
             Task { @MainActor in
                 if let error { HUD.show("휴지통으로 옮기지 못했습니다: \(error.localizedDescription)") } else { self.reload() }
             }
