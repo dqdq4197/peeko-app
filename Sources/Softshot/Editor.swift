@@ -42,6 +42,7 @@ final class Editor: ObservableObject {
     @Published var selected: UUID? { didSet { if selected != oldValue { syncStyle() } } }
     @Published var showsBackdrop = false
     let presets: PresetStore
+    let exporter: Exporter
     /// 화면에 보이는 배율(%). 캔버스가 알려 준다.
     @Published var zoom = 100
     private var syncing = false
@@ -52,6 +53,7 @@ final class Editor: ObservableObject {
     init(image: CGImage, scale: CGFloat, defaults: UserDefaults? = nil) {
         renderer = Renderer(image); self.scale = scale; self.defaults = defaults
         presets = PresetStore(defaults: defaults)
+        exporter = Exporter(defaults: defaults)
         memory = defaults?.data(forKey: Self.memoryKey).flatMap { try? JSONDecoder().decode(Memory.self, from: $0) } ?? Memory()
         for list in [memory.color, memory.highlight] where list.count != 3 || !list.allSatisfy(\.isFinite) { memory = Memory() }
         tool = memory.tool
@@ -124,7 +126,7 @@ final class Editor: ObservableObject {
         if old == .crop { applyCrop() }
         if tool == .crop {
             selected = nil
-            cropDraft = drawing.crop?.intersection(renderer.full) ?? renderer.full
+            cropDraft = drawing.crop == nil ? paper : renderer.contentRect(drawing)
         } else if tool != .select { memory.tool = tool }
         // 배경 패널과 그리기 도구는 한 번에 하나만 쓴다.
         if tool != .select { showsBackdrop = false }
@@ -138,11 +140,25 @@ final class Editor: ObservableObject {
     @Published private(set) var textLines: TextLines?
     private var finding = false
     func findText() {
+        refindText()
         guard tool == .highlight, textLines == nil, !finding else { return }
         finding = true
-        Task { textLines = await TextLines.find(in: renderer.base) }
+        let own = paper, d = drawing, key = renderer.paperKey(d)
+        guard let image = key.isEmpty ? renderer.base : renderer.paperImage(d, own, Int(own.width), Int(own.height)) else { finding = false; return }
+        Task {
+            var found = await TextLines.find(in: image)
+            if own.origin != .zero { found.lines = found.lines.map { $0.map { $0.offsetBy(dx: own.minX, dy: own.minY) } } }
+            finding = false
+            // 찾는 동안 이미지가 바뀌었으면 다시 찾는다.
+            if renderer.paperKey(drawing) == key { textLines = found; textKey = key } else { findText() }
+        }
     }
+    private var textKey = ""
+    /// 이미지를 넣거나 옮겨 글자의 자리가 달라졌으면 다음에 다시 찾는다.
+    func refindText() { if textLines != nil, renderer.paperKey(drawing) != textKey { textLines = nil } }
 
+    /// 이미지를 합쳐 생긴 빈 곳을 채우거나 비운다.
+    func fillGaps(_ on: Bool) { guard on != drawing.fillsGaps else { return }; checkpoint(); drawing.fillsGaps = on }
     /// 고른 표시를 바꾼다. 슬라이더처럼 이어지는 조작은 실행 취소 한 번으로 묶는다.
     func changeSelected(_ change: (inout Mark) -> Void) {
         guard let i = drawing.marks.firstIndex(where: { $0.id == selected }) else { return }
@@ -189,7 +205,10 @@ final class Editor: ObservableObject {
     private var thumbs: [String: CGImage] = [:]
     /// 배경만 작게. whole이면 지금 이미지를 올린 모습까지.
     func thumb(_ stage: Stage, size: CGSize, whole: Bool = false) -> CGImage? {
-        let d = Drawing(crop: drawing.crop, stage: stage), content = renderer.contentRect(d)
+        var d = drawing
+        d.marks.removeAll { $0.tool != .image }
+        d.stage = stage
+        let content = "\(renderer.contentRect(d)) \(renderer.paperKey(d))"
         let key = whole ? "\(stage) \(content)" : "\(stage.backdrop ?? -1) \(stage.picture ?? "") \(stage.solidColor) \(stage.backdrop == Stage.selfBlur ? "\(content)" : "")"
         if let t = thumbs[key] { return t }
         guard let c = Renderer.bitmap(Int(size.width * 2), Int(size.height * 2)) else { return nil }
@@ -201,7 +220,7 @@ final class Editor: ObservableObject {
         } else {
             var s = stage
             s.blur = 0
-            renderer.fill(s, content: content, in: r, c)
+            renderer.fill(s, of: d, in: r, c)
         }
         if thumbs.count > 80 { thumbs = [:] }
         thumbs[key] = c.makeImage()
@@ -230,13 +249,15 @@ final class Editor: ObservableObject {
         drawing = d
         selected = nil
         lastTouch = nil
-        if tool == .crop { cropDraft = d.crop ?? renderer.full }
+        if tool == .crop { cropDraft = d.crop ?? paper }
+        findText()
     }
     func deleteSelected() {
         guard let id = selected else { return }
         checkpoint()
         drawing.marks.removeAll { $0.id == id }
         selected = nil
+        refindText()
     }
     /// 고른 표시를 조금 비켜 놓아 하나 더 만든다. 번호는 다음 숫자가 된다.
     func duplicateSelected() {
@@ -259,7 +280,7 @@ final class Editor: ObservableObject {
     /// 가로세로를 바꾼 비율인지.
     @Published private(set) var cropTurned = false
     var cropRatio: CGFloat? {
-        let full = renderer.full
+        let full = paper
         let r: CGFloat? = [nil, full.width / full.height, 1, 4.0 / 3, 16.0 / 9][cropRatioIndex]
         return cropTurned ? r.map { 1 / $0 } : r
     }
@@ -271,29 +292,29 @@ final class Editor: ObservableObject {
     /// 가로와 세로를 바꾼다. 비율이 자유면 지금 틀의 크기를 바꾼다.
     func turnCrop() {
         guard let r = cropDraft else { return }
-        if cropRatio == nil { cropDraft = AreaMath.sized(r, width: r.height, height: r.width, ratio: nil, in: renderer.full) } else {
+        if cropRatio == nil { cropDraft = AreaMath.sized(r, width: r.height, height: r.width, ratio: nil, in: paper) } else {
             cropTurned.toggle()
             // 돌릴 때마다 작아지지 않도록 긴 변의 길이를 지킨다.
             let side = max(r.width, r.height), k = cropRatio!
-            cropDraft = AreaMath.sized(r, width: k >= 1 ? side : side * k, height: nil, ratio: k, in: renderer.full)
+            cropDraft = AreaMath.sized(r, width: k >= 1 ? side : side * k, height: nil, ratio: k, in: paper)
         }
     }
     private func fitCrop() {
         guard let k = cropRatio, let r = cropDraft else { return }
-        cropDraft = AreaMath.fit(r, ratio: k, in: renderer.full)
+        cropDraft = AreaMath.fit(r, ratio: k, in: paper)
     }
     func sizeCrop(width: Int? = nil, height: Int? = nil) {
         guard let r = cropDraft else { return }
-        cropDraft = AreaMath.sized(r, width: width.map { CGFloat($0) }, height: height.map { CGFloat($0) }, ratio: cropRatio, in: renderer.full)
+        cropDraft = AreaMath.sized(r, width: width.map { CGFloat($0) }, height: height.map { CGFloat($0) }, ratio: cropRatio, in: paper)
     }
-    func resetCrop() { cropRatioIndex = 0; cropTurned = false; cropDraft = renderer.full }
+    func resetCrop() { cropRatioIndex = 0; cropTurned = false; cropDraft = paper }
     func cancelCrop() { cropDraft = nil; tool = .select }
     /// 자르는 중이면 지금 틀로 마친다.
     func settleCrop() { if tool == .crop { tool = .select } }
     private func applyCrop() {
         guard let r = cropDraft else { return }
         cropDraft = nil
-        let crop = r == renderer.full ? nil : r
+        let crop = r == paper ? nil : r
         guard crop != drawing.crop else { return }
         checkpoint()
         drawing.crop = crop

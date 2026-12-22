@@ -52,7 +52,8 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         window.contentView = NSHostingView(rootView: EditorView(
             editor: editor, canvas: canvas,
             copy: { [weak self] in self?.copy() }, save: { [weak self] in self?.save() },
-            pin: { [weak self] in self?.pin() }, saveProject: { [weak self] in self?.saveProject() }))
+            pin: { [weak self] in self?.pin() }, saveProject: { [weak self] in self?.saveProject() },
+            saveAs: { [weak self] in self?.saveAs() }, openExport: { [weak self] in self?.openExport() }))
         window.center()
         AppWindows.present(window)
         window.makeFirstResponder(canvas)
@@ -90,8 +91,35 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     private func copy() { if let u = export() { Library.copyToPasteboard(u); HUD.show("복사했습니다") } }
     private func save() {
         guard let u = export() else { return }
-        do { _ = try Library.saveToDesktop(u); HUD.show("데스크탑에 저장했습니다") }
-        catch { HUD.show(error.localizedDescription) }
+        let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+        do {
+            guard let (data, note) = encoded(u) else { throw CaptureError("이미지를 만들지 못했습니다.") }
+            try data.write(to: Library.unique(desktop.appendingPathComponent(u.deletingPathExtension().lastPathComponent).appendingPathExtension(editor.exporter.options.format.ext)), options: .atomic)
+            HUD.show("데스크탑에 저장했습니다\(note)")
+        } catch { HUD.show(error.localizedDescription) }
+    }
+    /// 고른 형식과 크기로 바꾼 파일 내용. 기본값이면 보관한 PNG를 그대로 쓴다.
+    private func encoded(_ u: URL) -> (Data, String)? {
+        let e = editor.exporter
+        guard let s = e.summary else { return (try? Data(contentsOf: u)).map { ($0, "") } }
+        guard let image = Library.loadImage(u)?.image, let d = e.options.encode(image, scale: editor.scale, width: e.width.map { min($0, image.width) }) else { return nil }
+        return (d, " · \(s), \(Exporter.bytes(d.count))")
+    }
+    private func openExport() {
+        settle()
+        editor.exporter.open(editor.renderer.export(editor.drawing), scale: editor.scale, name: (window.title as NSString).deletingPathExtension)
+    }
+    private func saveAs() {
+        settle()
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [editor.exporter.options.format.type]
+        panel.nameFieldStringValue = (window.title as NSString).deletingPathExtension + "." + editor.exporter.options.format.ext
+        guard panel.runModal() == .OK, let url = panel.url, let u = export() else { return }
+        do {
+            guard let (data, note) = encoded(u) else { throw CaptureError("이미지를 만들지 못했습니다.") }
+            try data.write(to: url, options: .atomic)
+            HUD.show("저장했습니다\(note)")
+        } catch { HUD.show(error.localizedDescription) }
     }
     private func pin() { if let u = export() { PinWindow.show(u) } }
 

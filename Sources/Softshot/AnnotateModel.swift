@@ -2,7 +2,7 @@ import AppKit
 import CoreText
 
 enum Tool: String, CaseIterable, Codable {
-    case select, arrow, line, pen, rect, ellipse, text, counter, highlight, pixelate, spotlight, crop
+    case select, arrow, line, pen, rect, ellipse, text, counter, highlight, pixelate, spotlight, crop, image
 
     var symbol: String {
         switch self {
@@ -18,6 +18,7 @@ enum Tool: String, CaseIterable, Codable {
         case .pixelate: "mosaic.fill"
         case .spotlight: "flashlight.on.fill"
         case .crop: "crop"
+        case .image: "photo.badge.plus"
         }
     }
     var title: String {
@@ -34,6 +35,7 @@ enum Tool: String, CaseIterable, Codable {
         case .pixelate: "모자이크"
         case .spotlight: "스포트라이트"
         case .crop: "자르기"
+        case .image: "이미지 넣기"
         }
     }
     /// 한글 입력 상태에서도 듣도록 글자 대신 자판 위치로 받는 단축키.
@@ -51,6 +53,7 @@ enum Tool: String, CaseIterable, Codable {
         case .pixelate: (46, "M")
         case .spotlight: (1, "S")
         case .crop: (8, "C")
+        case .image: (34, "I")
         }
     }
     /// 옵션 막대에 나오는 순서대로의 모양. symbol이 없으면 실제 표시를 작게 그려 보여 준다.
@@ -66,7 +69,7 @@ enum Tool: String, CaseIterable, Codable {
         }
     }
     var hasShadow: Bool { [.arrow, .line, .pen, .rect, .ellipse, .text, .counter].contains(self) }
-    var hasColor: Bool { ![.select, .pixelate, .spotlight, .crop].contains(self) }
+    var hasColor: Bool { ![.select, .pixelate, .spotlight, .crop, .image].contains(self) }
     var hasWidth: Bool { hasColor && self != .highlight }
     var canFill: Bool { self == .rect || self == .ellipse }
 }
@@ -94,6 +97,10 @@ struct Mark: Identifiable, Equatable {
     var bend = CGPoint.zero
     /// 글이 접히는 폭. 0이면 접지 않는다.
     var wrap: CGFloat = 0
+    /// 넣은 이미지와 그중 보이는 부분(0~1, 왼쪽 아래 원점).
+    var insert: Insert? { didSet { insertID = insert?.id } }
+    var insertID: String?
+    var part = CGRect(x: 0, y: 0, width: 1, height: 1)
 
     var canFill: Bool { tool.canFill }
     var isLine: Bool { tool == .line || tool == .arrow }
@@ -147,7 +154,7 @@ struct Mark: Identifiable, Equatable {
         if tool == .text { let b = textBox; return [CGPoint(x: b.maxX, y: b.midY)] }
         if !points.isEmpty { return [] }
         switch tool {
-        case .rect, .ellipse, .highlight, .pixelate, .spotlight:
+        case .rect, .ellipse, .highlight, .pixelate, .spotlight, .image:
             let r = rect
             return [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
         default: return []
@@ -236,7 +243,7 @@ struct Mark: Identifiable, Equatable {
             return penPath.boundingBoxOfPath.insetBy(dx: -strokeWidth / 2, dy: -strokeWidth / 2)
         case .arrow where isCurved:
             return shaft().boundingBoxOfPath.insetBy(dx: -width, dy: -width)
-        case .highlight, .pixelate, .spotlight: return rect
+        case .highlight, .pixelate, .spotlight, .image: return rect
         default: return rect.insetBy(dx: -width, dy: -width)
         }
     }
@@ -260,6 +267,10 @@ struct Drawing: Equatable {
     var marks: [Mark] = []
     var crop: CGRect?
     var stage = Stage()
+    /// 원본에서 쓰는 부분. 자른 뒤 이미지를 붙이면 정해진다.
+    var cut: CGRect?
+    /// 이미지를 합쳐서 생긴 빈 곳을 바탕색으로 채운다. 끄면 투명하다.
+    var fillsGaps = true
     /// 스포트라이트 바깥을 어둡게 하는 정도.
     var dim: CGFloat = 0.6
 
@@ -295,32 +306,32 @@ struct Drawing: Equatable {
 final class Renderer {
     let base: CGImage
     /// 덩어리마다 평균 낸 작은 이미지. 세기별로 한 번만 만든다.
-    private var averaged: [Int: CGImage] = [:]
+    private var averaged: [String: CGImage] = [:]
     var edges: [String: Edge] = [:], blurred: [String: CGImage] = [:]
     private(set) lazy var autoColors = Self.dominant(base)
+    /// 합친 이미지의 빈 곳에 칠할 색. 원본 둘레에서 가장 흔한 색이다.
+    private(set) lazy var gapColor: CGColor = { let e = edge(full, Drawing()); return e.transparent ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1) : e.color }()
     var full: CGRect { CGRect(x: 0, y: 0, width: base.width, height: base.height) }
 
     init(_ base: CGImage) { self.base = base }
 
     /// 원본 글자를 되살리기 어렵도록 덩어리마다 평균만 남긴다. 가장 약하게 해도 글자가 읽히지 않는 크기에서 시작한다.
-    private func average(_ strength: CGFloat) -> CGImage {
-        let level = Int((min(1, max(0, strength)) * 8).rounded())
-        if let made = averaged[level] { return made }
-        let block = CGFloat(max(20, max(base.width, base.height) / 60)) * (1 + CGFloat(level) * 0.375)
-        func shrink(_ w: Int, _ h: Int) -> CGImage? {
-            guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-            ctx.interpolationQuality = .high
-            ctx.draw(base, in: CGRect(x: 0, y: 0, width: w, height: h))
-            return ctx.makeImage()
-        }
+    private func average(_ strength: CGFloat, _ d: Drawing) -> CGImage {
+        let level = Int((min(1, max(0, strength)) * 8).rounded()), key = "\(level) \(paperKey(d))"
+        if let made = averaged[key] { return made }
+        let whole = paper(d), block = max(20, (max(whole.width, whole.height) / 60).rounded(.down)) * (1 + CGFloat(level) * 0.375)
         // 실패하면 원본이 비치지 않도록 1픽셀 단색으로 대신한다.
-        let made = shrink(max(1, Int(CGFloat(base.width) / block)), max(1, Int(CGFloat(base.height) / block))) ?? shrink(1, 1)!
-        averaged[level] = made
+        let made = paperImage(d, whole, max(1, Int(whole.width / block)), max(1, Int(whole.height / block))) ?? paperImage(d, whole, 1, 1)!
+        if averaged.count > 16 { averaged = [:] }
+        averaged[key] = made
         return made
     }
 
-    func contentRect(_ d: Drawing) -> CGRect { d.crop?.intersection(full) ?? full }
+    func contentRect(_ d: Drawing) -> CGRect {
+        let whole = paper(d)
+        guard let c = d.crop?.intersection(whole), !c.isNull, c.width >= 1, c.height >= 1 else { return whole }
+        return c
+    }
 
     func outputRect(_ d: Drawing) -> CGRect { layout(d).out }
 
@@ -331,25 +342,25 @@ final class Renderer {
         ctx.clip(to: out)
         if let old, old.left > 0 {
             // 배경끼리는 겹쳐서 바뀌고, 없던 배경은 서서히 나타난다.
-            if d.backdrop == nil { ctx.saveGState(); ctx.setAlpha(old.left); fill(old.stage, content: content, in: out, ctx); ctx.restoreGState() } else {
-                fill(old.stage, content: content, in: out, ctx)
-                ctx.saveGState(); ctx.setAlpha(1 - old.left); fill(d.stage, content: content, in: out, ctx); ctx.restoreGState()
+            if d.backdrop == nil { ctx.saveGState(); ctx.setAlpha(old.left); fill(old.stage, of: d, in: out, ctx); ctx.restoreGState() } else {
+                fill(old.stage, of: d, in: out, ctx)
+                ctx.saveGState(); ctx.setAlpha(1 - old.left); fill(d.stage, of: d, in: out, ctx); ctx.restoreGState()
             }
-        } else { fill(d.stage, content: content, in: out, ctx) }
-        let edge = d.backdrop == nil ? nil : edge(content)
+        } else { fill(d.stage, of: d, in: out, ctx) }
+        let edge = d.backdrop == nil ? nil : edge(content, d)
         if d.backdrop != nil || l.shadow > 0 {
             ctx.saveGState()
             // 그림자는 변환을 따르지 않으므로 배율을 직접 곱하고, 뒤집힌 뷰에서도 같도록 방향을 두지 않는다.
             ctx.setShadow(offset: .zero, blur: min(l.card.width, l.card.height) * 0.06 * hypot(ctx.ctm.a, ctx.ctm.b), color: CGColor(gray: 0, alpha: l.shadow))
             if edge?.transparent == true {   // 창 캡처는 자기 모양대로 그림자를 낸다.
-                ctx.beginTransparencyLayer(auxiliaryInfo: nil); ctx.clip(to: content); ctx.draw(base, in: full); ctx.endTransparencyLayer()
+                ctx.beginTransparencyLayer(auxiliaryInfo: nil); ctx.clip(to: content); paintPaper(d, in: ctx); ctx.endTransparencyLayer()
             } else { ctx.addPath(card); ctx.setFillColor(edge?.color ?? CGColor(gray: 0, alpha: 1)); ctx.fillPath() }
             ctx.restoreGState()
         }
         if edge?.transparent != true { ctx.addPath(card); ctx.clip() }
         ctx.saveGState()
         ctx.clip(to: content)
-        ctx.draw(base, in: full)
+        paintPaper(d, in: ctx)
         // 모자이크는 항상 가장 아래에 깔아 다른 표시를 가리지 않는다.
         for m in d.marks where m.tool == .pixelate {
             ctx.saveGState()
@@ -357,7 +368,7 @@ final class Renderer {
             if m.style == 2 { ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)); ctx.fill(m.rect) } else {
                 // 흐림은 평균 낸 색 사이를 부드럽게 잇는다. 원본을 흐리는 것이 아니라서 되돌릴 정보가 남지 않는다.
                 ctx.interpolationQuality = m.style == 1 ? .high : .none
-                ctx.draw(average(m.strength), in: full)
+                ctx.draw(average(m.strength, d), in: paper(d))
             }
             ctx.restoreGState()
         }
@@ -407,7 +418,7 @@ final class Renderer {
             }
         case .text: text(m, in: ctx)
         case .counter: counter(m, in: ctx)
-        case .select, .pixelate, .spotlight, .crop: break
+        case .select, .pixelate, .spotlight, .crop, .image: break
         }
     }
 
@@ -499,6 +510,7 @@ final class Renderer {
               let ctx = CGContext(data: nil, width: Int(out.width), height: Int(out.height), bitsPerComponent: 8,
                                   bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
         ctx.translateBy(x: -out.minX, y: -out.minY)
         draw(d, in: ctx)
         return ctx.makeImage()

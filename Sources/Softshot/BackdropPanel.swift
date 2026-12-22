@@ -151,7 +151,7 @@ struct BackdropPanel: View {
         guard let screen = NSApp.keyWindow?.screen ?? NSScreen.main, let u = NSWorkspace.shared.desktopImageURL(for: screen) else { HUD.show("바탕화면 사진을 찾을 수 없습니다"); return }
         editor.usePicture(u)
     }
-    private var edge: Edge { editor.renderer.edge(editor.renderer.contentRect(editor.drawing)) }
+    private var edge: Edge { editor.renderer.edge(editor.renderer.contentRect(editor.drawing), editor.drawing) }
     private var clear: Bool { edge.transparent }
     private var even: Bool { edge.uniform }
     private func same(_ a: CGFloat?, _ b: CGFloat?) -> Bool { a == nil ? b == nil : b.map { abs($0 - a!) < 0.001 } ?? false }

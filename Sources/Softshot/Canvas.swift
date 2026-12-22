@@ -11,7 +11,7 @@ struct CanvasHost: NSViewRepresentable {
 /// 그림을 보여 주고 마우스와 자판을 받는 면.
 @MainActor
 final class CanvasView: NSView, NSTextViewDelegate {
-    private let editor: Editor
+    let editor: Editor
     private var draft: Mark?
     private var lastPoint: CGPoint?
     private(set) var field: TextEntry?
@@ -28,12 +28,17 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private var hovered: UUID?
     private var cropGrab: (handle: AreaMath.Handle?, rect: CGRect, from: CGPoint)?
     private var spaceHeld = false
+    let dropHint = DropHint()
+    /// 이미지를 옮기는 동안의 위치. 종이가 넓어져도 화면이 따라 움직이지 않게 하고, 놓으면 새 종이에 맞춘다.
+    private var heldCamera: Camera?
     private var panFrom: CGPoint?
 
     init(editor: Editor) {
         self.editor = editor
         super.init(frame: .zero)
         clipsToBounds = true
+        registerForDraggedTypes(Self.dropTypes)
+        addSubview(dropHint)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -78,7 +83,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         let o = out
         return Camera(k: max(0.01, min(area.width / o.width, area.height / o.height, 2 / editor.scale)), center: CGPoint(x: o.midX, y: o.midY))
     }
-    private var goal: Camera { chosen.map(clamped) ?? fit }
+    private var goal: Camera { heldCamera ?? chosen.map(clamped) ?? fit }
     /// 이미지 좌표 → 뷰 좌표
     var transform: CGAffineTransform { transform(shown ?? goal) }
     private func transform(_ c: Camera) -> CGAffineTransform {
@@ -238,7 +243,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             }
         }
         ctx.restoreGState()
-        if let crop = editor.cropDraft { drawCrop(crop.applying(t), whole: editor.renderer.full.applying(t), in: ctx) }
+        if let crop = editor.cropDraft { drawCrop(crop.applying(t), whole: editor.paper.applying(t), in: ctx) }
     }
     private func outline(_ m: Mark, in ctx: CGContext, k: CGFloat, alpha: CGFloat) {
         ctx.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(alpha).cgColor)
@@ -294,7 +299,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         guard let r = editor.cropDraft else { return nil }
         let h = AreaMath.handle(at: p, of: r, reach: 10 / transform.a)
         // 아직 자르지 않았으면 안쪽을 끌어 새 틀을 그린다.
-        return h == .move && r == editor.renderer.full ? nil : h
+        return h == .move && r == editor.paper ? nil : h
     }
 
     override func mouseMoved(with event: NSEvent) { hover(event) }
@@ -304,7 +309,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         // 위에 뜬 막대에 올렸으면 캔버스가 아니다.
         let top = window?.contentView.flatMap { $0.hitTest($0.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow) }
         let mine = top === self
-        let p = point(event), now = mine && editor.tool == .select ? editor.drawing.marks.last { $0.hit(p) }?.id : nil
+        let p = point(event), now = mine && editor.tool == .select ? editor.drawing.top(at: p)?.id : nil
         if now != hovered { hovered = now; needsDisplay = true }
         if mine { cursor(at: p).set() } else if top == nil || top?.isDescendant(of: self) == false { NSCursor.arrow.set() }
     }
@@ -338,15 +343,17 @@ final class CanvasView: NSView, NSTextViewDelegate {
             grabbed = grip(at: p)
             if let i = grabbed, let m = editor.selectedMark {
                 editor.checkpoint()
+                if m.tool == .image { heldCamera = shown ?? goal }
                 if m.tool == .text || i == 2 && m.isLine { return }
                 let fixed = m.anchor(for: i), moving = m.handles[i]
                 // 항상 end가 움직이는 쪽이 되게 한다. 화살표는 방향이 뒤집히지 않도록 그대로 둔다.
                 if !m.isLine { update(m.id) { $0.start = fixed; $0.end = moving } }
                 return
             }
-            editor.selected = editor.drawing.marks.last { $0.hit(p) }?.id
+            editor.selected = editor.drawing.top(at: p)?.id
             if event.clickCount == 2, let m = editor.selectedMark, m.tool == .text { beginText(at: m.start, editing: m); return }
             moving = editor.selectedMark
+            if moving?.tool == .image { heldCamera = shown ?? goal }
             cloning = event.modifierFlags.contains(.option)
             editor.checkpoint()
             if moving != nil { NSCursor.closedHand.set() }
@@ -382,7 +389,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     private func snap(without id: UUID?) -> Snap {
-        let base = editor.tool == .crop ? editor.renderer.full : editor.renderer.contentRect(editor.drawing)
+        // 이미지는 이미지끼리 맞춘다. 종이의 끝은 지금 옮기는 이미지에 따라 바뀌므로 쓰지 않는다.
+        if let id, editor.drawing.marks.contains(where: { $0.id == id && $0.tool == .image }) {
+            return Snap(to: [editor.renderer.baseRect(editor.drawing)] + editor.drawing.marks.filter { $0.id != id && $0.tool == .image }.map(\.rect), reach: 6 / transform.a)
+        }
+        let base = editor.tool == .crop ? editor.paper : editor.renderer.contentRect(editor.drawing)
         let others = editor.tool == .crop ? [] : editor.drawing.marks.filter { $0.id != id }.map(\.snapRect)
         return Snap(to: [base] + others, reach: 6 / transform.a)
     }
@@ -418,6 +429,14 @@ final class CanvasView: NSView, NSTextViewDelegate {
                 return
             }
             let fixed = m.isLine ? m.anchor(for: i) : m.start
+            if m.tool == .image {   // 이미지는 비율을 지킨다.
+                if snaps { (p, guides) = snap(without: m.id).point(p) }
+                let k = m.pixels.width / m.pixels.height, limit = max(editor.paper.width, editor.paper.height) * 2
+                let w = min(limit, max(24 / transform.a, abs(p.x - fixed.x), abs(p.y - fixed.y) * k)).rounded(), h = max(1, (w / k).rounded())
+                update(m.id) { $0.end = CGPoint(x: fixed.x + (p.x < fixed.x ? -w : w), y: fixed.y + (p.y < fixed.y ? -h : h)) }
+                needsDisplay = true
+                return
+            }
             if shift { p = constrain(p, from: fixed, line: m.isLine) } else if snaps { (p, guides) = snap(without: m.id).point(p) }
             update(m.id) { if m.isLine, i == 0 { $0.start = p } else { $0.end = p } }
         } else if editor.tool == .select, let from = lastPoint, var m = moving {
@@ -435,6 +454,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
                 m.offset(s.dx, s.dy)
                 guides = s.guides
             }
+            if m.tool == .image {
+                let b = editor.reach(for: m), r = m.rect
+                m.offset(min(max(r.minX, b.minX), b.maxX - r.width).rounded() - r.minX, min(max(r.minY, b.minY), b.maxY - r.height).rounded() - r.minY)
+            }
             update(m.id) { $0 = m }
         } else if let d = draft {
             if d.tool == .highlight, d.style == 2, snaps, let bands = editor.textLines?.select(from: d.start, to: p) {
@@ -450,7 +473,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         needsDisplay = true
     }
     private func dragCrop(_ g: (handle: AreaMath.Handle?, rect: CGRect, from: CGPoint), to raw: CGPoint, square: Bool, snaps: Bool) {
-        let full = editor.renderer.full, ratio = square ? 1 : editor.cropRatio
+        let full = editor.paper, ratio = square ? 1 : editor.cropRatio
         if g.handle == .move {
             var r = AreaMath.move(g.rect, by: CGPoint(x: raw.x - g.from.x, y: raw.y - g.from.y), in: full)
             if snaps {
@@ -470,14 +493,16 @@ final class CanvasView: NSView, NSTextViewDelegate {
             let r = AreaMath.resize(g.rect, h, to: p, ratio: ratio, in: full)
             if r.width >= 8, r.height >= 8 { editor.cropDraft = r }
         } else {
-            let a = CGPoint(x: min(max(g.from.x, 0), full.width), y: min(max(g.from.y, 0), full.height))
+            let a = CGPoint(x: min(max(g.from.x, full.minX), full.maxX), y: min(max(g.from.y, full.minY), full.maxY))
             let r = AreaMath.rect(from: a, to: p, ratio: ratio, in: full)
             if r.width >= 8, r.height >= 8 { editor.cropDraft = r }
         }
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { if held != nil { held = nil; sync(animated: true) } }
+        defer {
+            if held != nil || heldCamera != nil { held = nil; heldCamera = nil; editor.refindText(); sync(animated: true) }
+        }
         guides = Snap.Guides()
         needsDisplay = true
         defer { hover(event) }
@@ -520,7 +545,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         case 123...126:
             let n: CGFloat = (flags.contains(.shift) ? 10 : 1) * editor.scale
             let dx = code == 123 ? -n : code == 124 ? n : 0, dy = code == 125 ? -n : code == 126 ? n : 0
-            if let r = editor.cropDraft { editor.cropDraft = AreaMath.move(r, by: CGPoint(x: dx, y: dy), in: editor.renderer.full) } else { editor.changeSelected { $0.offset(dx, dy) } }
+            if let r = editor.cropDraft { editor.cropDraft = AreaMath.move(r, by: CGPoint(x: dx, y: dy), in: editor.paper) } else { editor.changeSelected { $0.offset(dx, dy) } }
         default:
             guard plain, let tool = Tool.allCases.first(where: { $0.key.code == code }) else { super.keyDown(with: event); return }
             pick(tool)
@@ -528,6 +553,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
     override func keyUp(with event: NSEvent) { if event.keyCode == 49 { spaceHeld = false; NSCursor.arrow.set() } else { super.keyUp(with: event) } }
     func pick(_ tool: Tool) {
+        if tool == .image { chooseImages(); return }
         commitText()
         editor.selected = nil
         editor.tool = tool
@@ -540,6 +566,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         case 27, 78: zoomStep(-1)
         case 29, 82: zoomToFit()
         case 18, 83: zoom(to: 100)
+        case 9 where field == nil && Self.holdsImage(.general): take(.general, side: nil, at: nil)
         case 2 where field == nil && editor.selected != nil: editor.duplicateSelected()
         default: return super.performKeyEquivalent(with: event)
         }

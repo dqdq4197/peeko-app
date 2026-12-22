@@ -6,8 +6,10 @@ struct EditorView: View {
     @ObservedObject var editor: Editor
     let canvas: CanvasView
     let copy: () -> Void, save: () -> Void, pin: () -> Void, saveProject: () -> Void
+    var saveAs: () -> Void = {}, openExport: () -> Void = {}
+    @State private var exporting = false
 
-    enum Item: Hashable { case tool(Tool), backdrop, undo, redo, project, pin, copy, save }
+    enum Item: Hashable { case tool(Tool), insert, export, backdrop, undo, redo, project, pin, copy, save }
     @Environment(\.accessibilityReduceMotion) private var still
     @Namespace private var mark
     @State private var frames: [Item: CGRect] = [:]
@@ -61,6 +63,7 @@ struct EditorView: View {
                 ForEach(Self.groups, id: \.self) { group in cluster { ForEach(group, id: \.self, content: toolButton) } }
                 cluster {
                     toolButton(.crop)
+                    button(.insert, Tool.image.symbol) { canvas.chooseImages() }
                     button(.backdrop, "photo.artframe", on: editor.showsBackdrop || editor.drawing.backdrop != nil) { canvas.commitText(); editor.toggleBackdrop() }
                 }
             }
@@ -68,12 +71,25 @@ struct EditorView: View {
                 button(.project, "square.and.arrow.down.on.square", action: saveProject).keyboardShortcut("s", modifiers: [.command, .shift])
                 button(.pin, "pin", action: pin)
                 button(.copy, "doc.on.doc", action: copy).keyboardShortcut("c")
-                Button(action: save) {
-                    Text("저장").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, 13).frame(height: 28)
-                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
+                HStack(spacing: 0) {
+                    Button(action: save) {
+                        Text("저장").font(.system(size: 12.5, weight: .semibold)).padding(.leading, 13).padding(.trailing, 9).frame(height: 28).contentShape(Rectangle())
+                    }
+                    .buttonStyle(BarButtonStyle(fill: 0) { hover(.save, $0) }).keyboardShortcut("s")
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("editor")) } action: { frames[.save] = $0 }
+                    Capsule().fill(.white.opacity(0.3)).frame(width: 1, height: 14)
+                    Button { tip = nil; hovered = nil; openExport(); exporting = true } label: {
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .heavy)).rotationEffect(.degrees(exporting ? 180 : 0)).frame(width: 23, height: 28).contentShape(Rectangle())
+                    }
+                    .buttonStyle(BarButtonStyle(fill: 0) { hover(.export, $0) }).accessibilityLabel("형식과 크기")
+                    .animation(still ? nil : .snappy(duration: 0.22), value: exporting)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("editor")) } action: { frames[.export] = $0 }
+                    .popover(isPresented: $exporting, arrowEdge: .bottom) {
+                        ExportPanel(exporter: editor.exporter, save: { exporting = false; save() }, saveAs: { exporting = false; saveAs() })
+                            .onDisappear { editor.exporter.close() }
+                    }
                 }
-                .buttonStyle(BarButtonStyle(fill: 0, tint: .primary) { hover(.save, $0) }).keyboardShortcut("s").padding(.leading, 6)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("editor")) } action: { frames[.save] = $0 }
+                .foregroundStyle(.white).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).padding(.leading, 6)
             }.frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, 12).frame(height: 46)
@@ -114,6 +130,8 @@ struct EditorView: View {
     static func label(_ i: Item) -> (name: String, key: String) {
         switch i {
         case .tool(let t): (t.title, t.key.name)
+        case .insert: (Tool.image.title, Tool.image.key.name)
+        case .export: ("형식과 크기", "")
         case .backdrop: ("배경", "B")
         case .undo: ("실행 취소", "⌘Z")
         case .redo: ("다시 실행", "⇧⌘Z")
@@ -126,7 +144,7 @@ struct EditorView: View {
     @ViewBuilder private var tipView: some View {
         GeometryReader { area in
             if let tip, let f = frames[tip] {
-                let (name, key) = Self.label(tip)
+                let (plain, key) = Self.label(tip), name = tip == .save ? plain + (editor.exporter.summary.map { " · \($0)" } ?? "") : plain
                 HStack(spacing: 6) {
                     Text(name)
                     if !key.isEmpty { Text(key).font(.system(size: 10, weight: .bold)).padding(.horizontal, 5).frame(height: 16).background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 4)) }
@@ -192,7 +210,7 @@ struct OptionBar: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     /// 같은 값이면 막대를 다시 만들지 않는다.
-    private struct Shape: Hashable { var crop = false, color = false, width = false, fill = false, selected = false, shadow = false, dim = false, strength = false, styles: Tool? }
+    private struct Shape: Hashable { var crop = false, color = false, width = false, fill = false, selected = false, shadow = false, dim = false, strength = false, image = false, styles: Tool? }
     private var shape: Shape? {
         if editor.tool == .crop { return Shape(crop: true) }
         let t = editor.styledTool
@@ -200,7 +218,7 @@ struct OptionBar: View {
         // 이미 칠한 형광펜은 상자와 줄이 서로 바뀔 수 없어 모양을 고르지 않는다.
         let picks = !t.variants.isEmpty && !(t == .highlight && editor.selectedMark != nil)
         return Shape(color: t.hasColor, width: editor.usesWidth, fill: t.canFill, selected: editor.selectedMark != nil, shadow: t.hasShadow,
-                     dim: t == .spotlight, strength: t == .pixelate && editor.style != 2, styles: picks ? t : nil)
+                     dim: t == .spotlight, strength: t == .pixelate && editor.style != 2, image: t == .image, styles: picks ? t : nil)
     }
     private static let palette: [(String, Color)] = [
         ("빨강", Color(red: 0.95, green: 0.2, blue: 0.2)), ("주황", Color(red: 1, green: 0.55, blue: 0.1)), ("노랑", Color(red: 1, green: 0.84, blue: 0.1)),
@@ -243,6 +261,7 @@ struct OptionBar: View {
                     if s.shadow { shadow }
                 }.transition(Self.swap)
             }
+            if s.image { ImageOptions(editor: editor).transition(Self.swap) }
             if s.selected {
                 line.transition(Self.swap)
                 HStack(spacing: 2) {
@@ -414,13 +433,36 @@ private struct NumberStepper: View {
     }
 }
 
+/// 넣은 이미지를 골랐을 때: 크기, 붙이는 쪽, 빈 곳 채우기.
+private struct ImageOptions: View {
+    @ObservedObject var editor: Editor
+    private static let sides: [(Side, String)] = [(.left, "rectangle.lefthalf.filled"), (.right, "rectangle.righthalf.filled"), (.top, "rectangle.tophalf.filled"), (.bottom, "rectangle.bottomhalf.filled")]
+    var body: some View {
+        let r = editor.selectedMark?.rect ?? .zero
+        HStack(spacing: 9) {
+            Text("\(String(Int(r.width))) × \(String(Int(r.height)))").font(.system(size: 11.5, weight: .medium)).monospacedDigit().foregroundStyle(.white.opacity(0.7)).padding(.leading, 6)
+            HStack(spacing: 1) {
+                ForEach(Self.sides, id: \.0) { side, symbol in icon(symbol, side.name) { editor.attachSelected(side) } }
+            }.padding(2).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+            HStack(spacing: 2) {
+                icon("1.magnifyingglass", "원래 크기로") { editor.resetSelectedSize() }
+                icon(editor.drawing.fillsGaps ? "square.dashed.inset.filled" : "square.dashed", editor.drawing.fillsGaps ? "빈 곳을 투명하게" : "빈 곳을 바탕색으로") { editor.fillGaps(!editor.drawing.fillsGaps) }
+            }
+        }
+    }
+    private func icon(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).font(.system(size: 13, weight: .medium)).contentTransition(.symbolEffect(.replace)).frame(width: 32, height: 28).contentShape(Rectangle()) }
+            .buttonStyle(BarButtonStyle(fill: 0)).help(name).accessibilityLabel(name)
+    }
+}
+
 /// 자르는 동안의 막대: 크기, 비율, 마치기.
 private struct CropOptions: View {
     @ObservedObject var editor: Editor
     let done: () -> Void, focus: () -> Void
 
     var body: some View {
-        let r = editor.cropShown, changed = r != editor.renderer.full
+        let r = editor.cropShown, changed = r != editor.paper
         HStack(spacing: 8) {
             HStack(spacing: 4) {
                 field("너비", Int(r.width)) { editor.sizeCrop(width: $0) }

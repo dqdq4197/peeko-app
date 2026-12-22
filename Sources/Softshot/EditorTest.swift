@@ -495,6 +495,31 @@ enum EditorTest {
             let steady = zip(seen, seen.dropFirst()).allSatisfy { to > from ? $1 >= $0 - 0.0001 : $1 <= $0 + 0.0001 }
             check(name, between.count >= 6 && steady && time < 1, String(format: "%.2f → %.2f, 중간 %d번, %.2f초", from, to, between.count, time))
         }
+        // 이미지를 끌고 있을 때의 자리 표시와, 놓은 뒤 넓어진 종이로 물러나는 움직임
+        let board = NSPasteboard(name: .init("softshot-live-\(getpid())"))
+        board.clearContents()
+        board.setData(Project.png(editor.renderer.base)!, forType: .png)
+        let edge = CGPoint(x: canvas.bounds.maxX - 40, y: canvas.bounds.midY)
+        let drag = FakeDrag(board, canvas.convert(CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY), to: nil))
+        let over = canvas.draggingEntered(drag)
+        try? await Task.sleep(for: .milliseconds(300))
+        snapshot(host, dir.appendingPathComponent("live-drop0.png"))
+        drag.spot = canvas.convert(edge, to: nil)
+        _ = canvas.draggingUpdated(drag)
+        try? await Task.sleep(for: .milliseconds(300))
+        snapshot(host, dir.appendingPathComponent("live-drop1.png"))
+        check("끌고 있을 때 자리 표시", over == .copy && canvas.dropHint.alphaValue > 0.9 && canvas.dropHint.frame.maxX > canvas.bounds.midX + 200, "\(canvas.dropHint.frame)")
+        let small = canvas.transform.a
+        let landed = canvas.performDragOperation(drag)
+        canvas.draggingEnded(drag)
+        var sizes: [CGFloat] = [], tries = 0
+        while tries < 200, sizes.isEmpty || canvas.isMoving || editor.drawing.marks.isEmpty { sizes.append(canvas.transform.a); tries += 1; try? await Task.sleep(for: .milliseconds(8)) }
+        check("놓으면 옆에 붙고 물러나기", landed && editor.paper.width == 4800 && Set(sizes).count >= 8 && canvas.transform.a < small, String(format: "%.2f → %.2f, 중간 %d번", small, canvas.transform.a, Set(sizes).count))
+        try? await Task.sleep(for: .milliseconds(300))
+        snapshot(host, dir.appendingPathComponent("live-joined.png"))
+        board.releaseGlobally()
+        editor.undo()
+        try? await Task.sleep(for: .milliseconds(900))
         await watch("확대", shot: "live-zoom.png") { canvas.zoom(to: 200) }
         await watch("화면에 맞춤", shot: "live-fit.png") { canvas.zoomToFit() }
         editor.tool = .crop

@@ -10,6 +10,8 @@ struct Project: Codable {
     var drawing: Drawing
     /// 배경 사진. 다른 컴퓨터에서 열어도 보이게 함께 담는다.
     var picture: Data?
+    /// 넣은 이미지. 이름마다 원본 하나.
+    var inserts: [String: Data]?
 
     static let type = UTType(filenameExtension: "softshot") ?? .data
 
@@ -29,13 +31,22 @@ struct Project: Codable {
         e.outputFormat = .binary
         var p = self
         p.picture = drawing.backdrop == Stage.picked ? drawing.stage.picture.flatMap(PictureStore.data) : nil
+        let used = drawing.marks.compactMap(\.insert)
+        if !used.isEmpty {
+            var all: [String: Data] = [:]
+            for i in used where all[i.id] == nil {
+                guard let d = i.png else { throw CaptureError("넣은 이미지를 담지 못했습니다.") }
+                all[i.id] = d
+            }
+            p.inserts = all
+        }
         try e.encode(p).write(to: url, options: .atomic)
     }
     static func load(_ url: URL) throws -> (image: CGImage, scale: CGFloat, drawing: Drawing) {
         let p = try PropertyListDecoder().decode(Project.self, from: Data(contentsOf: url))
         guard p.version == 1 else { throw CaptureError("더 새로운 Softshot에서 만든 파일입니다.") }
         guard let src = CGImageSourceCreateWithData(p.png as CFData, nil), let image = CGImageSourceCreateImageAtIndex(src, 0, nil),
-              p.scale.isFinite, var drawing = p.drawing.checked(in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+              p.scale.isFinite, var drawing = p.drawing.attached(p.inserts ?? [:]).checked(in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         else { throw CaptureError("파일이 손상되었습니다.") }
         if drawing.backdrop == Stage.picked, let name = drawing.stage.picture {
             let embedded = p.picture.map { PictureStore.embed($0, as: name) } ?? false
@@ -48,6 +59,20 @@ struct Project: Codable {
 }
 
 extension Drawing {
+    /// 이름만 적힌 이미지 표시에 실제 이미지를 붙인다. 이미지가 없으면 그 표시는 뺀다.
+    func attached(_ files: [String: Data]) -> Drawing {
+        var d = self, made: [String: Insert] = [:]
+        d.marks = marks.compactMap { m in
+            guard m.tool == .image else { return m }
+            guard let id = m.insertID else { return nil }
+            if made[id] == nil, let data = files[id], let i = Insert.load(data) { made[id] = Insert(id: id, image: i.image, scale: min(4, max(1, m.width))) }
+            guard let i = made[id] else { return nil }
+            var m = m
+            m.insert = i; m.width = 1
+            return m
+        }
+        return d
+    }
     /// 파일에서 읽은 값이 그리기에 안전한지 확인하고, 범위를 벗어난 값은 고친다.
     func checked(in full: CGRect) -> Drawing? {
         func ok(_ v: CGFloat...) -> Bool { v.allSatisfy { $0.isFinite && abs($0) < 1_000_000 } }
@@ -60,8 +85,20 @@ extension Drawing {
             // 모르는 모양은 기본으로 그린다.
             if !d.marks[i].tool.variants.contains(where: { $0.value == d.marks[i].style }) { d.marks[i].style = 0 }
             if !(0...2).contains(d.marks[i].font) { d.marks[i].font = 0 }
+            if d.marks[i].tool == .image {
+                let r = d.marks[i].part
+                guard ok(r.minX, r.minY, r.width, r.height), r.minX >= -0.001, r.minY >= -0.001, r.width > 0, r.height > 0, r.maxX <= 1.001, r.maxY <= 1.001, d.marks[i].rect.width >= 1, d.marks[i].rect.height >= 1 else { return nil }
+            }
             d.marks[i].bend = CGPoint(x: min(2, max(-2, d.marks[i].bend.x)), y: min(2, max(-2, d.marks[i].bend.y)))
         }
+        if let c = cut {
+            guard ok(c.minX, c.minY, c.width, c.height) else { return nil }
+            let r = c.intersection(full)
+            guard !r.isNull, r.width >= 1, r.height >= 1 else { return nil }
+            d.cut = r
+        }
+        let inserts = d.marks.filter { $0.tool == .image }, full = inserts.reduce(d.cut ?? full) { $0.union($1.rect) }
+        guard inserts.count <= Renderer.maxInserts, inserts.isEmpty || full.width * full.height <= 400_000_000 else { return nil }
         if let c = crop {
             guard ok(c.minX, c.minY, c.width, c.height) else { return nil }
             let r = c.intersection(full)
@@ -73,7 +110,7 @@ extension Drawing {
 
 extension Drawing: Codable {
     /// 배경 값은 처음 만든 파일과 같은 자리에 두고, 전에 없던 값은 없어도 열 수 있게 한다.
-    private enum Key: String, CodingKey { case marks, crop, dim, backdrop, solidColor, padding, corner, shadow, picture, blur, inset, balance, ratio, align }
+    private enum Key: String, CodingKey { case marks, crop, dim, backdrop, solidColor, padding, corner, shadow, picture, blur, inset, balance, ratio, align, cut, fillsGaps }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self), base = Stage()
         self.init(marks: try c.decode([Mark].self, forKey: .marks), crop: try c.decodeIfPresent(CGRect.self, forKey: .crop),
@@ -83,6 +120,7 @@ extension Drawing: Codable {
                                shadow: try c.decode(CGFloat.self, forKey: .shadow), inset: try c.decodeIfPresent(CGFloat.self, forKey: .inset) ?? base.inset,
                                balance: try c.decodeIfPresent(Bool.self, forKey: .balance) ?? base.balance, ratio: try c.decodeIfPresent(CGFloat.self, forKey: .ratio),
                                align: try c.decodeIfPresent(Int.self, forKey: .align) ?? base.align),
+                  cut: try c.decodeIfPresent(CGRect.self, forKey: .cut), fillsGaps: try c.decodeIfPresent(Bool.self, forKey: .fillsGaps) ?? true,
                   dim: try c.decodeIfPresent(CGFloat.self, forKey: .dim) ?? 0.6)
     }
     func encode(to encoder: Encoder) throws {
@@ -92,11 +130,12 @@ extension Drawing: Codable {
         try c.encode(stage.padding, forKey: .padding); try c.encode(stage.corner, forKey: .corner); try c.encode(stage.shadow, forKey: .shadow)
         try c.encodeIfPresent(stage.picture, forKey: .picture); try c.encode(stage.blur, forKey: .blur); try c.encode(stage.inset, forKey: .inset)
         try c.encode(stage.balance, forKey: .balance); try c.encodeIfPresent(stage.ratio, forKey: .ratio); try c.encode(stage.align, forKey: .align)
+        try c.encodeIfPresent(cut, forKey: .cut); try c.encode(fillsGaps, forKey: .fillsGaps)
     }
 }
 
 extension Mark: Codable {
-    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points, style, font, shadow, strength, bend, wrap }
+    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points, style, font, shadow, strength, bend, wrap, insert, part }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -111,6 +150,8 @@ extension Mark: Codable {
                   style: try c.decodeIfPresent(Int.self, forKey: .style) ?? 0, font: try c.decodeIfPresent(Int.self, forKey: .font) ?? 0,
                   shadow: try c.decodeIfPresent(Bool.self, forKey: .shadow) ?? false, strength: try c.decodeIfPresent(CGFloat.self, forKey: .strength) ?? 0,
                   bend: try c.decodeIfPresent(CGPoint.self, forKey: .bend) ?? .zero, wrap: try c.decodeIfPresent(CGFloat.self, forKey: .wrap) ?? 0)
+        insertID = try c.decodeIfPresent(String.self, forKey: .insert)
+        part = try c.decodeIfPresent(CGRect.self, forKey: .part) ?? part
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Key.self)
@@ -121,5 +162,8 @@ extension Mark: Codable {
         try c.encode(filled, forKey: .filled); try c.encode(points, forKey: .points)
         try c.encode(style, forKey: .style); try c.encode(font, forKey: .font); try c.encode(shadow, forKey: .shadow)
         try c.encode(strength, forKey: .strength); try c.encode(bend, forKey: .bend); try c.encode(wrap, forKey: .wrap)
+        if let insert {   // 배율은 이 도구에서 쓰지 않는 굵기 자리에 적는다.
+            try c.encode(insert.id, forKey: .insert); try c.encode(part, forKey: .part); try c.encode(insert.scale, forKey: .width)
+        }
     }
 }

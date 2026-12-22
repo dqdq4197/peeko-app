@@ -88,19 +88,21 @@ struct Edge {
 }
 
 extension Renderer {
-    func edge(_ content: CGRect) -> Edge {
-        if let e = edges[content.debugDescription] { return e }
-        let e = findEdge(content)
+    func edge(_ content: CGRect, _ d: Drawing) -> Edge {
+        let key = "\(content) \(paperKey(d))"
+        if let e = edges[key] { return e }
+        let e = findEdge(content, d)
         if edges.count > 20 { edges = [:] }
-        edges[content.debugDescription] = e
+        edges[key] = e
         return e
     }
-    private func findEdge(_ content: CGRect) -> Edge {
+    private func findEdge(_ content: CGRect, _ drawing: Drawing) -> Edge {
         let k = min(1, 1200 / max(content.width, content.height, 1)), w = max(1, Int(content.width * k)), h = max(1, Int(content.height * k))
         guard w > 3, h > 3, let c = Self.bitmap(w, h) else { return Edge(inner: content) }
         c.interpolationQuality = .high
         c.scaleBy(x: CGFloat(w) / content.width, y: CGFloat(h) / content.height)
-        c.draw(base, in: full.offsetBy(dx: -content.minX, dy: -content.minY))
+        c.translateBy(x: -content.minX, y: -content.minY)
+        paintPaper(drawing, in: c)
         let d = c.data!.assumingMemoryBound(to: UInt8.self), row = c.bytesPerRow
         func at(_ x: Int, _ y: Int) -> UnsafeMutablePointer<UInt8> { d + (h - 1 - y) * row + x * 4 }
         var out = Edge(inner: content)
@@ -132,11 +134,11 @@ extension Renderer {
     func layout(_ d: Drawing) -> Layout {
         let content = contentRect(d)
         guard d.stage.backdrop != nil else { return Layout(out: content, card: content) }
-        let s = d.stage, e = s.balance || s.inset > 0 ? edge(content) : nil
+        let s = d.stage, e = s.balance || s.inset > 0 ? edge(content, d) : nil
         var card = content
         if s.balance, let e, e.uniform {
             // 빈 곳에 그린 표시도 내용으로 친다.
-            let inner = d.marks.reduce(e.inner) { r, m in let b = m.bounds.intersection(content); return b.isNull ? r : r.union(b) }
+            let inner = d.marks.filter { $0.tool != .image }.reduce(e.inner) { r, m in let b = m.bounds.intersection(content); return b.isNull ? r : r.union(b) }
             let gaps = [inner.minX - content.minX, content.maxX - inner.maxX, inner.minY - content.minY, content.maxY - inner.maxY]
             let gap = max(gaps.min()!, max(content.width, content.height) * 0.025)
             card = inner.insetBy(dx: -gap, dy: -gap)
@@ -155,12 +157,12 @@ extension Renderer {
     }
 
     /// 배경을 rect에 채운다.
-    func fill(_ s: Stage, content: CGRect, in rect: CGRect, _ ctx: CGContext) {
+    func fill(_ s: Stage, of d: Drawing, in rect: CGRect, _ ctx: CGContext) {
         guard let i = s.backdrop else { return }
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.clip(to: rect)
-        if i == Stage.picked || i == Stage.selfBlur, let image = picture(s, content: content) {
+        if i == Stage.picked || i == Stage.selfBlur, let image = picture(s, of: d) {
             let k = max(rect.width / CGFloat(image.width), rect.height / CGFloat(image.height)), w = CGFloat(image.width) * k, h = CGFloat(image.height) * k
             ctx.interpolationQuality = .high
             ctx.draw(image, in: CGRect(x: rect.midX - w / 2, y: rect.midY - h / 2, width: w, height: h))
@@ -170,12 +172,12 @@ extension Renderer {
         let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors as CFArray, locations: nil)!
         ctx.drawLinearGradient(gradient, start: CGPoint(x: rect.minX, y: rect.maxY), end: CGPoint(x: rect.maxX, y: rect.minY), options: [])
     }
-    private func picture(_ s: Stage, content: CGRect) -> CGImage? {
+    private func picture(_ s: Stage, of d: Drawing) -> CGImage? {
         if s.backdrop == Stage.selfBlur {
-            let key = "self \(content.debugDescription)"
+            let content = contentRect(d), key = "self \(content) \(paperKey(d))", k = min(1, 240 / max(content.width, content.height))
             if let made = blurred[key] { return made }
             // 글자를 알아볼 수 없을 만큼 줄인 뒤 흐린다.
-            guard let part = base.cropping(to: CGRect(x: content.minX, y: full.maxY - content.maxY, width: content.width, height: content.height)) else { return nil }
+            guard let part = paperImage(d, content, max(1, Int(content.width * k)), max(1, Int(content.height * k))) else { return nil }
             return keep(key, Self.blur(part, size: 240, radius: 14))
         }
         guard let name = s.picture, let image = PictureStore.image(name) else { return nil }
