@@ -134,6 +134,17 @@ enum EditorTest {
         snapshot(host, dir.appendingPathComponent("editor-shapes.png"))
         editor.selected = nil; editor.filled = false; editor.drawing = kept
 
+        editor.changeBackdrop { $0.backdrop = Drawing.solid; $0.solidColor = [0, 1, 0, 1]; $0.corner = 0; $0.shadow = 0 }
+        for v in [0.1, 0.15, 0.2] { editor.changeBackdrop { $0.padding = v } }
+        let backed = editor.renderer.export(editor.drawing)!, pad = Int((CGFloat(max(base.width, base.height)) * 0.2).rounded())
+        let panel = NSHostingView(rootView: BackdropPanel(editor: editor).background(Color(nsColor: .windowBackgroundColor)))
+        panel.frame = CGRect(origin: .zero, size: panel.fittingSize)
+        snapshot(panel, dir.appendingPathComponent("backdrop.png"))
+        editor.undo()
+        let edge = pixel(backed, 3, 3), corner = pixel(backed, pad + 1, pad + 1)
+        check("배경 여백과 단색", backed.width == base.width + pad * 2 && edge[1] > 250 && edge[0] < 5 && corner[0] > 200, "\(backed.width)×\(backed.height) \(edge) \(corner)")
+        check("배경 조절 한 번에 취소", editor.drawing == kept, "")
+
         window.appearance = NSAppearance(named: .darkAqua)
         await settle(); await settle()
         snapshot(host, dir.appendingPathComponent("editor-dark.png"))

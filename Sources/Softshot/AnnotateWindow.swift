@@ -42,6 +42,16 @@ final class Editor: ObservableObject {
         lastTouch = (m.id, Date())
         drawing.marks[i] = m
     }
+    private static let backdropTouch = UUID()
+    /// 배경 설정을 바꾼다. 슬라이더를 끄는 동안의 변화는 한 번에 취소된다.
+    func changeBackdrop(_ change: (inout Drawing) -> Void) {
+        var d = drawing
+        change(&d)
+        guard d != drawing else { return }
+        if lastTouch?.id != Self.backdropTouch || Date().timeIntervalSince(lastTouch!.time) > 0.8 { checkpoint() }
+        lastTouch = (Self.backdropTouch, Date())
+        drawing = d
+    }
     private func restyle(_ change: (inout Mark) -> Void) { if !syncing { changeSelected(change) } }
 
     var canUndo: Bool { !undoStack.isEmpty }
@@ -141,10 +151,62 @@ private struct CanvasHost: NSViewRepresentable {
     func updateNSView(_ view: CanvasView, context: Context) { view.needsDisplay = true }
 }
 
+struct BackdropPanel: View {
+    @ObservedObject var editor: Editor
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                swatch("없음", nil) { Image(systemName: "nosign").foregroundStyle(.secondary) }
+                ForEach(Drawing.backdrops.indices, id: \.self) { i in
+                    swatch(Drawing.backdrops[i].0, i) {
+                        LinearGradient(colors: Drawing.backdrops[i].1.map { Color(cgColor: $0) }, startPoint: .topLeading, endPoint: .bottomTrailing)
+                    }
+                }
+                swatch("단색", Drawing.solid) { solid }
+            }
+            HStack {
+                Text("단색")
+                Spacer()
+                ColorPicker("단색 고르기", selection: Binding(get: { solid }, set: { c in
+                    guard let v = NSColor(c).usingColorSpace(.sRGB) else { return }
+                    editor.changeBackdrop { $0.solidColor = [v.redComponent, v.greenComponent, v.blueComponent, 1]; $0.backdrop = Drawing.solid }
+                }), supportsOpacity: false).labelsHidden()
+            }
+            Group {
+                slider("여백", \.padding, 0...0.3)
+                slider("모서리", \.corner, 0...0.12)
+                slider("그림자", \.shadow, 0...0.9)
+            }.disabled(editor.drawing.backdrop == nil)
+        }
+        .padding(16).frame(width: 300)
+    }
+    private var solid: Color {
+        let c = editor.drawing.solidColor
+        return Color(red: c[0], green: c[1], blue: c[2])
+    }
+    private func slider(_ name: String, _ key: WritableKeyPath<Drawing, CGFloat>, _ range: ClosedRange<CGFloat>) -> some View {
+        HStack {
+            Text(name).frame(width: 48, alignment: .leading)
+            Slider(value: Binding(get: { editor.drawing[keyPath: key] }, set: { v in editor.changeBackdrop { $0[keyPath: key] = v } }), in: range)
+                .accessibilityLabel(name)
+        }
+    }
+    private func swatch(_ name: String, _ value: Int?, @ViewBuilder _ fill: () -> some View) -> some View {
+        let on = editor.drawing.backdrop == value
+        return Button { editor.changeBackdrop { $0.backdrop = value } } label: {
+            ZStack { Color.gray.opacity(0.15); fill() }
+                .frame(width: 36, height: 36).clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? Color.accentColor : .gray.opacity(0.35), lineWidth: on ? 3 : 1))
+        }.buttonStyle(.plain).help(name).accessibilityLabel("배경 \(name)").accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 struct EditorView: View {
     @ObservedObject var editor: Editor
     let canvas: CanvasView
     let copy: () -> Void, save: () -> Void, pin: () -> Void
+    @State private var showsBackdrop = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -162,11 +224,8 @@ struct EditorView: View {
                 Slider(value: $editor.thickness, in: 2...12).frame(width: 80).help("굵기").accessibilityLabel("굵기")
                 Toggle(isOn: $editor.filled) { Image(systemName: editor.filled ? "square.fill" : "square") }
                     .toggleStyle(.button).disabled(!editor.showsFill).help("도형 안쪽 채우기").accessibilityLabel("도형 안쪽 채우기")
-                Picker("", selection: Binding(get: { editor.drawing.backdrop ?? -1 }, set: { v in
-                    editor.checkpoint(); editor.drawing.backdrop = v < 0 ? nil : v })) {
-                    Text("배경 없음").tag(-1)
-                    ForEach(Drawing.backdrops.indices, id: \.self) { Text(Drawing.backdrops[$0].0).tag($0) }
-                }.labelsHidden().frame(width: 100)
+                Button("배경") { showsBackdrop.toggle() }
+                    .popover(isPresented: $showsBackdrop, arrowEdge: .bottom) { BackdropPanel(editor: editor) }
                 Button { editor.undo() } label: { Image(systemName: "arrow.uturn.backward") }
                     .keyboardShortcut("z").disabled(!editor.canUndo).help("실행 취소")
                 Button { editor.redo() } label: { Image(systemName: "arrow.uturn.forward") }

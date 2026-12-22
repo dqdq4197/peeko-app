@@ -129,8 +129,21 @@ struct Mark: Identifiable, Equatable {
 struct Drawing: Equatable {
     var marks: [Mark] = []
     var crop: CGRect?
+    /// backdrops의 번호 또는 solid. nil이면 배경 없음.
     var backdrop: Int?
+    /// 단색 배경의 sRGB 값.
+    var solidColor: [CGFloat] = [0.90, 0.92, 0.95, 1]
+    /// 여백은 긴 변, 모서리는 짧은 변에 대한 비율.
+    var padding: CGFloat = 0.07
+    var corner: CGFloat = 0.02
+    var shadow: CGFloat = 0.45
 
+    static let solid = 100
+    static func colors(_ i: Int, solid c: [CGFloat]) -> [CGColor] {
+        if backdrops.indices.contains(i) { return backdrops[i].1 }
+        let color = CGColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1)
+        return [color, color]
+    }
     static let backdrops: [(String, [CGColor])] = [
         ("바다", [CGColor(srgbRed: 0.16, green: 0.45, blue: 0.95, alpha: 1), CGColor(srgbRed: 0.35, green: 0.85, blue: 0.85, alpha: 1)]),
         ("노을", [CGColor(srgbRed: 0.98, green: 0.45, blue: 0.35, alpha: 1), CGColor(srgbRed: 0.98, green: 0.78, blue: 0.40, alpha: 1)]),
@@ -168,7 +181,7 @@ final class Renderer {
     func outputRect(_ d: Drawing) -> CGRect {
         let content = contentRect(d)
         guard d.backdrop != nil else { return content }
-        let pad = (max(content.width, content.height) * 0.07).rounded()
+        let pad = (max(content.width, content.height) * d.padding).rounded()
         return content.insetBy(dx: -pad, dy: -pad)
     }
 
@@ -179,19 +192,19 @@ final class Renderer {
         if let i = d.backdrop {
             let out = outputRect(d)
             let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
-                                      colors: Drawing.backdrops[i].1 as CFArray, locations: [0, 1])!
+                                      colors: Drawing.colors(i, solid: d.solidColor) as CFArray, locations: [0, 1])!
             ctx.saveGState()
             ctx.clip(to: out)
             ctx.drawLinearGradient(gradient, start: CGPoint(x: out.minX, y: out.maxY),
                                    end: CGPoint(x: out.maxX, y: out.minY), options: [])
             ctx.restoreGState()
-            let radius = min(content.width, content.height) * 0.02
+            let side = min(content.width, content.height), radius = side * d.corner
             let path = CGPath(roundedRect: content, cornerWidth: radius, cornerHeight: radius, transform: nil)
             ctx.saveGState()
             // 그림자는 변환을 따르지 않으므로 배율을 직접 곱하고, 뒤집힌 뷰에서도 같도록 방향을 두지 않는다.
             let zoom = hypot(ctx.ctm.a, ctx.ctm.b)
-            ctx.setShadow(offset: .zero, blur: radius * 3 * zoom,
-                          color: CGColor(gray: 0, alpha: 0.45))
+            ctx.setShadow(offset: .zero, blur: side * 0.06 * zoom,
+                          color: CGColor(gray: 0, alpha: d.shadow))
             ctx.addPath(path); ctx.setFillColor(CGColor(gray: 0, alpha: 1)); ctx.fillPath()
             ctx.restoreGState()
             ctx.addPath(path); ctx.clip()
