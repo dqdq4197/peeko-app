@@ -177,6 +177,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let i = args.firstIndex(of: "--record-test"), i + 1 < args.count {
             Task { await RecordTest.run(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
+        if let i = args.firstIndex(of: "--rescue-test"), i + 1 < args.count {
+            Task { await RescueTest.record(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)) }
+        }
         if let i = args.firstIndex(of: "--notch-test"), i + 1 < args.count {
             Task { await IslandTest.run(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
@@ -192,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let i = args.firstIndex(of: "--card-test"), i + 1 < args.count {
             Task { let dir = URL(fileURLWithPath: args[i + 1], isDirectory: true); await CardTest.look(dir: dir); await CardTest.screens(dir: dir); exit(0) }
         }
-        if !args.contains(where: { $0.hasSuffix("-test") }) { WelcomeWindow.showIfNew() }
+        if !args.contains(where: { $0.hasSuffix("-test") }) { WelcomeWindow.showIfNew(); Rescue.atLaunch() }
     }
 
     private func updateIcon() {

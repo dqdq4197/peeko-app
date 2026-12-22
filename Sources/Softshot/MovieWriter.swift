@@ -17,6 +17,9 @@ final class MovieWriter {
 
     init(url: URL, width: Int, height: Int, fps: Int, tracks: [Track]) throws {
         writer = try AVAssetWriter(url: url, fileType: .mov)
+        // 몇 초마다 파일에 매듭을 지어, 앱이 갑자기 꺼져도 그때까지의 영상을 읽을 수 있게 한다.
+        writer.initialMovieFragmentInterval = CMTime(value: 1, timescale: 1)
+        writer.movieFragmentInterval = CMTime(value: 3, timescale: 1)
         video = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
             AVVideoColorPropertiesKey: [
@@ -41,6 +44,9 @@ final class MovieWriter {
         guard writer.startWriting() else { throw writer.error ?? CaptureError("녹화 파일을 만들 수 없습니다.") }
     }
 
+    /// 디스크가 가득 차는 등 더 쓸 수 없게 된 까닭.
+    var failure: Error? { writer.status == .failed ? writer.error ?? CaptureError("녹화 파일에 쓸 수 없습니다.") : nil }
+
     func appendVideo(_ buffer: CVPixelBuffer, at time: CMTime) {
         guard pausedAt == nil else { return }
         let t = time - offset
@@ -62,6 +68,13 @@ final class MovieWriter {
         if let copy { input.append(copy) }
     }
 
+    /// 화면이 멈춰 있어도 마지막 장면을 이어 적어 파일에 매듭이 지어지게 한다. 곧 도착할 장면을 앞지르지 않게 조금 이전 시각을 쓴다.
+    func hold(at time: CMTime) {
+        guard started, pausedAt == nil, let b = lastBuffer else { return }
+        let t = time - CMTime(value: 3, timescale: 10)
+        if (t - offset - lastTime).seconds >= 1 { appendVideo(b, at: t) }
+    }
+
     func pause(at time: CMTime) { if pausedAt == nil { pausedAt = time } }
     func resume(at time: CMTime) {
         guard let p = pausedAt else { return }
@@ -79,6 +92,8 @@ final class MovieWriter {
         lastBuffer = nil
         video.markAsFinished()
         audio.values.forEach { $0.markAsFinished() }
+        // 마지막 장면이 앞 장면과의 간격만큼 더 늘어나지 않게 끝 시각에서 닫는다.
+        if end >= lastTime { writer.endSession(atSourceTime: end) }
         await writer.finishWriting()
         if writer.status != .completed { throw writer.error ?? CaptureError("녹화를 마무리하지 못했습니다.") }
     }

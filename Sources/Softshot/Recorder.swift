@@ -7,6 +7,7 @@ private final class StreamSink: NSObject, SCStreamOutput, SCStreamDelegate {
     let queue = DispatchQueue(label: "softshot.recorder")
     let writer: MovieWriter
     var onError: ((Error) -> Void)?
+    private var reported = false
     init(writer: MovieWriter) { self.writer = writer }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -18,10 +19,13 @@ private final class StreamSink: NSObject, SCStreamOutput, SCStreamDelegate {
             guard let raw = info?.first?[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
                   let buffer = sample.imageBuffer else { return }
             writer.appendVideo(buffer, at: sample.presentationTimeStamp)
+            report()
         case .audio: writer.appendAudio(sample, track: .system)
         default: writer.appendAudio(sample, track: .microphone)
         }
     }
+    func hold(at time: CMTime) { writer.hold(at: time); report() }
+    private func report() { if !reported, let e = writer.failure { reported = true; onError?(e) } }
     func stream(_ stream: SCStream, didStopWithError error: Error) { onError?(error) }
 }
 
@@ -51,6 +55,7 @@ final class Recorder: ObservableObject {
     /// 멈추기 전까지 녹화한 시간과, 지금 이어서 녹화하기 시작한 시각.
     private var before = 0.0, since: Double?
     private var activity: NSObjectProtocol?
+    private var warned = false, nextLook = 5
 
     private init(rect: CGRect, screen: NSScreen, options: RecordOptions, custom: URL?) {
         self.rect = rect; self.screen = screen; self.options = options; self.custom = custom
@@ -80,6 +85,13 @@ final class Recorder: ObservableObject {
     }
 
     private func begin() async throws {
+        if let n = DiskRoom.free(at: url) {
+            switch DiskRoom.level(n) {
+            case .fine: break
+            case .low: HUD.show("저장 공간이 \(DiskRoom.text(n)) 남아 녹화가 일찍 끝날 수 있습니다"); warned = true
+            case .full: throw CaptureError("저장 공간이 \(DiskRoom.text(n))밖에 남지 않았습니다.")
+            }
+        }
         let systemAudio = options.systemAudio && !options.gif
         var microphone = false
         if #available(macOS 15, *), options.microphone != nil, !options.gif {
@@ -139,7 +151,8 @@ final class Recorder: ObservableObject {
         if #available(macOS 15, *), microphone {
             try stream.addStreamOutput(sink, type: .microphone, sampleHandlerQueue: sink.queue)
         }
-        try await stream.startCapture()
+        Rescue.begin(url)
+        do { try await stream.startCapture() } catch { Rescue.end(url); throw error }
         self.stream = stream
         self.sink = sink
         ready = true
@@ -155,7 +168,26 @@ final class Recorder: ObservableObject {
     /// 타이머가 늦거나 빠져도 틀리지 않게 시계로 잰다.
     private func count() {
         let s = Int(before + (since.map { CACurrentMediaTime() - $0 } ?? 0))
-        if s != elapsed { elapsed = s }
+        if s != elapsed {
+            elapsed = s
+            if let sink { let now = CMClockGetTime(CMClockGetHostTimeClock()); sink.queue.async { sink.hold(at: now) } }
+        }
+        if s >= nextLook { nextLook = s + 5; watchDisk() }
+    }
+    /// 녹화하는 동안 저장 공간을 살피다가, 파일이 망가지기 전에 끝내고 저장한다.
+    private func watchDisk() {
+        let url = url
+        Task {
+            guard let n = await Task.detached(operation: { DiskRoom.free(at: url) }).value, stream != nil else { return }
+            switch DiskRoom.level(n) {
+            case .fine: break
+            case .low:
+                if !warned { warned = true; HUD.show("저장 공간이 \(DiskRoom.text(n)) 남았습니다") }
+            case .full:
+                await stop()
+                HUD.show("저장 공간이 부족해 녹화를 끝내고 저장했습니다")
+            }
+        }
     }
     func togglePause() {
         guard let sink else { return }
@@ -172,7 +204,12 @@ final class Recorder: ObservableObject {
         do {
             try await finish()
             if options.gif { await makeGIF() } else if custom == nil { QuickAccess.shared.show(url) }
-        } catch { HUD.show("녹화 저장 실패: \(error.localizedDescription)") }
+        } catch {
+            // 마무리하지 못했어도 그때까지 적힌 만큼은 살린다.
+            guard let s = await Rescue.repair(url) else { HUD.show("녹화 저장 실패: \(error.localizedDescription)"); return }
+            if custom == nil { QuickAccess.shared.show(url) }
+            HUD.show("녹화가 끊겼지만 \(Rescue.length(s))까지 저장했습니다")
+        }
     }
     /// 변환이 끝난 뒤에만 동영상을 지운다. 실패하거나 도중에 앱이 꺼져도 동영상은 캡처 기록에 남는다.
     private func makeGIF() async {
@@ -213,6 +250,7 @@ final class Recorder: ObservableObject {
         try? await stream.stopCapture()
         // 큐에 남은 샘플을 모두 처리한 뒤 마무리한다.
         await withCheckedContinuation { c in sink.queue.async { c.resume() } }
+        defer { Rescue.end(url) }
         try await sink.writer.finish(at: end)
     }
 
