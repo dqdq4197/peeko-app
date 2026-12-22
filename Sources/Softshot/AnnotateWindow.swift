@@ -7,20 +7,48 @@ final class Editor: ObservableObject {
     let scale: CGFloat
     @Published var drawing = Drawing()
     @Published var tool: Tool = .arrow
-    @Published var color = Color(red: 0.95, green: 0.2, blue: 0.2)
-    @Published var thickness: CGFloat = 4
-    @Published var selected: UUID?
+    @Published var color = Color(red: 0.95, green: 0.2, blue: 0.2) { didSet { restyle { $0.color = markColor } } }
+    @Published var thickness: CGFloat = 4 { didSet { restyle { $0.width = markWidth } } }
+    @Published var filled = false { didSet { restyle { if $0.canFill { $0.filled = filled } } } }
+    /// 표시를 고르면 도구 막대도 그 표시의 색과 굵기로 바뀐다.
+    @Published var selected: UUID? { didSet { syncStyle() } }
+    private var syncing = false
+    private var lastTouch: (id: UUID, time: Date)?
     private var undoStack: [Drawing] = []
     private var redoStack: [Drawing] = []
 
     init(image: CGImage, scale: CGFloat) { renderer = Renderer(image); self.scale = scale }
 
     var markWidth: CGFloat { thickness * scale }
+    var markColor: CGColor { NSColor(color).usingColorSpace(.sRGB)?.cgColor ?? CGColor(srgbRed: 0.95, green: 0.2, blue: 0.2, alpha: 1) }
+    var selectedMark: Mark? { drawing.marks.first { $0.id == selected } }
+    var showsFill: Bool { selectedMark?.canFill ?? (tool == .rect || tool == .ellipse) }
+
+    private func syncStyle() {
+        guard let m = selectedMark else { return }
+        syncing = true
+        defer { syncing = false }
+        color = Color(cgColor: m.color)
+        thickness = m.width / scale
+        if m.canFill { filled = m.filled }
+    }
+    /// 고른 표시를 바꾼다. 슬라이더처럼 이어지는 조작은 실행 취소 한 번으로 묶는다.
+    func changeSelected(_ change: (inout Mark) -> Void) {
+        guard let i = drawing.marks.firstIndex(where: { $0.id == selected }) else { return }
+        var m = drawing.marks[i]
+        change(&m)
+        guard m != drawing.marks[i] else { return }
+        if lastTouch?.id != m.id || Date().timeIntervalSince(lastTouch!.time) > 0.8 { checkpoint() }
+        lastTouch = (m.id, Date())
+        drawing.marks[i] = m
+    }
+    private func restyle(_ change: (inout Mark) -> Void) { if !syncing { changeSelected(change) } }
+
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
     var nextNumber: Int { (drawing.marks.map(\.number).max() ?? 0) + 1 }
 
-    func checkpoint() { undoStack.append(drawing); redoStack = [] }
+    func checkpoint() { undoStack.append(drawing); redoStack = []; lastTouch = nil }
     func dropCheckpointIfUnchanged() { if undoStack.last == drawing { undoStack.removeLast() } }
     func undo() { if let d = undoStack.popLast() { redoStack.append(drawing); drawing = d; selected = nil } }
     func redo() { if let d = redoStack.popLast() { undoStack.append(drawing); drawing = d; selected = nil } }
@@ -51,7 +79,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         editor = Editor(image: image, scale: scale)
         canvas = CanvasView(editor: editor)
         let visible = NSScreen.main!.visibleFrame
-        let w = min(visible.width * 0.85, max(860, CGFloat(image.width) / scale + 60))
+        let w = min(visible.width * 0.85, max(920, CGFloat(image.width) / scale + 60))
         let h = min(visible.height * 0.85, max(480, CGFloat(image.height) / scale + 120))
         window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: w, height: h),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -59,7 +87,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         window.title = title
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.contentMinSize = CGSize(width: 860, height: 400)
+        window.contentMinSize = CGSize(width: 920, height: 400)
         window.contentView = NSHostingView(rootView: EditorView(
             editor: editor, canvas: canvas,
             copy: { [weak self] in self?.copy() }, save: { [weak self] in self?.save() },
@@ -131,7 +159,9 @@ struct EditorView: View {
                 }
                 Divider().frame(height: 20).padding(.horizontal, 4)
                 ColorPicker("", selection: $editor.color, supportsOpacity: false).labelsHidden()
-                Slider(value: $editor.thickness, in: 2...12).frame(width: 80).help("굵기")
+                Slider(value: $editor.thickness, in: 2...12).frame(width: 80).help("굵기").accessibilityLabel("굵기")
+                Toggle(isOn: $editor.filled) { Image(systemName: editor.filled ? "square.fill" : "square") }
+                    .toggleStyle(.button).disabled(!editor.showsFill).help("도형 안쪽 채우기").accessibilityLabel("도형 안쪽 채우기")
                 Picker("", selection: Binding(get: { editor.drawing.backdrop ?? -1 }, set: { v in
                     editor.checkpoint(); editor.drawing.backdrop = v < 0 ? nil : v })) {
                     Text("배경 없음").tag(-1)
@@ -159,6 +189,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private var lastPoint: CGPoint?
     private(set) var field: NSTextField?
     private var textOrigin = CGPoint.zero
+    private var editing: UUID?
+    private var grabbed: Int?
 
     init(editor: Editor) { self.editor = editor; super.init(frame: .zero) }
     required init?(coder: NSCoder) { fatalError() }
@@ -187,6 +219,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         ctx.concatenate(transform)
         var d = visibleDrawing
         if let draft, draft.tool != .crop { d.marks.append(draft) }
+        if let editing { d.marks.removeAll { $0.id == editing } }
         editor.renderer.draw(d, in: ctx)
         let k = transform.a
         if editor.tool == .crop {
@@ -198,7 +231,13 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         if let m = editor.drawing.marks.first(where: { $0.id == editor.selected }) {
             ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
             ctx.setLineWidth(1.5 / k); ctx.setLineDash(phase: 0, lengths: [5 / k, 4 / k])
-            ctx.stroke(m.bounds.insetBy(dx: -4 / k, dy: -4 / k))
+            if !m.isLine { ctx.stroke(m.bounds.insetBy(dx: -4 / k, dy: -4 / k)) }
+            ctx.setLineDash(phase: 0, lengths: [])
+            ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+            for h in m.handles {
+                let dot = CGRect(x: h.x - 5 / k, y: h.y - 5 / k, width: 10 / k, height: 10 / k)
+                ctx.fillEllipse(in: dot); ctx.strokeEllipse(in: dot)
+            }
         }
         ctx.restoreGState()
     }
@@ -210,11 +249,21 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         commitText()
-        let p = point(event), color = NSColor(editor.color).usingColorSpace(.sRGB)!.cgColor
+        let p = point(event), color = editor.markColor
         lastPoint = p
         switch editor.tool {
         case .select:
+            let reach = 9 / transform.a
+            grabbed = editor.selectedMark?.handles.firstIndex { hypot($0.x - p.x, $0.y - p.y) < reach }
+            if let i = grabbed, let m = editor.selectedMark {
+                editor.checkpoint()
+                let fixed = m.anchor(for: i), moving = m.handles[i]
+                // 항상 end가 움직이는 쪽이 되게 한다. 화살표는 방향이 뒤집히지 않도록 그대로 둔다.
+                if !m.isLine { update(m.id) { $0.start = fixed; $0.end = moving } }
+                return
+            }
             editor.selected = editor.drawing.marks.last { $0.hit(p) }?.id
+            if event.clickCount == 2, let m = editor.selectedMark, m.tool == .text { beginText(at: m.start, editing: m); return }
             editor.checkpoint()
         case .text:
             beginText(at: p)
@@ -223,39 +272,49 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             editor.drawing.marks.append(Mark(tool: .counter, start: p, end: p, color: color,
                                              width: editor.markWidth, number: editor.nextNumber))
         default:
-            draft = Mark(tool: editor.tool, start: p, end: p, color: color, width: editor.markWidth)
+            draft = Mark(tool: editor.tool, start: p, end: p, color: color, width: editor.markWidth,
+                         filled: editor.filled && editor.showsFill, points: editor.tool == .pen ? [p] : [])
         }
+    }
+
+    private func update(_ id: UUID?, _ change: (inout Mark) -> Void) {
+        if let i = editor.drawing.marks.firstIndex(where: { $0.id == id }) { change(&editor.drawing.marks[i]) }
+    }
+    /// Shift: 선은 45도 단위, 상자는 정사각형.
+    private func constrain(_ p: CGPoint, from s: CGPoint, line: Bool) -> CGPoint {
+        if line {
+            let len = hypot(p.x - s.x, p.y - s.y), a = (atan2(p.y - s.y, p.x - s.x) / (.pi / 4)).rounded() * .pi / 4
+            return CGPoint(x: s.x + cos(a) * len, y: s.y + sin(a) * len)
+        }
+        let side = max(abs(p.x - s.x), abs(p.y - s.y))
+        return CGPoint(x: s.x + (p.x < s.x ? -side : side), y: s.y + (p.y < s.y ? -side : side))
     }
 
     override func mouseDragged(with event: NSEvent) {
         var p = point(event)
-        if editor.tool == .select, let last = lastPoint,
-           let i = editor.drawing.marks.firstIndex(where: { $0.id == editor.selected }) {
-            let dx = p.x - last.x, dy = p.y - last.y
-            editor.drawing.marks[i].start.x += dx; editor.drawing.marks[i].start.y += dy
-            editor.drawing.marks[i].end.x += dx; editor.drawing.marks[i].end.y += dy
+        let shift = event.modifierFlags.contains(.shift)
+        if editor.tool == .select, let i = grabbed, let m = editor.selectedMark {
+            let fixed = m.isLine ? m.anchor(for: i) : m.start
+            if shift { p = constrain(p, from: fixed, line: m.isLine) }
+            update(m.id) { if m.isLine, i == 0 { $0.start = p } else { $0.end = p } }
+        } else if editor.tool == .select, let last = lastPoint {
+            update(editor.selected) { $0.offset(p.x - last.x, p.y - last.y) }
             lastPoint = p
-        } else if let s = draft?.start {
-            if event.modifierFlags.contains(.shift) {
-                if editor.tool == .line || editor.tool == .arrow {
-                    let len = hypot(p.x - s.x, p.y - s.y), a = (atan2(p.y - s.y, p.x - s.x) / (.pi / 4)).rounded() * .pi / 4
-                    p = CGPoint(x: s.x + cos(a) * len, y: s.y + sin(a) * len)
-                } else {
-                    let side = max(abs(p.x - s.x), abs(p.y - s.y))
-                    p = CGPoint(x: s.x + (p.x < s.x ? -side : side), y: s.y + (p.y < s.y ? -side : side))
-                }
-            }
+        } else if let d = draft {
+            if d.tool == .pen {
+                if let q = d.points.last, hypot(p.x - q.x, p.y - q.y) >= 2 { draft?.points.append(p) }
+            } else if shift { p = constrain(p, from: d.start, line: d.isLine) }
             draft?.end = p
         }
         needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
-        if editor.tool == .select { editor.dropCheckpointIfUnchanged() }
+        if editor.tool == .select { editor.dropCheckpointIfUnchanged(); grabbed = nil }
         guard let m = draft else { return }
         draft = nil
         needsDisplay = true
-        guard hypot(m.end.x - m.start.x, m.end.y - m.start.y) > 4 else { return }
+        guard m.tool == .pen ? m.points.count > 2 : hypot(m.end.x - m.start.x, m.end.y - m.start.y) > 4 else { return }
         editor.checkpoint()
         if m.tool == .crop {
             let r = m.rect.intersection(editor.renderer.full)
@@ -273,20 +332,27 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         switch event.keyCode {
         case 51, 117: editor.deleteSelected()
         case 53: editor.selected = nil
+        case 123...126:
+            let n: CGFloat = (event.modifierFlags.contains(.shift) ? 10 : 1) * editor.scale
+            editor.changeSelected { $0.offset(event.keyCode == 123 ? -n : event.keyCode == 124 ? n : 0, event.keyCode == 125 ? -n : event.keyCode == 126 ? n : 0) }
         default: super.keyDown(with: event)
         }
     }
 
     // MARK: 텍스트 입력
 
-    private func beginText(at p: CGPoint) {
+    /// 이미 있는 텍스트를 주면 그 글을 고친다.
+    private func beginText(at p: CGPoint, editing m: Mark? = nil) {
         textOrigin = p
-        let k = transform.a, size = editor.markWidth * 6 * k, v = p.applying(transform)
+        editing = m?.id
+        needsDisplay = true
+        let k = transform.a, size = (m?.fontSize ?? editor.markWidth * 6) * k, v = p.applying(transform)
         let f = NSTextField(frame: CGRect(x: v.x - 2, y: v.y - size * 0.35, width: max(200, bounds.maxX - v.x - 10), height: size * 1.5))
         f.font = .boldSystemFont(ofSize: size)
         f.textColor = NSColor(editor.color)
         f.isBordered = false; f.drawsBackground = false; f.focusRingType = .none
         f.placeholderString = "텍스트"
+        f.stringValue = m?.text ?? ""
         f.delegate = self
         f.target = self; f.action = #selector(textEntered)
         addSubview(f)
@@ -300,9 +366,17 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         field = nil
         let text = f.stringValue
         f.removeFromSuperview()
+        needsDisplay = true
+        if let id = editing {
+            editing = nil
+            guard let old = editor.drawing.marks.first(where: { $0.id == id }), old.text != text else { return }
+            editor.checkpoint()
+            if text.trimmingCharacters(in: .whitespaces).isEmpty { editor.drawing.marks.removeAll { $0.id == id } } else { update(id) { $0.text = text } }
+            return
+        }
         guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         editor.checkpoint()
         editor.drawing.marks.append(Mark(tool: .text, start: textOrigin, end: textOrigin,
-            color: NSColor(editor.color).usingColorSpace(.sRGB)!.cgColor, width: editor.markWidth, text: text))
+            color: editor.markColor, width: editor.markWidth, text: text))
     }
 }

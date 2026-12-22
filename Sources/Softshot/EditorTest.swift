@@ -19,10 +19,10 @@ enum EditorTest {
         func settle() async { host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(80)) }
         await settle()
 
-        func event(_ type: NSEvent.EventType, _ p: CGPoint, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
+        func event(_ type: NSEvent.EventType, _ p: CGPoint, _ flags: NSEvent.ModifierFlags = [], clicks: Int = 1) -> NSEvent {
             let inWindow = canvas.convert(p.applying(canvas.transform), to: nil)
             return NSEvent.mouseEvent(with: type, location: inWindow, modifierFlags: flags, timestamp: 0,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)!
         }
         func drag(_ a: CGPoint, _ b: CGPoint, _ flags: NSEvent.ModifierFlags = []) {
             canvas.mouseDown(with: event(.leftMouseDown, a, flags))
@@ -85,6 +85,46 @@ enum EditorTest {
         await settle()
         snapshot(host, dir.appendingPathComponent("editor.png"))
 
+        // 펜, 채운 도형, 손잡이, 고른 표시의 색과 굵기, 텍스트 고치기
+        let kept = editor.drawing
+        editor.selected = nil
+        editor.tool = .pen
+        canvas.mouseDown(with: event(.leftMouseDown, CGPoint(x: 460, y: 440)))
+        for i in 1...20 { canvas.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: 460 + CGFloat(i) * 4, y: 440 + 30 * sin(CGFloat(i) / 3)))) }
+        canvas.mouseUp(with: event(.leftMouseUp, CGPoint(x: 540, y: 440)))
+        let pen = editor.drawing.marks.last!
+        check("펜", pen.tool == .pen && pen.points.count > 15 && pen.hit(pen.points[8]) && !pen.hit(CGPoint(x: 500, y: 600)), "점 \(pen.points.count)개")
+
+        editor.tool = .rect; editor.filled = true
+        drag(CGPoint(x: 100, y: 200), CGPoint(x: 200, y: 300), .command)
+        let box = editor.drawing.marks.last!
+        let filled = editor.renderer.export(editor.drawing)!
+        check("채운 도형", box.filled && pixel(filled, 150, 250) == pixel(filled, 190, 210), "")
+        editor.tool = .select
+        drag(CGPoint(x: 150, y: 250), CGPoint(x: 150, y: 250))
+        drag(CGPoint(x: 200, y: 300), CGPoint(x: 260, y: 330), .command)
+        let resized = editor.selectedMark!.rect
+        check("손잡이로 크기 조절", editor.selected == box.id && near(CGPoint(x: resized.maxX, y: resized.maxY), CGPoint(x: 260, y: 330))
+              && near(resized.origin, CGPoint(x: 100, y: 200)), "\(resized)")
+        for w in [5.0, 6, 7] { editor.thickness = w }
+        editor.color = Color(red: 0, green: 0, blue: 1)
+        let styled = editor.selectedMark!
+        editor.undo()
+        check("고른 표시 바꾸고 한 번에 취소", styled.width == 7 && styled.color.components![2] == 1
+              && editor.drawing.marks.last!.width == 4 && editor.drawing.marks.last!.color == box.color, "")
+
+        let label = editor.drawing.marks.first { $0.tool == .text }!
+        let inside = CGPoint(x: label.bounds.midX, y: label.bounds.midY)
+        canvas.mouseDown(with: event(.leftMouseDown, inside)); canvas.mouseUp(with: event(.leftMouseUp, inside))
+        canvas.mouseDown(with: event(.leftMouseDown, inside, clicks: 2))
+        let loaded = canvas.field?.stringValue
+        canvas.field?.stringValue = "고친 글"
+        canvas.commitText()
+        check("텍스트 다시 고치기", loaded == "편집기 점검" && editor.drawing.marks.first { $0.id == label.id }?.text == "고친 글", "")
+        await settle()
+        snapshot(host, dir.appendingPathComponent("editor-shapes.png"))
+        editor.selected = nil; editor.filled = false; editor.drawing = kept
+
         window.appearance = NSAppearance(named: .darkAqua)
         await settle(); await settle()
         snapshot(host, dir.appendingPathComponent("editor-dark.png"))
@@ -101,6 +141,14 @@ enum EditorTest {
         window.close()
     }
 
+    /// 왼쪽 아래 원점 좌표의 색.
+    static func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> [UInt8] {
+        let c = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.draw(image, in: CGRect(x: -x, y: -y, width: image.width, height: image.height))
+        let p = c.data!.assumingMemoryBound(to: UInt8.self)
+        return [p[0], p[1], p[2], p[3]]
+    }
     private static func snapshot(_ view: NSView, _ url: URL) {
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)

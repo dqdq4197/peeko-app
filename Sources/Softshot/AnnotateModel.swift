@@ -2,13 +2,14 @@ import AppKit
 import CoreText
 
 enum Tool: String, CaseIterable {
-    case select, arrow, line, rect, ellipse, text, counter, highlight, pixelate, spotlight, crop
+    case select, arrow, line, pen, rect, ellipse, text, counter, highlight, pixelate, spotlight, crop
 
     var symbol: String {
         switch self {
         case .select: "cursorarrow"
         case .arrow: "arrow.up.right"
         case .line: "line.diagonal"
+        case .pen: "scribble"
         case .rect: "rectangle"
         case .ellipse: "circle"
         case .text: "textformat"
@@ -24,6 +25,7 @@ enum Tool: String, CaseIterable {
         case .select: "선택"
         case .arrow: "화살표"
         case .line: "선"
+        case .pen: "펜"
         case .rect: "사각형"
         case .ellipse: "타원"
         case .text: "텍스트"
@@ -45,6 +47,42 @@ struct Mark: Identifiable, Equatable {
     var width: CGFloat
     var text = ""
     var number = 0
+    var filled = false
+    /// 펜으로 그린 점. 다른 도구에서는 비어 있다.
+    var points: [CGPoint] = []
+
+    var canFill: Bool { tool == .rect || tool == .ellipse }
+    var isLine: Bool { tool == .line || tool == .arrow }
+
+    /// 크기를 바꾸는 손잡이. 선은 양 끝, 상자 모양은 네 모서리.
+    var handles: [CGPoint] {
+        if isLine { return [start, end] }
+        switch tool {
+        case .rect, .ellipse, .highlight, .pixelate, .spotlight:
+            let r = rect
+            return [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
+        default: return []
+        }
+    }
+    /// i번째 손잡이를 끌 때 움직이지 않는 점.
+    func anchor(for i: Int) -> CGPoint { isLine ? handles[1 - i] : handles[(i + 2) % 4] }
+
+    mutating func offset(_ dx: CGFloat, _ dy: CGFloat) {
+        func moved(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x + dx, y: p.y + dy) }
+        start = moved(start); end = moved(end); points = points.map(moved)
+    }
+    /// 펜 자국을 매끄럽게 이은 곡선.
+    var penPath: CGPath {
+        let path = CGMutablePath()
+        guard let first = points.first else { return path }
+        path.move(to: first)
+        for i in points.indices.dropFirst().dropLast() {
+            let a = points[i], b = points[i + 1]
+            path.addQuadCurve(to: CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2), control: a)
+        }
+        path.addLine(to: points.last!)
+        return path
+    }
 
     var rect: CGRect {
         CGRect(x: min(start.x, end.x), y: min(start.y, end.y), width: abs(start.x - end.x), height: abs(start.y - end.y))
@@ -66,15 +104,21 @@ struct Mark: Identifiable, Equatable {
         case .counter:
             return CGRect(x: start.x - counterRadius, y: start.y - counterRadius,
                           width: counterRadius * 2, height: counterRadius * 2)
+        case .pen:
+            return penPath.boundingBoxOfPath.insetBy(dx: -width / 2, dy: -width / 2)
         default: return rect.insetBy(dx: -width, dy: -width)
         }
     }
 
     func hit(_ p: CGPoint) -> Bool {
-        guard tool == .arrow || tool == .line else { return bounds.insetBy(dx: -6, dy: -6).contains(p) }
-        let dx = end.x - start.x, dy = end.y - start.y, len2 = dx * dx + dy * dy
-        let t = len2 == 0 ? 0 : max(0, min(1, ((p.x - start.x) * dx + (p.y - start.y) * dy) / len2))
-        return hypot(p.x - start.x - t * dx, p.y - start.y - t * dy) < width * 2 + 6
+        func near(_ a: CGPoint, _ b: CGPoint, _ reach: CGFloat) -> Bool {
+            let dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy
+            let t = len2 == 0 ? 0 : max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2))
+            return hypot(p.x - a.x - t * dx, p.y - a.y - t * dy) < reach
+        }
+        if isLine { return near(start, end, width * 2 + 6) }
+        if tool == .pen { return zip(points, points.dropFirst()).contains { near($0, $1, width + 6) } }
+        return bounds.insetBy(dx: -6, dy: -6).contains(p)
     }
 }
 
@@ -189,10 +233,12 @@ final class Renderer {
                 ctx.addLine(to: CGPoint(x: m.end.x - cos(angle + side) * head, y: m.end.y - sin(angle + side) * head))
             }
             ctx.closePath(); ctx.fillPath()
+        case .pen:
+            ctx.addPath(m.penPath); ctx.strokePath()
         case .rect:
-            ctx.stroke(m.rect)
+            if m.filled { ctx.fill(m.rect) } else { ctx.stroke(m.rect) }
         case .ellipse:
-            ctx.strokeEllipse(in: m.rect)
+            if m.filled { ctx.fillEllipse(in: m.rect) } else { ctx.strokeEllipse(in: m.rect) }
         case .highlight:
             ctx.setBlendMode(.multiply); ctx.setAlpha(0.45); ctx.fill(m.rect)
         case .text:
