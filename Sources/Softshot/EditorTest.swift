@@ -106,6 +106,15 @@ enum EditorTest {
         let resized = editor.selectedMark!.rect
         check("손잡이로 크기 조절", editor.selected == box.id && near(CGPoint(x: resized.maxX, y: resized.maxY), CGPoint(x: 260, y: 330))
               && near(resized.origin, CGPoint(x: 100, y: 200)), "\(resized)")
+        // 이미지 왼쪽 끝 근처로 옮기면 붙고, ⌘를 누르면 붙지 않는다.
+        drag(CGPoint(x: 180, y: 265), CGPoint(x: 83, y: 265), .command)
+        let free = editor.selectedMark!.rect.minX
+        drag(CGPoint(x: 83, y: 265), CGPoint(x: 83.5, y: 265))
+        let stuck = editor.selectedMark!.rect
+        check("스냅 정렬", abs(free - 3) < 0.6 && abs(stuck.minX) < 0.01 && abs(stuck.width - resized.width) < 0.01 && canvas.guides == Snap.Guides(), "\(free) → \(stuck.minX)")
+        let lines = Snap(to: [CGRect(x: 0, y: 0, width: 100, height: 50)], reach: 5)
+        let c = lines.move(CGRect(x: 37, y: 200, width: 20, height: 20)), far = lines.point(CGPoint(x: 70, y: 48))
+        check("스냅 가운데와 거리", c.dx == 3 && c.dy == 0 && c.guides == Snap.Guides(x: 50, y: nil) && far.point == CGPoint(x: 70, y: 50), "")
         for w in [5.0, 6, 7] { editor.thickness = w }
         editor.color = Color(red: 0, green: 0, blue: 1)
         let styled = editor.selectedMark!

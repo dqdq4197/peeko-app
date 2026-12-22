@@ -191,6 +191,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     private var textOrigin = CGPoint.zero
     private var editing: UUID?
     private var grabbed: Int?
+    /// 옮기기 시작할 때의 표시. 붙었다가도 다시 떨어질 수 있도록 항상 여기서부터 계산한다.
+    private var moving: Mark?
+    private(set) var guides = Snap.Guides()
 
     init(editor: Editor) { self.editor = editor; super.init(frame: .zero) }
     required init?(coder: NSCoder) { fatalError() }
@@ -228,6 +231,13 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             ctx.setFillColor(CGColor(gray: 0, alpha: 0.5)); ctx.fillPath(using: .evenOdd)
             ctx.setStrokeColor(CGColor(gray: 1, alpha: 1)); ctx.setLineWidth(2 / k); ctx.stroke(crop)
         }
+        if guides != Snap.Guides() {
+            let out = editor.renderer.outputRect(visibleDrawing)
+            ctx.setStrokeColor(NSColor.systemPink.cgColor); ctx.setLineWidth(1 / k)
+            if let x = guides.x { ctx.move(to: CGPoint(x: x, y: out.minY)); ctx.addLine(to: CGPoint(x: x, y: out.maxY)) }
+            if let y = guides.y { ctx.move(to: CGPoint(x: out.minX, y: y)); ctx.addLine(to: CGPoint(x: out.maxX, y: y)) }
+            ctx.strokePath()
+        }
         if let m = editor.drawing.marks.first(where: { $0.id == editor.selected }) {
             ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
             ctx.setLineWidth(1.5 / k); ctx.setLineDash(phase: 0, lengths: [5 / k, 4 / k])
@@ -264,6 +274,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             }
             editor.selected = editor.drawing.marks.last { $0.hit(p) }?.id
             if event.clickCount == 2, let m = editor.selectedMark, m.tool == .text { beginText(at: m.start, editing: m); return }
+            moving = editor.selectedMark
             editor.checkpoint()
         case .text:
             beginText(at: p)
@@ -290,27 +301,43 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         return CGPoint(x: s.x + (p.x < s.x ? -side : side), y: s.y + (p.y < s.y ? -side : side))
     }
 
+    private func snap(without id: UUID?) -> Snap {
+        let base = editor.tool == .crop ? editor.renderer.full : editor.renderer.contentRect(editor.drawing)
+        let others = editor.tool == .crop ? [] : editor.drawing.marks.filter { $0.id != id }.map(\.snapRect)
+        return Snap(to: [base] + others, reach: 6 / transform.a)
+    }
+
     override func mouseDragged(with event: NSEvent) {
         var p = point(event)
+        guides = Snap.Guides()
+        // ⌘를 누르고 있으면 붙지 않는다.
+        let snaps = !event.modifierFlags.contains(.command)
         let shift = event.modifierFlags.contains(.shift)
         if editor.tool == .select, let i = grabbed, let m = editor.selectedMark {
             let fixed = m.isLine ? m.anchor(for: i) : m.start
-            if shift { p = constrain(p, from: fixed, line: m.isLine) }
+            if shift { p = constrain(p, from: fixed, line: m.isLine) } else if snaps { (p, guides) = snap(without: m.id).point(p) }
             update(m.id) { if m.isLine, i == 0 { $0.start = p } else { $0.end = p } }
-        } else if editor.tool == .select, let last = lastPoint {
-            update(editor.selected) { $0.offset(p.x - last.x, p.y - last.y) }
-            lastPoint = p
+        } else if editor.tool == .select, let from = lastPoint, var m = moving {
+            m.offset(p.x - from.x, p.y - from.y)
+            if snaps {
+                let s = snap(without: m.id).move(m.snapRect)
+                m.offset(s.dx, s.dy)
+                guides = s.guides
+            }
+            update(m.id) { $0 = m }
         } else if let d = draft {
             if d.tool == .pen {
                 if let q = d.points.last, hypot(p.x - q.x, p.y - q.y) >= 2 { draft?.points.append(p) }
-            } else if shift { p = constrain(p, from: d.start, line: d.isLine) }
+            } else if shift { p = constrain(p, from: d.start, line: d.isLine) } else if snaps { (p, guides) = snap(without: nil).point(p) }
             draft?.end = p
         }
         needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
-        if editor.tool == .select { editor.dropCheckpointIfUnchanged(); grabbed = nil }
+        guides = Snap.Guides()
+        needsDisplay = true
+        if editor.tool == .select { editor.dropCheckpointIfUnchanged(); grabbed = nil; moving = nil }
         guard let m = draft else { return }
         draft = nil
         needsDisplay = true

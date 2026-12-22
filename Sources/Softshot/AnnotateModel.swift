@@ -54,6 +54,9 @@ struct Mark: Identifiable, Equatable {
     var canFill: Bool { tool == .rect || tool == .ellipse }
     var isLine: Bool { tool == .line || tool == .arrow }
 
+    /// 맞춤에 쓰는 테두리. 선 굵기는 빼고 모양만 본다.
+    var snapRect: CGRect { [.text, .counter, .pen].contains(tool) ? bounds : rect }
+
     /// 크기를 바꾸는 손잡이. 선은 양 끝, 상자 모양은 네 모서리.
     var handles: [CGPoint] {
         if isLine { return [start, end] }
