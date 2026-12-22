@@ -4,11 +4,18 @@ import Carbon.HIToolbox
 struct RecordOptions {
     enum Keys: String { case off, shortcuts, all }
     var countdown = 0, clicks = false, keys = Keys.off, dim = false
+    var systemAudio = false
+    /// 마이크 장치. 안 쓰면 nil, 시스템 기본은 "".
+    var microphone: String?
+    /// 녹화가 끝나면 GIF로 바꾼다. 소리는 녹음하지 않는다.
+    var gif = false
 
-    static var current: RecordOptions {
-        let d = UserDefaults.standard
-        return RecordOptions(countdown: d.integer(forKey: Pref.recordCountdown), clicks: d.bool(forKey: Pref.recordClicks),
-                             keys: Keys(rawValue: d.string(forKey: Pref.recordKeys) ?? "") ?? .off, dim: d.bool(forKey: Pref.recordDim))
+    static var current: RecordOptions { load(.standard) }
+    static func load(_ d: UserDefaults) -> RecordOptions {
+        RecordOptions(countdown: d.integer(forKey: Pref.recordCountdown), clicks: d.bool(forKey: Pref.recordClicks),
+                      keys: Keys(rawValue: d.string(forKey: Pref.recordKeys) ?? "") ?? .off, dim: d.bool(forKey: Pref.recordDim),
+                      systemAudio: d.bool(forKey: Pref.systemAudio),
+                      microphone: d.bool(forKey: Pref.microphone) ? d.string(forKey: Pref.microphoneID) ?? "" : nil)
     }
 }
 

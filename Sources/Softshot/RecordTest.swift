@@ -65,6 +65,12 @@ enum RecordTest {
             let shown = changed(before, during), gone = changed(before, after)
             check("영상에 키 표시", shown > 40 && gone < shown / 4, "달라진 점 \(shown), 사라진 뒤 \(gone)")
         } catch { check("녹화 파일 읽기", false, "\(error)") }
+        let clip = dir.appendingPathComponent("record-gif.mov"), gif = dir.appendingPathComponent("record-gif.gif")
+        await Recorder.start(rect, on: screen, options: RecordOptions(systemAudio: true, gif: true), url: clip)
+        try? await Task.sleep(for: .seconds(1.5))
+        await Recorder.current?.stop()
+        let frames = CGImageSourceCreateWithURL(gif as CFURL, nil).map(CGImageSourceGetCount) ?? 0
+        check("GIF 녹화", (12...40).contains(frames) && !FileManager.default.fileExists(atPath: clip.path), "\(frames)장")
         check("녹화가 끝나면 정리", Recorder.current == nil && Capture.visibleWindows.isEmpty, "")
     }
 }

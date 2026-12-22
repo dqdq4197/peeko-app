@@ -6,6 +6,7 @@ enum Pref {
     static let urlAllowed = "urlCommandsAllowed", lastArea = "lastArea", loupe = "loupe"
     static let cardSeconds = "cardSeconds", cardSaves = "cardSaves", cardSize = "cardSize"
     static let recordCountdown = "recordCountdown", recordClicks = "recordClicks", recordKeys = "recordKeys", recordDim = "recordDim"
+    static let microphoneID = "microphoneID", recordBar = "recordBar", lastRecordArea = "lastRecordArea"
 }
 
 @MainActor
@@ -43,7 +44,7 @@ enum Actions {
             let last = UserDefaults.standard.string(forKey: Pref.lastArea).map(NSRectFromString)
             guard case let .adjusted(action, rect, screen, image, delay)? =
                     try await SelectionOverlay.pick(.adjust, hint: "드래그해서 영역을 고른 뒤 크기를 맞추세요", initial: last) else { return }
-            if action == .record, Recorder.current != nil { HUD.show("이미 녹화 중입니다"); return }
+            if action == .record || action == .recordGIF, Recorder.current != nil { HUD.show("이미 녹화 중입니다"); return }
             if action == .scroll, ScrollCapture.isRunning { HUD.show("이미 스크롤 캡처 중입니다"); return }
             UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastArea)
             if delay > 0, !(await Countdown.run(delay, over: rect)) { return }
@@ -51,7 +52,7 @@ enum Actions {
             func shot() async throws -> CGImage { delay > 0 ? try await Capture.image(of: screen, rect: rect) : image }
             switch action {
             case .capture: deliver(try await shot(), scale: screen.backingScaleFactor)
-            case .record:
+            case .record, .recordGIF:
                 // 이미 타이머를 기다렸으면 카운트다운을 또 하지 않는다.
                 var options = RecordOptions.current
                 if delay > 0 { options.countdown = 0 }
@@ -95,8 +96,17 @@ enum Actions {
     static func record() {
         if let r = Recorder.current { Task { await r.stop() }; return }
         perform {
-            guard let (rect, screen, _) = try await pickArea("녹화할 영역을 고르세요") else { return }
-            await Recorder.start(rect, on: screen)
+            guard UserDefaults.standard.bool(forKey: Pref.recordBar) else {
+                if let (rect, screen, _) = try await pickArea("녹화할 영역을 고르세요") { await Recorder.start(rect, on: screen) }
+                return
+            }
+            let last = UserDefaults.standard.string(forKey: Pref.lastRecordArea).map(NSRectFromString)
+            guard case let .adjusted(action, rect, screen, _, _)? =
+                    try await SelectionOverlay.pick(.record, hint: "드래그해서 녹화할 영역을 고르세요", initial: last) else { return }
+            UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastRecordArea)
+            var options = RecordOptions.current
+            options.gif = action == .recordGIF
+            await Recorder.start(rect, on: screen, options: options)
         }
     }
     static func recordScreen() {
@@ -130,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         UserDefaults.standard.register(defaults: [Pref.autoCopy: true, Pref.systemAudio: true, Pref.loupe: true,
-                                                 Pref.recordCountdown: 3, Pref.recordClicks: true, Pref.recordDim: true])
+                                                 Pref.recordCountdown: 3, Pref.recordClicks: true, Pref.recordDim: true, Pref.recordBar: true])
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let menu = NSMenu()
         menu.delegate = self

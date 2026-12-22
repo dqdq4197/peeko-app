@@ -102,6 +102,55 @@ enum SelectionTest {
         } else { check("더블클릭 캡처와 타이머 전달", false, "") }
         p2.close()
 
+        // 녹화 막대
+        let sized = AreaMath.sized(r, width: 5000, height: nil, ratio: nil, in: b), wideSized = AreaMath.sized(r, width: nil, height: 270, ratio: wide, in: b)
+        check("숫자로 크기 바꾸기", sized == CGRect(x: 0, y: 100, width: 1000, height: 180) && wideSized.height == 270 && fits(wideSized, wide), "\(wideSized)")
+        let suite = "softshot.test.\(getpid())", store = UserDefaults(suiteName: suite)!
+        defer { store.removePersistentDomain(forName: suite) }
+        let m = RecordBarModel(defaults: store, microphones: [Microphone(id: "usb", name: "USB 마이크")])
+        m.microphone = "usb"; m.systemAudio = true; m.clicks = true; m.keys = .all; m.countdown = 5
+        let o = RecordOptions.load(store)
+        check("막대 설정이 녹화에 전달", o.microphone == "usb" && o.systemAudio && o.clicks && o.keys == .all && o.countdown == 5 && !o.dim && !o.gif, "")
+        let unplugged = RecordBarModel(defaults: store, microphones: []).microphone
+        m.microphone = nil
+        check("빠진 마이크와 끄기", unplugged == "" && RecordOptions.load(store).microphone == nil, "")
+
+        let (p3, v3, r3) = make(.record)
+        send(p3, .leftMouseDown, 300, 500); send(p3, .leftMouseDragged, 700, 800); send(p3, .leftMouseUp, 700, 800)
+        check("녹화 영역은 놓아도 유지", r3() == nil && v3.bar?.isHidden == false && v3.recording.width == 400 && v3.recording.height == 300, "")
+        v3.recording.onResize(500, nil)
+        check("막대에서 너비 입력", v3.selection == CGRect(x: 250, y: 500, width: 500, height: 300) && v3.recording.width == 500, "\(v3.selection)")
+        func fields(_ v: NSView) -> [NSTextField] { (v as? NSTextField).map { $0.isEditable ? [$0] : [] } ?? v.subviews.flatMap(fields) }
+        func tree(_ v: NSView) -> String { "\(type(of: v))[" + v.subviews.map(tree).joined(separator: ",") + "]" }
+        try? await Task.sleep(for: .milliseconds(150))   // SwiftUI가 입력 칸을 만들 시간
+        let boxes = fields(v3.bar!)
+        if let box = boxes.first, p3.makeFirstResponder(box), let editor = box.currentEditor() as? NSTextView {
+            editor.selectAll(nil)
+            editor.insertText("620", replacementRange: editor.selectedRange())
+            editor.insertNewline(nil)
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        check("숫자 칸에 입력하고 Return", boxes.count == 2 && v3.selection.width == 620 && p3.firstResponder === v3 && r3() == nil, boxes.count == 2 ? "\(v3.selection.width)" : tree(v3.bar!))
+        v3.recording.onResize(500, nil)
+        let closed = v3.bar!.frame
+        for (d, name) in [(RecordBarModel.Drawer.microphone, "mic"), (.keys, "keys"), (.more, "more")] {
+            v3.recording.drawer = d
+            try? await Task.sleep(for: .milliseconds(150))
+            snapshot(v3, dir.appendingPathComponent("record-bar-\(name).png"))
+        }
+        let opened = v3.bar!.frame
+        check("칸을 열면 막대가 커짐", opened.height > closed.height + 20 && opened.maxY <= v3.selection.minY && v3.bounds.contains(opened), "\(closed.height) → \(opened.height)")
+        v3.recording.onFull()
+        let full = v3.selection == v3.bounds && v3.recording.isFull && v3.bounds.contains(v3.bar!.frame)
+        v3.recording.onFull()
+        check("전체 화면과 되돌리기", full && v3.selection == CGRect(x: 250, y: 500, width: 500, height: 300), "")
+        v3.recording.onFull()
+        send(p3, .leftMouseDown, 400, 700); send(p3, .leftMouseDragged, 600, 900); send(p3, .leftMouseUp, 600, 900)
+        check("전체 화면에서 새로 그리기", v3.selection == CGRect(x: 400, y: 700, width: 200, height: 200), "\(v3.selection)")
+        key(v3, 36, .option)
+        if case let .adjusted(action, rect, _, _, _)? = r3() { check("⌥Return은 GIF 녹화", action == .recordGIF && rect.width == 200, "") } else { check("⌥Return은 GIF 녹화", false, "") }
+        p3.close()
+
         async let done = Countdown.run(1, over: CGRect(x: -20000, y: -20000, width: 200, height: 200))
         let finished = await done
         async let stopped = Countdown.run(3, over: CGRect(x: -20000, y: -20000, width: 200, height: 200))

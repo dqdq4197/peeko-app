@@ -55,6 +55,8 @@ final class Recorder: ObservableObject {
         let r = Recorder(rect: rect, screen: screen, options: options, custom: url)
         current = r
         onChange?()
+        // 권한 창이 녹화가 시작된 뒤에 뜨지 않도록 카운트다운보다 먼저 묻는다.
+        if #available(macOS 15, *), options.microphone != nil, !options.gif { _ = await AVCaptureDevice.requestAccess(for: .audio) }
         if options.countdown > 0, !(await Countdown.run(options.countdown, over: rect)) {
             r.close()
             HUD.show("녹화를 취소했습니다")
@@ -67,9 +69,9 @@ final class Recorder: ObservableObject {
     }
 
     private func begin() async throws {
-        let systemAudio = UserDefaults.standard.bool(forKey: Pref.systemAudio)
+        let systemAudio = options.systemAudio && !options.gif
         var microphone = false
-        if #available(macOS 15, *), UserDefaults.standard.bool(forKey: Pref.microphone) {
+        if #available(macOS 15, *), options.microphone != nil, !options.gif {
             microphone = await AVCaptureDevice.requestAccess(for: .audio)
             if !microphone { HUD.show("마이크 권한이 없어 마이크 없이 녹화합니다") }
         }
@@ -105,6 +107,8 @@ final class Recorder: ObservableObject {
         config.excludesCurrentProcessAudio = true
         if #available(macOS 15, *) {
             config.captureMicrophone = microphone
+            // 골라 둔 마이크가 빠져 있으면 시스템 기본을 쓴다.
+            if microphone, let id = options.microphone, Microphone.all().contains(where: { $0.id == id }) { config.microphoneCaptureDeviceID = id }
         }
         let tracks: [MovieWriter.Track] = (systemAudio ? [.system] : []) + (microphone ? [.microphone] : [])
         let sink = StreamSink(writer: try MovieWriter(url: url, width: config.width, height: config.height, fps: fps, tracks: tracks))
@@ -141,8 +145,22 @@ final class Recorder: ObservableObject {
         guard stream != nil else { _ = Countdown.cancel(); return }
         do {
             try await finish()
-            if custom == nil { QuickAccess.shared.show(url) }
+            if options.gif { await makeGIF() } else if custom == nil { QuickAccess.shared.show(url) }
         } catch { HUD.show("녹화 저장 실패: \(error.localizedDescription)") }
+    }
+    /// 변환이 끝난 뒤에만 동영상을 지운다. 실패하거나 도중에 앱이 꺼져도 동영상은 캡처 기록에 남는다.
+    private func makeGIF() async {
+        let out = custom?.deletingPathExtension().appendingPathExtension("gif") ?? Library.newURL("gif")
+        if custom == nil { HUD.show("GIF로 만드는 중…") }
+        do {
+            try await GIF.convert(url, to: out)
+            try? FileManager.default.removeItem(at: url)
+            if custom == nil { QuickAccess.shared.show(out) }
+        } catch {
+            try? FileManager.default.removeItem(at: out)
+            HUD.show("GIF로 만들지 못해 동영상으로 남겼습니다: \(error.localizedDescription)")
+            if custom == nil { QuickAccess.shared.show(url) }
+        }
     }
     /// 지금까지 녹화한 것을 휴지통으로 옮긴다. restart면 같은 영역을 처음부터 다시 녹화한다.
     func discard(restart: Bool) async {

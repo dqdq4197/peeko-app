@@ -53,6 +53,16 @@ enum AreaMath {
         return move(CGRect(x: r.midX - w / 2, y: r.midY - h / 2, width: w, height: h), by: .zero, in: b)
     }
 
+    /// 가운데를 유지하며 숫자로 정한 크기로 바꾼다. 화면보다 크면 줄이고, 비율이 있으면 바꾼 쪽에 맞춘다.
+    static func sized(_ r: CGRect, width: CGFloat?, height: CGFloat?, ratio: CGFloat?, in b: CGRect) -> CGRect {
+        var w = min(max(width ?? r.width, 10), b.width), h = min(max(height ?? r.height, 10), b.height)
+        if let ratio {
+            w = min(width != nil ? w : h * ratio, b.width, b.height * ratio).rounded(.down)
+            h = max(1, (w / ratio).rounded(.down))
+        }
+        return move(CGRect(x: r.midX - w / 2, y: r.midY - h / 2, width: w, height: h), by: .zero, in: b)
+    }
+
     /// 손잡이 근처면 그 손잡이, 안쪽이면 이동, 바깥이면 nil(새로 그리기).
     static func handle(at p: CGPoint, of r: CGRect, reach: CGFloat = 8) -> Handle? {
         guard !r.isEmpty, r.insetBy(dx: -reach, dy: -reach).contains(p) else { return nil }

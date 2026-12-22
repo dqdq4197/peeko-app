@@ -23,12 +23,16 @@ enum SelectionResult {
     case window(CGWindowID, NSScreen)
     case adjusted(AreaAction, CGRect, NSScreen, CGImage, delay: Int)
 }
-enum AreaAction { case capture, record, scroll, text }
+enum AreaAction { case capture, record, recordGIF, scroll, text }
 
 /// 모든 화면을 먼저 찍어 고정한 뒤, 그 위에서 영역이나 창을 고르게 한다.
 @MainActor
 final class SelectionOverlay {
-    enum Mode { case area, window, adjust }
+    enum Mode {
+        case area, window, adjust, record
+        /// 영역을 놓은 뒤에도 고칠 수 있고 아래에 막대가 붙는다.
+        var editable: Bool { self == .adjust || self == .record }
+    }
     private static var current: SelectionOverlay?
 
     private var panels: [KeyPanel] = []

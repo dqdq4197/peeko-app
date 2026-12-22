@@ -110,11 +110,13 @@ private struct RecordSettings: View {
     @AppStorage(Pref.recordClicks) private var clicks = true
     @AppStorage(Pref.recordKeys) private var keys = RecordOptions.Keys.off.rawValue
     @AppStorage(Pref.recordDim) private var dim = true
+    @AppStorage(Pref.recordBar) private var bar = true
     @State private var allowed = KeyAccess.allowed
 
     var body: some View {
         Form {
             Section("시작") {
+                Toggle("영역을 고른 뒤 설정 막대 보이기", isOn: $bar)
                 Picker("카운트다운", selection: $countdown) {
                     Text("안 함").tag(0)
                     ForEach([3, 5, 10], id: \.self) { Text("\($0)초").tag($0) }

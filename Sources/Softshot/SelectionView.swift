@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// 화면 하나를 덮는 선택 화면. 배경은 한 번만 올리고 움직이는 부분은 레이어로 얹어 가볍게 갱신한다.
@@ -20,12 +21,16 @@ final class SelectionView: NSView {
     private var grabbed: AreaMath.Handle?, grabbedRect = CGRect.zero
     private var spaceHeld = false
     let options = AdjustOptions()
+    private(set) lazy var recording = RecordBarModel()
+    private var beforeFull: CGRect?
+    private var ratio: CGFloat? { mode == .record ? recording.ratio : options.ratio }
 
     private let dim = CAShapeLayer(), border = CAShapeLayer(), handles = CAShapeLayer()
     private let vertical = CALayer(), horizontal = CALayer()
     private let sizeBadge = BadgeLayer(), hintBadge = BadgeLayer()
     private let loupe: LoupeLayer?
-    private var bar: NSView?
+    private(set) var bar: NSView?
+    private var drawer: AnyCancellable?
 
     init(screen: NSScreen, image: CGImage, mode: SelectionOverlay.Mode,
          windows: [(id: CGWindowID, frame: CGRect)] = [], hint: String, loupe showLoupe: Bool = true) {
@@ -51,18 +56,12 @@ final class SelectionView: NSView {
         addTrackingArea(NSTrackingArea(rect: .zero,
             options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         if mode == .adjust {
-            options.onRatio = { [weak self] in
-                guard let self, let r = options.ratio, !selection.isEmpty else { return }
-                selection = AreaMath.fit(selection, ratio: r, in: bounds)
-                refresh()
-            }
+            options.onRatio = { [weak self] in self?.applyRatio() }
             let host = FirstMouseHost(rootView: AdjustBar(options: options, run: { [weak self] in self?.finish($0) },
                                                           cancel: { [weak self] in self?.onFinish(nil) }))
-            host.frame.size = host.fittingSize
-            host.isHidden = true
-            addSubview(host)
-            host.layer?.zPosition = 10
-            bar = host
+            attach(host)
+        } else if mode == .record {
+            setUpRecording()
         }
         refresh()
     }
@@ -70,11 +69,56 @@ final class SelectionView: NSView {
 
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func resetCursorRects() { if mode != .adjust { addCursorRect(bounds, cursor: .crosshair) } }
+    override func resetCursorRects() { if !mode.editable { addCursorRect(bounds, cursor: .crosshair) } }
 
     /// 화면 안 좌표로 영역을 미리 놓는다.
     func preset(_ r: CGRect) { selection = r; refresh() }
     func clear() { selection = .zero; anchor = nil; grabbed = nil; refresh() }
+
+    private func attach(_ host: NSView) {
+        host.frame.size = host.fittingSize
+        host.isHidden = true
+        addSubview(host)
+        host.layer?.zPosition = 10
+        bar = host
+    }
+    private func applyRatio() {
+        guard let ratio, !selection.isEmpty else { return }
+        selection = AreaMath.fit(selection, ratio: ratio, in: bounds)
+        refresh()
+    }
+    private func setUpRecording() {
+        let m = recording
+        m.onRatio = { [weak self] in self?.applyRatio() }
+        m.onResize = { [weak self] w, h in
+            guard let self, !selection.isEmpty else { return }
+            selection = AreaMath.sized(selection, width: w.map { CGFloat($0) }, height: h.map { CGFloat($0) }, ratio: ratio, in: bounds)
+            refresh()
+        }
+        m.onFull = { [weak self] in
+            guard let self else { return }
+            if selection == bounds, let r = beforeFull { selection = r } else {
+                beforeFull = selection
+                recording.ratioIndex = 0
+                selection = bounds
+            }
+            refresh()
+        }
+        m.onTyped = { [weak self] in self?.window?.makeFirstResponder(self) }
+        m.onPermission = { [weak self] in self?.onFinish(nil); KeyAccess.request() }
+        attach(FirstMouseHost(rootView: RecordBar(model: m, run: { [weak self] in self?.finish($0) }, cancel: { [weak self] in self?.onFinish(nil) })))
+        // 아래 칸을 열거나 내용이 바뀌면 막대의 크기와 위치를 다시 맞춘다.
+        drawer = m.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            guard let self, let bar else { return }
+            let size = bar.fittingSize
+            if size != bar.frame.size { bar.frame.size = size; refresh() }
+        }
+    }
+    /// 화면 전체를 골랐을 때 안쪽을 끌면 옮기는 대신 새로 그린다.
+    private func handle(at p: CGPoint) -> AreaMath.Handle? {
+        let h = AreaMath.handle(at: p, of: selection)
+        return h == .move && selection == bounds ? nil : h
+    }
 
     // MARK: 마우스
 
@@ -91,14 +135,16 @@ final class SelectionView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let p = event.locationInWindow
+        // 크기를 입력하던 중이면 입력을 끝낸다.
+        if window?.firstResponder !== self { window?.makeFirstResponder(self) }
         if mode == .window {
             mouseMoved(with: event)
             if let hovered { onFinish(.window(hovered.id, screen)) }
             return
         }
         cursor = p; dragStart = p; dragPoint = p
-        if mode == .adjust, let h = AreaMath.handle(at: p, of: selection) {
-            if h == .move, event.clickCount == 2 { finish(.capture); return }
+        if mode.editable, let h = handle(at: p) {
+            if mode == .adjust, h == .move, event.clickCount == 2 { finish(.capture); return }
             grabbed = h; grabbedRect = selection
         } else {
             onBegin()
@@ -121,7 +167,7 @@ final class SelectionView: NSView {
         track(shift: event.modifierFlags.contains(.shift))
     }
     private func track(shift: Bool) {
-        let ratio = shift ? 1 : options.ratio
+        let ratio = shift ? 1 : ratio
         if let a = anchor {
             selection = AreaMath.rect(from: a, to: dragPoint, ratio: ratio, in: bounds)
         } else if let h = grabbed {
@@ -142,9 +188,9 @@ final class SelectionView: NSView {
     override func rightMouseDown(with event: NSEvent) { onFinish(nil) }
 
     private func updateCursor() {
-        guard mode == .adjust, let c = cursor else { return }
+        guard mode.editable, let c = cursor else { return }
         if let bar, !bar.isHidden, bar.frame.contains(c) { NSCursor.arrow.set(); return }
-        switch AreaMath.handle(at: c, of: selection) {
+        switch handle(at: c) {
         case nil: NSCursor.crosshair.set()
         case .some(.move): NSCursor.openHand.set()
         case .some(let h):
@@ -170,15 +216,17 @@ final class SelectionView: NSView {
         switch event.keyCode {
         case 53: onFinish(nil)
         case 49: spaceHeld = true
-        case 36, 76: if mode == .adjust, !selection.isEmpty { finish(.capture) }
+        case 36, 76:
+            if mode == .adjust { finish(.capture) }
+            if mode == .record { finish(event.modifierFlags.contains(.option) ? .recordGIF : .record) }
         case 123...126:
-            guard mode == .adjust, !selection.isEmpty else { return }
+            guard mode.editable, !selection.isEmpty else { return }
             let n: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
             let d = [123: CGPoint(x: -n, y: 0), 124: CGPoint(x: n, y: 0), 125: CGPoint(x: 0, y: -n), 126: CGPoint(x: 0, y: n)][event.keyCode]!
             if event.modifierFlags.contains(.option) {   // 오른쪽 아래 모서리를 움직인다.
                 let horizontal = d.x != 0
                 let r = AreaMath.resize(selection, .init(x: horizontal ? 1 : 0, y: horizontal ? 0 : -1),
-                                        to: CGPoint(x: selection.maxX + d.x, y: selection.minY + d.y), ratio: options.ratio, in: bounds)
+                                        to: CGPoint(x: selection.maxX + d.x, y: selection.minY + d.y), ratio: ratio, in: bounds)
                 if r.width >= 4, r.height >= 4 { selection = r }
             } else { selection = AreaMath.move(selection, by: d, in: bounds) }
             refresh()
@@ -199,7 +247,7 @@ final class SelectionView: NSView {
                         width: selection.width * sx, height: selection.height * sy).integral
         guard let cropped = image.cropping(to: px) else { onFinish(nil); return }
         let area = selection.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
-        onFinish(mode == .adjust ? .adjusted(action, area, screen, cropped, delay: options.delay) : .area(area, screen, cropped))
+        onFinish(mode.editable ? .adjusted(action, area, screen, cropped, delay: options.delay) : .area(area, screen, cropped))
     }
 
     // MARK: 그리기
@@ -217,7 +265,7 @@ final class SelectionView: NSView {
         border.path = hole.isEmpty ? nil : CGPath(rect: hole.insetBy(dx: -0.5, dy: -0.5), transform: nil)
 
         let busy = anchor != nil || grabbed != nil
-        if mode == .adjust, !hole.isEmpty {
+        if mode.editable, !hole.isEmpty {
             let dots = CGMutablePath()
             for x in [hole.minX, hole.midX, hole.maxX] {
                 for y in [hole.minY, hole.midY, hole.maxY] where x != hole.midX || y != hole.midY {
@@ -234,7 +282,8 @@ final class SelectionView: NSView {
             horizontal.frame = CGRect(x: 0, y: c.y, width: bounds.width, height: 1)
         }
 
-        sizeBadge.isHidden = hole.isEmpty || mode == .window
+        // 녹화 막대에는 크기가 적혀 있다.
+        sizeBadge.isHidden = hole.isEmpty || mode == .window || (mode == .record && !busy)
         if !sizeBadge.isHidden {
             sizeBadge.set("\(Int(hole.width)) × \(Int(hole.height))")
             // 조절 모드에서는 아래쪽에 도구 막대가 오므로 크기는 위에 둔다.
@@ -249,6 +298,7 @@ final class SelectionView: NSView {
             hintBadge.center(CGPoint(x: bounds.midX, y: bounds.height - 80), in: bounds)
         }
 
+        if mode == .record { recording.show(hole, full: hole == bounds) }
         if let bar {
             bar.isHidden = hole.isEmpty || busy
             var y = hole.minY - bar.frame.height - 14
@@ -258,7 +308,7 @@ final class SelectionView: NSView {
         }
         if let loupe {
             let aiming = cursor.map { c in
-                busy ? grabbed != .move : (AreaMath.handle(at: c, of: selection) != .move && !(bar.map { !$0.isHidden && $0.frame.contains(c) } ?? false))
+                busy ? grabbed != .move : (handle(at: c) != .move && !(bar.map { !$0.isHidden && $0.frame.contains(c) } ?? false))
             } ?? false
             loupe.isHidden = !aiming
             if aiming, let c = cursor { loupe.look(at: c, in: bounds) }
