@@ -484,10 +484,8 @@ private struct AdjustBar: View {
         .font(.system(size: 12, weight: .medium))
         .foregroundStyle(.white)
         .padding(12)
-        .background(Color(white: 0.13).opacity(0.96), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.15)))
         .fixedSize()
-        .environment(\.colorScheme, .dark)
+        .modifier(FloatingSurface(radius: 16, shadow: false))
     }
     private func chip(_ title: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {

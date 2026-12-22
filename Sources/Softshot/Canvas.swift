@@ -79,9 +79,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private var area: CGRect {
         CGRect(x: 24, y: 74, width: max(1, bounds.width - 48), height: max(1, bounds.height - 98))
     }
+    /// 창과 옆 패널이 함께 움직이는 동안의 마지막 크기. 배율을 처음부터 여기에 맞춰 이미지가 부풀었다 줄지 않게 한다.
+    var future: CGSize? { didSet { if future != oldValue { sync(animated: true) } } }
     private var fit: Camera {
-        let o = out
-        return Camera(k: max(0.01, min(area.width / o.width, area.height / o.height, 2 / editor.scale)), center: CGPoint(x: o.midX, y: o.midY))
+        let o = out, room = future.map { CGSize(width: max(1, $0.width - 48), height: max(1, $0.height - 98)) } ?? area.size
+        return Camera(k: max(0.01, min(room.width / o.width, room.height / o.height, 2 / editor.scale)), center: CGPoint(x: o.midX, y: o.midY))
     }
     private var goal: Camera { heldCamera ?? chosen.map(clamped) ?? fit }
     /// 이미지 좌표 → 뷰 좌표
@@ -125,10 +127,12 @@ final class CanvasView: NSView, NSTextViewDelegate {
     override func layout() { super.layout(); sync(animated: !inLiveResize) }
     /// 옆 패널이 열리고 닫힐 때 이미지가 튀지 않게, 보이던 자리에서 이어서 움직인다.
     override func setFrameSize(_ size: NSSize) {
-        let before = transform, had = bounds.width > 1 && window?.isVisible == true && !inLiveResize
+        let before = transform, tall = bounds.height, had = bounds.width > 1 && window?.isVisible == true && !inLiveResize
         super.setFrameSize(size)
         guard had else { return }
-        shown = Camera(k: before.a, center: CGPoint(x: area.midX, y: area.midY).applying(before.inverted()))
+        // 창은 위쪽을 고정한 채 늘고 준다. 이미지도 위쪽에서 잰 자리를 지킨다.
+        let kept = before.concatenating(CGAffineTransform(translationX: 0, y: size.height - tall))
+        shown = Camera(k: before.a, center: CGPoint(x: area.midX, y: area.midY).applying(kept.inverted()))
     }
 
     private func sync(animated: Bool) {

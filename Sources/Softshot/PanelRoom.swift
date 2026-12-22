@@ -1,0 +1,76 @@
+import AppKit
+
+/// 옆 패널이 열려 있는 동안 그 내용이 다 보이도록 창을 높이고, 닫으면 되돌린다. 그사이 사용자가 크기를 바꿨으면 그대로 둔다.
+@MainActor
+final class PanelRoom {
+    weak var window: NSWindow?
+    weak var canvas: CanvasView?
+    private var before: CGRect?, target: CGRect?
+    private var open = false
+    private var link: CADisplayLink?, goal: CGRect?, now = CGRect.zero
+    /// 움직인 시각과 걸린 시간. 점검에서 끊김을 잰다.
+    private(set) var steps: [(at: Double, cost: Double)] = []
+
+    /// 위쪽을 고정한 채 아래로 늘리고, 화면 아래에 닿으면 그만큼 위로 올린다. 이미 넉넉하면 nil.
+    nonisolated static func grown(_ frame: CGRect, to height: CGFloat, in visible: CGRect) -> CGRect? {
+        let area = visible.insetBy(dx: 0, dy: 8), h = min(height.rounded(.up), area.height)
+        guard h > frame.height + 1 else { return nil }
+        let top = min(frame.maxY, area.maxY)
+        return CGRect(x: frame.minX, y: max(area.minY, top - h), width: frame.width, height: h)
+    }
+
+    /// 창 내용이 이 높이여야 패널이 다 보인다.
+    func fit(content height: CGFloat) {
+        // 배치 도중에 창 크기를 바꾸지 않는다.
+        DispatchQueue.main.async { [self] in
+            guard let window, !window.styleMask.contains(.fullScreen), let visible = window.screen?.visibleFrame else { return }
+            if open { guard untouched else { return } } else { open = true; before = nil; target = nil }
+            let now = target ?? window.frame, need = height + window.frame.height - window.contentLayoutRect.height
+            guard let next = Self.grown(CGRect(origin: goal != nil ? now.origin : window.frame.origin, size: now.size), to: need, in: visible) else { return }
+            if before == nil { before = window.frame }
+            target = next
+            move(window, to: next, panel: BackdropPanel.width)
+        }
+    }
+    func restore() {
+        DispatchQueue.main.async { [self] in
+            defer { open = false; before = nil; target = nil }
+            guard open, untouched, let window, let before, let target, !window.styleMask.contains(.fullScreen) else { return }
+            let here = goal != nil || window.frame.origin == target.origin
+            move(window, to: here ? before : CGRect(x: window.frame.minX, y: window.frame.maxY - before.height, width: before.width, height: before.height), panel: 0)
+        }
+    }
+    private var untouched: Bool {
+        guard let window, let target else { return true }
+        return goal != nil || (abs(window.frame.width - target.width) < 1 && abs(window.frame.height - target.height) < 1)
+    }
+    private func move(_ window: NSWindow, to frame: CGRect, panel: CGFloat) {
+        guard window.isVisible, let view = window.contentView, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { window.setFrame(frame, display: true); return }
+        let inside = window.contentLayoutRect.size
+        canvas?.future = CGSize(width: inside.width + frame.width - window.frame.width - panel, height: inside.height + frame.height - window.frame.height - 47)
+        goal = frame; now = window.frame
+        steps = []
+        if link == nil {
+            link = view.displayLink(target: self, selector: #selector(tick))
+            link?.add(to: .main, forMode: .common)
+        }
+    }
+    /// 캔버스의 이미지와 같은 빠르기로 다가간다.
+    @objc private func tick(_ l: CADisplayLink) {
+        guard let window, let goal else { stop(); return }
+        let f = 1 - exp(-CGFloat(min(0.05, max(0.004, l.targetTimestamp - l.timestamp))) * 17)
+        func near(_ a: CGFloat, _ b: CGFloat) -> CGFloat { abs(b - a) < 0.7 ? b : a + (b - a) * f }
+        let top = near(now.maxY, goal.maxY), h = near(now.height, goal.height)
+        now = CGRect(x: near(now.minX, goal.minX), y: top - h, width: near(now.width, goal.width), height: h)
+        let done = abs(now.height - goal.height) < 0.01 && abs(top - goal.maxY) < 0.01 && abs(now.minX - goal.minX) < 0.01 && abs(now.width - goal.width) < 0.01
+        let began = CACurrentMediaTime()
+        window.setFrame(done ? goal : CGRect(x: now.minX.rounded(), y: (top - h).rounded(), width: now.width.rounded(), height: h.rounded()), display: false)
+        steps.append((began, CACurrentMediaTime() - began))
+        if done { stop() }
+    }
+    private func stop() {
+        link?.invalidate(); link = nil; goal = nil
+        // 옆 패널이 자리를 다 잡은 뒤에 놓아준다.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in if self?.goal == nil { self?.canvas?.future = nil } }
+    }
+}

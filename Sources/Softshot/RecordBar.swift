@@ -134,10 +134,8 @@ struct RecordBar: View {
         .foregroundStyle(.white)
         .padding(10)
         .coordinateSpace(.named("bar"))
-        .background(Color(white: 0.13).opacity(0.97), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.14)))
         .fixedSize()
-        .environment(\.colorScheme, .dark)
+        .modifier(FloatingSurface(radius: 16, shadow: false))
     }
 
     private func field(_ name: String, _ value: Int, _ set: @escaping (Int) -> Void) -> some View {
@@ -250,10 +248,7 @@ struct RecordPopup: View {
                     // 내용만 바뀌고 상자는 그대로 남아야 자리와 크기가 이어서 움직인다.
                     ZStack(alignment: .topLeading) { content(d).id(d).transition(Self.swap) }
                         .padding(12).frame(width: width, alignment: .leading)
-                        .background(Color(white: 0.13).opacity(0.97), in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.14)))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .shadow(color: .black.opacity(0.3), radius: 10, y: 3)
+                        .modifier(FloatingSurface(radius: 14))
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("popup")) } action: { model.popupFrame = $0 }
                         .offset(x: x)
                         .transition(still ? .opacity : .scale(scale: 0.9, anchor: UnitPoint(x: middle / width, y: above ? 1 : 0)).combined(with: .opacity))

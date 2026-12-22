@@ -122,11 +122,7 @@ struct ExportPanel: View {
                 Text(o.format.hint).font(.system(size: 10.5)).foregroundStyle(.secondary)
             }
             if lossy {
-                HStack(spacing: 8) {
-                    Text("품질").frame(width: 32, alignment: .leading)
-                    Slider(value: $exporter.options.quality, in: 0.3...1).controlSize(.small).accessibilityLabel("품질")
-                    Text("\(Int((o.quality * 100).rounded()))").monospacedDigit().foregroundStyle(.secondary).frame(width: 26, alignment: .trailing)
-                }.transition(.opacity)
+                FillSlider(name: "품질", value: $exporter.options.quality, range: 0.3...1, normal: 0.85, shown: { Int(($0 * 100).rounded()) }).transition(.opacity)
             }
             HStack(spacing: 8) {
                 Text("크기").frame(width: 32, alignment: .leading)

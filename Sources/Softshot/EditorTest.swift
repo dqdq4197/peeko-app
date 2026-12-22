@@ -473,7 +473,10 @@ enum EditorTest {
         window.isReleasedWhenClosed = false
         window.titlebarAppearsTransparent = true
         window.title = "편집기 점검"
-        let host = NSHostingView(rootView: EditorView(editor: editor, canvas: canvas, copy: {}, save: {}, pin: {}, saveProject: {}))
+        let room = PanelRoom()
+        room.window = window
+        room.canvas = canvas
+        let host = NSHostingView(rootView: EditorView(editor: editor, canvas: canvas, copy: {}, save: {}, pin: {}, saveProject: {}, room: room))
         window.contentView = host
         window.center()
         AppWindows.present(window)
@@ -493,7 +496,7 @@ enum EditorTest {
             }
             let time = Date().timeIntervalSince(began), to = canvas.transform.a, between = Set(seen.filter { $0 != from && $0 != to })
             let steady = zip(seen, seen.dropFirst()).allSatisfy { to > from ? $1 >= $0 - 0.0001 : $1 <= $0 + 0.0001 }
-            check(name, between.count >= 6 && steady && time < 1, String(format: "%.2f → %.2f, 중간 %d번, %.2f초", from, to, between.count, time))
+            check(name, between.count >= 6 && steady && time < 1, String(format: "%.2f → %.2f, 중간 %d번, %.2f초, 잰 횟수 %d", from, to, between.count, time, seen.count))
         }
         // 이미지를 끌고 있을 때의 자리 표시와, 놓은 뒤 넓어진 종이로 물러나는 움직임
         let board = NSPasteboard(name: .init("softshot-live-\(getpid())"))
@@ -534,6 +537,7 @@ enum EditorTest {
         for i in 0..<3 { try? await Task.sleep(for: .milliseconds(50)); snapshot(host, dir.appendingPathComponent("live-fade\(i).png")) }
         try? await Task.sleep(for: .milliseconds(500))
         await watch("배경 패널 닫기", shot: "live-close.png", least: 0.6) { editor.toggleBackdrop() }
+        await SurfaceTest.live(window, editor, room, dir, check)
         // 지금 바탕화면 사진을 실제로 읽는지 본다. 보관은 점검용 폴더에만 한다.
         let real = PictureStore.folder, mine = dir.appendingPathComponent("pictures")
         PictureStore.folder = mine

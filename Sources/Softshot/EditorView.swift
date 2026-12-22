@@ -7,6 +7,7 @@ struct EditorView: View {
     let canvas: CanvasView
     let copy: () -> Void, save: () -> Void, pin: () -> Void, saveProject: () -> Void
     var saveAs: () -> Void = {}, openExport: () -> Void = {}
+    var room: PanelRoom?
     @State private var exporting = false
 
     enum Item: Hashable { case tool(Tool), insert, export, backdrop, undo, redo, project, pin, copy, save }
@@ -24,20 +25,24 @@ struct EditorView: View {
             HStack(spacing: 0) {
                 ZStack(alignment: .bottom) {
                     CanvasHost(canvas: canvas, editor: editor)
+                    GlassGroup { ZStack(alignment: .bottom) {
                     OptionBar(editor: editor, canvas: canvas).padding(.bottom, 16)
                     // 패널이 열려 좁을 때 표시를 고르면 옵션 막대에 자리를 내준다.
                     if !(editor.showsBackdrop && editor.selected != nil) {
                         ZoomBar(editor: editor, canvas: canvas).padding(.horizontal, 16).padding(.bottom, 20).frame(maxWidth: .infinity, alignment: .trailing).transition(.opacity)
                     }
+                    } }
                 }
                 if editor.showsBackdrop {
-                    BackdropPanel(editor: editor, presets: editor.presets) { editor.showsBackdrop = false; canvas.window?.makeFirstResponder(canvas) }
+                    BackdropPanel(editor: editor, presets: editor.presets, close: { editor.showsBackdrop = false; canvas.window?.makeFirstResponder(canvas) },
+                                  needs: { if editor.showsBackdrop { room?.fit(content: $0 + 47) } })
                         .transition(still ? .opacity : .move(edge: .trailing))
                 }
             }
             .clipped()
             .animation(still ? .easeOut(duration: 0.12) : .snappy(duration: 0.3), value: editor.showsBackdrop)
             .animation(.easeOut(duration: 0.15), value: editor.selected == nil)
+            .onChange(of: editor.showsBackdrop) { _, on in if !on { room?.restore() } }
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .overlay(alignment: .topLeading) { tipView }
@@ -164,16 +169,10 @@ struct EditorView: View {
     }
 }
 
-/// 어두운 알약 모양의 떠 있는 막대. 녹화 막대와 같은 생김새다.
+/// 캔버스 위에 떠 있는 막대.
 private struct FloatingBar: ViewModifier {
     func body(content: Content) -> some View {
-        content
-            .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-            .background(Color(white: 0.13).opacity(0.97), in: RoundedRectangle(cornerRadius: 13))
-            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.white.opacity(0.14)))
-            .clipShape(RoundedRectangle(cornerRadius: 13))
-            .shadow(color: .black.opacity(0.28), radius: 10, y: 3)
-            .environment(\.colorScheme, .dark)
+        content.font(.system(size: 12, weight: .semibold)).modifier(FloatingSurface())
     }
 }
 

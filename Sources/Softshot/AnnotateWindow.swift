@@ -7,6 +7,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     private let window: NSWindow
     private let editor: Editor
     private let canvas: CanvasView
+    private let room = PanelRoom()
     private var saved: Drawing
     private lazy var original = Project.png(editor.renderer.base)
 
@@ -53,7 +54,9 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
             editor: editor, canvas: canvas,
             copy: { [weak self] in self?.copy() }, save: { [weak self] in self?.save() },
             pin: { [weak self] in self?.pin() }, saveProject: { [weak self] in self?.saveProject() },
-            saveAs: { [weak self] in self?.saveAs() }, openExport: { [weak self] in self?.openExport() }))
+            saveAs: { [weak self] in self?.saveAs() }, openExport: { [weak self] in self?.openExport() }, room: room))
+        room.window = window
+        room.canvas = canvas
         window.center()
         AppWindows.present(window)
         window.makeFirstResponder(canvas)

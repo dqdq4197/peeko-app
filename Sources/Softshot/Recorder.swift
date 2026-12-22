@@ -214,7 +214,7 @@ final class Recorder: ObservableObject {
 }
 
 /// 녹화 중 조작 막대. 상태가 바뀌어도 폭이 변하지 않는다.
-private struct RecorderPanel: View {
+struct RecorderPanel: View {
     @ObservedObject var model: Recorder
     @State private var gripping = false
     var body: some View {
@@ -245,10 +245,8 @@ private struct RecorderPanel: View {
         .animation(.easeOut(duration: 0.2), value: model.ready)
         .animation(.snappy(duration: 0.22), value: model.paused)
         .padding(5)
-        .background(Color(white: 0.13).opacity(0.97), in: RoundedRectangle(cornerRadius: 11))
-        .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(.white.opacity(0.14)))
         .fixedSize()
-        .environment(\.colorScheme, .dark)
+        .modifier(FloatingSurface(radius: 13, shadow: false))
     }
     private func button(_ symbol: String, _ title: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
