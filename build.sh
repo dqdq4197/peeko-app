@@ -2,7 +2,7 @@
 # Softshot.app을 만든다. 결과: build/Softshot.app
 set -euo pipefail
 cd "$(dirname "$0")"
-swift build -c release
+swift build -c release "$@"
 APP=build/Softshot.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
