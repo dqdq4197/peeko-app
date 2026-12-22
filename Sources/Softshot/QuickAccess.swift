@@ -2,28 +2,67 @@ import AppKit
 import AVFoundation
 import SwiftUI
 
+/// 카드 자동 닫기 시간. 만지는 동안은 멈추고, 손을 떼면 처음부터 다시 센다.
+struct AutoClose {
+    let limit: TimeInterval
+    private(set) var passed: TimeInterval = 0
+    init(limit: TimeInterval) { self.limit = limit }
+    /// 닫을 때가 되면 true.
+    mutating func advance(_ dt: TimeInterval, inUse: Bool) -> Bool {
+        passed = inUse ? 0 : passed + dt
+        return limit > 0 && passed >= limit
+    }
+}
+
+/// 최근에 닫은 카드. 마지막에 닫은 것부터 꺼낸다.
+struct ClosedCards {
+    private var urls: [URL] = []
+    mutating func push(_ url: URL) {
+        urls.removeAll { $0 == url }
+        urls.append(url)
+        if urls.count > 20 { urls.removeFirst() }
+    }
+    mutating func pop(where usable: (URL) -> Bool) -> URL? {
+        while let u = urls.popLast() { if usable(u) { return u } }
+        return nil
+    }
+}
+
 /// 화면 왼쪽 아래에 쌓이는 캡처 카드.
 @MainActor
 final class QuickAccess: NSObject, NSWindowDelegate {
     static let shared = QuickAccess()
-    private struct Item { let panel: KeyPanel, card: CardView, mover: CardMover }
+    private struct Item { let panel: KeyPanel, card: CardView, mover: CardMover; var timer = AutoClose(limit: 0) }
     private var items: [Item] = []
     private var screen: NSScreen?
     private var stashed = false
     private var tab: KeyPanel?
     private let limit = 4
+    private var closed = ClosedCards()
+    private var clock: Timer?
+
+    /// 마지막에 닫은 카드를 다시 꺼낸다. 앱을 새로 켠 뒤라면 가장 최근 캡처를 꺼낸다.
+    func restoreLast() {
+        let shown = Set(items.map(\.card.url))
+        let usable = { (u: URL) in !shown.contains(u) && FileManager.default.fileExists(atPath: u.path) }
+        if let url = closed.pop(where: usable) ?? Library.recent(limit + 1).first(where: usable) { show(url) }
+        else if stashed { unstash() }
+        else { HUD.show("다시 보여 줄 캡처가 없습니다") }
+    }
 
     func show(_ url: URL) {
+        if items.contains(where: { $0.card.url == url }) { if stashed { unstash() }; return }
         screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         let card = makeCard(url)
-        let panel = KeyPanel.overlay(frame: CGRect(origin: .zero, size: CardView.size), level: .floating)
+        let panel = KeyPanel.overlay(frame: card.frame, level: .floating)
         panel.hasShadow = true
         panel.allowsToolTipsWhenApplicationIsInactive = true
         panel.contentView = card
         panel.initialFirstResponder = card
         panel.delegate = self
-        let mover = CardMover(panel, at: target(0).offsetBy(dx: -90, dy: 0).origin, alpha: 0)
-        items.append(Item(panel: panel, card: card, mover: mover))
+        let mover = CardMover(panel, at: CGPoint(x: base.x - 90, y: base.y), alpha: 0)
+        items.append(Item(panel: panel, card: card, mover: mover, timer: AutoClose(limit: UserDefaults.standard.double(forKey: Pref.cardSeconds))))
+        startClock()
         if items.count > limit { close(items[0].card) }
         panel.orderFrontRegardless()
         if stashed { unstash() } else { layout() }
@@ -55,7 +94,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         if isMovie { bar.append(.init(title: "GIF로 변환", symbol: "photo.stack.fill", run: gif)) }
 
         let card = CardView(url: url, thumbnail: Self.thumbnail(url), hint: isImage ? "더블클릭해서 편집" : "더블클릭해서 열기",
-                            corner: corner, bar: bar)
+                            corner: corner, bar: bar, size: CardView.size)
         ref.card = card
         card.onOpen = open; card.onClose = close; card.onPreview = preview; card.onCopy = copy; card.onSave = save
         card.onSwipe = { [weak self] d in self?.drag(ref.card, d) }
@@ -87,11 +126,13 @@ final class QuickAccess: NSObject, NSWindowDelegate {
 
     // MARK: 배치
 
-    /// 아래에서 i번째 자리. 최근 카드가 맨 아래에 온다.
-    private func target(_ i: Int) -> CGRect {
+    private var base: CGPoint {
         let area = (screen ?? NSScreen.main)?.visibleFrame ?? .zero
-        return CGRect(x: area.minX + 20, y: area.minY + 20 + CGFloat(i) * (CardView.size.height + 12),
-                      width: CardView.size.width, height: CardView.size.height)
+        return CGPoint(x: area.minX + 20, y: area.minY + 20)
+    }
+    /// 아래에서 i번째 자리. 최근 카드가 맨 아래에 오고, 크기가 섞여 있어도 겹치지 않는다.
+    private func target(_ i: Int) -> CGPoint {
+        CGPoint(x: base.x, y: base.y + items.reversed().prefix(i).reduce(0) { $0 + $1.card.frame.height + 12 })
     }
     private var leftIsEdge: Bool {
         guard let f = (screen ?? NSScreen.main)?.frame else { return true }
@@ -101,7 +142,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         guard !stashed else { return }
         for (i, item) in items.reversed().enumerated() {
             // 위쪽 카드일수록 조금 늦게 따라와 줄지어 움직이는 느낌을 준다.
-            item.mover.go(to: target(i).origin, alpha: 1, velocity: item.card === released ? velocity : nil,
+            item.mover.go(to: target(i), alpha: 1, velocity: item.card === released ? velocity : nil,
                           response: 0.44 + CGFloat(i) * 0.05) {
                 // 카드가 움직여 마우스 아래로 들어오거나 빠져나간 경우를 맞춘다.
                 item.card.setHover(item.panel.isVisible && item.panel.frame.contains(NSEvent.mouseLocation))
@@ -110,7 +151,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
     }
     private func drag(_ card: CardView?, _ d: CGSize) {
         guard let i = items.reversed().map(\.card).firstIndex(where: { $0 === card }) else { return }
-        let item = Array(items.reversed())[i], p = target(i).origin
+        let item = Array(items.reversed())[i], p = target(i)
         item.mover.follow(CGPoint(x: p.x + d.width, y: p.y - d.height), alpha: max(0.35, 1 - max(-d.width, d.height, 0) / 320))
     }
 
@@ -120,8 +161,9 @@ final class QuickAccess: NSObject, NSWindowDelegate {
     private func close(_ card: CardView, velocity: CGVector = .zero) {
         guard let i = items.firstIndex(where: { $0.card === card }) else { return }
         let item = items.remove(at: i), from = item.panel.frame.origin
+        closed.push(card.url)
         item.panel.ignoresMouseEvents = true
-        item.mover.go(to: CGPoint(x: from.x - CardView.size.width - 40, y: from.y), alpha: 0,
+        item.mover.go(to: CGPoint(x: from.x - card.frame.width - 40, y: from.y), alpha: 0,
                       velocity: CGVector(dx: max(-2600, min(0, velocity.dx)), dy: 0),
                       response: 0.5, damping: 1, fade: 13) { item.panel.close() }
         layout()
@@ -149,7 +191,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
                 .foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 7)
                 .background(.black.opacity(0.75), in: Capsule())
         }.buttonStyle(.plain).accessibilityLabel("숨긴 카드 다시 보기"))
-        let p = KeyPanel.overlay(frame: CGRect(origin: target(0).origin, size: button.fittingSize), level: .floating)
+        let p = KeyPanel.overlay(frame: CGRect(origin: base, size: button.fittingSize), level: .floating)
         p.contentView = button
         p.orderFrontRegardless()
         tab = p
@@ -159,6 +201,36 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         tab?.close(); tab = nil
         items.forEach { $0.panel.orderFrontRegardless() }
         layout()
+    }
+
+    // MARK: 자동 닫기
+
+    private func startClock() {
+        guard clock == nil else { return }
+        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick(0.5) } }
+        RunLoop.main.add(t, forMode: .common)
+        clock = t
+    }
+    private func tick(_ dt: TimeInterval) {
+        if items.isEmpty { clock?.invalidate(); clock = nil; return }
+        var expired: [CardView] = []
+        for i in items.indices where items[i].timer.advance(dt, inUse: stashed || converting.contains(items[i].card.url) || items[i].card.inUse) {
+            expired.append(items[i].card)
+        }
+        for card in expired {
+            if UserDefaults.standard.bool(forKey: Pref.cardSaves) {
+                do { _ = try Library.saveToDesktop(card.url) } catch {
+                    HUD.show("자동 저장 실패: \(error.localizedDescription)")
+                    continue   // 저장하지 못한 카드는 남겨 둔다.
+                }
+            }
+            close(card)
+        }
+    }
+    /// 설정을 바꾸면 떠 있는 카드에도 새 시간을 적용한다.
+    func updateTimers() {
+        let limit = UserDefaults.standard.double(forKey: Pref.cardSeconds)
+        for i in items.indices { items[i].timer = AutoClose(limit: limit) }
     }
 
     func windowDidBecomeKey(_ n: Notification) { ((n.object as? NSWindow)?.contentView as? CardView)?.refreshColors() }

@@ -45,5 +45,33 @@ enum SettingsTest {
         check("Esc로 취소", r.target == nil && again.combos["c"] != nil, "")
         again.reset()
         check("기본값 복원", again.combos == ["a": KeyCombo(kVK_ANSI_4), "b": KeyCombo(kVK_ANSI_7)], "")
+
+        var t = AutoClose(limit: 5), off = AutoClose(limit: 0)
+        var early = false
+        for _ in 0..<8 { early = t.advance(0.5, inUse: false) || early }
+        early = t.advance(0.5, inUse: true) || early          // 마우스를 올리면 처음부터
+        for _ in 0..<9 { early = t.advance(0.5, inUse: false) || early }
+        let onTime = t.advance(0.5, inUse: false)
+        check("카드 자동 닫기 시간", !early && onTime && !off.advance(999, inUse: false), "")
+        var cards = ClosedCards()
+        let u = ["a", "b", "c"].map { URL(fileURLWithPath: "/tmp/\($0)") }
+        [u[0], u[1], u[0], u[2]].forEach { cards.push($0) }
+        let popped = [cards.pop { $0 != u[2] }, cards.pop { _ in true }, cards.pop { _ in true }]
+        check("닫은 카드 복원 순서", popped == [u[0], u[1], nil], "")
+
+        for i in 0..<3 {
+            let host = NSHostingView(rootView: SettingsView(shortcuts: again, tab: i))
+            let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 520, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false
+            w.appearance = NSAppearance(named: .aqua)
+            w.contentView = host
+            w.orderFrontRegardless()
+            try? await Task.sleep(for: .milliseconds(250))
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("settings-\(i).png"))
+            }
+            w.close()
+        }
     }
 }

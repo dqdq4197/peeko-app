@@ -4,6 +4,7 @@ import Carbon.HIToolbox
 enum Pref {
     static let autoCopy = "autoCopy", systemAudio = "systemAudio", microphone = "microphone"
     static let urlAllowed = "urlCommandsAllowed", lastArea = "lastArea", loupe = "loupe"
+    static let cardSeconds = "cardSeconds", cardSaves = "cardSaves", cardSize = "cardSize"
 }
 
 @MainActor
@@ -118,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Command(title: "영역 녹화", url: "record-area", key: kVK_ANSI_5, run: Actions.record),
         Command(title: "전체 화면 녹화", url: "record-screen", key: nil, run: Actions.recordScreen),
         Command(title: "데스크탑 아이콘 숨기기", url: "toggle-desktop-icons", key: kVK_ANSI_9, run: DesktopIcons.toggle),
+        Command(title: "마지막 카드 다시 보기", url: "restore-last-capture", key: kVK_ANSI_0, run: { QuickAccess.shared.restoreLast() }),
     ]
 
     func applicationDidFinishLaunching(_ notification: Notification) {

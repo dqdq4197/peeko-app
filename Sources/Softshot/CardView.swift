@@ -3,7 +3,12 @@ import AppKit
 /// 캡처 카드 한 장. 마우스를 올리면 버튼이 나오고, 더블클릭은 편집, 끌면 파일 전달, 두 손가락으로 밀면 치운다.
 @MainActor
 final class CardView: NSView, NSDraggingSource {
-    static let size = CGSize(width: 220, height: 146)
+    nonisolated static let normalSize = CGSize(width: 220, height: 146)
+    /// 설정에서 고른 크기.
+    static var size: CGSize {
+        let scale: CGFloat = switch UserDefaults.standard.string(forKey: Pref.cardSize) { case "small": 0.8; case "large": 1.3; default: 1 }
+        return CGSize(width: (normalSize.width * scale).rounded(), height: (normalSize.height * scale).rounded())
+    }
 
     struct Action {
         let title: String, symbol: String
@@ -29,6 +34,9 @@ final class CardView: NSView, NSDraggingSource {
     lazy var startDrag: (NSEvent) -> Void = { [weak self] in self?.beginFileDrag($0) }
 
     private(set) var hovering = false
+    /// 사용자가 만지고 있는 동안은 자동으로 닫지 않는다.
+    var inUse: Bool { hovering || pressed != nil || horizontal != nil || dragging || focused }
+    private var dragging = false
     private(set) var buttons: [CardButton] = []
     private let thumbnail: NSImage
     private let picture = CALayer(), shade = CALayer()
@@ -40,11 +48,12 @@ final class CardView: NSView, NSDraggingSource {
     private var total = CGSize.zero, speed = CGVector.zero, lastTime: TimeInterval = 0
     private var horizontal: Bool?, armed = false
 
-    init(url: URL, thumbnail: NSImage, hint text: String, corner: [Action], bar: [Action]) {
+    init(url: URL, thumbnail: NSImage, hint text: String, corner: [Action], bar: [Action],
+         size: CGSize = CardView.normalSize) {
         self.url = url
         self.thumbnail = thumbnail
         defaultHint = text
-        super.init(frame: CGRect(origin: .zero, size: Self.size))
+        super.init(frame: CGRect(origin: .zero, size: size))
         wantsLayer = true
         layer?.cornerRadius = 12
         layer?.cornerCurve = .continuous
@@ -187,6 +196,7 @@ final class CardView: NSView, NSDraggingSource {
         item.setDraggingFrame(CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height),
                               contents: thumbnail)
         window?.alphaValue = 0.45
+        dragging = true
         beginDraggingSession(with: [item], event: event, source: self)
     }
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
@@ -197,6 +207,7 @@ final class CardView: NSView, NSDraggingSource {
     /// 다른 앱에 놓으면 카드를 닫는다. ⌥를 누르고 놓으면 남긴다.
     func dragEnded(delivered: Bool, keep: Bool) {
         window?.alphaValue = 1
+        dragging = false
         if delivered, !keep { onClose() }
     }
 

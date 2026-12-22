@@ -35,6 +35,7 @@ softshot
 | ⌃⇧5 | 영역 녹화 시작/중지 | `softshot://record-area` |
 | 없음 | 전체 화면 녹화 | `softshot://record-screen` |
 | ⌃⇧9 | 데스크탑 아이콘 숨기기 | `softshot://toggle-desktop-icons` |
+| ⌃⇧0 | 마지막 카드 다시 보기 | `softshot://restore-last-capture` |
 
 단축키는 메뉴의 **설정… > 단축키**에서 바꾸거나 없앨 수 있습니다. 위 표는 기본값입니다.
 
@@ -58,6 +59,8 @@ softshot
 | 오른쪽 클릭 | 전체 메뉴 |
 | 카드를 클릭한 뒤 Space / Return / Esc | 크게 보기 / 편집 / 닫기 |
 | 카드를 클릭한 뒤 ⌘C / ⌘S / ⌘E / ⌘W | 복사 / 저장 / 편집 / 닫기 |
+
+카드 크기와 자동 닫기 시간은 **설정… > 카드**에서 바꿉니다.
 
 캡처 결과는 `~/Library/Application Support/Softshot/media`에 저장됩니다.
 

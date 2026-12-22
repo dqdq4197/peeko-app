@@ -44,7 +44,7 @@ final class SingleWindow: NSObject, NSWindowDelegate {
 @MainActor
 enum SettingsWindow {
     private static let single = SingleWindow {
-        let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 520, height: 560), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 520, height: 600), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.title = "Softshot 설정"
         w.contentView = NSHostingView(rootView: SettingsView(shortcuts: .shared))
         return w
@@ -54,13 +54,19 @@ enum SettingsWindow {
 
 struct SettingsView: View {
     @ObservedObject var shortcuts: Shortcuts
+    @State var tab = 0
     var body: some View {
-        TabView {
-            GeneralSettings().tabItem { Label("일반", systemImage: "gearshape") }
-            ShortcutSettings(shortcuts: shortcuts).tabItem { Label("단축키", systemImage: "keyboard") }
+        VStack(spacing: 0) {
+            Picker("설정 종류", selection: $tab) {
+                Text("일반").tag(0); Text("카드").tag(1); Text("단축키").tag(2)
+            }.pickerStyle(.segmented).labelsHidden().frame(width: 280).padding(.top, 14)
+            switch tab {
+            case 1: CardSettings()
+            case 2: ShortcutSettings(shortcuts: shortcuts)
+            default: GeneralSettings()
+            }
         }
-        .padding(14)
-        .frame(width: 520, height: 560)
+        .frame(width: 520, height: 600)
     }
 }
 
@@ -98,6 +104,34 @@ private struct GeneralSettings: View {
         }
         .formStyle(.grouped)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in login.refresh() }
+    }
+}
+
+private struct CardSettings: View {
+    @AppStorage(Pref.cardSize) private var size = "normal"
+    @AppStorage(Pref.cardSeconds) private var seconds = 0.0
+    @AppStorage(Pref.cardSaves) private var saves = false
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("카드 크기", selection: $size) {
+                    Text("작게").tag("small"); Text("보통").tag("normal"); Text("크게").tag("large")
+                }.pickerStyle(.segmented)
+            } footer: { note("다음에 나오는 카드부터 적용됩니다.") }
+            Section {
+                Picker("자동으로 닫기", selection: $seconds) {
+                    Text("안 함").tag(0.0)
+                    ForEach([5.0, 10, 30, 60], id: \.self) { Text("\(Int($0))초 뒤").tag($0) }
+                }
+                Toggle("닫기 전에 데스크탑에 저장", isOn: $saves).disabled(seconds == 0)
+            } footer: { note("카드에 마우스를 올리거나 카드를 숨겨 두면 시간이 멈춥니다. 닫힌 카드는 캡처 기록에 남고, '마지막 카드 다시 보기'로 꺼낼 수 있습니다.") }
+        }
+        .formStyle(.grouped)
+        .onChange(of: seconds) { QuickAccess.shared.updateTimers() }
+    }
+    private func note(_ t: String) -> some View {
+        Text(t).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
