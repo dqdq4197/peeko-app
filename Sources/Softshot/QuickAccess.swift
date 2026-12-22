@@ -340,7 +340,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
 
 @MainActor private final class WeakCard { weak var card: CardView? }
 
-private final class BlockItem: NSMenuItem {
+final class BlockItem: NSMenuItem {
     private let run: () -> Void
     init(_ title: String, _ run: @escaping () -> Void) {
         self.run = run
@@ -413,60 +413,4 @@ enum HUD {
         panel = p
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if panel === p { p.close(); panel = nil } }
     }
-}
-
-/// 항상 위에 떠 있는 이미지. 드래그로 옮기고, 스크롤로 투명도, 더블클릭으로 닫는다.
-@MainActor
-enum PinWindow {
-    private static var pins: [KeyPanel] = []
-    /// rect를 주면 찍은 자리에 원래 크기 그대로 얹는다.
-    @discardableResult
-    static func show(_ url: URL, over rect: CGRect? = nil) -> NSWindow? {
-        guard let (image, scale) = Library.loadImage(url) else { return nil }
-        let screen = NSScreen.main!
-        var size = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
-        let fit = min(1, screen.visibleFrame.width * 0.6 / size.width, screen.visibleFrame.height * 0.6 / size.height)
-        size = CGSize(width: size.width * fit, height: size.height * fit)
-        let p = KeyPanel.overlay(frame: CGRect(x: screen.frame.midX - size.width / 2, y: screen.frame.midY - size.height / 2,
-                                               width: size.width, height: size.height), level: .floating)
-        if let rect { p.setFrame(rect, display: false); size = rect.size }
-        p.hasShadow = true
-        p.isMovableByWindowBackground = true
-        let view = PinView(frame: CGRect(origin: .zero, size: size))
-        view.wantsLayer = true
-        view.layer?.contents = image
-        view.layer?.cornerRadius = 6
-        view.layer?.masksToBounds = true
-        view.onClose = { [weak p] in
-            guard let p else { return }
-            Capture.visibleWindows.remove(CGWindowID(p.windowNumber))
-            p.close()
-            pins.removeAll { $0 === p }
-        }
-        p.contentView = view
-        p.orderFrontRegardless()
-        Capture.visibleWindows.insert(CGWindowID(p.windowNumber))
-        pins.append(p)
-        return p
-    }
-}
-
-private final class PinView: NSView {
-    var onClose: (() -> Void)?
-    override var mouseDownCanMoveWindow: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
-    override func scrollWheel(with event: NSEvent) {
-        guard let w = window else { return }
-        w.alphaValue = min(1, max(0.2, w.alphaValue + event.scrollingDeltaY * 0.01))
-    }
-    override func mouseUp(with event: NSEvent) { if event.clickCount == 2 { onClose?() } }
-    override func keyDown(with event: NSEvent) { if event.keyCode == 53 { onClose?() } }
-    override func menu(for event: NSEvent) -> NSMenu? {
-        let menu = NSMenu()
-        let item = NSMenuItem(title: "고정 해제", action: #selector(closePin), keyEquivalent: "")
-        item.target = self
-        menu.addItem(item)
-        return menu
-    }
-    @objc private func closePin() { onClose?() }
 }

@@ -198,6 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Command(title: "영역 녹화", url: "record-area", key: kVK_ANSI_5, run: Actions.record),
         Command(title: "전체 화면 녹화", url: "record-screen", key: nil, run: Actions.recordScreen),
         Command(title: "데스크탑 아이콘 숨기기", url: "toggle-desktop-icons", key: kVK_ANSI_9, run: DesktopIcons.toggle),
+        Command(title: "고정 이미지 숨기기/보이기", url: "toggle-pins", key: kVK_ANSI_H, run: PinWindow.toggleAll),
         Command(title: "마지막 카드 다시 보기", url: "restore-last-capture", key: kVK_ANSI_0, run: { QuickAccess.shared.restoreLast() }),
         Command(title: "캡처 기록 보기", url: "open-history", key: nil, run: HistoryWindow.show),
     ]
@@ -219,6 +220,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let i = args.firstIndex(of: "--next-test"), i + 1 < args.count {
             Task { await SelectionTest.next(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+        }
+        if let i = args.firstIndex(of: "--pin-test"), i + 1 < args.count {
+            Task { await PinTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
         if let i = args.firstIndex(of: "--rescue-test"), i + 1 < args.count {
             Task { await RescueTest.record(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)) }
@@ -271,6 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // 찍고 바로 할 일은 한 줄로 접어 둔다.
         let quick = NSMenu()
         for (i, c) in commands.enumerated() {
+            if c.url == "toggle-pins" { addPins(to: menu, tag: i); continue }
             var title = c.title, icon = c.url
             if c.url == "record-area", Recorder.current != nil { title = "녹화 중지"; icon = "stop" }
             if c.url == "scrolling-capture", ScrollCapture.isRunning { title = "스크롤 캡처 완료"; icon = "scrolling-done" }
@@ -292,6 +297,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "설정…", #selector(openSettings), key: ",", icon: "settings")
         add(menu, "Softshot 정보", #selector(openAbout), icon: "about")
         menu.addItem(withTitle: "Softshot 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+    }
+
+    /// 고정한 이미지가 있을 때만 나온다.
+    private func addPins(to menu: NSMenu, tag: Int) {
+        guard PinWindow.count > 0 else { return }
+        let sub = NSMenu(), parent = add(menu, "고정 이미지 \(PinWindow.count)개", #selector(runCommand(_:)), icon: "pins")
+        parent.action = nil
+        parent.submenu = sub
+        let id = commands[tag].url, combo = Shortcuts.shared.blocked.contains(id) ? nil : Shortcuts.shared.combos[id]
+        let hide = add(sub, PinWindow.allHidden ? "모두 보이기" : "모두 숨기기", #selector(runCommand(_:)), key: combo?.menuKey ?? "", icon: PinWindow.allHidden ? "show-desktop-icons" : "toggle-desktop-icons")
+        hide.keyEquivalentModifierMask = combo?.modifiers ?? []
+        hide.tag = tag
+        let through = BlockItem(PinWindow.allThrough ? "클릭 통과 끄기" : "모두 클릭 통과") { PinWindow.setThrough(!PinWindow.allThrough) }
+        through.image = MenuIcon.image(PinWindow.allThrough ? "pin-unlock" : "pin-lock")
+        sub.addItem(through)
+        sub.addItem(.separator())
+        let close = BlockItem("모두 고정 해제") { PinWindow.closeAll() }
+        close.image = MenuIcon.image("pin-close")
+        sub.addItem(close)
     }
 
     @discardableResult
