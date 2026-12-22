@@ -4,7 +4,7 @@ import SwiftUI
 /// 조작 패널을 영역 바로 아래(자리가 없으면 위, 그래도 없으면 화면 안쪽 하단)에 놓는다.
 @MainActor
 func makeControlPanel<V: View>(_ view: V, near rect: CGRect, on screen: NSScreen) -> KeyPanel {
-    let host = NSHostingView(rootView: view)
+    let host = FirstMouseHost(rootView: view)
     let size = host.fittingSize, area = screen.visibleFrame
     var y = rect.minY - size.height - 12
     if y < area.minY { y = rect.maxY + 12 }
@@ -13,7 +13,12 @@ func makeControlPanel<V: View>(_ view: V, near rect: CGRect, on screen: NSScreen
     let p = KeyPanel.overlay(frame: CGRect(x: x, y: y, width: size.width, height: size.height), level: .statusBar)
     p.contentView = host
     p.isMovableByWindowBackground = true
+    // 버튼을 눌러도 쓰던 앱이 키보드를 계속 받는다. 포커스를 가져오면 키 표시도 끊긴다.
+    p.becomesKeyOnlyIfNeeded = true
+    p.allowsToolTipsWhenApplicationIsInactive = true
+    p.alphaValue = 0
     p.orderFrontRegardless()
+    NSAnimationContext.runAnimationGroup { $0.duration = 0.2; p.animator().alphaValue = 1 }
     return p
 }
 

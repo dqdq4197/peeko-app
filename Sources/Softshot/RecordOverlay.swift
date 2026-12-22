@@ -38,9 +38,9 @@ struct KeyCaption {
         let plain = characters.flatMap { s in
             !s.isEmpty && s.unicodeScalars.allSatisfy { $0.value > 32 && $0.value != 127 && !(0xF700...0xF8FF).contains($0.value) } ? s : nil
         }
-        typed = String(((recent ? typed : "") + (plain ?? (combo.code == kVK_Space ? " " : combo.keyName))).suffix(24))
+        typed = String(((recent ? typed : "") + (plain ?? (combo.code == kVK_Space ? " " : combo.keyName))).suffix(120))
         last = ""; count = 0; at = time
-        return typed
+        return String(Hangul.compose(typed).suffix(24))
     }
 }
 

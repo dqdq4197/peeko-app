@@ -101,12 +101,20 @@ enum Actions {
                 return
             }
             let last = UserDefaults.standard.string(forKey: Pref.lastRecordArea).map(NSRectFromString)
-            guard case let .adjusted(action, rect, screen, _, _)? =
-                    try await SelectionOverlay.pick(.record, hint: "드래그해서 녹화할 영역을 고르세요", initial: last) else { return }
-            UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastRecordArea)
-            var options = RecordOptions.current
+            try await recordPicked(initial: last) { UserDefaults.standard.set(NSStringFromRect($0), forKey: Pref.lastRecordArea) }
+        }
+    }
+    /// 영역과 설정을 고르고 녹화한다. 카운트다운에서 취소하면 고른 영역 그대로 다시 고르는 화면으로 돌아간다.
+    static func recordPicked(initial: CGRect?, options current: () -> RecordOptions = { .current }, url: URL? = nil,
+                             picked: (CGRect) -> Void = { _ in }) async throws {
+        var area = initial, resume = false
+        while case let .adjusted(action, rect, screen, _, _)? =
+                try await SelectionOverlay.pick(.record, hint: "드래그해서 녹화할 영역을 고르세요", initial: area, resume: resume) {
+            picked(rect)
+            var options = current()
             options.gif = action == .recordGIF
-            await Recorder.start(rect, on: screen, options: options)
+            if await Recorder.start(rect, on: screen, options: options, url: url, returning: true) { return }
+            area = rect; resume = true
         }
     }
     static func recordScreen() {

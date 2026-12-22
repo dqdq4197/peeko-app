@@ -44,6 +44,9 @@ final class Recorder: ObservableObject {
     private var sink: StreamSink?
     private var panels: [KeyPanel] = []
     private(set) var marks: AreaMarks?
+    var controls: KeyPanel? { panels.first }
+    /// 다시 녹화할 때 옮겨 둔 조작 막대의 자리를 잇는다.
+    private static var controlsOrigin: CGPoint?
     private var timer: Timer?
 
     private init(rect: CGRect, screen: NSScreen, options: RecordOptions, custom: URL?) {
@@ -51,8 +54,10 @@ final class Recorder: ObservableObject {
         url = custom ?? Library.newURL("mov")
     }
 
-    static func start(_ rect: CGRect, on screen: NSScreen, options: RecordOptions = .current, url: URL? = nil) async {
-        guard current == nil else { return }
+    /// 카운트다운에서 취소하면 false. 돌아갈 화면이 있으면 returning을 켜서 취소 알림을 띄우지 않는다.
+    @discardableResult
+    static func start(_ rect: CGRect, on screen: NSScreen, options: RecordOptions = .current, url: URL? = nil, returning: Bool = false) async -> Bool {
+        guard current == nil else { return true }
         let r = Recorder(rect: rect, screen: screen, options: options, custom: url)
         current = r
         onChange?()
@@ -61,13 +66,14 @@ final class Recorder: ObservableObject {
         r.marks = AreaMarks(rect, limit: screen.frame)
         if options.countdown > 0, !(await Countdown.run(options.countdown, over: rect, marks: r.marks)) {
             r.close()
-            HUD.show("녹화를 취소했습니다")
-            return
+            if !returning { HUD.show("녹화를 취소했습니다") }
+            return false
         }
         do { try await r.begin() } catch {
             r.close()
             HUD.show("녹화를 시작할 수 없습니다: \(error.localizedDescription)")
         }
+        return true
     }
 
     private func begin() async throws {
@@ -78,6 +84,7 @@ final class Recorder: ObservableObject {
             if !microphone { HUD.show("마이크 권한이 없어 마이크 없이 녹화합니다") }
         }
         panels = [makeControlPanel(RecorderPanel(model: self), near: rect, on: screen)]
+        if let o = Self.controlsOrigin { controls?.setFrameOrigin(o) }
         if options.dim, let p = makeDimPanel(around: rect, on: screen) { panels.append(p) }
         var keys = options.keys
         if keys != .off, !KeyAccess.allowed, custom == nil {
@@ -168,13 +175,18 @@ final class Recorder: ObservableObject {
     /// 지금까지 녹화한 것을 휴지통으로 옮긴다. restart면 같은 영역을 처음부터 다시 녹화한다.
     func discard(restart: Bool) async {
         guard stream != nil else { return }
+        let origin = controls?.frame.origin
         try? await finish()
         if custom != nil { try? FileManager.default.removeItem(at: url) }
         else if FileManager.default.fileExists(atPath: url.path) {
             do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
             catch { HUD.show("휴지통으로 옮기지 못해 캡처 기록에 남겨 두었습니다") }
         }
-        if restart { await Self.start(rect, on: screen, options: options, url: custom) }
+        if restart {
+            Self.controlsOrigin = origin
+            await Self.start(rect, on: screen, options: options, url: custom)
+            Self.controlsOrigin = nil
+        }
         else { HUD.show("녹화를 휴지통으로 옮겼습니다") }
     }
     private func finish() async throws {
@@ -201,22 +213,61 @@ final class Recorder: ObservableObject {
     }
 }
 
+/// 녹화 중 조작 막대. 상태가 바뀌어도 폭이 변하지 않는다.
 private struct RecorderPanel: View {
     @ObservedObject var model: Recorder
+    @State private var gripping = false
     var body: some View {
-        HStack(spacing: 10) {
-            Circle().fill(model.paused ? .orange : .red).frame(width: 10, height: 10)
-            Text(String(format: "%02d:%02d", model.elapsed / 60, model.elapsed % 60))
-                .font(.system(size: 14, weight: .semibold).monospacedDigit())
-            Button(model.paused ? "계속" : "일시정지") { model.togglePause() }
-            icon("arrow.counterclockwise", "처음부터 다시 녹화") { await model.discard(restart: true) }
-            icon("trash", "버리기") { await model.discard(restart: false) }
-            Button("중지") { Task { await model.stop() } }.buttonStyle(.borderedProminent)
+        HStack(spacing: 2) {
+            HStack(spacing: 7) {
+                Circle().fill(model.paused ? Color.orange : Color(red: 0.95, green: 0.3, blue: 0.27)).frame(width: 8, height: 8)
+                Text(String(format: "%02d:%02d", model.elapsed / 60, model.elapsed % 60))
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit()).fixedSize()
+                    .foregroundStyle(.white.opacity(model.paused ? 0.55 : 1))
+                    .contentTransition(.numericText()).animation(.snappy(duration: 0.25), value: model.elapsed)
+                    .frame(minWidth: 40, alignment: .leading)
+            }
+            .padding(.leading, 8).padding(.trailing, 4)
+            .accessibilityElement(children: .combine).accessibilityValue(model.paused ? "일시정지됨" : "녹화 중")
+            button(model.paused ? "play.fill" : "pause.fill", model.paused ? "계속 녹화" : "일시정지") { model.togglePause() }
+            Button { Task { await model.stop() } } label: {
+                RoundedRectangle(cornerRadius: 2.5).fill(.white).frame(width: 10, height: 10).frame(width: 30, height: 26)
+                    .background(Color(red: 0.87, green: 0.23, blue: 0.21), in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
+            }
+            .buttonStyle(BarButtonStyle(fill: 0)).help("녹화 끝내고 저장").accessibilityLabel("녹화 끝내고 저장")
+            Rectangle().fill(.white.opacity(0.14)).frame(width: 1, height: 16).padding(.horizontal, 5)
+            button("arrow.counterclockwise", "처음부터 다시 녹화") { Task { await model.discard(restart: true) } }
+            button("trash", "녹화 버리기") { Task { await model.discard(restart: false) } }
+            grip
         }
         .disabled(!model.ready)
-        .padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .opacity(model.ready ? 1 : 0.6)
+        .animation(.easeOut(duration: 0.2), value: model.ready)
+        .animation(.snappy(duration: 0.22), value: model.paused)
+        .padding(5)
+        .background(Color(white: 0.13).opacity(0.97), in: RoundedRectangle(cornerRadius: 11))
+        .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(.white.opacity(0.14)))
+        .fixedSize()
+        .environment(\.colorScheme, .dark)
     }
-    private func icon(_ name: String, _ title: String, _ run: @escaping () async -> Void) -> some View {
-        Button { Task { await run() } } label: { Image(systemName: name) }.help(title).accessibilityLabel(title)
+    private func button(_ symbol: String, _ title: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(.white.opacity(0.85)).frame(width: 28, height: 26).contentShape(Rectangle())
+        }.buttonStyle(BarButtonStyle(fill: 0)).help(title).accessibilityLabel(title)
+    }
+    /// 끌어서 옮기는 손잡이.
+    private var grip: some View {
+        HStack(spacing: 3) {
+            ForEach(0..<2, id: \.self) { _ in
+                VStack(spacing: 3) { ForEach(0..<3, id: \.self) { _ in Circle().frame(width: 2.5, height: 2.5) } }
+            }
+        }
+        .foregroundStyle(.white.opacity(gripping ? 0.85 : 0.35))
+        .frame(width: 20, height: 26)
+        .background(.white.opacity(gripping ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 7))
+        .overlay(HoverSensor(drags: true) { gripping = $0 })
+        .animation(.easeOut(duration: 0.12), value: gripping)
+        .help("끌어서 옮기기").accessibilityHidden(true)
     }
 }

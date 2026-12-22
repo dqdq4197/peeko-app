@@ -251,6 +251,7 @@ final class SelectionView: NSView {
 
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
+        case 53 where event.isARepeat: break   // 카운트다운을 취소하느라 누르고 있던 Esc
         case 53: if mode == .record, recording.drawer != nil { recording.drawer = nil } else { onFinish(nil) }
         case 49: spaceHeld = true
         case 36, 76:

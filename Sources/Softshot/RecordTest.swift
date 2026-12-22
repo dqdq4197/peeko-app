@@ -14,6 +14,15 @@ enum RecordTest {
         let b = [all.add(KeyCombo(0, []), characters: "a", at: 0), all.add(KeyCombo(1, .shift), characters: "S", at: 0.3),
                  all.add(KeyCombo(36, []), characters: "\r", at: 0.6), all.add(KeyCombo(0, []), characters: "a", at: 9)]
         check("키 표시: 모든 키", b == ["a", "aS", "aS↩", "a"], "\(b)")
+        // 입력한 자모를 하나씩 넣었을 때 화면에 남는 글.
+        let words = [("ㅇㅏㄴㄴㅕㅇ", "안녕"), ("ㄱㅏㅂㅅㅇㅣ", "값이"), ("ㄷㅏㄹㄱㅏㅅ", "달갓"), ("ㅇㅣㄹㄱㅓ", "일거"), ("ㅇㅣㄹㄱㅇㅓ", "읽어"), ("ㄱㅗㅏㅈㅏ", "과자"),
+                     ("ㅇㅢㅅㅏ", "의사"), ("ㅇㅡㅣㅅㅏ", "의사"), ("ㅋㅋㅠㅠ", "ㅋ큐ㅠ"), ("ㅋㅋㅋ", "ㅋㅋㅋ"), ("ㅃㅏㄹㄹㅣ", "빨리"), ("ㅇㅣㅆㄷㅏ", "있다"), ("ㅎㅏㄴhi ㄱㅡㄹ", "한hi 글"), ("ㅇㅏㄴ⌫ㅏ", "안⌫ㅏ")]
+        let wrong = words.filter { typed, want in
+            var k = KeyCaption(mode: .all), shown: String?
+            for (i, ch) in typed.enumerated() { shown = k.add(KeyCombo(ch == " " ? 49 : ch == "⌫" ? 51 : 0, []), characters: ch == " " || ch == "⌫" ? nil : String(ch), at: Double(i) * 0.1) }
+            return shown != want
+        }
+        check("키 표시: 한글 조합", wrong.isEmpty, "\(wrong)")
         var off = KeyCaption(mode: .off)
         check("키 표시: 끔", off.add(undo, characters: "z", at: 0) == nil, "")
     }
@@ -91,6 +100,75 @@ enum RecordTest {
         m.close()
     }
 
+    /// 카운트다운에서 Esc를 누르면 고른 영역 그대로 돌아오고, 한 번 더 누르면 끝난다.
+    private static func comeBack(_ rect: CGRect, url: URL, check: (String, Bool, String) -> Void) async {
+        var ended = false
+        let flow = Task { @MainActor in
+            try? await Actions.recordPicked(initial: rect, options: { RecordOptions(countdown: 3) }, url: url)
+            ended = true
+        }
+        func view() async -> (NSWindow, SelectionView)? {
+            for _ in 0..<40 {
+                try? await Task.sleep(for: .milliseconds(100))
+                for w in NSApp.windows where w.isVisible { if let v = w.contentView as? SelectionView, !v.selection.isEmpty { return (w, v) } }
+            }
+            return nil
+        }
+        func key(_ w: NSWindow, _ code: UInt16, _ s: String, held: Bool = false) {
+            NSApp.postEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: w.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: held, keyCode: code)!, atStart: false)
+        }
+        guard let (w1, v1) = await view() else { check("Esc로 앵글 화면 복귀", false, "처음 화면 없음"); flow.cancel(); return }
+        v1.recording.ratioIndex = 2
+        let area = v1.selection
+        key(w1, 36, "\r")
+        for _ in 0..<30 where HotKeys.shared.escape == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        SelectionTest.pressEscape()
+        guard let (w2, v2) = await view() else { check("Esc로 앵글 화면 복귀", false, "돌아온 화면 없음"); return }
+        check("Esc로 앵글 화면 복귀", v2.selection == area && v2.recording.ratioIndex == 2 && Recorder.current == nil && !ended, "\(v2.selection)")
+        key(w2, 53, "\u{1b}", held: true)
+        try? await Task.sleep(for: .milliseconds(200))
+        let stayed = !ended
+        key(w2, 53, "\u{1b}")
+        for _ in 0..<20 where !ended { try? await Task.sleep(for: .milliseconds(50)) }
+        check("한 번 더 누르면 종료", stayed && ended && Recorder.current == nil && !FileManager.default.fileExists(atPath: url.path), "")
+        RecordBarModel.lastRatio = 0
+    }
+
+    /// 조작 막대를 실제로 눌러 일시정지하고, 폭과 포커스가 그대로인지 본다. 옮겨 둔 자리를 돌려준다.
+    private static func controls(_ r: Recorder, on screen: NSScreen, dir: URL, check: (String, Bool, String) -> Void) async -> CGPoint? {
+        guard let p = r.controls, let host = p.contentView else { check("조작 막대", false, ""); return nil }
+        try? await Task.sleep(for: .milliseconds(400))
+        let id = CGWindowID(p.windowNumber), size = p.frame.size
+        Capture.visibleWindows.insert(id)
+        let content = try? await Capture.content()
+        func shot(_ name: String) async {
+            guard let content, let i = try? await Capture.image(of: screen, rect: p.frame.insetBy(dx: -10, dy: -10), content: content) else { return }
+            try? Library.writePNG(i, to: dir.appendingPathComponent("controls-\(name).png"), scale: 1)
+        }
+        func click(_ x: CGFloat) {
+            for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                NSApp.postEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: x, y: size.height / 2), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: p.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
+            }
+        }
+        await shot("0")
+        click(84)
+        try? await Task.sleep(for: .milliseconds(60))
+        for i in 1...4 { await shot("\(i)") }
+        try? await Task.sleep(for: .milliseconds(300))
+        await shot("5")
+        let paused = r.paused, steady = p.frame.size == size && host.fittingSize == size, quiet = !p.isKeyWindow
+        click(84)
+        try? await Task.sleep(for: .milliseconds(300))
+        check("일시정지와 계속", paused && !r.paused && steady && quiet, "\(size), 일시정지 \(paused), 폭 유지 \(steady), 포커스 안 뺏음 \(quiet)")
+        let hit = host.hitTest(CGPoint(x: size.width - 15, y: size.height / 2))
+        check("옮기는 손잡이", hit is HoverSensor.Sensor, "\(hit.map { "\(type(of: $0))" } ?? "없음")")
+        Capture.visibleWindows.remove(id)
+        p.setFrameOrigin(CGPoint(x: p.frame.minX + 60, y: p.frame.minY - 30))
+        return p.frame.origin
+    }
+
     static func run(dir: URL) async {
         var lines: [String] = []
         func check(_ name: String, _ ok: Bool, _ note: String) { lines.append("\(ok ? "PASS" : "FAIL")  \(name)  \(note)") }
@@ -104,16 +182,18 @@ enum RecordTest {
         await bar(rect, on: screen, dir: dir, check: check)
         lines.append("INFO  손쉬운 사용 \(KeyAccess.allowed), 입력 모니터링 \(CGPreflightListenEventAccess())")
         await marks(rect, on: screen, dir: dir)
-        async let cancelled: Void = Recorder.start(rect, on: screen, options: RecordOptions(countdown: 3), url: url)
+        await comeBack(rect, url: url, check: check)
+        async let started = Recorder.start(rect, on: screen, options: RecordOptions(countdown: 3), url: url)
         try? await Task.sleep(for: .milliseconds(600))
         SelectionTest.pressEscape()
-        await cancelled
-        check("Esc로 녹화 시작 취소", Recorder.current == nil && !FileManager.default.fileExists(atPath: url.path), "")
+        let kept = await started
+        check("Esc로 녹화 시작 취소", !kept && Recorder.current == nil && !FileManager.default.fileExists(atPath: url.path), "")
         await Recorder.start(rect, on: screen, options: options, url: url)
         guard let first = Recorder.current, first.ready else { check("녹화 시작", false, ""); return }
         check("카운트다운 뒤 녹화 시작", first.marks?.state == .active, "")
-        try? await Task.sleep(for: .seconds(1.5))
+        let origin = await controls(first, on: screen, dir: dir, check: check)
         await first.discard(restart: true)
+        check("다시 녹화해도 막대 자리 유지", Recorder.current?.controls?.frame.origin == origin, "")
         guard let r = Recorder.current, r !== first, r.ready, let overlay = r.overlay else { check("다시 녹화", false, ""); return }
         try? await Task.sleep(for: .milliseconds(500))
         overlay.down(at: CGPoint(x: rect.minX + 100, y: rect.minY + 200))

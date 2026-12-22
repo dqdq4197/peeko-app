@@ -13,6 +13,7 @@ struct Microphone: Identifiable, Equatable {
 /// 녹화 설정 막대의 상태. 바꾼 값은 바로 저장되어 설정 창과 다음 녹화에도 쓰인다.
 @MainActor
 final class RecordBarModel: ObservableObject {
+    static var lastRatio = 0
     enum Drawer { case ratio, microphone, keys, more }
     enum Item: Hashable { case close, full, ratio, microphone, sound, clicks, keys, more, gif, video }
 
@@ -179,8 +180,34 @@ struct RecordBar: View {
     }
 }
 
+/// 앱이 앞에 있지 않아도 마우스가 올라왔는지 알려 준다. drags면 끌어서 창을 옮길 수 있다.
+struct HoverSensor: NSViewRepresentable {
+    var drags = false
+    let change: (Bool) -> Void
+    init(drags: Bool = false, change: @escaping (Bool) -> Void) { self.drags = drags; self.change = change }
+    func makeNSView(context: Context) -> Sensor { let v = Sensor(); v.drags = drags; v.change = change; return v }
+    func updateNSView(_ v: Sensor, context: Context) { v.change = change }
+    final class Sensor: NSView {
+        var drags = false, change: (Bool) -> Void = { _ in }
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        }
+        override func mouseEntered(with event: NSEvent) { change(true); if drags { NSCursor.openHand.set() } }
+        override func mouseExited(with event: NSEvent) { change(false); if drags { NSCursor.arrow.set() } }
+        override func hitTest(_ point: NSPoint) -> NSView? { drags ? super.hitTest(point) : nil }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) {
+            NSCursor.closedHand.set()
+            window?.performDrag(with: event)
+            NSCursor.openHand.set()
+        }
+    }
+}
+
 /// 마우스를 올리면 밝아지고 누르면 살짝 줄어든다.
-private struct BarButtonStyle: ButtonStyle {
+struct BarButtonStyle: ButtonStyle {
     let fill: Double
     func makeBody(configuration: Configuration) -> some View { Look(fill: fill, configuration: configuration) }
     private struct Look: View {
@@ -193,7 +220,7 @@ private struct BarButtonStyle: ButtonStyle {
                 .scaleEffect(configuration.isPressed ? 0.94 : 1)
                 .animation(.easeOut(duration: 0.12), value: hovering)
                 .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-                .onHover { hovering = $0 }
+                .background(HoverSensor { hovering = $0 })
         }
     }
 }
