@@ -1,8 +1,8 @@
 class Softshot < Formula
   desc "Menu bar screen capture, recording and annotation app"
   homepage "https://github.com/dqdq4197/softshot"
-  url "https://github.com/dqdq4197/softshot/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "d44d88f490952ed2f943094b78bcbe081d0e03da4a8e08a640ca7bef596dbf7c"
+  url "https://github.com/dqdq4197/softshot/archive/refs/tags/v0.2.0.tar.gz"
+  sha256 "c2bafff2a3788868d387c1fd22855ee6164c9e6471f21aa6ba9eaec09dc964a5"
 
   depends_on macos: :sonoma
   uses_from_macos "swift" => :build
