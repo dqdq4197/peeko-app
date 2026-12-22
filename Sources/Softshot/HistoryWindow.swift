@@ -188,21 +188,22 @@ private struct HistoryCell: View {
         .onTapGesture(count: 2, perform: open)
         .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
         .contextMenu {
-            Button(item.isImage ? "편집" : "열기", action: open)
+            Button(item.isImage || item.isMovie ? "편집" : "열기", action: open)
             Button("카드로 꺼내기", action: toCard)
             Button("복사", action: copy)
+            if item.isMovie { Button("재생") { NSWorkspace.shared.open(item.url) } }
             if item.isImage { Button("화면에 고정") { PinWindow.show(item.url) } }
             Button("Finder에서 보기") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
             Divider()
             Button("휴지통으로 옮기기", role: .destructive) { trash(item) }
         }
-        .help(item.isImage ? "더블클릭해서 편집" : "더블클릭해서 열기")
+        .help(item.isImage || item.isMovie ? "더블클릭해서 편집" : "더블클릭해서 열기")
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(item.isImage ? "이미지" : "동영상") \(item.url.lastPathComponent)")
-        .accessibilityAction(named: item.isImage ? "편집" : "열기", open)
+        .accessibilityAction(named: item.isImage || item.isMovie ? "편집" : "열기", open)
         .task(id: item.url) { image = await Thumbnails.load(item.url) }
     }
-    private func open() { if item.isImage { AnnotateWindow.open(item.url) } else { NSWorkspace.shared.open(item.url) } }
+    private func open() { if item.isImage { AnnotateWindow.open(item.url) } else if item.isMovie { MovieEditor.open(item.url) } else { NSWorkspace.shared.open(item.url) } }
     private func toCard() { QuickAccess.shared.show(item.url) }
     private func copy() { Library.copyToPasteboard(item.url); HUD.show("복사했습니다") }
     private func icon(_ name: String, _ help: String, _ action: @escaping () -> Void) -> some View {

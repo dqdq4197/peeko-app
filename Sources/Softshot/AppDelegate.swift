@@ -182,7 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if [4, 6, 8].contains(i) { menu.addItem(.separator()) }
         }
         menu.addItem(.separator())
-        add(menu, "이미지나 프로젝트 열기…", #selector(openImage))
+        add(menu, "파일 열어 편집…", #selector(openImage))
         menu.addItem(.separator())
         add(menu, "설정…", #selector(openSettings), key: ",")
         menu.addItem(withTitle: "Softshot 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
@@ -203,16 +203,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openSettings() { SettingsWindow.show() }
     @objc private func openImage() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image, Project.type]
+        panel.allowedContentTypes = [.image, Project.type] + MovieEditor.types
         NSApp.activate(ignoringOtherApps: true)
-        if panel.runModal() == .OK, let url = panel.url { AnnotateWindow.open(url) }
+        if panel.runModal() == .OK, let url = panel.url { edit(url) }
     }
+    private func edit(_ url: URL) { if MovieEditor.canOpen(url) { MovieEditor.open(url) } else { AnnotateWindow.open(url) } }
 
     // MARK: softshot:// 명령
 
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
-            if url.isFileURL { AnnotateWindow.open(url); continue }
+            if url.isFileURL { edit(url); continue }
             guard url.scheme == "softshot", let c = commands.first(where: { $0.url == url.host }) else { continue }
             if !UserDefaults.standard.bool(forKey: Pref.urlAllowed) {
                 let alert = NSAlert()

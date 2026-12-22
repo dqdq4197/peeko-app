@@ -198,7 +198,7 @@ enum EditorTest {
         let p = c.data!.assumingMemoryBound(to: UInt8.self)
         return [p[0], p[1], p[2], p[3]]
     }
-    private static func snapshot(_ view: NSView, _ url: URL) {
+    static func snapshot(_ view: NSView, _ url: URL) {
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)

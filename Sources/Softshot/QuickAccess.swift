@@ -73,7 +73,9 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         let ref = WeakCard()
         let close = { [weak self] in if let c = ref.card { self?.close(c) } }
         let open = {
-            if isImage { if AnnotateWindow.open(url) { close() } } else { NSWorkspace.shared.open(url) }
+            if isImage { if AnnotateWindow.open(url) { close() } }
+            else if isMovie { MovieEditor.open(url, opened: close) }
+            else { NSWorkspace.shared.open(url) }
         }
         let copy = { Library.copyToPasteboard(url); HUD.show("복사했습니다"); close() }
         let save = {
@@ -87,13 +89,13 @@ final class QuickAccess: NSObject, NSWindowDelegate {
 
         var corner = [CardView.Action(title: "닫기", symbol: "xmark", run: close)]
         if isImage { corner.append(.init(title: "화면에 고정", symbol: "pin.fill", run: pin)) }
-        var bar = [CardView.Action(title: isImage ? "편집" : "열기", symbol: isImage ? "pencil" : "play.fill", run: open),
+        var bar = [CardView.Action(title: isImage || isMovie ? "편집" : "열기", symbol: isImage ? "pencil" : isMovie ? "scissors" : "play.fill", run: open),
                    .init(title: "복사", symbol: "doc.on.doc.fill", run: copy),
                    .init(title: "데스크탑에 저장", symbol: "square.and.arrow.down.fill", run: save)]
         if isImage { bar.append(.init(title: "텍스트 복사", symbol: "text.viewfinder", run: read)) }
         if isMovie { bar.append(.init(title: "GIF로 변환", symbol: "photo.stack.fill", run: gif)) }
 
-        let card = CardView(url: url, thumbnail: Self.thumbnail(url), hint: isImage ? "더블클릭해서 편집" : "더블클릭해서 열기",
+        let card = CardView(url: url, thumbnail: Self.thumbnail(url), hint: isImage || isMovie ? "더블클릭해서 편집" : "더블클릭해서 열기",
                             corner: corner, bar: bar, size: CardView.size)
         ref.card = card
         card.onOpen = open; card.onClose = close; card.onPreview = preview; card.onCopy = copy; card.onSave = save
@@ -110,6 +112,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         card.makeMenu = { [weak self] in
             let menu = NSMenu()
             for a in bar { menu.addItem(BlockItem(a.title, a.run)) }
+            if isMovie { menu.addItem(BlockItem("재생", preview)) }
             if isImage {
                 menu.addItem(BlockItem("화면에 고정", pin))
                 menu.addItem(BlockItem("크게 보기", preview))

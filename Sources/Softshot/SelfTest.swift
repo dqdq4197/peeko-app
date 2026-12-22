@@ -120,6 +120,7 @@ enum SelfTest {
             check("GIF 프레임", (46...49).contains(n), "\(n)장")
         } catch { check("녹화/GIF", false, "\(error)") }
 
+        await MovieTest.run(movie: mov, dir: dir, check: check)
         RecordTest.captions(check: check)
         await EditorTest.run(base: base, dir: dir, check: check)
         await CardTest.run(image: base, dir: dir, check: check)

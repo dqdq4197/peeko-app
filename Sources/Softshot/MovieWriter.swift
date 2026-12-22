@@ -85,11 +85,12 @@ final class MovieWriter {
 }
 
 enum GIF {
-    static func convert(_ movie: URL, to url: URL, fps: Double = 12, maxWidth: CGFloat = 960) async throws {
+    static func convert(_ movie: URL, to url: URL, fps: Double = 12, maxWidth: CGFloat = 960, trim: Trim? = nil) async throws {
         try await Task.detached(priority: .userInitiated) {
             let asset = AVURLAsset(url: movie)
-            let seconds = try await asset.load(.duration).seconds
-            let count = max(1, Int(seconds * fps))
+            let full = try await asset.load(.duration).seconds
+            let from = trim?.start ?? 0, seconds = trim?.length ?? full
+            let count = max(1, Int(seconds * fps + 0.001))
             let gen = AVAssetImageGenerator(asset: asset)
             gen.appliesPreferredTrackTransform = true
             gen.maximumSize = CGSize(width: maxWidth, height: 0)
@@ -101,7 +102,8 @@ enum GIF {
                 [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
             let frame = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFUnclampedDelayTime: 1 / fps]] as CFDictionary
             for i in 0..<count {
-                let image = try await gen.image(at: CMTime(seconds: Double(i) / fps, preferredTimescale: 600)).image
+                try Task.checkCancellation()
+                let image = try await gen.image(at: CMTime(seconds: from + Double(i) / fps, preferredTimescale: 600)).image
                 CGImageDestinationAddImage(dest, image, frame)
             }
             guard CGImageDestinationFinalize(dest) else { throw CaptureError("GIF 저장에 실패했습니다.") }

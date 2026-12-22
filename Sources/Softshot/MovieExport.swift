@@ -1,0 +1,151 @@
+import AVFoundation
+
+/// 남길 구간. 시작과 끝이 뒤집히거나 너무 짧아지지 않게 한다.
+struct Trim: Equatable {
+    let duration: Double
+    private(set) var start = 0.0
+    private(set) var end: Double
+    private var shortest: Double { min(0.2, duration) }
+    init(duration: Double) { self.duration = duration; end = duration }
+    var length: Double { end - start }
+    var isFull: Bool { start == 0 && end == duration }
+    mutating func setStart(_ t: Double) { start = max(0, min(t, end - shortest)) }
+    mutating func setEnd(_ t: Double) { end = min(duration, max(t, start + shortest)) }
+}
+
+/// 동영상을 자르고 줄여 새 파일로 만든다. 원본은 건드리지 않는다.
+enum MovieExport {
+    enum Quality: String, CaseIterable, Identifiable {
+        case original = "원본 화질", small = "작게", tiny = "아주 작게"
+        var id: Self { self }
+        var longSide: CGFloat { switch self { case .original: .infinity; case .small: 1920; case .tiny: 1280 } }
+        /// 1초에 넣을 수 있는 최대 프레임 수.
+        var fps: Int { self == .original ? 120 : 30 }
+        func size(_ s: CGSize) -> CGSize {
+            let k = min(1, longSide / max(s.width, s.height))
+            func even(_ v: CGFloat) -> CGFloat { max(2, (v * k / 2).rounded(.down) * 2) }
+            return CGSize(width: even(s.width), height: even(s.height))
+        }
+        func bitRate(_ s: CGSize, source: Double) -> Int {
+            let area = s.width * s.height
+            if self == .original { return Int(max(2_000_000, min(40_000_000, area * 6))) }
+            // 이미 용량이 작은 영상이 오히려 커지지 않도록 원본 비트레이트보다 낮게 잡는다.
+            let wanted = area * 30 * (self == .small ? 0.07 : 0.05), cap = source > 0 ? source * (self == .small ? 0.6 : 0.35) : .infinity
+            return Int(max(150_000, min(wanted, cap)))
+        }
+    }
+
+    private final class Job: @unchecked Sendable {
+        let reader: AVAssetReader, writer: AVAssetWriter, video: AVAssetReaderOutput, videoInput: AVAssetWriterInput
+        let adaptor: AVAssetWriterInputPixelBufferAdaptor
+        var audio: AVAssetReaderOutput?, audioInput: AVAssetWriterInput?
+        init(reader: AVAssetReader, writer: AVAssetWriter, video: AVAssetReaderOutput, videoInput: AVAssetWriterInput) {
+            self.reader = reader; self.writer = writer; self.video = video; self.videoInput = videoInput
+            adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoInput, sourcePixelBufferAttributes: nil)
+        }
+        func wait(_ input: AVAssetWriterInput) async throws {
+            while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing else { throw writer.error ?? CaptureError("동영상을 쓰지 못했습니다.") }
+                try await Task.sleep(for: .milliseconds(3))
+            }
+        }
+        func copyVideo(start: CMTime, length: Double, fps: Int, progress: @Sendable (Double) -> Void) async throws {
+            var pending: (slot: Int, buffer: CVPixelBuffer)?
+            func put(_ slot: Int, _ buffer: CVPixelBuffer) async throws {
+                try await wait(videoInput)
+                let t = start + CMTime(value: CMTimeValue(slot), timescale: CMTimeScale(fps))
+                guard adaptor.append(buffer, withPresentationTime: t) else { throw writer.error ?? CaptureError("화면을 쓰지 못했습니다.") }
+                progress(min(1, Double(slot) / Double(fps) / length))
+            }
+            // 한 칸에 여러 프레임이 오면 마지막 것만 남긴다. 화면이 멈추기 직전의 모습을 잃지 않는다.
+            while let sample = video.copyNextSampleBuffer() {
+                try Task.checkCancellation()
+                guard let buffer = sample.imageBuffer else { continue }
+                let slot = max(0, Int(((sample.presentationTimeStamp - start).seconds * Double(fps) + 0.01).rounded(.down)))
+                if let p = pending, slot > p.slot { try await put(p.slot, p.buffer) }
+                pending = (max(slot, pending?.slot ?? 0), buffer)
+            }
+            if reader.status == .failed { throw reader.error ?? CaptureError("동영상을 읽지 못했습니다.") }
+            guard let p = pending else { throw CaptureError("고른 구간에 화면이 없습니다.") }
+            try await put(p.slot, p.buffer)
+            // 끝까지 길이가 유지되도록 마지막 화면을 한 번 더 넣는다.
+            let last = Int(length * Double(fps)) - 1
+            if last > p.slot { try await put(last, p.buffer) }
+            videoInput.markAsFinished()
+        }
+        func copyAudio() async throws {
+            guard let audio, let audioInput else { return }
+            while let sample = audio.copyNextSampleBuffer() {
+                try Task.checkCancellation()
+                try await wait(audioInput)
+                guard audioInput.append(sample) else { throw writer.error ?? CaptureError("소리를 쓰지 못했습니다.") }
+            }
+            audioInput.markAsFinished()
+        }
+    }
+
+    static func run(_ source: URL, to url: URL, trim: Trim, quality: Quality, muted: Bool,
+                    progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
+        let asset = AVURLAsset(url: source)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw CaptureError("동영상이 아닙니다.") }
+        let (natural, transform, rate) = try await track.load(.naturalSize, .preferredTransform, .estimatedDataRate)
+        let start = CMTime(seconds: trim.start, preferredTimescale: 600_000), end = CMTime(seconds: trim.end, preferredTimescale: 600_000)
+        let size = quality.size(natural)
+
+        let reader = try AVAssetReader(asset: asset)
+        reader.timeRange = CMTimeRange(start: start, end: end)
+        let video = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
+        video.alwaysCopiesSampleData = false
+        reader.add(video)
+        try? FileManager.default.removeItem(at: url)
+        let writer = try AVAssetWriter(url: url, fileType: .mov)
+        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: size.width, AVVideoHeightKey: size.height,
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: quality.bitRate(size, source: Double(rate)),
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel]])
+        videoInput.transform = transform
+        videoInput.expectsMediaDataInRealTime = false
+        writer.add(videoInput)
+        let job = Job(reader: reader, writer: writer, video: video, videoInput: videoInput)
+
+        let sounds = muted ? [] : try await asset.loadTracks(withMediaType: .audio)
+        if !sounds.isEmpty {
+            // 컴퓨터 소리와 마이크가 따로 있으면 하나로 섞는다.
+            let mix = AVAssetReaderAudioMixOutput(audioTracks: sounds, audioSettings: [
+                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2,
+                AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
+            reader.add(mix)
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2,
+                AVEncoderBitRateKey: quality == .original ? 160_000 : 96_000])
+            input.expectsMediaDataInRealTime = false
+            writer.add(input)
+            job.audio = mix; job.audioInput = input
+        }
+        guard reader.startReading() else { throw reader.error ?? CaptureError("동영상을 읽을 수 없습니다.") }
+        guard writer.startWriting() else { throw writer.error ?? CaptureError("동영상 파일을 만들 수 없습니다.") }
+        writer.startSession(atSourceTime: start)
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { g in
+                g.addTask { try await job.copyVideo(start: start, length: trim.length, fps: quality.fps, progress: progress) }
+                g.addTask { try await job.copyAudio() }
+                try await g.waitForAll()
+            }
+            try Task.checkCancellation()
+        } catch {
+            reader.cancelReading()
+            writer.cancelWriting()
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
+        writer.endSession(atSourceTime: end)
+        await writer.finishWriting()
+        if writer.status != .completed { throw writer.error ?? CaptureError("동영상을 마무리하지 못했습니다.") }
+    }
+}
