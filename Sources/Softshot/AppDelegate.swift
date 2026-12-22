@@ -105,20 +105,19 @@ enum Actions {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
-    private struct Command { let title: String, url: String, key: Int?, label: String; let run: () -> Void }
-    private var busyKeys: Set<Int> = []
+    private struct Command { let title: String, url: String, key: Int?; let run: () -> Void }
 
     private lazy var commands: [Command] = [
-        Command(title: "영역 캡처", url: "capture-area", key: kVK_ANSI_4, label: "4", run: Actions.area),
-        Command(title: "영역 조절해서 캡처", url: "capture-adjust", key: kVK_ANSI_1, label: "1", run: Actions.adjust),
-        Command(title: "이전 영역 다시 캡처", url: "capture-previous-area", key: kVK_ANSI_8, label: "8", run: Actions.previousArea),
-        Command(title: "창 캡처", url: "capture-window", key: kVK_ANSI_7, label: "7", run: Actions.window),
-        Command(title: "전체 화면 캡처", url: "capture-fullscreen", key: kVK_ANSI_3, label: "3", run: Actions.fullscreen),
-        Command(title: "스크롤 캡처", url: "scrolling-capture", key: kVK_ANSI_6, label: "6", run: Actions.scrolling),
-        Command(title: "텍스트 복사(OCR)", url: "capture-text", key: kVK_ANSI_2, label: "2", run: Actions.text),
-        Command(title: "영역 녹화", url: "record-area", key: kVK_ANSI_5, label: "5", run: Actions.record),
-        Command(title: "전체 화면 녹화", url: "record-screen", key: nil, label: "", run: Actions.recordScreen),
-        Command(title: "데스크탑 아이콘 숨기기", url: "toggle-desktop-icons", key: kVK_ANSI_9, label: "9", run: DesktopIcons.toggle),
+        Command(title: "영역 캡처", url: "capture-area", key: kVK_ANSI_4, run: Actions.area),
+        Command(title: "영역 조절해서 캡처", url: "capture-adjust", key: kVK_ANSI_1, run: Actions.adjust),
+        Command(title: "이전 영역 다시 캡처", url: "capture-previous-area", key: kVK_ANSI_8, run: Actions.previousArea),
+        Command(title: "창 캡처", url: "capture-window", key: kVK_ANSI_7, run: Actions.window),
+        Command(title: "전체 화면 캡처", url: "capture-fullscreen", key: kVK_ANSI_3, run: Actions.fullscreen),
+        Command(title: "스크롤 캡처", url: "scrolling-capture", key: kVK_ANSI_6, run: Actions.scrolling),
+        Command(title: "텍스트 복사(OCR)", url: "capture-text", key: kVK_ANSI_2, run: Actions.text),
+        Command(title: "영역 녹화", url: "record-area", key: kVK_ANSI_5, run: Actions.record),
+        Command(title: "전체 화면 녹화", url: "record-screen", key: nil, run: Actions.recordScreen),
+        Command(title: "데스크탑 아이콘 숨기기", url: "toggle-desktop-icons", key: kVK_ANSI_9, run: DesktopIcons.toggle),
     ]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -129,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
         updateIcon()
         Recorder.onChange = { [weak self] in self?.updateIcon() }
-        for c in commands { if let key = c.key, !HotKeys.shared.register(key, c.run) { busyKeys.insert(key) } }
+        Shortcuts.shared.load(commands.map { c in .init(id: c.url, title: c.title, standard: c.key.map { KeyCombo($0) }, run: c.run) })
         installMainMenu()
     }
 
@@ -141,6 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// 편집 창의 텍스트 입력란에서 붙여넣기, 창에서 ⌘W와 ⌘Q가 동작하게 한다.
     private func installMainMenu() {
         let main = NSMenu(), app = NSMenu(), file = NSMenu(title: "파일"), edit = NSMenu(title: "편집")
+        app.addItem(withTitle: "설정…", action: #selector(openSettings), keyEquivalent: ",").target = self
         app.addItem(withTitle: "Softshot 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         file.addItem(withTitle: "닫기", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         edit.addItem(withTitle: "붙여넣기", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
@@ -162,9 +162,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if c.url == "record-area", Recorder.current != nil { title = "녹화 중지" }
             if c.url == "scrolling-capture", ScrollCapture.isRunning { title = "스크롤 캡처 완료" }
             if c.url == "toggle-desktop-icons", DesktopIcons.hidden { title = "데스크탑 아이콘 보이기" }
-            let free = c.key.map { !busyKeys.contains($0) } ?? false
-            let item = add(menu, title, #selector(runCommand(_:)), key: free ? c.label : "")
-            item.keyEquivalentModifierMask = [.control, .shift]
+            let combo = Shortcuts.shared.blocked.contains(c.url) ? nil : Shortcuts.shared.combos[c.url]
+            let item = add(menu, title, #selector(runCommand(_:)), key: combo?.menuKey ?? "")
+            item.keyEquivalentModifierMask = combo?.modifiers ?? []
             item.tag = i
             if [4, 6, 8].contains(i) { menu.addItem(.separator()) }
         }
@@ -180,11 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(withTitle: "캡처 기록", action: nil, keyEquivalent: "").submenu = history
         add(menu, "이미지 열어 편집…", #selector(openImage))
         menu.addItem(.separator())
-        toggle(menu, "캡처 후 자동 복사", Pref.autoCopy)
-        toggle(menu, "영역 선택에 돋보기 표시", Pref.loupe)
-        toggle(menu, "녹화에 컴퓨터 소리 포함", Pref.systemAudio)
-        if #available(macOS 15, *) { toggle(menu, "녹화에 마이크 포함", Pref.microphone) }
-        menu.addItem(.separator())
+        add(menu, "설정…", #selector(openSettings), key: ",")
         menu.addItem(withTitle: "Softshot 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
     }
 
@@ -195,12 +191,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(item)
         return item
     }
-    private func toggle(_ menu: NSMenu, _ title: String, _ pref: String) {
-        let item = add(menu, title, #selector(togglePref(_:)))
-        item.representedObject = pref
-        item.state = UserDefaults.standard.bool(forKey: pref) ? .on : .off
-    }
-
     @objc private func runCommand(_ sender: NSMenuItem) {
         let run = commands[sender.tag].run
         // 메뉴가 화면에서 사라진 다음에 찍는다.
@@ -210,10 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let url = sender.representedObject as? URL { QuickAccess.shared.show(url) }
     }
     @objc private func revealHistory() { NSWorkspace.shared.open(Library.folder) }
-    @objc private func togglePref(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: key), forKey: key)
-    }
+    @objc private func openSettings() { SettingsWindow.show() }
     @objc private func openImage() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]

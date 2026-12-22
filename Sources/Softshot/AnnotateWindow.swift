@@ -65,9 +65,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
             copy: { [weak self] in self?.copy() }, save: { [weak self] in self?.save() },
             pin: { [weak self] in self?.pin() }))
         window.center()
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+        AppWindows.present(window)
         window.makeFirstResponder(canvas)
     }
 
@@ -104,7 +102,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     }
     func windowWillClose(_ notification: Notification) {
         Self.open.remove(self)
-        if Self.open.isEmpty { NSApp.setActivationPolicy(.accessory) }
+        AppWindows.closed(window)
     }
 }
 

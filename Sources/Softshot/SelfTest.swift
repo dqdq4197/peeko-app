@@ -123,6 +123,7 @@ enum SelfTest {
         await EditorTest.run(base: base, dir: dir, check: check)
         await CardTest.run(image: base, dir: dir, check: check)
         await SelectionTest.run(image: base, dir: dir, check: check)
+        await SettingsTest.run(dir: dir, check: check)
 
         print(failures == 0 ? "모두 통과" : "\(failures)개 실패")
         print("결과 폴더: \(dir.path)")

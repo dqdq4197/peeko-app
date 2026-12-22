@@ -1,12 +1,75 @@
 import AppKit
 import Carbon.HIToolbox
 
+/// 단축키 하나. 자판 위치로 기억해 입력 언어와 상관없이 동작한다.
+struct KeyCombo: Equatable {
+    var code: Int
+    var modifiers: NSEvent.ModifierFlags
+    static let usable: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
+
+    init(_ code: Int, _ modifiers: NSEvent.ModifierFlags = [.control, .shift]) {
+        self.code = code
+        self.modifiers = modifiers.intersection(Self.usable)
+    }
+    /// "4,393216" 형식.
+    init?(stored: String) {
+        let p = stored.split(separator: ",").compactMap { Int($0) }
+        guard p.count == 2, p[1] >= 0 else { return nil }
+        self.init(p[0], NSEvent.ModifierFlags(rawValue: UInt(p[1])))
+    }
+    var stored: String { "\(code),\(modifiers.rawValue)" }
+
+    private static let functionKeys = [kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
+                                       kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20]
+    private static let names = [kVK_Space: "Space", kVK_Return: "↩", kVK_Tab: "⇥", kVK_LeftArrow: "←", kVK_RightArrow: "→",
+                                kVK_UpArrow: "↑", kVK_DownArrow: "↓", kVK_Home: "↖", kVK_End: "↘", kVK_PageUp: "⇞", kVK_PageDown: "⇟",
+                                kVK_ForwardDelete: "⌦", kVK_ANSI_KeypadEnter: "⌤"]
+    private var functionIndex: Int? { Self.functionKeys.firstIndex(of: code) }
+
+    /// 글자 입력을 가로채지 않도록 ⌘⌃⌥ 중 하나가 필요하다. 기능 키는 혼자서도 된다.
+    var isAllowed: Bool { functionIndex != nil || !modifiers.isDisjoint(with: [.command, .control, .option]) }
+
+    var carbonModifiers: UInt32 {
+        var m = 0
+        if modifiers.contains(.command) { m |= cmdKey }
+        if modifiers.contains(.control) { m |= controlKey }
+        if modifiers.contains(.option) { m |= optionKey }
+        if modifiers.contains(.shift) { m |= shiftKey }
+        return UInt32(m)
+    }
+    var keyName: String {
+        if let i = functionIndex { return "F\(i + 1)" }
+        return Self.names[code] ?? character.uppercased()
+    }
+    var title: String {
+        (modifiers.contains(.control) ? "⌃" : "") + (modifiers.contains(.option) ? "⌥" : "")
+            + (modifiers.contains(.shift) ? "⇧" : "") + (modifiers.contains(.command) ? "⌘" : "") + keyName
+    }
+    /// 메뉴에 표시할 키.
+    var menuKey: String {
+        if let i = functionIndex { return String(UnicodeScalar(UInt32(NSF1FunctionKey + i))!) }
+        if code == kVK_Space { return " " }
+        return Self.names[code] == nil ? character : ""
+    }
+    private var character: String {
+        guard let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
+              let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return "?" }
+        let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+        var dead: UInt32 = 0, length = 0, chars = [UniChar](repeating: 0, count: 4)
+        let status = data.withUnsafeBytes {
+            UCKeyTranslate($0.bindMemory(to: UCKeyboardLayout.self).baseAddress!, UInt16(code), UInt16(kUCKeyActionDisplay), 0,
+                           UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask), &dead, 4, &length, &chars)
+        }
+        return status == noErr && length > 0 ? String(utf16CodeUnits: chars, count: length).lowercased() : "?"
+    }
+}
+
 /// 손쉬운 사용 권한 없이 동작하는 전역 단축키.
 @MainActor
 final class HotKeys {
     static let shared = HotKeys()
     private var actions: [UInt32: () -> Void] = [:]
-    private var refs: [EventHotKeyRef?] = []
+    private var refs: [EventHotKeyRef] = []
 
     private init() {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
@@ -20,15 +83,76 @@ final class HotKeys {
         }, 1, &spec, nil, nil)
     }
 
-    /// ⌃⇧ + 키. 이미 다른 앱이 쓰고 있으면 false.
-    @discardableResult
-    func register(_ keyCode: Int, _ action: @escaping () -> Void) -> Bool {
+    /// 이미 다른 앱이 쓰고 있으면 false.
+    func register(_ combo: KeyCombo, _ action: @escaping () -> Void) -> Bool {
         let id = UInt32(actions.count + 1)
-        actions[id] = action
         var ref: EventHotKeyRef?
-        let status = RegisterEventHotKey(UInt32(keyCode), UInt32(controlKey | shiftKey),
+        let status = RegisterEventHotKey(UInt32(combo.code), combo.carbonModifiers,
             EventHotKeyID(signature: 0x53465348, id: id), GetApplicationEventTarget(), 0, &ref)
+        guard status == noErr, let ref else { return false }
+        actions[id] = action
         refs.append(ref)
-        return status == noErr
+        return true
     }
+    func removeAll() {
+        refs.forEach { UnregisterEventHotKey($0) }
+        refs = []; actions = [:]
+    }
+}
+
+/// 명령별 단축키. 사용자가 바꾼 것만 저장한다.
+@MainActor
+final class Shortcuts: ObservableObject {
+    static let shared = Shortcuts(defaults: .standard, register: { HotKeys.shared.register($0, $1) }, removeAll: { HotKeys.shared.removeAll() })
+
+    struct Entry { let id: String, title: String, standard: KeyCombo?; let run: () -> Void }
+    enum Problem: Equatable { case needsModifier, usedBy(String) }
+
+    private(set) var entries: [Entry] = []
+    @Published private(set) var combos: [String: KeyCombo] = [:]
+    /// 등록하지 못한 명령.
+    @Published private(set) var blocked: Set<String> = []
+    private let defaults: UserDefaults
+    private let register: (KeyCombo, @escaping () -> Void) -> Bool
+    private let removeAll: () -> Void
+
+    init(defaults: UserDefaults, register: @escaping (KeyCombo, @escaping () -> Void) -> Bool, removeAll: @escaping () -> Void) {
+        self.defaults = defaults; self.register = register; self.removeAll = removeAll
+    }
+
+    func load(_ entries: [Entry]) {
+        self.entries = entries
+        combos = [:]
+        for e in entries {
+            if let s = defaults.string(forKey: key(e.id)) { combos[e.id] = KeyCombo(stored: s) } // "none"이면 nil
+        }
+        // 새 버전에서 생긴 기본값이 이미 정해 둔 단축키와 겹치면 사용자가 정한 쪽을 남긴다.
+        for e in entries where defaults.string(forKey: key(e.id)) == nil {
+            if let c = e.standard, !combos.values.contains(c) { combos[e.id] = c }
+        }
+        apply()
+    }
+    /// nil을 주면 단축키를 없앤다. 문제가 있으면 바꾸지 않고 이유를 돌려준다.
+    func set(_ id: String, _ combo: KeyCombo?) -> Problem? {
+        if let combo {
+            guard combo.isAllowed else { return .needsModifier }
+            if let other = entries.first(where: { $0.id != id && combos[$0.id] == combo }) { return .usedBy(other.title) }
+        }
+        combos[id] = combo
+        defaults.set(combo?.stored ?? "none", forKey: key(id))
+        apply()
+        return nil
+    }
+    func reset() {
+        entries.forEach { defaults.removeObject(forKey: key($0.id)) }
+        load(entries)
+    }
+    /// 새 단축키를 입력받는 동안 기존 단축키가 실행되지 않게 한다.
+    func suspend() { removeAll() }
+    func apply() {
+        removeAll()
+        blocked = []
+        for e in entries { if let c = combos[e.id], !register(c, e.run) { blocked.insert(e.id) } }
+    }
+    private func key(_ id: String) -> String { "hotkey.\(id)" }
 }

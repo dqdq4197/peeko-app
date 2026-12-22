@@ -36,6 +36,8 @@ softshot
 | 없음 | 전체 화면 녹화 | `softshot://record-screen` |
 | ⌃⇧9 | 데스크탑 아이콘 숨기기 | `softshot://toggle-desktop-icons` |
 
+단축키는 메뉴의 **설정… > 단축키**에서 바꾸거나 없앨 수 있습니다. 위 표는 기본값입니다.
+
 ## 영역 선택
 
 - 드래그하는 동안 Space를 누르면 위치를 옮기고, Shift를 누르면 정사각형이 됩니다.
