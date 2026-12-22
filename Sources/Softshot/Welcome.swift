@@ -184,7 +184,7 @@ struct WelcomeView: View {
             card {
                 VStack(alignment: .leading, spacing: 9) {
                     line(1, "아래 버튼을 누르면 화면이 잠깐 멈춥니다.")
-                    line(2, "찍고 싶은 곳을 드래그합니다.")
+                    line(2, "찍고 싶은 곳을 드래그하거나 창을 클릭합니다.")
                     line(3, "화면 왼쪽 아래에 찍은 이미지가 카드로 나옵니다.")
                 }
             }

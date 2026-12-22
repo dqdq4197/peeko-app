@@ -38,7 +38,7 @@ final class SelectionOverlay {
     private var panels: [KeyPanel] = []
     private var continuation: CheckedContinuation<SelectionResult?, Never>?
 
-    static func pick(_ mode: Mode, hint: String, initial: CGRect? = nil, resume: Bool = false) async throws -> SelectionResult? {
+    static func pick(_ mode: Mode, hint: String, initial: CGRect? = nil, resume: Bool = false, takesWindow: Bool = false) async throws -> SelectionResult? {
         guard current == nil else { return nil }
         let overlay = SelectionOverlay()
         current = overlay
@@ -48,11 +48,11 @@ final class SelectionOverlay {
         for screen in NSScreen.screens {
             shots.append((screen, try await Capture.image(of: screen, content: content)))
         }
-        return await overlay.run(mode, shots: shots, hint: hint, initial: initial, resume: resume)
+        return await overlay.run(mode, shots: shots, hint: hint, initial: initial, resume: resume, takesWindow: takesWindow)
     }
 
-    private func run(_ mode: Mode, shots: [(NSScreen, CGImage)], hint: String, initial: CGRect?, resume: Bool) async -> SelectionResult? {
-        let windows = mode == .window ? Capture.windowsFrontToBack() : []
+    private func run(_ mode: Mode, shots: [(NSScreen, CGImage)], hint: String, initial: CGRect?, resume: Bool, takesWindow: Bool) async -> SelectionResult? {
+        let windows = Capture.windowsFrontToBack()
         for (screen, image) in shots {
             let panel = KeyPanel.overlay(frame: screen.frame, level: .screenSaver)
             let view = SelectionView(screen: screen, image: image, mode: mode, windows: windows, hint: hint,
@@ -61,6 +61,8 @@ final class SelectionOverlay {
                 if mode == .record, let view { RecordBarModel.lastRatio = view.recording.ratioIndex }
                 self?.finish($0)
             }
+            view.takesWindow = takesWindow
+            view.onGuides = { [weak self] on in self?.views.forEach { $0.showGuides(on) } }
             view.onBegin = { [weak self, weak view] in self?.views.filter { $0 !== view }.forEach { $0.clear() } }
             // 카운트다운에서 돌아왔으면 고르던 비율도 되살린다.
             if mode == .record, resume { view.recording.ratioIndex = RecordBarModel.lastRatio }
@@ -78,7 +80,10 @@ final class SelectionOverlay {
             ?? panels.first { $0.frame.contains(mouse) } ?? panels.first
         key?.makeKey()
         key?.makeFirstResponder(key?.contentView)
-        NSCursor.crosshair.push()
+        (mode == .window ? NSCursor.crosshair : .aim).push()
+        if let p = panels.first(where: { $0.frame.contains(mouse) }) {
+            (p.contentView as? SelectionView)?.point(at: CGPoint(x: mouse.x - p.frame.minX, y: mouse.y - p.frame.minY))
+        }
         return await withCheckedContinuation { continuation = $0 }
     }
 

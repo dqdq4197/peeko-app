@@ -13,6 +13,10 @@ final class SelectionView: NSView {
     var onFinish: (SelectionResult?) -> Void = { _ in }
     /// 이 화면에서 새로 고르기 시작했을 때. 다른 화면의 선택을 지운다.
     var onBegin: () -> Void = {}
+    /// ⌘를 누르거나 뗐을 때. 키보드를 받지 않는 다른 화면에도 전한다.
+    var onGuides: (Bool) -> Void = { _ in }
+    /// 영역 모드에서 창을 클릭하면 그 자리를 자르지 않고 창 자체를 찍는다.
+    var takesWindow = false
 
     private(set) var selection = CGRect.zero
     private var hovered: (id: CGWindowID, frame: CGRect)?
@@ -20,6 +24,12 @@ final class SelectionView: NSView {
     private var anchor: CGPoint?, dragStart = CGPoint.zero, dragPoint = CGPoint.zero
     private var grabbed: AreaMath.Handle?, grabbedRect = CGRect.zero
     private var spaceHeld = false
+    /// 가장자리를 맞출 때만 쓰는 긴 줄. 단축키로 열면서 누르고 있던 ⌘에는 나오지 않는다.
+    private(set) var guides = false
+    private var commandFresh = !NSEvent.modifierFlags.contains(.command)
+    /// 빈 화면에서 누르기 시작했는지. 놓인 영역을 지우려는 클릭으로는 창을 고르지 않는다.
+    private var clickable = false
+    private(set) var lit: CGRect?
     let options = AdjustOptions()
     private(set) lazy var recording = RecordBarModel()
     private var beforeFull: CGRect?
@@ -28,6 +38,8 @@ final class SelectionView: NSView {
     private let dim = CAShapeLayer(), border = CAShapeLayer(), handles = CAShapeLayer()
     /// 밝은 화면에서도 틀이 보이게 하는 어두운 테두리.
     private let handleEdge = CAShapeLayer()
+    /// 마우스가 올라간 창. 둘레보다 덜 어둡게 해서 은은하게 드러낸다.
+    private let windowShade = CAShapeLayer(), windowEdge = CAShapeLayer()
     private let vertical = CALayer(), horizontal = CALayer()
     private let sizeBadge = BadgeLayer(), hintBadge = BadgeLayer()
     private let loupe: LoupeLayer?
@@ -63,8 +75,15 @@ final class SelectionView: NSView {
         handleEdge.lineCap = .round
         if mode.editable { border.strokeColor = CGColor(gray: 1, alpha: 0.45) }
         handles.shadowOpacity = 0.4; handles.shadowRadius = 2; handles.shadowOffset = .zero
-        for l in [vertical, horizontal] { l.backgroundColor = CGColor(gray: 1, alpha: 0.6) }
-        for l in [dim, border, handleEdge, handles, vertical, horizontal, sizeBadge, hintBadge, loupe].compactMap({ $0 }) {
+        for l in [vertical, horizontal] {
+            l.backgroundColor = CGColor(gray: 1, alpha: 0.6)
+            l.shadowOpacity = 0.6; l.shadowRadius = 1; l.shadowOffset = .zero   // 밝은 창 위에서도 보이게 한다
+        }
+        windowShade.fillColor = CGColor(gray: 0, alpha: 0.12)
+        windowEdge.fillColor = nil
+        windowEdge.strokeColor = CGColor(gray: 1, alpha: 0.75)
+        windowEdge.lineWidth = 1.5
+        for l in [dim, windowShade, windowEdge, border, handleEdge, handles, vertical, horizontal, sizeBadge, hintBadge, loupe].compactMap({ $0 }) {
             l.contentsScale = screen.backingScaleFactor
             layer?.addSublayer(l)
         }
@@ -84,7 +103,7 @@ final class SelectionView: NSView {
 
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func resetCursorRects() { if !mode.editable { addCursorRect(bounds, cursor: .crosshair) } }
+    override func resetCursorRects() { if !mode.editable { addCursorRect(bounds, cursor: mode == .window ? .crosshair : .aim) } }
 
     /// 화면 안 좌표로 영역을 미리 놓는다.
     func preset(_ r: CGRect) { selection = r; refresh() }
@@ -170,14 +189,23 @@ final class SelectionView: NSView {
     // MARK: 마우스
 
     override func mouseMoved(with event: NSEvent) {
-        cursor = event.locationInWindow
-        if mode == .window {
-            let global = CGPoint(x: event.locationInWindow.x + screen.frame.minX, y: event.locationInWindow.y + screen.frame.minY)
-            hovered = windows.first { $0.frame.contains(global) }
-        }
+        point(at: event.locationInWindow)
+    }
+    /// 처음 열릴 때도 마우스를 움직이기 전부터 창과 돋보기를 보여 준다.
+    func point(at p: CGPoint) {
+        cursor = p
+        findWindow()
         updateCursor()
         refresh()
     }
+    private func findWindow() {
+        guard let c = cursor, mode == .window || selection.isEmpty else { hovered = nil; return }
+        let global = CGPoint(x: c.x + screen.frame.minX, y: c.y + screen.frame.minY)
+        hovered = windows.first { $0.frame.contains(global) }
+    }
+    /// 이 화면 안에 보이는 창의 자리.
+    private func local(_ w: CGRect) -> CGRect { w.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY).intersection(bounds) }
+    private var tiny: Bool { selection.width < 4 || selection.height < 4 }
     override func mouseExited(with event: NSEvent) { cursor = nil; hovered = nil; refresh() }
 
     override func mouseDown(with event: NSEvent) {
@@ -197,8 +225,10 @@ final class SelectionView: NSView {
             grabbed = h; grabbedRect = selection
         } else {
             onBegin()
+            clickable = selection.isEmpty
             anchor = p
             selection = .zero
+            findWindow()
         }
         refresh()
     }
@@ -229,7 +259,16 @@ final class SelectionView: NSView {
     override func mouseUp(with event: NSEvent) {
         guard anchor != nil || grabbed != nil else { return }
         anchor = nil; grabbed = nil
-        if selection.width < 4 || selection.height < 4 { selection = .zero }
+        if tiny {
+            selection = .zero
+            if clickable, let w = hovered {
+                if mode == .area, takesWindow { onFinish(.window(w.id, screen)); return }
+                selection = local(w.frame)
+                if let ratio, !selection.isEmpty { selection = AreaMath.fit(selection, ratio: ratio, in: bounds) }
+            }
+            clickable = false
+        }
+        findWindow()
         if mode == .area, !selection.isEmpty { finish(.capture); return }
         updateCursor()
         refresh()
@@ -240,7 +279,7 @@ final class SelectionView: NSView {
         guard mode.editable, let c = cursor else { return }
         if overControls(c) { NSCursor.arrow.set(); return }
         switch handle(at: c) {
-        case nil: NSCursor.crosshair.set()
+        case nil: NSCursor.aim.set()
         case .some(.move): NSCursor.openHand.set()
         case .some(let h): h.cursor.set()
         }
@@ -271,7 +310,11 @@ final class SelectionView: NSView {
         }
     }
     override func keyUp(with event: NSEvent) { if event.keyCode == 49 { spaceHeld = false } }
+    func showGuides(_ on: Bool) { if on != guides { guides = on; refresh() } }
     override func flagsChanged(with event: NSEvent) {
+        let command = event.modifierFlags.contains(.command)
+        if !command { commandFresh = true }
+        if mode != .window { showGuides(command && commandFresh); onGuides(guides) }
         if anchor != nil || (grabbed != nil && grabbed != .move), !spaceHeld { track(shift: event.modifierFlags.contains(.shift)) }
     }
 
@@ -289,15 +332,37 @@ final class SelectionView: NSView {
 
     // MARK: 그리기
 
+    private func light(_ r: CGRect?) {
+        guard r != lit else { return }
+        lit = r
+        let path = r.map { r in
+            let round: CGFloat = r == bounds ? 0 : min(10, r.width / 2, r.height / 2)
+            return CGPath(roundedRect: r, cornerWidth: round, cornerHeight: round, transform: nil)
+        }
+        windowShade.path = path; windowEdge.path = path
+        guard path != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        // 창을 옮겨 다닐 때 번쩍이지 않게 어두운 데서 서서히 밝힌다.
+        let shade = CABasicAnimation(keyPath: "fillColor"), edge = CABasicAnimation(keyPath: "opacity")
+        shade.fromValue = dim.fillColor; edge.fromValue = 0
+        for (l, a) in [(windowShade, shade), (windowEdge, edge)] {
+            a.duration = 0.18
+            a.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            l.add(a, forKey: "light")
+        }
+    }
+
     private func refresh() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        var hole = selection
+        var hole = anchor != nil && tiny ? .zero : selection
+        let target = mode != .window && hole.isEmpty && (anchor == nil || clickable) ? hovered.map { local($0.frame) } : nil
         if mode == .window { hole = hovered.map { $0.frame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY) } ?? .zero }
         let path = CGMutablePath()
         path.addRect(bounds)
         if !hole.isEmpty { path.addRect(hole) }
+        light(target)
+        if let p = windowShade.path { path.addPath(p) }
         dim.path = path
         border.path = hole.isEmpty ? nil : CGPath(rect: hole.insetBy(dx: -0.5, dy: -0.5).intersection(bounds.insetBy(dx: 0.5, dy: 0.5)), transform: nil)
 
@@ -308,7 +373,7 @@ final class SelectionView: NSView {
         } else { handles.path = nil }
         handleEdge.path = handles.path
 
-        let lines = mode != .window && hole.isEmpty && cursor != nil
+        let lines = guides && cursor != nil
         vertical.isHidden = !lines; horizontal.isHidden = !lines
         if let c = cursor {
             vertical.frame = CGRect(x: c.x, y: 0, width: 1, height: bounds.height)
@@ -390,23 +455,24 @@ private final class BadgeLayer: CALayer {
 final class LoupeLayer: CALayer {
     private(set) var color = ""
     private let image: CGImage, picture = CALayer(), mark = CALayer(), badge = BadgeLayer()
-    private let count = 15, cell: CGFloat = 8
+    private let count = 11, cell: CGFloat = 8
+    private var half: Int { count / 2 }
     private let ctx: CGContext
 
     init(image: CGImage) {
         self.image = image
-        ctx = CGContext(data: nil, width: 15, height: 15, bitsPerComponent: 8, bytesPerRow: 60, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        ctx = CGContext(data: nil, width: 11, height: 11, bitsPerComponent: 8, bytesPerRow: 44, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         super.init()
         let side = CGFloat(count) * cell
         bounds.size = CGSize(width: side, height: side + 32)
         picture.frame = CGRect(x: 0, y: 32, width: side, height: side)
         picture.magnificationFilter = .nearest
-        picture.cornerRadius = 14
+        picture.cornerRadius = 12
         picture.masksToBounds = true
-        picture.borderWidth = 2
+        picture.borderWidth = 1.5
         picture.borderColor = CGColor(gray: 1, alpha: 0.95)
-        mark.frame = CGRect(x: 7 * cell - 1, y: 32 + 7 * cell - 1, width: cell + 2, height: cell + 2)
+        mark.frame = CGRect(x: CGFloat(half) * cell - 1, y: 32 + CGFloat(half) * cell - 1, width: cell + 2, height: cell + 2)
         mark.borderWidth = 1.5
         mark.borderColor = CGColor(srgbRed: 1, green: 0.25, blue: 0.4, alpha: 1)
         shadowOpacity = 0.35; shadowRadius = 6; shadowOffset = .zero
@@ -418,7 +484,7 @@ final class LoupeLayer: CALayer {
     func look(at c: CGPoint, in area: CGRect) {
         let px = min(image.width - 1, max(0, Int(c.x * CGFloat(image.width) / area.width)))
         let py = min(image.height - 1, max(0, Int((area.height - c.y) * CGFloat(image.height) / area.height)))
-        let want = CGRect(x: px - 7, y: py - 7, width: count, height: count)
+        let want = CGRect(x: px - half, y: py - half, width: count, height: count)
         let piece = want.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
         ctx.setFillColor(CGColor(gray: 0.2, alpha: 1))
         ctx.fill(CGRect(x: 0, y: 0, width: count, height: count))
@@ -427,14 +493,17 @@ final class LoupeLayer: CALayer {
             ctx.draw(part, in: CGRect(x: piece.minX - want.minX, y: want.maxY - piece.maxY, width: piece.width, height: piece.height))
         }
         picture.contents = ctx.makeImage()
-        let p = ctx.data!.assumingMemoryBound(to: UInt8.self) + 7 * 60 + 7 * 4
+        let p = ctx.data!.assumingMemoryBound(to: UInt8.self) + half * count * 4 + half * 4
         badge.contentsScale = contentsScale
         color = String(format: "#%02X%02X%02X", p[0], p[1], p[2])
         badge.set("\(Int(c.x)), \(Int(area.height - c.y))  \(color)")
         badge.position = CGPoint(x: bounds.midX, y: 14)
-        var o = CGPoint(x: c.x + 24, y: c.y - 24 - bounds.height)
-        if o.x + bounds.width > area.width - 8 { o.x = c.x - 24 - bounds.width }
-        if o.y < 8 { o.y = c.y + 24 }
+        // 십자 끝에 거의 붙인다. 이름표가 그림보다 넓어서 화면 끝에서는 이름표 너비로 따진다.
+        let near: CGFloat = 16, extra = max(0, (badge.bounds.width - bounds.width) / 2)
+        var o = CGPoint(x: c.x + near, y: c.y - near - bounds.height)
+        if o.x + bounds.width + extra > area.width - 8 { o.x = c.x - near - bounds.width }
+        if o.y < 8 { o.y = c.y + near }
+        o.x = max(o.x, extra + 4)
         frame = CGRect(origin: o, size: bounds.size)
     }
 }

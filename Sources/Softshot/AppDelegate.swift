@@ -31,27 +31,28 @@ enum Actions {
         return (rect, screen, image)
     }
 
-    static func area() {
-        perform {
-            guard let (rect, screen, image) = try await pickArea("드래그해서 캡처할 영역을 고르세요") else { return }
+    /// 영역을 드래그하거나 창을 클릭해 찍는다. 취소하면 false.
+    private static func areaOrWindow(_ hint: String) async throws -> Bool {
+        switch try await SelectionOverlay.pick(.area, hint: hint, takesWindow: true) {
+        case let .area(rect, screen, image):
             UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastArea)
             deliver(image, scale: screen.backingScaleFactor)
+        case let .window(id, screen):
+            deliver(try await Capture.image(ofWindow: id, scale: screen.backingScaleFactor), scale: screen.backingScaleFactor)
+        default: return false
         }
-    }
-    /// 첫 실행 안내에서 한 장 찍는다. 취소하면 false.
-    static func firstArea() async -> Bool {
-        guard let (rect, screen, image) = try? await pickArea("찍고 싶은 곳을 드래그하세요. Esc를 누르면 돌아갑니다") else { return false }
-        UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastArea)
-        deliver(image, scale: screen.backingScaleFactor)
         return true
     }
+    static func area() { perform { _ = try await areaOrWindow("드래그해서 영역을 고르거나 창을 클릭하세요") } }
+    /// 첫 실행 안내에서 한 장 찍는다. 취소하면 false.
+    static func firstArea() async -> Bool { (try? await areaOrWindow("찍고 싶은 곳을 드래그하거나 창을 클릭하세요")) ?? false }
     /// 영역을 놓고 크기, 비율, 타이머를 맞춘 뒤 할 일을 고른다.
     static func adjust() {
         if Countdown.cancel() { HUD.show("타이머를 취소했습니다"); return }
         perform {
             let last = UserDefaults.standard.string(forKey: Pref.lastArea).map(NSRectFromString)
             guard case let .adjusted(action, rect, screen, image, delay)? =
-                    try await SelectionOverlay.pick(.adjust, hint: "드래그해서 영역을 고른 뒤 크기를 맞추세요", initial: last) else { return }
+                    try await SelectionOverlay.pick(.adjust, hint: "드래그하거나 창을 클릭해 영역을 고른 뒤 크기를 맞추세요", initial: last) else { return }
             if action == .record || action == .recordGIF, Recorder.current != nil { HUD.show("이미 녹화 중입니다"); return }
             if action == .scroll, ScrollCapture.isRunning { HUD.show("이미 스크롤 캡처 중입니다"); return }
             UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastArea)
@@ -91,13 +92,13 @@ enum Actions {
     static func scrolling() {
         if ScrollCapture.isRunning { ScrollCapture.stop(); return }
         perform {
-            guard let (rect, screen, _) = try await pickArea("스크롤되는 영역을 고르세요") else { return }
+            guard let (rect, screen, _) = try await pickArea("스크롤되는 영역을 드래그하거나 창을 클릭하세요") else { return }
             ScrollCapture.start(rect, on: screen)
         }
     }
     static func text() {
         perform {
-            guard let (_, _, image) = try await pickArea("텍스트를 읽을 영역을 고르세요") else { return }
+            guard let (_, _, image) = try await pickArea("텍스트를 읽을 영역을 드래그하거나 창을 클릭하세요") else { return }
             await OCR.copyText(from: image)
         }
     }
@@ -105,7 +106,7 @@ enum Actions {
         if let r = Recorder.current { Task { await r.stop() }; return }
         perform {
             guard UserDefaults.standard.bool(forKey: Pref.recordBar) else {
-                if let (rect, screen, _) = try await pickArea("녹화할 영역을 고르세요") { await Recorder.start(rect, on: screen) }
+                if let (rect, screen, _) = try await pickArea("녹화할 영역을 드래그하거나 창을 클릭하세요") { await Recorder.start(rect, on: screen) }
                 return
             }
             let last = UserDefaults.standard.string(forKey: Pref.lastRecordArea).map(NSRectFromString)
@@ -117,7 +118,7 @@ enum Actions {
                              picked: (CGRect) -> Void = { _ in }) async throws {
         var area = initial, resume = false
         while case let .adjusted(action, rect, screen, _, _)? =
-                try await SelectionOverlay.pick(.record, hint: "드래그해서 녹화할 영역을 고르세요", initial: area, resume: resume) {
+                try await SelectionOverlay.pick(.record, hint: "녹화할 영역을 드래그하거나 창을 클릭하세요", initial: area, resume: resume) {
             picked(rect)
             var options = current()
             options.gif = action == .recordGIF

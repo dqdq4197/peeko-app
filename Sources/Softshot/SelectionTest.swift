@@ -40,8 +40,8 @@ enum SelectionTest {
         check("돋보기 색과 위치", colors == ["#FF0000", "#00FF00", "#0000FF", "#FFFF00"], "\(colors)")
 
         guard let screen = NSScreen.main else { return }
-        func make(_ mode: SelectionOverlay.Mode) -> (KeyPanel, SelectionView, () -> SelectionResult?) {
-            let v = SelectionView(screen: screen, image: image, mode: mode, hint: "점검")
+        func make(_ mode: SelectionOverlay.Mode, _ windows: [(id: CGWindowID, frame: CGRect)] = []) -> (KeyPanel, SelectionView, () -> SelectionResult?) {
+            let v = SelectionView(screen: screen, image: image, mode: mode, windows: windows, hint: "점검")
             let p = KeyPanel.overlay(frame: CGRect(origin: CGPoint(x: -20000, y: -20000), size: screen.frame.size), level: .normal)
             p.contentView = v
             p.orderFrontRegardless()
@@ -102,6 +102,52 @@ enum SelectionTest {
             check("더블클릭 캡처와 타이머 전달", action == .capture && delay == 5 && rect.width == v2.selection.width, "")
         } else { check("더블클릭 캡처와 타이머 전달", false, "") }
         p2.close()
+
+        // 창 위에 올리면 밝히고, 클릭하면 고른다. 드래그는 그대로 영역이다.
+        let g = screen.frame.origin, front = CGRect(x: 300, y: 300, width: 500, height: 350), behind = CGRect(x: 150, y: 200, width: 900, height: 600)
+        let wins: [(id: CGWindowID, frame: CGRect)] = [(7, front.offsetBy(dx: g.x, dy: g.y)), (8, behind.offsetBy(dx: g.x, dy: g.y))]
+        func hoverMove(_ p: KeyPanel, _ v: SelectionView, _ x: CGFloat, _ y: CGFloat) {
+            v.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: x, y: y), modifierFlags: [], timestamp: 0, windowNumber: p.windowNumber,
+                                                  context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!)
+        }
+        func flags(_ v: SelectionView, _ f: NSEvent.ModifierFlags) {
+            v.flagsChanged(with: NSEvent.keyEvent(with: .flagsChanged, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: 0, context: nil,
+                                                  characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 55)!)
+        }
+        let (p4, v4, r4) = make(.area, wins)
+        v4.takesWindow = true
+        hoverMove(p4, v4, 400, 400); let one = v4.lit
+        hoverMove(p4, v4, 200, 250); let two = v4.lit
+        hoverMove(p4, v4, 20, 20)
+        check("마우스 아래 창 강조", one == front && two == behind && v4.lit == nil, "")
+        hoverMove(p4, v4, 520, 420)
+        try? await Task.sleep(for: .milliseconds(300))
+        snapshot(v4, dir.appendingPathComponent("aim.png"))
+        flags(v4, .command); let shown = v4.guides
+        snapshot(v4, dir.appendingPathComponent("aim-guides.png"))
+        flags(v4, [])
+        check("⌘를 누른 동안만 긴 줄", shown && !v4.guides, "")
+        send(p4, .leftMouseDown, 20, 20); send(p4, .leftMouseUp, 20, 20)
+        let empty = r4() == nil
+        send(p4, .leftMouseDown, 400, 400); send(p4, .leftMouseDragged, 402, 401); let kept4 = v4.lit == front; send(p4, .leftMouseUp, 402, 401)
+        if case let .window(id, _)? = r4() { check("클릭하면 창 캡처", empty && kept4 && id == 7, "") } else { check("클릭하면 창 캡처", false, "\(String(describing: r4()))") }
+        p4.close()
+        let (p5, v5, r5) = make(.area, wins)
+        send(p5, .leftMouseDown, 400, 400); send(p5, .leftMouseDragged, 460, 450)
+        let off = v5.lit == nil
+        send(p5, .leftMouseUp, 460, 450)
+        if case let .area(rect, _, _)? = r5() { check("창 위에서 드래그하면 영역", off && rect.size == CGSize(width: 60, height: 50), "") } else { check("창 위에서 드래그하면 영역", false, "") }
+        p5.close()
+        let (p6, _, r6) = make(.area, wins)
+        send(p6, .leftMouseDown, 400, 400); send(p6, .leftMouseUp, 400, 400)
+        if case let .area(rect, _, _)? = r6() { check("스크롤, 텍스트는 창 자리를 고름", rect == wins[0].frame, "") } else { check("스크롤, 텍스트는 창 자리를 고름", false, "") }
+        p6.close()
+        let (p7, v7, r7) = make(.adjust, wins)
+        send(p7, .leftMouseDown, 400, 400); send(p7, .leftMouseUp, 400, 400); let picked = v7.selection
+        send(p7, .leftMouseDown, 200, 250); send(p7, .leftMouseUp, 200, 250); let cleared = v7.selection.isEmpty
+        send(p7, .leftMouseDown, 200, 250); send(p7, .leftMouseUp, 200, 250)
+        check("조절 모드: 클릭으로 창에 맞추고, 바깥 클릭은 먼저 지우기", picked == front && cleared && v7.selection == behind && r7() == nil, "")
+        p7.close()
 
         // 녹화 막대
         let sized = AreaMath.sized(r, width: 5000, height: nil, ratio: nil, in: b), wideSized = AreaMath.sized(r, width: nil, height: 270, ratio: wide, in: b)
