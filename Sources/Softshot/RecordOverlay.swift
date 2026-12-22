@@ -201,6 +201,8 @@ func makeDimPanel(around rect: CGRect, on screen: NSScreen) -> KeyPanel? {
 /// 다른 앱에서 누른 키를 보려면 손쉬운 사용 권한이 필요하다.
 enum KeyAccess {
     static var allowed: Bool { AXIsProcessTrusted() }
+    /// 서명이 바뀌기 전의 앱에 준 권한은 목록에 켜져 있어도 적용되지 않는다. 앱에서는 두 경우를 구분할 수 없다.
+    static let hint = "이미 켜져 있다면 목록에서 Softshot을 지우고 다시 허용하세요."
     static func request() {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }

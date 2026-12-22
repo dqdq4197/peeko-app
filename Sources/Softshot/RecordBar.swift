@@ -203,6 +203,8 @@ struct RecordPopup: View {
     static let height: CGFloat = 250
     @ObservedObject var model: RecordBarModel
     @Environment(\.accessibilityReduceMotion) private var still
+    @State private var allowed = KeyAccess.allowed
+    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         GeometryReader { area in
@@ -228,6 +230,9 @@ struct RecordPopup: View {
             }
             .animation(still ? .easeOut(duration: 0.12) : .snappy(duration: 0.26), value: model.drawer)
             .animation(.snappy(duration: 0.22), value: model.keys)
+            .animation(.snappy(duration: 0.22), value: allowed)
+            // 설정에서 권한을 켜면 안내가 바로 사라지게 한다.
+            .onReceive(tick) { _ in if model.drawer == .keys, allowed != KeyAccess.allowed { allowed.toggle() } }
         }
         .coordinateSpace(.named("popup"))
         .font(.system(size: 12, weight: .medium))
@@ -259,8 +264,8 @@ struct RecordPopup: View {
                 title("키 표시")
                 segments(["끔", "단축키만", "모든 키"], model.keys == .off ? 0 : model.keys == .shortcuts ? 1 : 2) { model.keys = [.off, .shortcuts, .all][$0] }
                 if model.keys == .all { note("입력한 글자가 영상에 그대로 남습니다.") }
-                if model.keys != .off, !KeyAccess.allowed {
-                    note("손쉬운 사용 권한이 필요합니다.")
+                if model.keys != .off, !allowed {
+                    note("손쉬운 사용 권한이 필요합니다. " + KeyAccess.hint)
                     Button("닫고 권한 요청…", action: model.onPermission).controlSize(.small)
                 }
             case .more:

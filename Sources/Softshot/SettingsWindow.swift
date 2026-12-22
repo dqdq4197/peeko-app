@@ -136,7 +136,10 @@ private struct RecordSettings: View {
                 }
                 if keys != RecordOptions.Keys.off.rawValue, !allowed {
                     HStack {
-                        Text("손쉬운 사용 권한이 필요합니다.").foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("손쉬운 사용 권한이 필요합니다.")
+                            Text(KeyAccess.hint).font(.callout)
+                        }.foregroundStyle(.secondary)
                         Spacer()
                         Button("권한 요청…", action: KeyAccess.request)
                     }
@@ -147,7 +150,7 @@ private struct RecordSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in allowed = KeyAccess.allowed }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in if allowed != KeyAccess.allowed { allowed.toggle() } }
     }
 }
 
