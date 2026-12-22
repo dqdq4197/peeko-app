@@ -196,6 +196,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// 편집 창의 텍스트 입력란에서 붙여넣기, 창에서 ⌘W와 ⌘Q가 동작하게 한다.
     private func installMainMenu() {
         let main = NSMenu(), app = NSMenu(), file = NSMenu(title: "파일"), edit = NSMenu(title: "편집")
+        app.addItem(withTitle: "Softshot 정보", action: #selector(openAbout), keyEquivalent: "").target = self
+        app.addItem(.separator())
         app.addItem(withTitle: "설정…", action: #selector(openSettings), keyEquivalent: ",").target = self
         app.addItem(withTitle: "Softshot 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         file.addItem(withTitle: "닫기", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -228,6 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "파일 열어 편집…", #selector(openImage), icon: "open-image")
         menu.addItem(.separator())
         add(menu, "설정…", #selector(openSettings), key: ",", icon: "settings")
+        add(menu, "Softshot 정보", #selector(openAbout), icon: "about")
         menu.addItem(withTitle: "Softshot 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
     }
 
@@ -244,6 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // 메뉴가 화면에서 사라진 다음에 찍는다.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { run() }
     }
+    @objc private func openAbout() { AboutWindow.show() }
     @objc private func openSettings() { SettingsWindow.show() }
     @objc private func openImage() {
         let panel = NSOpenPanel()

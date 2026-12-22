@@ -1,0 +1,104 @@
+import AppKit
+import SwiftUI
+
+/// 색 고르기 팝업과 정보 창.
+@MainActor
+enum PaletteTest {
+    private final class Box: ObservableObject { @Published var c = Color(red: 0.23, green: 0.51, blue: 0.96) }
+    private struct Host: View {
+        @ObservedObject var box: Box
+        let recent: RecentColors
+        var body: some View { ColorPalette(color: $box.c, recent: recent).background(Color(nsColor: .windowBackgroundColor)) }
+    }
+    private static func window(_ v: NSView) -> NSWindow {
+        let w = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: v.fittingSize), styleMask: [.borderless], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.contentView = v
+        w.orderFrontRegardless()
+        return w
+    }
+    private static func shots(_ w: NSWindow, _ name: String, _ dir: URL) async {
+        for dark in [false, true] {
+            w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            try? await Task.sleep(for: .milliseconds(150))
+            EditorTest.snapshot(w.contentView!, dir.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
+        }
+        w.appearance = nil
+    }
+
+    static func run(dir: URL, check: (String, Bool, String) -> Void) async {
+        func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        let codes = ["3B82F6", "FFFFFF", "000000", "808080", "FF0000", "00FF7F", "E5B80B", "7A00FF"]
+        let round = codes.map { HSB.hex(HSB(HSB.color(hex: $0)!).color) }
+        check("색 바꾸기", round == codes, "\(round)")
+        check("색상 코드 읽기", HSB.color(hex: " #38f ").map(HSB.hex) == "3388FF" && HSB.color(hex: "3b82f6").map(HSB.hex) == "3B82F6"
+              && ["", "#12", "GGGGGG", "+12345", "1234567"].allSatisfy { HSB.color(hex: $0) == nil }, "")
+
+        let suite = "softshot-palette-\(getpid())", d = UserDefaults(suiteName: suite)!
+        defer { d.removePersistentDomain(forName: suite) }
+        let recent = RecentColors(defaults: d)
+        (codes + ["FFFFFF"]).forEach(recent.add)
+        check("최근 색", recent.all == ["FFFFFF", "7A00FF", "E5B80B", "00FF7F", "FF0000", "808080", "000000"], "\(recent.all)")
+
+        let box = Box(), host = FirstMouseHost(rootView: Host(box: box, recent: recent)), w = window(host), h = host.fittingSize.height
+        await wait(200)
+        await shots(w, "palette", dir)
+        var t = 100.0
+        func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) {
+            t += 0.02
+            w.sendEvent(NSEvent.mouseEvent(with: type, location: CGPoint(x: 14 + x, y: h - 14 - y), modifierFlags: [], timestamp: t, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+        }
+        func drag(_ from: CGPoint, _ to: CGPoint) async { mouse(.leftMouseDown, from.x, from.y); await wait(20); mouse(.leftMouseDragged, to.x, to.y); await wait(20); mouse(.leftMouseUp, to.x, to.y); await wait(40) }
+        let y = ColorPalette.field + 12 + ColorPalette.strip / 2
+        await drag(CGPoint(x: 60, y: 40), CGPoint(x: 400, y: -50))
+        let vivid = HSB(box.c)
+        check("칸을 끌어 채도와 밝기 고르기", vivid.s > 0.99 && vivid.b > 0.99 && abs(vivid.h - 0.604) < 0.02, "\(vivid)")
+        await drag(CGPoint(x: 100, y: y), CGPoint(x: 7 + 206.0 / 3, y: y))
+        check("띠를 끌어 색상 고르기", HSB.hex(box.c) == "00FF00", HSB.hex(box.c))
+        await drag(CGPoint(x: 100, y: 40), CGPoint(x: -30, y: -30))
+        let white = HSB.hex(box.c)
+        await drag(CGPoint(x: 100, y: 40), CGPoint(x: 400, y: -30))
+        check("흰색을 거쳐도 색상 유지", white == "FFFFFF" && HSB.hex(box.c) == "00FF00", "\(white) → \(HSB.hex(box.c))")
+        box.c = .init(red: 1, green: 0, blue: 0); await wait(60)
+        await drag(CGPoint(x: 100, y: 40), CGPoint(x: 400, y: -30))
+        check("밖에서 바뀐 색 따라가기", HSB.hex(box.c) == "FF0000", HSB.hex(box.c))
+        await drag(CGPoint(x: 45, y: h - 28 - 13), CGPoint(x: 45, y: h - 28 - 13)); await wait(100)
+        check("최근 색 누르기", HSB.hex(box.c) == "7A00FF", HSB.hex(box.c))
+        w.close()
+
+        // 글자 크기 목록
+        let plain = CGContext(data: nil, width: 400, height: 300, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!
+        let e = Editor(image: plain, scale: 2, defaults: d)
+        e.tool = .arrow; let arrow = e.thickness
+        e.tool = .text
+        let first = e.textSize
+        e.textSize = 96
+        let big = e.newMark(.zero).fontSize
+        e.tool = .arrow; let kept = e.thickness == arrow
+        e.tool = .text; let back = e.textSize
+        let again = Editor(image: plain, scale: 2, defaults: d); again.tool = .arrow; again.tool = .text
+        check("글자 크기를 pt로 고르고 기억하기", first == 24 && big == 192 && kept && back == 96 && again.textSize == 96, "처음 \(first), 96pt는 \(big)픽셀, 다시 \(back)·\(again.textSize)")
+        e.textSize = 3; let low = e.textSize; e.textSize = 999; let high = e.textSize
+        e.textSize = 27; e.stepTextSize(true); let up = e.textSize; e.stepTextSize(false); e.stepTextSize(false)
+        check("크기 범위와 [ ] 단계", low == 8 && high == 200 && up == 28 && e.textSize == 20, "\(low), \(high), \(up), \(e.textSize)")
+        var word = Mark(tool: .text, start: .zero, end: .zero, color: CGColor(gray: 0, alpha: 1), width: 6); word.text = "글"
+        e.drawing.marks = [word]; e.tool = .select; e.selected = word.id
+        let sizeOf = e.textSize; e.textSize = 48
+        check("쓴 글을 고르면 크기가 보이고 바뀜", sizeOf == 18 && e.drawing.marks[0].fontSize == 96, "\(sizeOf) → \(e.drawing.marks[0].fontSize / 2)")
+        let list = window(NSHostingView(rootView: TextSizeList(editor: e).background(Color(nsColor: .windowBackgroundColor)))); await wait(150)
+        await shots(list, "text-size", dir); list.close()
+
+        var info = AboutInfo(version: "1.2.3", build: "9", path: "/opt/homebrew/Cellar/softshot/1.2.3/Softshot.app", system: "26.4.1", allowed: true)
+        check("설치 방식", info.brewed && !AboutInfo(path: "/Applications/Softshot.app").brewed, "")
+        check("복사할 정보", info.report.hasPrefix("Softshot 1.2.3 (9), Homebrew\nmacOS 26.4.1, ") && !info.report.contains("/"), info.report.replacingOccurrences(of: "\n", with: " / "))
+        let live = AboutInfo()
+        check("앱 버전 읽기", live.version.split(separator: ".").count == 3 && Int(live.build) != nil, "\(live.version) (\(live.build))")
+        for brewed in [true, false] {
+            if !brewed { info.path = "/Applications/Softshot.app"; info.allowed = false }
+            let a = window(NSHostingView(rootView: AboutView(info: info, open: { _ in }, copy: { _ in })))
+            await wait(150)
+            await shots(a, brewed ? "about" : "about-built", dir)
+            a.close()
+        }
+    }
+}

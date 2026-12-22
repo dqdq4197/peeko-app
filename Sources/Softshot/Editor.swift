@@ -62,6 +62,19 @@ final class Editor: ObservableObject {
     }
 
     var markWidth: CGFloat { thickness * scale }
+
+    // MARK: 글자 크기
+
+    static let textSizes = [12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 96], textLimits = 8...200
+    /// 글자 크기(pt). 굵기의 6배로 그려지므로 같은 값을 pt로 바꿔 보여 준다.
+    var textSize: Int {
+        get { Int((thickness * 6).rounded()) }
+        set { thickness = CGFloat(min(Self.textLimits.upperBound, max(Self.textLimits.lowerBound, newValue))) / 6 }
+    }
+    /// 목록에서 바로 옆의 크기로.
+    func stepTextSize(_ up: Bool) {
+        if let n = up ? Self.textSizes.first(where: { $0 > textSize }) : Self.textSizes.last(where: { $0 < textSize }) { textSize = n }
+    }
     var markColor: CGColor { NSColor(color).usingColorSpace(.sRGB)?.cgColor ?? CGColor(srgbRed: 0.95, green: 0.2, blue: 0.2, alpha: 1) }
     var selectedMark: Mark? { drawing.marks.first { $0.id == selected } }
     /// 옵션 막대가 다룰 도구. 고른 표시가 있으면 그 표시의 도구다.
@@ -100,7 +113,8 @@ final class Editor: ObservableObject {
         } else {
             let c = tool == .highlight ? memory.highlight : memory.color
             color = Color(red: c[0], green: c[1], blue: c[2])
-            thickness = min(12, max(2, memory.widths[widthGroup(tool)] ?? 4))
+            let limits: ClosedRange<CGFloat> = tool == .text ? CGFloat(Self.textLimits.lowerBound) / 6...CGFloat(Self.textLimits.upperBound) / 6 : 2...12
+            thickness = min(limits.upperBound, max(limits.lowerBound, memory.widths[widthGroup(tool)] ?? 4))
             filled = memory.filled
             style = memory.styles[tool.rawValue] ?? 0
             font = memory.font
@@ -318,5 +332,6 @@ final class Editor: ObservableObject {
         guard crop != drawing.crop else { return }
         checkpoint()
         drawing.crop = crop
+        for i in drawing.marks.indices { drawing.marks[i].cropped = crop.map { !$0.contains(drawing.marks[i].bounds) } ?? false }
     }
 }

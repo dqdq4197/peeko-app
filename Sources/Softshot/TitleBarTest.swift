@@ -4,12 +4,23 @@ import AppKit
 @MainActor
 enum TitleBarTest {
     static func run(dir: URL, movie: URL) async {
+        // 실제 편집 창은 사용자의 설정을 쓴다. 점검하며 누른 것이 남지 않게 되돌린다.
+        let d = UserDefaults.standard, keys = ["editorStyle", RecentColors.key], mine = keys.map { d.object(forKey: $0) }
+        await look(dir: dir, movie: movie)
+        for (k, v) in zip(keys, mine) { if let v { d.set(v, forKey: k) } else { d.removeObject(forKey: k) } }
+        d.synchronize()
+    }
+    private static func look(dir: URL, movie: URL) async {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var lines: [String] = []
         func check(_ name: String, _ ok: Bool, _ note: String) { lines.append("\(ok ? "PASS" : "FAIL")  \(name)  \(note)") }
         func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
         func shot(_ w: NSWindow, _ name: String) async {
-            if let i = try? await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 2) { try? Library.writePNG(i, to: dir.appendingPathComponent(name + ".png"), scale: 2) }
+            var why = ""
+            for _ in 0..<3 {
+                do { try Library.writePNG(try await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 2), to: dir.appendingPathComponent(name + ".png"), scale: 2); return } catch { why = "\(error)"; await wait(250) }
+            }
+            check("그림 저장: \(name)", false, why)
         }
         func hit(_ w: NSWindow, _ x: CGFloat) -> NSView? {
             let top = w.contentView!.superview!
@@ -65,7 +76,43 @@ enum TitleBarTest {
         var picked = Set<String>()
         for x in stride(from: image.frame.width / 2 - 240, to: image.frame.width / 2 + 90, by: 16) { click(image, x); await wait(20); picked.insert("\(editor.tool)") }
         check("도구 버튼이 눌림", picked.count >= 8, "\(before) → \(picked.count)가지")
+        // 색 팝업을 실제로 띄우고, 이미지 밖으로 나간 표시를 본다.
+        editor.tool = .arrow; await wait(500)
+        func press(_ x: CGFloat, _ y: CGFloat) {
+            for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                image.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: image.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+            }
+        }
+        func popup() -> NSWindow? { image.childWindows?.first { $0.isVisible } }
+        for x in stride(from: image.frame.width / 2 - 100, to: image.frame.width / 2 + 160, by: 12) where popup() == nil { press(x, 38); await wait(60) }
+        await wait(700)
+        for dark in [false, true] {
+            NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); await wait(400)
+            if let p = popup() { EditorTest.snapshot(p.contentView!, dir.appendingPathComponent("palette-live-\(dark ? "dark" : "light").png")); await shot(image, "palette-editor-\(dark ? "dark" : "light")") }
+        }
+        NSApp.appearance = nil
+        check("팝업이 열릴 때 입력란에 커서가 없음", !(popup()?.firstResponder is NSTextView), "")
+        check("색 팝업이 열림", popup() != nil && NSColorPanel.sharedColorPanelExists == false, "\(popup()?.frame ?? .zero)")
+        popup()?.close(); await wait(300)
+        editor.tool = .text; await wait(500)
+        for x in stride(from: image.frame.width / 2 - 320, to: image.frame.width / 2 + 60, by: 14) where popup() == nil { press(x, 38); await wait(60) }
+        await wait(600)
+        for dark in [false, true] {
+            NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); await wait(400)
+            if let p = popup() { EditorTest.snapshot(p.contentView!, dir.appendingPathComponent("text-size-live-\(dark ? "dark" : "light").png")) }
+        }
+        NSApp.appearance = nil
+        await shot(image, "image-text")
+        check("글자 크기 목록이 열림", (240...262).contains(popup()?.frame.width ?? 0), "\(popup()?.frame ?? .zero)")
+        popup()?.close(); await wait(300)
         editor.tool = .select
+        let was = editor.drawing
+        editor.drawing.stage.backdrop = 4; editor.drawing.stage.inset = 0.05
+        editor.drawing.marks = [Mark(tool: .arrow, start: CGPoint(x: 900, y: 500), end: CGPoint(x: -420, y: 820), color: CGColor(srgbRed: 0.95, green: 0.2, blue: 0.2, alpha: 1), width: 14),
+                                Mark(tool: .text, start: CGPoint(x: 1250, y: -70), end: .zero, color: CGColor(srgbRed: 0.1, green: 0.1, blue: 0.1, alpha: 1), width: 12, text: "배경 위의 글")]
+        await wait(700)
+        await shot(image, "image-over")
+        editor.drawing = was; await wait(300)
         film.makeKeyAndOrderFront(nil); await wait(200)
         var muted = false
         for x in stride(from: film.frame.width - 330, to: film.frame.width - 150, by: 10) where !muted && model.hasSound && !(hit(film, x) is NSPopUpButton) { click(film, x); await wait(20); muted = model.muted }

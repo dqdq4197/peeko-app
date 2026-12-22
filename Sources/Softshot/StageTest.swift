@@ -17,6 +17,33 @@ enum StageTest {
         PictureStore.folder = mine
         defer { PictureStore.folder = real; PictureStore.forget(); try? FileManager.default.removeItem(at: mine) }
 
+        // 이미지 밖으로 나간 표시. 여백, 안쪽 여백, 배경 위에서도 가려지지 않는다.
+        do {
+            let white = paint(400, 300) { $0.setFillColor(color(1, 1, 1)); $0.fill(CGRect(x: 0, y: 0, width: 400, height: 300)) }, w = Renderer(white)
+            func red(_ i: CGImage?, _ out: CGRect, _ x: CGFloat, _ y: CGFloat) -> Bool { let p = EditorTest.pixel(i!, Int(x - out.minX), Int(y - out.minY)); return p[0] > 200 && p[1] < 60 && p[2] < 60 }
+            var o = Drawing(stage: Stage(backdrop: 0))
+            o.stage.padding = 0.2; o.stage.inset = 0.1; o.stage.corner = 0.1
+            let l = w.layout(o), low = l.out.minX + 10
+            var line = Mark(tool: .line, start: CGPoint(x: 200, y: 150), end: CGPoint(x: low, y: 150), color: color(1, 0, 0), width: 12)
+            o.marks = [line, Mark(tool: .rect, start: CGPoint(x: 380, y: 290), end: CGPoint(x: l.out.maxX - 8, y: l.out.maxY - 8), color: color(1, 0, 0), width: 4, filled: true)]
+            let i = w.export(o)
+            check("표시가 여백과 배경 위에도 보임", red(i, l.out, 100, 150) && red(i, l.out, (l.card.minX + 0) / 2, 150) && red(i, l.out, low + 4, 150) && red(i, l.out, l.card.maxX + 20, l.card.maxY + 20), "판 \(l.card), 배경 \(l.out)")
+            if let i { try? Library.writePNG(i, to: dir.appendingPathComponent("stage-over.png"), scale: 1) }
+
+            // 자르기로 잘린 것은 배경 위로 다시 나오지 않고, 옮기면 보인다.
+            let e = Editor(image: white, scale: 1)
+            line = Mark(tool: .line, start: CGPoint(x: 20, y: 150), end: CGPoint(x: 90, y: 150), color: color(1, 0, 0), width: 12)
+            e.drawing.marks = [line, Mark(tool: .line, start: CGPoint(x: 150, y: 80), end: CGPoint(x: 220, y: 80), color: color(1, 0, 0), width: 12)]
+            e.tool = .crop; e.cropDraft = CGRect(x: 120, y: 50, width: 200, height: 200); e.tool = .select
+            e.drawing.stage = Stage(backdrop: 0); e.drawing.stage.padding = 0.3
+            let out = e.renderer.outputRect(e.drawing), cut = e.renderer.export(e.drawing)
+            let hidden = !red(cut, out, 80, 150) && red(cut, out, 180, 80)
+            let file = dir.appendingPathComponent("cropped.softshot")
+            let same = (try? Project(scale: 1, png: Project.png(white)!, drawing: e.drawing).write(to: file)) != nil && (try? Project.load(file))?.drawing.marks.map(\.cropped) == [true, false]
+            e.selected = line.id; e.changeSelected { $0.offset(0, 10) }
+            check("잘린 표시는 숨고 옮기면 보임", hidden && same && red(e.renderer.export(e.drawing), out, 80, 160), "숨음 \(hidden), 파일 \(same)")
+        }
+
         // 비율과 위치
         let r = Renderer(base)
         var d = Drawing(stage: Stage(backdrop: 0)), wrong: [String] = []

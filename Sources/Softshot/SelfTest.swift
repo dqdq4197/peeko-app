@@ -129,6 +129,7 @@ enum SelfTest {
         await SelectionTest.run(image: base, dir: dir, check: check)
         await SettingsTest.run(dir: dir, check: check)
         await WelcomeTest.run(dir: dir, check: check)
+        await PaletteTest.run(dir: dir, check: check)
         await HistoryTest.run(image: base, dir: dir, check: check)
 
         print(failures == 0 ? "모두 통과" : "\(failures)개 실패")

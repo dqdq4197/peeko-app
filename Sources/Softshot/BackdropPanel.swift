@@ -10,6 +10,7 @@ struct BackdropPanel: View {
     /// 스크롤하지 않고 다 보이는 데 필요한 높이를 알린다.
     var needs: (CGFloat) -> Void = { _ in }
     @State private var dropping = false
+    @State private var picking = false
     @Environment(\.accessibilityReduceMotion) private var still
 
     static let width: CGFloat = 272
@@ -66,10 +67,19 @@ struct BackdropPanel: View {
                 }
                 if stage.backdrop == Drawing.solid {
                     row("색 고르기") {
-                        ColorPicker("단색 고르기", selection: Binding(get: { solid }, set: { c in
-                            guard let v = NSColor(c).usingColorSpace(.sRGB) else { return }
-                            editor.changeBackdrop { $0.solidColor = [v.redComponent, v.greenComponent, v.blueComponent, 1]; $0.backdrop = Drawing.solid }
-                        }), supportsOpacity: false).labelsHidden()
+                        Button { picking.toggle() } label: {
+                            HStack(spacing: 7) {
+                                Text("#\(HSB.hex(solid))").font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(.secondary)
+                                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(solid).overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.primary.opacity(0.18))).frame(width: 34, height: 20)
+                            }.padding(.horizontal, 5).frame(height: 28).contentShape(Rectangle())
+                        }
+                        .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).accessibilityLabel("단색 고르기")
+                        .popover(isPresented: $picking, arrowEdge: .leading) {
+                            ColorPalette(color: Binding(get: { solid }, set: { c in
+                                guard let v = NSColor(c).usingColorSpace(.sRGB) else { return }
+                                editor.changeBackdrop { $0.solidColor = [v.redComponent, v.greenComponent, v.blueComponent, 1]; $0.backdrop = Drawing.solid }
+                            }))
+                        }
                     }.transition(.opacity)
                 }
             }

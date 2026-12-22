@@ -209,6 +209,9 @@ struct ZoomBar: View {
 struct OptionBar: View {
     @ObservedObject var editor: Editor
     let canvas: CanvasView
+    @State private var picking = false
+    /// 막대 안은 항상 어둡지만 팝업은 창의 라이트/다크를 따른다.
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
 
     /// 같은 값이면 막대를 다시 만들지 않는다.
@@ -219,7 +222,7 @@ struct OptionBar: View {
         guard t != .select else { return nil }
         // 이미 칠한 형광펜은 상자와 줄이 서로 바뀔 수 없어 모양을 고르지 않는다.
         let picks = !t.variants.isEmpty && !(t == .highlight && editor.selectedMark != nil)
-        return Shape(color: t.hasColor, width: editor.usesWidth, fill: t.canFill, selected: editor.selectedMark != nil, shadow: t.hasShadow,
+        return Shape(color: t.hasColor, width: editor.usesWidth && t != .text, fill: t.canFill, selected: editor.selectedMark != nil, shadow: t.hasShadow,
                      dim: t == .spotlight, strength: t == .pixelate && editor.style != 2, image: t == .image, styles: picks ? t : nil)
     }
     private static let palette: [(String, Color)] = [
@@ -248,7 +251,7 @@ struct OptionBar: View {
         HStack(spacing: 9) {
             if let t = s.styles {
                 VariantPicker(editor: editor, tool: t).id(t).transition(Self.swap)
-                if t == .text { FontPicker(editor: editor).transition(Self.swap) }
+                if t == .text { FontPicker(editor: editor).transition(Self.swap); TextSizePicker(editor: editor, scheme: scheme).transition(Self.swap) }
                 if t == .counter { NumberStepper(editor: editor, focus: focus).transition(Self.swap) }
                 if s.color || s.strength || s.dim { line.transition(Self.swap) }
             }
@@ -314,7 +317,8 @@ struct OptionBar: View {
                     Circle().fill(AngularGradient(colors: [.red, .yellow, .green, .cyan, .blue, .purple, .red], center: .center))
                     if picked == nil { Circle().fill(editor.color).padding(3.5) }
                 }
-            } action: { ColorPanel.shared.show(for: editor) }
+            } action: { picking.toggle() }
+                .popover(isPresented: $picking, arrowEdge: .top) { ColorPalette(color: $editor.color).foregroundStyle(Color.primary).environment(\.colorScheme, scheme) }
         }
     }
     private func swatch(_ name: String, _ on: Bool, @ViewBuilder _ content: () -> some View, action: @escaping () -> Void) -> some View {
@@ -331,8 +335,8 @@ struct OptionBar: View {
             // 실제 굵기를 눈으로 가늠할 수 있게 점 크기로 보여 준다.
             Circle().fill(.white).frame(width: editor.thickness + 2, height: editor.thickness + 2).frame(width: 16, height: 20)
             Slider(value: $editor.thickness, in: 2...12).frame(width: 76).controlSize(.small).tint(.white.opacity(0.8))
-                .accessibilityLabel([.text, .counter].contains(editor.styledTool) ? "크기" : "굵기")
-        }.help([.text, .counter].contains(editor.styledTool) ? "크기  [  ]" : "굵기  [  ]")
+                .accessibilityLabel(editor.styledTool == .counter ? "크기" : "굵기")
+        }.help(editor.styledTool == .counter ? "크기  [  ]" : "굵기  [  ]")
     }
     private var fill: some View {
         HStack(spacing: 2) {
@@ -400,6 +404,57 @@ private struct FontPicker: View {
         Segments(count: 3, selected: editor.font, name: { names[$0] }, pick: { editor.font = $0 }) { i in
             Text("Aa").font(.system(size: 13, weight: .bold, design: [.default, .rounded, .monospaced][i]))
         }
+    }
+}
+/// 글자 크기. 누르면 pt 목록이 열리고, 목록에 없는 크기는 직접 넣는다.
+private struct TextSizePicker: View {
+    @ObservedObject var editor: Editor
+    let scheme: ColorScheme
+    @State private var open = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        Button { open.toggle() } label: {
+            HStack(spacing: 5) {
+                Text("\(editor.textSize) pt").monospacedDigit().contentTransition(.numericText())
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .heavy)).foregroundStyle(.white.opacity(0.6)).rotationEffect(.degrees(open ? 180 : 0))
+            }.frame(width: 72, height: 30).contentShape(Rectangle())
+        }
+        .buttonStyle(BarButtonStyle(fill: open ? 0.2 : 0.08)).help("글자 크기  [  ]").accessibilityLabel("글자 크기 \(editor.textSize) pt")
+        .animation(still ? nil : .snappy(duration: 0.2), value: open).animation(still ? nil : .snappy(duration: 0.2), value: editor.textSize)
+        .popover(isPresented: $open, arrowEdge: .top) { TextSizeList(editor: editor) { open = false }.foregroundStyle(Color.primary).environment(\.colorScheme, scheme) }
+    }
+}
+struct TextSizeList: View {
+    @ObservedObject var editor: Editor
+    var close: () -> Void = {}
+    @State private var typed = ""
+    @FocusState private var typing: Bool
+    var body: some View {
+        VStack(spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(48), spacing: 4), count: 4), spacing: 4) {
+                ForEach(Editor.textSizes, id: \.self) { n in
+                    let on = n == editor.textSize
+                    Button { editor.textSize = n; close() } label: {
+                        Text("\(n)").font(.system(size: 13, weight: on ? .bold : .medium)).monospacedDigit().foregroundStyle(on ? .white : .primary)
+                            .frame(width: 48, height: 34).background { if on { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor) } }.contentShape(Rectangle())
+                    }.buttonStyle(BarButtonStyle(fill: on ? 0 : 0.06, tint: .primary)).accessibilityLabel("\(n) pt").accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            HStack(spacing: 6) {
+                Text("직접 입력").foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                TextField("크기", text: $typed).textFieldStyle(.plain).labelsHidden().multilineTextAlignment(.trailing).monospacedDigit().frame(width: 44).focused($typing)
+                    .onSubmit { if let n = Int(typed.trimmingCharacters(in: .whitespaces)) { editor.textSize = n; close() } else { typed = "\(editor.textSize)" } }
+                Text("pt").foregroundStyle(.secondary)
+            }
+            .font(.system(size: 12, weight: .medium)).padding(.horizontal, 11).frame(width: 204, height: 32)
+            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: 1.5).opacity(typing ? 1 : 0))
+            .help("8~200 pt")
+        }
+        .padding(12)
+        .onAppear { typed = "\(editor.textSize)"; DispatchQueue.main.async { typing = false } }
+        .onChange(of: editor.textSize) { _, n in typed = "\(n)" }
     }
 }
 /// 실제로 그려질 모양을 작게 보여 준다.
@@ -506,24 +561,4 @@ private struct CropOptions: View {
         Button { action(); focus() } label: { Image(systemName: symbol).font(.system(size: 13, weight: .medium)).frame(width: 30, height: 30).contentShape(Rectangle()) }
             .buttonStyle(BarButtonStyle(fill: 0)).help(name).accessibilityLabel(name)
     }
-}
-
-/// macOS 색상 창을 편집기와 잇는다.
-@MainActor
-final class ColorPanel: NSObject {
-    static let shared = ColorPanel()
-    private weak var editor: Editor?
-    func show(for e: Editor) {
-        let p = NSColorPanel.shared
-        editor = nil
-        p.showsAlpha = false
-        p.isContinuous = true
-        p.color = NSColor(e.color)
-        p.setTarget(self)
-        p.setAction(#selector(changed))
-        editor = e
-        p.orderFront(nil)
-    }
-    func close(for e: Editor) { if editor === e { editor = nil; NSColorPanel.shared.close() } }
-    @objc private func changed(_ p: NSColorPanel) { editor?.color = Color(nsColor: p.color) }
 }

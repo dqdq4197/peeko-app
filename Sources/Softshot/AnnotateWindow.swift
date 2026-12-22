@@ -141,7 +141,6 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         bar.detach()
         Self.open.remove(self)
-        ColorPanel.shared.close(for: editor)
         AppWindows.closed(window)
     }
 }

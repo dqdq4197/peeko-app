@@ -228,6 +228,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         if let draft { d.marks.append(draft) }
         if let editing { d.marks.removeAll { $0.id == editing } }
         editor.renderer.draw(d, in: ctx, at: place ?? held, from: fading)
+        if editor.tool != .crop { Renderer.paintOutside(d.marks, of: out, in: ctx) }
         if guides != Snap.Guides() {
             let o = out
             ctx.setStrokeColor(NSColor.systemPink.cgColor); ctx.setLineWidth(1 / k)
@@ -543,6 +544,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
         case 36, 76: editor.settleCrop()
         case 33 where plain && editor.styledTool == .pixelate: editor.strength = max(0, editor.strength - 0.125)
         case 30 where plain && editor.styledTool == .pixelate: editor.strength = min(1, editor.strength + 0.125)
+        case 33 where plain && editor.styledTool == .text: editor.stepTextSize(false)
+        case 30 where plain && editor.styledTool == .text: editor.stepTextSize(true)
         case 33 where plain: editor.thickness = max(2, editor.thickness.rounded() - 1)
         case 30 where plain: editor.thickness = min(12, editor.thickness.rounded() + 1)
         case 11 where plain: editor.toggleBackdrop()

@@ -80,6 +80,7 @@ extension Drawing {
               marks.allSatisfy({ m in ok(m.start.x, m.start.y, m.end.x, m.end.y, m.width) && m.width > 0 && m.width < 1000 && ok(m.strength, m.bend.x, m.bend.y, m.wrap) && (0...9999).contains(m.number) && m.points.allSatisfy { ok($0.x, $0.y) } })
         else { return nil }
         var d = self
+        if crop == nil, cut == nil { for i in d.marks.indices { d.marks[i].cropped = false } }
         d.stage = stage; d.dim = min(0.95, max(0, dim))
         for i in d.marks.indices {
             // 모르는 모양은 기본으로 그린다.
@@ -135,7 +136,7 @@ extension Drawing: Codable {
 }
 
 extension Mark: Codable {
-    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points, style, font, shadow, strength, bend, wrap, insert, part }
+    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points, style, font, shadow, strength, bend, wrap, insert, part, cropped }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -152,6 +153,7 @@ extension Mark: Codable {
                   bend: try c.decodeIfPresent(CGPoint.self, forKey: .bend) ?? .zero, wrap: try c.decodeIfPresent(CGFloat.self, forKey: .wrap) ?? 0)
         insertID = try c.decodeIfPresent(String.self, forKey: .insert)
         part = try c.decodeIfPresent(CGRect.self, forKey: .part) ?? part
+        cropped = try c.decodeIfPresent(Bool.self, forKey: .cropped) ?? true   // 예전 파일. 자른 적이 없으면 열 때 푼다
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Key.self)
@@ -161,7 +163,7 @@ extension Mark: Codable {
         try c.encode(width, forKey: .width); try c.encode(text, forKey: .text); try c.encode(number, forKey: .number)
         try c.encode(filled, forKey: .filled); try c.encode(points, forKey: .points)
         try c.encode(style, forKey: .style); try c.encode(font, forKey: .font); try c.encode(shadow, forKey: .shadow)
-        try c.encode(strength, forKey: .strength); try c.encode(bend, forKey: .bend); try c.encode(wrap, forKey: .wrap)
+        try c.encode(strength, forKey: .strength); try c.encode(bend, forKey: .bend); try c.encode(wrap, forKey: .wrap); try c.encode(cropped, forKey: .cropped)
         if let insert {   // 배율은 이 도구에서 쓰지 않는 굵기 자리에 적는다.
             try c.encode(insert.id, forKey: .insert); try c.encode(part, forKey: .part); try c.encode(insert.scale, forKey: .width)
         }

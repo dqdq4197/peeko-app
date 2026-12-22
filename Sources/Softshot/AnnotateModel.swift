@@ -77,8 +77,8 @@ enum Tool: String, CaseIterable, Codable {
 struct Mark: Identifiable, Equatable {
     private(set) var id = UUID()
     var tool: Tool
-    var start: CGPoint
-    var end: CGPoint
+    var start: CGPoint { didSet { if start != oldValue { cropped = false } } }
+    var end: CGPoint { didSet { if end != oldValue { cropped = false } } }
     var color: CGColor
     var width: CGFloat
     var text = ""
@@ -101,6 +101,8 @@ struct Mark: Identifiable, Equatable {
     var insert: Insert? { didSet { insertID = insert?.id } }
     var insertID: String?
     var part = CGRect(x: 0, y: 0, width: 1, height: 1)
+    /// 자르기로 잘려 나간 표시. 이미지 안에서만 보이고, 옮기면 풀려 여백과 배경 위에도 보인다.
+    var cropped = false
 
     var canFill: Bool { tool.canFill }
     var isLine: Bool { tool == .line || tool == .arrow }
@@ -126,7 +128,7 @@ struct Mark: Identifiable, Equatable {
         bend = CGPoint(x: min(2, max(-2, (x * dx + y * dy) / len2)), y: min(2, max(-2, (y * dx - x * dy) / len2)))
     }
     /// 화살표의 방향을 뒤집는다. 휜 모양은 그대로다.
-    mutating func flip() { swap(&start, &end); bend = CGPoint(x: -bend.x, y: -bend.y) }
+    mutating func flip() { (start, end) = (end, start); bend = CGPoint(x: -bend.x, y: -bend.y) }
     private var control: CGPoint {
         guard isCurved else { return CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2) }
         let m = middle
@@ -357,6 +359,7 @@ final class Renderer {
             } else { ctx.addPath(card); ctx.setFillColor(edge?.color ?? CGColor(gray: 0, alpha: 1)); ctx.fillPath() }
             ctx.restoreGState()
         }
+        ctx.saveGState()
         if edge?.transparent != true { ctx.addPath(card); ctx.clip() }
         ctx.saveGState()
         ctx.clip(to: content)
@@ -385,12 +388,34 @@ final class Renderer {
             }
             ctx.endTransparencyLayer()
         }
-        ctx.clip(to: content)
-        for m in d.marks { Self.paint(m, in: ctx) }
+        ctx.restoreGState()
+        // 표시는 여백과 배경까지 나가도 맨 위에 보인다.
+        for m in d.marks {
+            guard m.cropped else { Self.paint(m, in: ctx); continue }
+            ctx.saveGState()
+            if edge?.transparent != true { ctx.addPath(card); ctx.clip() }
+            ctx.clip(to: content)
+            Self.paint(m, in: ctx)
+            ctx.restoreGState()
+        }
         ctx.restoreGState()
     }
 
     /// 표시 하나를 그린다. 옵션 막대의 미리보기도 이것을 쓴다.
+    /// 저장되지 않는 바깥쪽을 옅게 보여, 끌고 나간 표시를 놓치지 않게 한다. 편집 화면에서만 쓴다.
+    static func paintOutside(_ marks: [Mark], of out: CGRect, in ctx: CGContext) {
+        let gone = marks.filter { !$0.cropped && !out.contains($0.bounds) }
+        guard !gone.isEmpty else { return }
+        ctx.saveGState()
+        ctx.addRect(gone.reduce(out) { $0.union($1.bounds.insetBy(dx: -$1.width * 6, dy: -$1.width * 6)) }); ctx.addRect(out)
+        ctx.clip(using: .evenOdd)
+        ctx.setAlpha(0.35)
+        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        for m in gone { paint(m, in: ctx) }
+        ctx.endTransparencyLayer()
+        ctx.restoreGState()
+    }
+
     static func paint(_ m: Mark, in ctx: CGContext) {
         ctx.saveGState()
         defer { ctx.restoreGState() }
