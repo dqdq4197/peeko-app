@@ -70,7 +70,9 @@ enum WelcomeWindow {
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
         w.isMovableByWindowBackground = true
-        w.contentView = NSHostingView(rootView: WelcomeView(model: m, setup: m.setup, close: { w.close() }))
+        let host = NSHostingView(rootView: WelcomeView(model: m, setup: m.setup, close: { w.close() }))
+        host.sizingOptions = []   // 제목 막대 높이만큼 창이 저절로 커지지 않게 한다
+        w.contentView = host
         return w
     }
     static func show() { single.show() }
