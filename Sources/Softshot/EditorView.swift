@@ -8,6 +8,7 @@ struct EditorView: View {
     let copy: () -> Void, save: () -> Void, pin: () -> Void, saveProject: () -> Void
     var saveAs: () -> Void = {}, openExport: () -> Void = {}
     var room: PanelRoom?
+    @ObservedObject var bar = TitleBar()
     @State private var exporting = false
 
     enum Item: Hashable { case tool(Tool), insert, export, backdrop, undo, redo, project, pin, copy, save }
@@ -97,7 +98,9 @@ struct EditorView: View {
                 .foregroundStyle(.white).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).padding(.leading, 6)
             }.frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .padding(.horizontal, 12).frame(height: 46)
+        .padding(.leading, bar.leading).padding(.trailing, 12).frame(height: TitleBar.height)
+        .background(WindowDragArea())
+        .animation(still ? nil : .snappy(duration: 0.25), value: bar.leading)
     }
     private func cluster(@ViewBuilder _ content: () -> some View) -> some View {
         HStack(spacing: 1, content: content).padding(2).background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))

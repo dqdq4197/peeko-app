@@ -471,13 +471,13 @@ enum EditorTest {
         let editor = Editor(image: c.makeImage()!, scale: 2), canvas = CanvasView(editor: editor)
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1100, height: 760), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.titlebarAppearsTransparent = true
         window.title = "편집기 점검"
         let room = PanelRoom()
         room.window = window
         room.canvas = canvas
-        let host = NSHostingView(rootView: EditorView(editor: editor, canvas: canvas, copy: {}, save: {}, pin: {}, saveProject: {}, room: room))
-        window.contentView = host
+        let bar = TitleBar()
+        bar.attach(window, content: EditorView(editor: editor, canvas: canvas, copy: {}, save: {}, pin: {}, saveProject: {}, room: room, bar: bar))
+        let host = window.contentView!
         window.center()
         AppWindows.present(window)
         window.makeFirstResponder(canvas)

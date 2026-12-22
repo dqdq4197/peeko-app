@@ -7,7 +7,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     private let window: NSWindow
     private let editor: Editor
     private let canvas: CanvasView
-    private let room = PanelRoom()
+    private let room = PanelRoom(), bar = TitleBar()
     private var saved: Drawing
     private lazy var original = Project.png(editor.renderer.base)
 
@@ -45,16 +45,14 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
         window.title = title
-        // 제목 줄과 도구 막대가 한 면으로 이어져 보이게 한다.
-        window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.contentMinSize = CGSize(width: 1040, height: 440)
-        window.contentView = NSHostingView(rootView: EditorView(
+        bar.attach(window, content: EditorView(
             editor: editor, canvas: canvas,
             copy: { [weak self] in self?.copy() }, save: { [weak self] in self?.save() },
             pin: { [weak self] in self?.pin() }, saveProject: { [weak self] in self?.saveProject() },
-            saveAs: { [weak self] in self?.saveAs() }, openExport: { [weak self] in self?.openExport() }, room: room))
+            saveAs: { [weak self] in self?.saveAs() }, openExport: { [weak self] in self?.openExport() }, room: room, bar: bar))
         room.window = window
         room.canvas = canvas
         window.center()
@@ -141,6 +139,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         }
     }
     func windowWillClose(_ notification: Notification) {
+        bar.detach()
         Self.open.remove(self)
         ColorPanel.shared.close(for: editor)
         AppWindows.closed(window)

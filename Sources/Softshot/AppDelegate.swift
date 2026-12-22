@@ -176,6 +176,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let i = args.firstIndex(of: "--editor-test"), i + 1 < args.count {
             Task { await EditorTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
+        if let i = args.firstIndex(of: "--bar-test"), i + 2 < args.count {
+            Task { await TitleBarTest.run(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true), movie: URL(fileURLWithPath: args[i + 2])); exit(0) }
+        }
         if let i = args.firstIndex(of: "--menu-test"), i + 1 < args.count {
             Task { await MenuIcon.look(menu, dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }

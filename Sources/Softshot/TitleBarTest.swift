@@ -1,0 +1,85 @@
+import AppKit
+
+/// 실제 편집 창을 열어 창 버튼 자리, 빈 곳과 버튼의 클릭, 전체 화면을 본다. 결과: bar.txt와 그림
+@MainActor
+enum TitleBarTest {
+    static func run(dir: URL, movie: URL) async {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var lines: [String] = []
+        func check(_ name: String, _ ok: Bool, _ note: String) { lines.append("\(ok ? "PASS" : "FAIL")  \(name)  \(note)") }
+        func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func shot(_ w: NSWindow, _ name: String) async {
+            if let i = try? await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 2) { try? Library.writePNG(i, to: dir.appendingPathComponent(name + ".png"), scale: 2) }
+        }
+        func hit(_ w: NSWindow, _ x: CGFloat) -> NSView? {
+            let top = w.contentView!.superview!
+            return top.hitTest(top.superview?.convert(CGPoint(x: x, y: w.frame.height - 23), from: nil) ?? CGPoint(x: x, y: w.frame.height - 23))
+        }
+        func click(_ w: NSWindow, _ x: CGFloat, count: Int = 1) {
+            for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                w.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: x, y: w.frame.height - 23), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1)!)
+            }
+        }
+        func lights(_ w: NSWindow) -> [CGRect] {
+            [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { w.standardWindowButton($0) }.map { $0.convert($0.bounds, to: nil) }
+        }
+        func aligned(_ w: NSWindow) -> Bool { lights(w).allSatisfy { abs(w.frame.height - $0.midY - 23) <= 1 } && abs(lights(w)[0].minX - 16) <= 1 }
+        func canvas(_ v: NSView) -> CanvasView? { v as? CanvasView ?? v.subviews.lazy.compactMap(canvas).first }
+
+        let c = CGContext(data: nil, width: 1600, height: 900, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        for i in 0..<16 { for j in 0..<9 { c.setFillColor(CGColor(srgbRed: 0.5 + CGFloat(i) / 40, green: 0.6 + CGFloat(j) / 30, blue: 0.9, alpha: 1)); c.fill(CGRect(x: i * 100, y: j * 100, width: 98, height: 98)) } }
+        let url = dir.appendingPathComponent("막대 점검.png")
+        try? Library.writePNG(c.makeImage()!, to: url, scale: 2)
+        AnnotateWindow.open(url)
+        MovieEditor.open(movie)
+        await wait(1500)
+        guard let image = NSApp.windows.first(where: { $0.title == url.lastPathComponent }), let film = NSApp.windows.first(where: { $0.title == movie.lastPathComponent }),
+              let model = MovieEditor.open[movie]?.model, let editor = canvas(image.contentView!)?.editor else { check("창 열기", false, ""); return }
+        for (w, name) in [(image, "이미지"), (film, "동영상")] {
+            w.makeKeyAndOrderFront(nil)
+            await wait(200)
+            check("\(name): 창 버튼이 막대 가운데 줄에", aligned(w) && w.titleVisibility == .hidden && !w.title.isEmpty, "\(lights(w))")
+            let old = w.frame
+            w.setFrame(old.insetBy(dx: -20, dy: -15), display: true); await wait(100)
+            check("\(name): 크기를 바꿔도 그대로", aligned(w), "\(lights(w))")
+            w.title = w.title; w.setFrame(old, display: true); await wait(100)
+            check("\(name): 빈 곳을 잡으면 창이 움직이고 창 버튼은 눌림", hit(w, 200) is WindowDragArea.Area && lights(w).allSatisfy { hit(w, $0.midX) is NSButton }, "\(hit(w, 200).map { "\(type(of: $0))" } ?? "없음")")
+            var kept = true
+            for dark in [false, true] {
+                w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); await wait(300)
+                kept = kept && aligned(w)
+                await shot(w, "\(w === image ? "image" : "movie")-\(dark ? "dark" : "light")")
+            }
+            w.appearance = nil; await wait(300)
+            check("\(name): 라이트/다크가 바뀌어도 그대로", kept && aligned(w), "\(lights(w))")
+            click(w, 200, count: 2); await wait(700)
+            let grown = w.frame
+            check("\(name): 두 번 클릭하면 커지고 버튼은 제자리", grown.width > old.width && aligned(w), "\(old.size) → \(grown.size)")
+            click(w, 200, count: 2); await wait(700)
+            check("\(name): 다시 두 번 클릭하면 원래 크기", abs(w.frame.width - old.width) < 2, "\(w.frame.size)")
+        }
+        // 막대 버튼이 제목 줄 자리에서도 눌리는지.
+        image.makeKeyAndOrderFront(nil); await wait(200)
+        let before = editor.tool
+        var picked = Set<String>()
+        for x in stride(from: image.frame.width / 2 - 240, to: image.frame.width / 2 + 90, by: 16) { click(image, x); await wait(20); picked.insert("\(editor.tool)") }
+        check("도구 버튼이 눌림", picked.count >= 8, "\(before) → \(picked.count)가지")
+        editor.tool = .select
+        film.makeKeyAndOrderFront(nil); await wait(200)
+        var muted = false
+        for x in stride(from: film.frame.width - 330, to: film.frame.width - 150, by: 10) where !muted && model.hasSound && !(hit(film, x) is NSPopUpButton) { click(film, x); await wait(20); muted = model.muted }
+        check("동영상 막대의 소리 버튼이 눌림", muted, "소리 \(model.hasSound)")
+        model.muted = false
+
+        image.makeKeyAndOrderFront(nil)
+        image.toggleFullScreen(nil); await wait(1800)
+        let full = image.styleMask.contains(.fullScreen)
+        await shot(image, "image-full")
+        image.toggleFullScreen(nil); await wait(1800)
+        check("전체 화면에서 돌아와도 버튼은 제자리", full && aligned(image), "\(lights(image))")
+        await shot(image, "image-back")
+        film.close(); image.close()
+        try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("bar.txt"), atomically: true, encoding: .utf8)
+    }
+}

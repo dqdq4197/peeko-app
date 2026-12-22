@@ -25,7 +25,7 @@ final class PanelRoom {
         DispatchQueue.main.async { [self] in
             guard let window, !window.styleMask.contains(.fullScreen), let visible = window.screen?.visibleFrame else { return }
             if open { guard untouched else { return } } else { open = true; before = nil; target = nil }
-            let now = target ?? window.frame, need = height + window.frame.height - window.contentLayoutRect.height
+            let now = target ?? window.frame, need = height + window.frame.height - (window.contentView?.frame.height ?? window.frame.height)
             guard let next = Self.grown(CGRect(origin: goal != nil ? now.origin : window.frame.origin, size: now.size), to: need, in: visible) else { return }
             if before == nil { before = window.frame }
             target = next
@@ -46,7 +46,7 @@ final class PanelRoom {
     }
     private func move(_ window: NSWindow, to frame: CGRect, panel: CGFloat) {
         guard window.isVisible, let view = window.contentView, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { window.setFrame(frame, display: true); return }
-        let inside = window.contentLayoutRect.size
+        let inside = view.frame.size
         canvas?.future = CGSize(width: inside.width + frame.width - window.frame.width - panel, height: inside.height + frame.height - window.frame.height - 47)
         goal = frame; now = window.frame
         steps = []

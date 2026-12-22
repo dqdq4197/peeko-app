@@ -6,12 +6,13 @@ import UniformTypeIdentifiers
 /// 동영상의 앞뒤를 자르고 용량을 줄이는 창.
 @MainActor
 final class MovieEditor: NSObject, NSWindowDelegate {
-    private static var open: [URL: MovieEditor] = [:]
+    private(set) static var open: [URL: MovieEditor] = [:]
     static let types: [UTType] = [.quickTimeMovie, .mpeg4Movie]
     static func canOpen(_ url: URL) -> Bool { ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased()) }
 
     private let window: NSWindow
-    private let model: MovieModel
+    let model: MovieModel
+    private let bar = TitleBar()
 
     /// 열렸을 때만 opened를 부른다.
     static func open(_ url: URL, opened: @escaping () -> Void = {}) {
@@ -28,18 +29,19 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         self.model = model
         let visible = NSScreen.main!.visibleFrame, k = min(1, 900 / max(1, model.size.width), 520 / max(1, model.size.height))
         window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: min(visible.width * 0.9, max(720, model.size.width * k)),
-                                              height: min(visible.height * 0.9, max(240, model.size.height * k) + 170)),
+                                              height: min(visible.height * 0.9, max(240, model.size.height * k) + 165)),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
         window.title = model.url.lastPathComponent
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.contentMinSize = CGSize(width: 720, height: 380)
-        window.contentView = NSHostingView(rootView: MovieEditorView(model: model))
+        bar.attach(window, content: MovieEditorView(model: model, bar: bar))
         window.center()
         AppWindows.present(window)
     }
     func windowWillClose(_ notification: Notification) {
+        bar.detach()
         model.close()
         Self.open[model.url] = nil
         AppWindows.closed(window)
@@ -215,9 +217,12 @@ private struct PlayerView: NSViewRepresentable {
 
 struct MovieEditorView: View {
     @ObservedObject var model: MovieModel
+    @ObservedObject var bar = TitleBar()
 
     var body: some View {
         VStack(spacing: 0) {
+            toolbar
+            Divider()
             PlayerView(player: model.player).background(.black)
                 .contentShape(Rectangle()).onTapGesture { model.togglePlay() }
                 .accessibilityElement().accessibilityLabel("동영상 미리 보기")
@@ -232,24 +237,39 @@ struct MovieEditorView: View {
                         .help("현재 위치 / 남길 길이").fixedSize()
                     Button("여기부터") { model.setStart(model.time) }.keyboardShortcut("[", modifiers: []).help("지금 위치를 시작점으로 ([)")
                     Button("여기까지") { model.setEnd(model.time) }.keyboardShortcut("]", modifiers: []).help("지금 위치를 끝점으로 (])")
-                    Spacer(minLength: 8)
-                    Picker("화질", selection: $model.quality) { ForEach(MovieExport.Quality.allCases) { Text(label($0)).tag($0) } }
-                        .labelsHidden().fixedSize().help("용량을 줄이려면 '작게'를 고르세요")
-                    Toggle(isOn: $model.muted) { Image(systemName: model.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").frame(width: 18) }
-                        .toggleStyle(.button).disabled(!model.hasSound).help("소리 빼기").accessibilityLabel("소리 빼기")
-                    Divider().frame(height: 18)
-                    if let p = model.progress {
-                        ProgressView(value: p > 0 ? p : nil).frame(width: 110)
-                        Button("취소") { model.cancel() }.keyboardShortcut(.cancelAction)
-                    } else {
-                        Button("GIF") { model.gif() }.help("남길 구간을 GIF로 만들기")
-                        Button("복사") { model.copy() }.keyboardShortcut("c")
-                        Button("저장") { model.save() }.keyboardShortcut("s").buttonStyle(.borderedProminent)
-                    }
+                    Spacer(minLength: 0)
                 }
             }.padding(14)
         }
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+    /// 이미지 편집 창과 같은 자리에 내보내기를 둔다. 아래에는 자르는 일만 남는다.
+    private var toolbar: some View {
+        HStack(spacing: 4) {
+            Spacer(minLength: 0)
+            Picker("화질", selection: $model.quality) { ForEach(MovieExport.Quality.allCases) { Text(label($0)).tag($0) } }
+                .labelsHidden().fixedSize().help("용량을 줄이려면 '작게'를 고르세요").padding(.trailing, 4)
+            icon(model.muted ? "speaker.slash.fill" : "speaker.wave.2", on: model.muted) { model.muted.toggle() }
+                .disabled(!model.hasSound).help(model.hasSound ? "소리 빼기" : "소리가 없는 동영상").accessibilityLabel("소리 빼기").accessibilityAddTraits(model.muted ? .isSelected : [])
+            if let p = model.progress {
+                ProgressView(value: p > 0 ? p : nil).frame(width: 110).padding(.horizontal, 6)
+                Button("취소") { model.cancel() }.keyboardShortcut(.cancelAction)
+            } else {
+                Button { model.gif() } label: { Text("GIF").font(.system(size: 12, weight: .semibold)).foregroundStyle(.primary.opacity(0.8)).frame(width: 38, height: 28).contentShape(Rectangle()) }
+                    .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("남길 구간을 GIF로 만들기")
+                icon("doc.on.doc") { model.copy() }.keyboardShortcut("c").help("복사 (⌘C)").accessibilityLabel("복사")
+                Button { model.save() } label: { Text("저장").font(.system(size: 12.5, weight: .semibold)).padding(.horizontal, 14).frame(height: 28).contentShape(Rectangle()) }
+                    .buttonStyle(BarButtonStyle(fill: 0)).keyboardShortcut("s").help("저장 (⌘S)")
+                    .foregroundStyle(.white).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).padding(.leading, 6)
+            }
+        }
+        .padding(.leading, bar.leading).padding(.trailing, 12).frame(height: TitleBar.height)
+        .background(WindowDragArea())
+    }
+    private func icon(_ symbol: String, on: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(on ? Color.accentColor : .primary.opacity(0.8)).frame(width: 32, height: 28).contentShape(Rectangle())
+        }.buttonStyle(BarButtonStyle(fill: on ? 0.09 : 0, tint: .primary))
     }
     private func label(_ q: MovieExport.Quality) -> String {
         let s = q.size(model.size)
