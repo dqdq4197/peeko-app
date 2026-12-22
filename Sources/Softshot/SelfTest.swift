@@ -121,6 +121,7 @@ enum SelfTest {
         } catch { check("녹화/GIF", false, "\(error)") }
 
         await EditorTest.run(base: base, dir: dir, check: check)
+        await CardTest.run(image: base, dir: dir, check: check)
 
         print(failures == 0 ? "모두 통과" : "\(failures)개 실패")
         print("결과 폴더: \(dir.path)")

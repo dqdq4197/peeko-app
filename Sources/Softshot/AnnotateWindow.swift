@@ -40,9 +40,11 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     private let canvas: CanvasView
     private var saved = Drawing()
 
-    static func open(_ url: URL) {
-        guard let (image, scale) = Library.loadImage(url) else { HUD.show("이미지를 열 수 없습니다"); return }
+    @discardableResult
+    static func open(_ url: URL) -> Bool {
+        guard let (image, scale) = Library.loadImage(url) else { HUD.show("이미지를 열 수 없습니다"); return false }
         open.insert(AnnotateWindow(image: image, scale: scale, title: url.lastPathComponent))
+        return true
     }
 
     private init(image: CGImage, scale: CGFloat, title: String) {
