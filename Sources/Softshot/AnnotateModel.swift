@@ -150,10 +150,13 @@ struct Mark: Identifiable, Equatable {
     /// 맞춤에 쓰는 테두리. 선 굵기는 빼고 모양만 본다.
     var snapRect: CGRect { [.text, .counter, .pen].contains(tool) || isStroke || isCurved ? bounds : rect }
 
-    /// 크기를 바꾸는 손잡이. 선은 양 끝(곡선은 가운데도), 상자 모양은 네 모서리, 글은 오른쪽 가운데.
+    /// 크기를 바꾸는 손잡이. 선은 양 끝(곡선은 가운데도), 상자 모양은 네 모서리, 글은 양옆(폭)과 네 모서리(글자 크기).
     var handles: [CGPoint] {
         if isLine { return isCurved ? [start, end, middle] : [start, end] }
-        if tool == .text { let b = textBox; return [CGPoint(x: b.maxX, y: b.midY)] }
+        if tool == .text { let b = textBox
+            return [CGPoint(x: b.maxX, y: b.midY), CGPoint(x: b.minX, y: b.midY),
+                    CGPoint(x: b.minX, y: b.minY), CGPoint(x: b.maxX, y: b.minY), CGPoint(x: b.maxX, y: b.maxY), CGPoint(x: b.minX, y: b.maxY)]
+        }
         if !points.isEmpty { return [] }
         switch tool {
         case .rect, .ellipse, .highlight, .pixelate, .spotlight, .image:
@@ -227,6 +230,26 @@ struct Mark: Identifiable, Equatable {
         let bottom = start.y - CGFloat(l.count - 1) * lineHeight + f.descender
         let r = CGRect(x: start.x, y: bottom, width: CGFloat(w), height: start.y + f.ascender - bottom)
         return style == 2 ? r.insetBy(dx: -fontSize * 0.36, dy: -fontSize * 0.14) : r
+    }
+    /// 상자 모양에서 글자 옆으로 남는 자리.
+    var boxPad: CGFloat { style == 2 ? fontSize * 0.36 : 0 }
+    /// 글이 접히는 폭을 바꾼다. 왼쪽을 끌면 오른쪽 끝이 제자리에 있다.
+    func wrapped(to x: CGFloat, left: Bool) -> Mark {
+        var m = self
+        let right = textBox.maxX - boxPad
+        m.wrap = max(fontSize * 1.5, left ? right - x - boxPad : x - start.x - boxPad)
+        if left { m.start.x = right - m.wrap }
+        return m
+    }
+    /// 글자 크기를 바꾼다. 접히는 폭도 같은 비율로 바뀌고 i번째 손잡이의 맞은편 모서리는 제자리에 있다.
+    func resized(fontSize size: CGFloat, corner i: Int) -> Mark {
+        var m = self
+        let j = 2 + (i - 2 + 2) % 4, fixed = handles[j]
+        m.wrap = wrap * size / fontSize
+        m.width = size / 6
+        let now = m.handles[j]
+        m.start = CGPoint(x: m.start.x + fixed.x - now.x, y: m.start.y + fixed.y - now.y)
+        return m
     }
     /// 이 색 위에 놓아도 읽히는 색.
     static func contrast(_ c: CGColor) -> CGColor {

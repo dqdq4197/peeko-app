@@ -99,7 +99,7 @@ final class Editor: ObservableObject {
     }
 
     /// 색과 굵기를 고른 표시나 지금 도구에 맞춘다.
-    private func syncStyle() {
+    func syncStyle() {
         syncing = true
         defer { syncing = false }
         if let m = selectedMark {
