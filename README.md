@@ -1,0 +1,36 @@
+# Softshot
+
+macOS 14 이상에서 동작하는 메뉴 막대 화면 캡처 앱입니다. 네트워크를 쓰지 않습니다.
+
+```bash
+./build.sh
+```
+
+`build/Softshot.app`이 만들어집니다. 처음 캡처할 때 화면 기록 권한을 켜고 앱을 다시 실행하세요.
+유효한 Apple Development 인증서가 있으면 자동으로 그것으로 서명하므로 다시 빌드해도 권한이 유지됩니다. 인증서가 없으면 임시 서명하며, 빌드할 때마다 권한을 다시 켜야 합니다. 다른 인증서는 `SIGN_ID="..." ./build.sh`로 지정하세요.
+
+| 단축키 | 기능 | URL |
+|---|---|---|
+| ⌃⇧4 | 영역 캡처 | `softshot://capture-area` |
+| ⌃⇧8 | 이전 영역 다시 캡처 | `softshot://capture-previous-area` |
+| ⌃⇧7 | 창 캡처 | `softshot://capture-window` |
+| ⌃⇧3 | 전체 화면 캡처 | `softshot://capture-fullscreen` |
+| ⌃⇧6 | 스크롤 캡처 | `softshot://scrolling-capture` |
+| ⌃⇧2 | 텍스트/QR 복사 | `softshot://capture-text` |
+| ⌃⇧5 | 영역 녹화 시작/중지 | `softshot://record-area` |
+| 없음 | 전체 화면 녹화 | `softshot://record-screen` |
+| ⌃⇧9 | 데스크탑 아이콘 숨기기 | `softshot://toggle-desktop-icons` |
+
+캡처 결과는 `~/Library/Application Support/Softshot/media`에 저장됩니다.
+
+화면 권한 없이 핵심 로직 점검:
+
+```bash
+./build/Softshot.app/Contents/MacOS/Softshot --self-test
+```
+
+아이콘을 고치려면 `Icon/make-icon.swift`를 수정한 뒤:
+
+```bash
+swift Icon/make-icon.swift /tmp/Softshot.iconset && iconutil -c icns /tmp/Softshot.iconset -o Icon/AppIcon.icns
+```

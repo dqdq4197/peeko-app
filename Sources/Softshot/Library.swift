@@ -1,0 +1,75 @@
+import AppKit
+import ImageIO
+import UniformTypeIdentifiers
+
+/// 캡처 보관함. 모든 결과물은 Application Support/Softshot/media에 먼저 저장된다.
+enum Library {
+    static let folder: URL = {
+        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Softshot/media", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }()
+
+    static func newURL(_ ext: String) -> URL {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        return unique(folder.appendingPathComponent("Softshot \(f.string(from: Date())).\(ext)"))
+    }
+
+    static func unique(_ url: URL) -> URL {
+        var candidate = url, n = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = url.deletingLastPathComponent().appendingPathComponent(
+                "\(url.deletingPathExtension().lastPathComponent) (\(n)).\(url.pathExtension)")
+            n += 1
+        }
+        return candidate
+    }
+
+    static func writePNG(_ image: CGImage, to url: URL, scale: CGFloat) throws {
+        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)
+        else { throw CaptureError("PNG 파일을 만들 수 없습니다.") }
+        let dpi = 72 * scale
+        CGImageDestinationAddImage(dest, image,
+            [kCGImagePropertyDPIWidth: dpi, kCGImagePropertyDPIHeight: dpi] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { throw CaptureError("PNG 저장에 실패했습니다.") }
+    }
+
+    static func loadImage(_ url: URL) -> (image: CGImage, scale: CGFloat)? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+        let dpi = props?[kCGImagePropertyDPIWidth] as? CGFloat ?? 72
+        return (image, max(1, (dpi / 72).rounded()))
+    }
+
+    static func recent(_ limit: Int = 15) -> [URL] {
+        let keys: [URLResourceKey] = [.creationDateKey]
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: keys, options: .skipsHiddenFiles)) ?? []
+        func date(_ u: URL) -> Date { (try? u.resourceValues(forKeys: Set(keys)).creationDate) ?? .distantPast }
+        return Array(files.map { ($0, date($0)) }.sorted { $0.1 > $1.1 }.prefix(limit).map(\.0))
+    }
+
+    static func copyToPasteboard(_ url: URL) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        if url.pathExtension == "png", let data = try? Data(contentsOf: url) {
+            let item = NSPasteboardItem()
+            item.setData(data, forType: .png)
+            item.setString(url.absoluteString, forType: .fileURL)
+            pb.writeObjects([item])
+        } else {
+            pb.writeObjects([url as NSURL])
+        }
+    }
+
+    static func saveToDesktop(_ url: URL) throws -> URL {
+        let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+        let target = unique(desktop.appendingPathComponent(url.lastPathComponent))
+        try FileManager.default.copyItem(at: url, to: target)
+        return target
+    }
+}
