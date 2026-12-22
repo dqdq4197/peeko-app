@@ -23,7 +23,8 @@ enum AppWindows {
 final class SingleWindow: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private let make: () -> NSWindow
-    init(_ make: @escaping () -> NSWindow) { self.make = make }
+    private let closed: () -> Void
+    init(closed: @escaping () -> Void = {}, _ make: @escaping () -> NSWindow) { self.closed = closed; self.make = make }
     func show() {
         if window == nil {
             let w = make()
@@ -38,6 +39,7 @@ final class SingleWindow: NSObject, NSWindowDelegate {
         guard let w = window else { return }
         window = nil
         AppWindows.closed(w)
+        closed()
     }
 }
 
@@ -91,6 +93,7 @@ private struct GeneralSettings: View {
                     }
                 }
             }
+            Section { LabeledContent("시작 안내") { Button("다시 보기", action: WelcomeWindow.show) } }
             Section("캡처") {
                 Toggle("캡처 후 자동으로 복사", isOn: $autoCopy)
                 Toggle("영역 선택에 돋보기 표시", isOn: $loupe)
@@ -189,7 +192,7 @@ private struct CardSettings: View {
 }
 
 @MainActor
-private final class LoginItem: ObservableObject {
+final class LoginItem: ObservableObject {
     @Published var enabled = false
     @Published var note: String?
     init() { refresh() }
@@ -211,10 +214,28 @@ private final class LoginItem: ObservableObject {
 
 private struct ShortcutSettings: View {
     @ObservedObject var shortcuts: Shortcuts
+    @ObservedObject var setup = KeySetup.shared
     @StateObject private var recorder = KeyRecorder()
+    private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         Form {
+            Section {
+                LabeledContent {
+                    switch setup.state {
+                    case .off: Button("macOS 단축키로 쓰기") { recorder.stop(); setup.accept() }
+                    case .manual: Button("키보드 설정 열기", action: KeySetup.openKeyboardSettings); Button("취소") { setup.restore() }
+                    case .on: Button("원래대로") { recorder.stop(); setup.restore() }
+                    }
+                } label: {
+                    Text("기본 스크린샷 도구")
+                    Text(setup.state == .on ? "⇧⌘3, ⇧⌘4, ⇧⌘5를 Softshot이 씁니다." : setup.state == .manual ? "자동으로 끄지 못했습니다. 키보드 단축키… > 스크린샷에서 직접 끄면 이어집니다."
+                         : "macOS의 ⇧⌘3, ⇧⌘4, ⇧⌘5를 끄고 Softshot에 지정합니다. 앱을 지우기 전에는 원래대로 돌려 두세요.")
+                }
+                if !setup.rivals().isEmpty {
+                    Label("\(setup.rivals().joined(separator: ", "))도 켜져 있습니다. 같은 단축키를 쓰면 함께 실행될 수 있습니다.", systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.secondary)
+                }
+            }
             Section {
                 ForEach(shortcuts.entries, id: \.id) { e in
                     LabeledContent {
@@ -238,13 +259,13 @@ private struct ShortcutSettings: View {
                 VStack(alignment: .leading, spacing: 6) {
                     if let m = recorder.message { Text(m).foregroundStyle(.red) }
                     Text("바꿀 단축키를 클릭하고 새 키를 누르세요. Esc는 취소, Delete는 없애기입니다.")
-                    Text("⌘⇧3, ⌘⇧4, ⌘⇧5를 쓰려면 먼저 시스템 설정 > 키보드 > 키보드 단축키 > 스크린샷에서 macOS 단축키를 꺼야 합니다.")
-                    Button("기본값으로 되돌리기") { recorder.stop(); shortcuts.reset() }.padding(.top, 4)
+                    Button("기본값으로 되돌리기") { recorder.stop(); if setup.state != .off { setup.restore() }; shortcuts.reset() }.padding(.top, 4)
                 }.font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .formStyle(.grouped)
         .onDisappear { recorder.stop() }
+        .onReceive(clock) { _ in setup.check() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in recorder.stop() }
     }
 }

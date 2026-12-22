@@ -7,7 +7,7 @@ enum Pref {
     static let cardSeconds = "cardSeconds", cardSaves = "cardSaves", cardSize = "cardSize"
     static let recordCountdown = "recordCountdown", recordClicks = "recordClicks", recordKeys = "recordKeys", recordDim = "recordDim"
     static let microphoneID = "microphoneID", recordBar = "recordBar", lastRecordArea = "lastRecordArea"
-    static let notch = "notch"
+    static let notch = "notch", welcomed = "welcomed", welcomeStep = "welcomeStep"
 }
 
 @MainActor
@@ -37,6 +37,13 @@ enum Actions {
             UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastArea)
             deliver(image, scale: screen.backingScaleFactor)
         }
+    }
+    /// 첫 실행 안내에서 한 장 찍는다. 취소하면 false.
+    static func firstArea() async -> Bool {
+        guard let (rect, screen, image) = try? await pickArea("찍고 싶은 곳을 드래그하세요. Esc를 누르면 돌아갑니다") else { return false }
+        UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastArea)
+        deliver(image, scale: screen.backingScaleFactor)
+        return true
     }
     /// 영역을 놓고 크기, 비율, 타이머를 맞춘 뒤 할 일을 고른다.
     static func adjust() {
@@ -168,6 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let i = args.firstIndex(of: "--editor-test"), i + 1 < args.count {
             Task { await EditorTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
+        if !args.contains(where: { $0.hasSuffix("-test") }) { WelcomeWindow.showIfNew() }
     }
 
     private func updateIcon() {
@@ -255,6 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        WelcomeWindow.quitting = true
         guard let r = Recorder.current else { return .terminateNow }
         Task { await r.stop(); sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater

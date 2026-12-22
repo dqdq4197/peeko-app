@@ -45,6 +45,10 @@ struct KeyCombo: Equatable {
         (modifiers.contains(.control) ? "⌃" : "") + (modifiers.contains(.option) ? "⌥" : "")
             + (modifiers.contains(.shift) ? "⇧" : "") + (modifiers.contains(.command) ? "⌘" : "") + keyName
     }
+    /// 키 모양으로 하나씩 그릴 글자.
+    var caps: [String] {
+        ([(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")] as [(NSEvent.ModifierFlags, String)]).filter { modifiers.contains($0.0) }.map(\.1) + [keyName]
+    }
     /// 메뉴에 표시할 키.
     var menuKey: String {
         if let i = functionIndex { return String(UnicodeScalar(UInt32(NSF1FunctionKey + i))!) }
@@ -159,6 +163,13 @@ final class Shortcuts: ObservableObject {
     }
     func reset() {
         entries.forEach { defaults.removeObject(forKey: key($0.id)) }
+        load(entries)
+    }
+    /// 직접 정해 둔 값. 기본값을 쓰고 있으면 nil.
+    func stored(_ id: String) -> String? { defaults.string(forKey: key(id)) }
+    /// stored로 읽어 둔 값으로 돌린다. 빈 글자는 기본값이다.
+    func restore(_ values: [String: String]) {
+        for (id, v) in values { if v.isEmpty { defaults.removeObject(forKey: key(id)) } else { defaults.set(v, forKey: key(id)) } }
         load(entries)
     }
     /// 새 단축키를 입력받는 동안 기존 단축키가 실행되지 않게 한다.
