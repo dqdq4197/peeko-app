@@ -72,9 +72,14 @@ enum SettingsTest {
         let kept = UserDefaults.standard.string(forKey: Pref.windowStyle)
         UserDefaults.standard.set(WindowStyle.wallpaper.rawValue, forKey: Pref.windowStyle)
         defer { if let kept { UserDefaults.standard.set(kept, forKey: Pref.windowStyle) } else { UserDefaults.standard.removeObject(forKey: Pref.windowStyle) } }
-        for (i, mode) in [(0, "light"), (0, "dark"), (1, "dark"), (2, "dark"), (3, "dark"), (3, "light"), (4, "dark"), (4, "light")] {
-            let host = NSHostingView(rootView: SettingsView(shortcuts: again, tab: i))
-            let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 520, height: SettingsView.height), styleMask: [.titled], backing: .buffered, defer: false)
+        let groups = ["capture-area", "capture-window", "scrolling-capture", "capture-text", "capture-text-line", "record-area", "record-screen", "toggle-pins", "edit-clipboard", "restore-last-capture"].map { Shortcuts.group($0) }
+        check("단축키 묶음", groups == [.capture, .capture, .capture, .text, .text, .record, .record, .other, .other, .other], "")
+        let many = store()
+        many.load([("capture-area", "영역 캡처", kVK_ANSI_4), ("capture-area-edit", "영역 캡처하고 편집", kVK_ANSI_E), ("capture-window", "창 캡처", kVK_ANSI_7), ("capture-fullscreen", "전체 화면 캡처", kVK_ANSI_3),
+                   ("capture-text", "텍스트 복사(OCR)", kVK_ANSI_2), ("record-area", "영역 녹화", kVK_ANSI_5), ("toggle-pins", "고정 이미지 숨기기/보이기", kVK_ANSI_H)].map { .init(id: $0.0, title: $0.1, standard: KeyCombo($0.2)) {} })
+        for (i, mode) in SettingsPane.allCases.flatMap({ [($0, "dark"), ($0, "light")] }) {
+            let host = NSHostingView(rootView: SettingsView(shortcuts: many, pane: i))
+            let w = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: SettingsView.size), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
             w.appearance = NSAppearance(named: mode == "dark" ? .darkAqua : .aqua)
             w.contentView = host
@@ -83,14 +88,50 @@ enum SettingsTest {
             if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
                 host.cacheDisplay(in: host.bounds, to: rep)
                 let tone = brightness(rep)
-                check("설정 창 \(i) \(mode)", mode == "dark" ? tone < 0.35 : tone > 0.75, String(format: "밝기 %.2f", tone))
-                if i == 0 || i == 4, mode == "dark" { check("\(i == 0 ? "일반" : "파일") 설정이 스크롤 없이 다 보임", overflow(host) <= 0, "넘치는 높이 \(overflow(host)), 창 높이 \(SettingsView.height)") }
+                check("설정 창 \(i.title) \(mode)", mode == "dark" ? tone < 0.35 : tone > 0.75, String(format: "밝기 %.2f", tone))
+                let over = overflow(host)
+                if mode == "dark" { check("\(i.title) 설정 높이", i == .record || i == .keys || over <= 0, "넘치는 높이 \(over)") }
                 try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("settings-\(i)-\(mode).png"))
             }
             w.close()
         }
     }
 
+    /// 실제 설정 창을 띄워 왼쪽 메뉴를 눌러 보고, 화살표 키로도 옮긴다. 설정 값은 바꾸지 않는다.
+    static func live(dir: URL) async {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var lines: [String] = []
+        func check(_ name: String, _ ok: Bool, _ note: String = "") { lines.append("\(ok ? "PASS" : "FAIL")  \(name)  \(note)") }
+        func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        SettingsWindow.show(); await wait(700)
+        guard let w = NSApp.windows.first(where: { $0.title == "Softshot 설정" }) else { return }
+        func table(_ v: NSView) -> NSTableView? { (v as? NSTableView) ?? v.subviews.lazy.compactMap(table).first }
+        guard let t = table(w.contentView!) else { return }
+        check("창 크기", w.frame.size == SettingsView.size, "\(w.frame.size)")
+        for (i, p) in SettingsPane.allCases.enumerated() {
+            let r = t.convert(t.rect(ofRow: i), to: nil)
+            for k in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                NSApp.postEvent(NSEvent.mouseEvent(with: k, location: CGPoint(x: r.midX, y: r.midY), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
+            }
+            await wait(450)
+            check("메뉴 누르기: \(p.title)", SettingsWindow.last == p)
+            if let shot = try? await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 2) { try? Library.writePNG(shot, to: dir.appendingPathComponent("\(i)-\(p.rawValue).png"), scale: 2) }
+        }
+        let screen = w.screen ?? NSScreen.main!
+        Capture.visibleWindows.insert(CGWindowID(w.windowNumber))
+        if let shot = try? await Capture.image(of: screen, rect: w.frame.insetBy(dx: -12, dy: -12)) { try? Library.writePNG(shot, to: dir.appendingPathComponent("screen.png"), scale: 2) }
+        Capture.visibleWindows.remove(CGWindowID(w.windowNumber))
+        for up in [false, true] {
+            NSApp.postEvent(NSEvent.keyEvent(with: up ? .keyUp : .keyDown, location: .zero, modifierFlags: [.function, .numericPad], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil,
+                                            characters: "\u{F700}", charactersIgnoringModifiers: "\u{F700}", isARepeat: false, keyCode: 126)!, atStart: false)
+        }
+        await wait(400)
+        check("↑ 키로 옮기기", SettingsWindow.last == .card, SettingsWindow.last.title)
+        w.close(); await wait(200)
+        SettingsWindow.show(); await wait(500)
+        check("다시 열면 보던 곳", SettingsWindow.last == .card)
+        try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("settings.txt"), atomically: true, encoding: .utf8)
+    }
     /// 스크롤해야 보이는 높이.
     private static func overflow(_ v: NSView) -> CGFloat {
         if let sv = v as? NSScrollView, let d = sv.documentView { return max(0, d.frame.height - sv.contentSize.height) }

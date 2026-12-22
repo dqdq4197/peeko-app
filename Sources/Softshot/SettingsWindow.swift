@@ -45,41 +45,94 @@ final class SingleWindow: NSObject, NSWindowDelegate {
 
 @MainActor
 enum SettingsWindow {
+    /// 다시 열면 마지막에 보던 곳에서 시작한다.
+    static var last = SettingsPane.general
     private static let single = SingleWindow {
-        let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 520, height: SettingsView.height), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let w = NSWindow(contentRect: CGRect(origin: .zero, size: SettingsView.size), styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         w.title = "Softshot 설정"
-        w.contentView = NSHostingView(rootView: SettingsView(shortcuts: .shared))
+        // 왼쪽 메뉴가 창 단추 뒤까지 이어지고, 제목은 오른쪽에 고른 이름으로 나온다.
+        w.titlebarAppearsTransparent = true
+        w.titleVisibility = .hidden
+        let host = NSHostingView(rootView: SettingsView(shortcuts: .shared, pane: last) { last = $0 })
+        // 제목 막대만큼 창이 더 커지지 않게 한다.
+        host.safeAreaRegions = []
+        host.sizingOptions = []
+        w.contentView = host
         return w
     }
     static func show() { single.show() }
 }
 
-struct SettingsView: View {
-    @ObservedObject var shortcuts: Shortcuts
-    @State var tab = 0
-    /// 스크롤하지 않아도 일반 탭이 다 보이는 높이. 작은 화면에서는 화면에 맞춘다.
-    static var height: CGFloat { min(700, (NSScreen.main?.visibleFrame.height ?? 800) - 60) }
-    var body: some View {
-        VStack(spacing: 0) {
-            Picker("설정 종류", selection: $tab) {
-                Text("일반").tag(0); Text("파일").tag(4); Text("녹화").tag(3); Text("카드").tag(1); Text("단축키").tag(2)
-            }.pickerStyle(.segmented).labelsHidden().frame(width: 340).padding(.top, 14)
-            switch tab {
-            case 3: RecordSettings()
-            case 4: FileSettings()
-            case 1: CardSettings()
-            case 2: ShortcutSettings(shortcuts: shortcuts)
-            default: GeneralSettings()
-            }
-        }
-        .frame(width: 520, height: Self.height)
-        .background(Color(nsColor: .windowBackgroundColor))
+enum SettingsPane: String, CaseIterable, Identifiable {
+    case general, capture, file, record, card, keys
+    var id: Self { self }
+    var title: String {
+        switch self { case .general: "일반"; case .capture: "캡처"; case .file: "파일"; case .record: "녹화"; case .card: "카드"; case .keys: "단축키" }
+    }
+    var symbol: String {
+        switch self { case .general: "gearshape.fill"; case .capture: "camera.viewfinder"; case .file: "doc.fill"; case .record: "record.circle"; case .card: "rectangle.stack.fill"; case .keys: "command" }
+    }
+    var tint: Color {
+        switch self { case .general: .gray; case .capture: .indigo; case .file: .blue; case .record: .red; case .card: .orange; case .keys: Color(red: 0.42, green: 0.45, blue: 0.55) }
     }
 }
 
+struct SettingsView: View {
+    @ObservedObject var shortcuts: Shortcuts
+    @State var pane = SettingsPane.general
+    var changed: (SettingsPane) -> Void = { _ in }
+    static let side: CGFloat = 180, bar: CGFloat = 52
+    /// 작은 화면에서는 화면에 맞춘다.
+    static var size: CGSize { CGSize(width: 720, height: min(600, (NSScreen.main?.visibleFrame.height ?? 800) - 60)) }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            List(selection: Binding(get: { pane }, set: { if let p = $0 { pane = p } })) {
+                ForEach(SettingsPane.allCases) { p in
+                    HStack(spacing: 9) {
+                        Image(systemName: p.symbol).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white).frame(width: 22, height: 22)
+                            .background(p.tint.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous)).accessibilityHidden(true)
+                        Text(p.title).font(.system(size: 13))
+                    }.padding(.vertical, 3).tag(p)
+                }
+            }
+            .listStyle(.sidebar).scrollContentBackground(.hidden).scrollDisabled(true)
+            .padding(.top, Self.bar - 10).frame(width: Self.side)
+            .background(SidebarBack())
+            Divider()
+            VStack(spacing: 0) {
+                Text(pane.title).font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 22).frame(height: Self.bar).accessibilityAddTraits(.isHeader)
+                Group {
+                    switch pane {
+                    case .general: GeneralSettings()
+                    case .capture: CaptureSettings()
+                    case .file: FileSettings()
+                    case .record: RecordSettings()
+                    case .card: CardSettings()
+                    case .keys: ShortcutSettings(shortcuts: shortcuts)
+                    }
+                }.contentMargins(.top, 4, for: .scrollContent)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .windowBackgroundColor))
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
+        .ignoresSafeArea()
+        .onChange(of: pane) { _, p in changed(p) }
+    }
+}
+/// 시스템 설정처럼 뒤가 은은하게 비치는 왼쪽 바탕.
+private struct SidebarBack: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .sidebar; v.blendingMode = .behindWindow; v.state = .followsWindowActiveState
+        return v
+    }
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
+}
+
 private struct GeneralSettings: View {
-    @AppStorage(Pref.autoCopy) private var autoCopy = true
-    @AppStorage(Pref.loupe) private var loupe = true
     @AppStorage(Pref.urlAllowed) private var urlAllowed = false
     @StateObject private var login = LoginItem()
 
@@ -96,7 +149,21 @@ private struct GeneralSettings: View {
                 }
                 LabeledContent("시작 안내") { Button("다시 보기", action: WelcomeWindow.show) }
             }
-            Section("캡처") {
+            Section("자동화") {
+                Toggle("다른 앱이 softshot:// 주소로 캡처하도록 허용", isOn: $urlAllowed)
+            }
+        }
+        .formStyle(.grouped)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in login.refresh() }
+    }
+}
+
+private struct CaptureSettings: View {
+    @AppStorage(Pref.autoCopy) private var autoCopy = true
+    @AppStorage(Pref.loupe) private var loupe = true
+    var body: some View {
+        Form {
+            Section("찍을 때") {
                 Toggle("캡처 후 자동으로 복사", isOn: $autoCopy)
                 Toggle("영역 선택에 돋보기 표시", isOn: $loupe)
             }
@@ -105,12 +172,7 @@ private struct GeneralSettings: View {
             } header: { Text("창 캡처") } footer: {
                 Text("⇧를 누른 채 창을 찍으면 그때만 바탕화면과 투명 배경을 바꿔 찍습니다.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
-            Section("자동화") {
-                Toggle("다른 앱이 softshot:// 주소로 캡처하도록 허용", isOn: $urlAllowed)
-            }
-        }
-        .formStyle(.grouped)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in login.refresh() }
+        }.formStyle(.grouped)
     }
 }
 
@@ -245,38 +307,44 @@ private struct ShortcutSettings: View {
                 if !setup.rivals().isEmpty {
                     Label("\(setup.rivals().joined(separator: ", "))도 켜져 있습니다. 같은 단축키를 쓰면 함께 실행될 수 있습니다.", systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.secondary)
                 }
+            } footer: {
+                Text("바꿀 단축키를 클릭하고 새 키를 누르세요. Esc는 취소, Delete는 없애기입니다.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            ForEach(Shortcuts.Group.allCases, id: \.self) { g in
+                let list = shortcuts.entries.filter { Shortcuts.group($0.id) == g }
+                if !list.isEmpty { Section(g.rawValue) { ForEach(list, id: \.id, content: line) } }
             }
             Section {
-                ForEach(shortcuts.entries, id: \.id) { e in
-                    LabeledContent {
-                        HStack(spacing: 6) {
-                            if shortcuts.blocked.contains(e.id) {
-                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help("다른 앱이 쓰고 있어 동작하지 않습니다")
-                                    .accessibilityLabel("다른 앱이 쓰고 있음")
-                            }
-                            Button { recorder.toggle(e.id, shortcuts) } label: {
-                                Text(recorder.target == e.id ? "키를 누르세요" : shortcuts.combos[e.id]?.title ?? "없음")
-                                    .foregroundStyle(recorder.target == e.id ? Color.accentColor : shortcuts.combos[e.id] == nil ? .secondary : .primary)
-                                    .frame(width: 96)
-                            }
-                            Button { recorder.stop(); _ = shortcuts.set(e.id, nil) } label: { Image(systemName: "xmark.circle.fill") }
-                                .buttonStyle(.plain).foregroundStyle(.secondary).opacity(shortcuts.combos[e.id] == nil ? 0 : 1)
-                                .disabled(shortcuts.combos[e.id] == nil).help("단축키 없애기").accessibilityLabel("\(e.title) 단축키 없애기")
-                        }
-                    } label: { Text(e.title) }
-                }
-            } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    if let m = recorder.message { Text(m).foregroundStyle(.red) }
-                    Text("바꿀 단축키를 클릭하고 새 키를 누르세요. Esc는 취소, Delete는 없애기입니다.")
-                    Button("기본값으로 되돌리기") { recorder.stop(); if setup.state != .off { setup.restore() }; shortcuts.reset() }.padding(.top, 4)
-                }.font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                LabeledContent("모든 단축키") { Button("기본값으로 되돌리기") { recorder.stop(); if setup.state != .off { setup.restore() }; shortcuts.reset() } }
             }
         }
         .formStyle(.grouped)
         .onDisappear { recorder.stop() }
         .onReceive(clock) { _ in setup.check() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in recorder.stop() }
+    }
+    private func line(_ e: Shortcuts.Entry) -> some View {
+        let waiting = recorder.target == e.id
+        return LabeledContent {
+            HStack(spacing: 6) {
+                if shortcuts.blocked.contains(e.id) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help("다른 앱이 쓰고 있어 동작하지 않습니다")
+                        .accessibilityLabel("다른 앱이 쓰고 있음")
+                }
+                Button { recorder.toggle(e.id, shortcuts) } label: {
+                    Text(waiting ? "키를 누르세요" : shortcuts.combos[e.id]?.title ?? "없음")
+                        .foregroundStyle(waiting ? Color.accentColor : shortcuts.combos[e.id] == nil ? .secondary : .primary)
+                        .frame(width: 96)
+                }
+                Button { recorder.stop(); _ = shortcuts.set(e.id, nil) } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).opacity(shortcuts.combos[e.id] == nil ? 0 : 1)
+                    .disabled(shortcuts.combos[e.id] == nil).help("단축키 없애기").accessibilityLabel("\(e.title) 단축키 없애기")
+            }
+        } label: {
+            Text(e.title)
+            // 목록이 길어도 놓치지 않게 바꾸고 있는 줄에 알린다.
+            if waiting, let m = recorder.message { Text(m).foregroundStyle(.red) }
+        }
     }
 }
 

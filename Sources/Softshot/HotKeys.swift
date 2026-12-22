@@ -124,6 +124,13 @@ final class Shortcuts: ObservableObject {
     static let shared = Shortcuts(defaults: .standard, register: { HotKeys.shared.register($0, $1) }, removeAll: { HotKeys.shared.removeAll() })
 
     struct Entry { let id: String, title: String, standard: KeyCombo?; let run: () -> Void }
+    enum Group: String, CaseIterable { case capture = "캡처", text = "텍스트", record = "녹화", other = "카드, 고정 이미지, 편집" }
+    /// 설정에서 묶어 보여 줄 자리.
+    nonisolated static func group(_ id: String) -> Group {
+        if id.hasPrefix("capture-text") { return .text }
+        if id.hasPrefix("capture-") || id.hasPrefix("scrolling-") { return .capture }
+        return id.hasPrefix("record-") ? .record : .other
+    }
     enum Problem: Equatable { case needsModifier, usedBy(String) }
 
     private(set) var entries: [Entry] = []
