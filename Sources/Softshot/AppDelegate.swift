@@ -175,6 +175,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let i = args.firstIndex(of: "--editor-test"), i + 1 < args.count {
             Task { await EditorTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
+        if let i = args.firstIndex(of: "--menu-test"), i + 1 < args.count {
+            Task { await MenuIcon.look(menu, dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+        }
         if let i = args.firstIndex(of: "--card-test"), i + 1 < args.count {
             Task { await CardTest.look(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
@@ -207,27 +210,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         for (i, c) in commands.enumerated() {
-            var title = c.title
-            if c.url == "record-area", Recorder.current != nil { title = "녹화 중지" }
-            if c.url == "scrolling-capture", ScrollCapture.isRunning { title = "스크롤 캡처 완료" }
-            if c.url == "toggle-desktop-icons", DesktopIcons.hidden { title = "데스크탑 아이콘 보이기" }
+            var title = c.title, icon = c.url
+            if c.url == "record-area", Recorder.current != nil { title = "녹화 중지"; icon = "stop" }
+            if c.url == "scrolling-capture", ScrollCapture.isRunning { title = "스크롤 캡처 완료"; icon = "scrolling-done" }
+            if c.url == "toggle-desktop-icons", DesktopIcons.hidden { title = "데스크탑 아이콘 보이기"; icon = "show-desktop-icons" }
             let combo = Shortcuts.shared.blocked.contains(c.url) ? nil : Shortcuts.shared.combos[c.url]
-            let item = add(menu, title, #selector(runCommand(_:)), key: combo?.menuKey ?? "")
+            let item = add(menu, title, #selector(runCommand(_:)), key: combo?.menuKey ?? "", icon: icon)
             item.keyEquivalentModifierMask = combo?.modifiers ?? []
             item.tag = i
             if [4, 6, 8].contains(i) { menu.addItem(.separator()) }
         }
         menu.addItem(.separator())
-        add(menu, "파일 열어 편집…", #selector(openImage))
+        add(menu, "파일 열어 편집…", #selector(openImage), icon: "open-image")
         menu.addItem(.separator())
-        add(menu, "설정…", #selector(openSettings), key: ",")
+        add(menu, "설정…", #selector(openSettings), key: ",", icon: "settings")
         menu.addItem(withTitle: "Softshot 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
     }
 
     @discardableResult
-    private func add(_ menu: NSMenu, _ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
+    private func add(_ menu: NSMenu, _ title: String, _ action: Selector, key: String = "", icon: String = "") -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
         item.target = self
+        item.image = MenuIcon.image(icon)
         menu.addItem(item)
         return item
     }

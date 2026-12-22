@@ -57,6 +57,8 @@ enum SettingsTest {
         let u = ["a", "b", "c"].map { URL(fileURLWithPath: "/tmp/\($0)") }
         [u[0], u[1], u[0], u[2]].forEach { cards.push($0) }
         let popped = [cards.pop { $0 != u[2] }, cards.pop { _ in true }, cards.pop { _ in true }]
+        let icons = MenuIcon.names.keys.map { ($0, MenuIcon.image($0)) }
+        check("메뉴 아이콘", icons.allSatisfy { $0.1?.size == CGSize(width: 20, height: 16) && $0.1?.isTemplate == true }, icons.filter { $0.1 == nil }.map(\.0).joined(separator: ", "))
         check("닫은 카드 복원 순서", popped == [u[0], u[1], nil], "")
 
         let sd = UserDefaults(suiteName: "softshot-style-\(getpid())")!
