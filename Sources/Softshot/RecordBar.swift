@@ -14,6 +14,15 @@ struct Microphone: Identifiable, Equatable {
 @MainActor
 final class RecordBarModel: ObservableObject {
     enum Drawer { case ratio, microphone, keys, more }
+    enum Item: Hashable { case close, full, ratio, microphone, sound, clicks, keys, more, gif, video }
+
+    /// 막대 안에서 각 버튼의 자리(왼쪽 위 원점). 이름표와 팝업을 버튼에 맞춰 띄울 때 쓴다.
+    var frames: [Item: CGRect] = [:]
+    /// 팝업이 떠 있는 자리(팝업 뷰 안, 왼쪽 위 원점).
+    var popupFrame = CGRect.zero
+    /// 팝업 뷰 안에서 막대가 차지하는 가로 자리와 팝업이 막대 위에 뜨는지.
+    @Published private(set) var popupPlace = PopupPlace(x: 0, width: 0, above: false)
+    struct PopupPlace: Equatable { var x: CGFloat, width: CGFloat, above: Bool }
 
     private let defaults: UserDefaults
     let microphones: [Microphone]
@@ -39,6 +48,27 @@ final class RecordBarModel: ObservableObject {
         if Int(r.width) != width { width = Int(r.width) }
         if Int(r.height) != height { height = Int(r.height) }
         if full != isFull { isFull = full }
+    }
+    func place(_ p: PopupPlace) { if p != popupPlace { popupPlace = p } }
+    /// 마우스를 올렸을 때 보여 줄 이름과 지금 상태.
+    func label(_ i: Item) -> String {
+        switch i {
+        case .close: "취소  Esc"
+        case .full: isFull ? "원래 크기로" : "전체 화면"
+        case .ratio: "비율: \(AreaMath.ratios[ratioIndex].name)"
+        case .microphone:
+            switch microphone {
+            case nil: "마이크 끔"
+            case "": "마이크: 시스템 기본"
+            case let id?: "마이크: \(microphones.first { $0.id == id }?.name ?? "")"
+            }
+        case .sound: systemAudio ? "컴퓨터 소리 켬" : "컴퓨터 소리 끔"
+        case .clicks: clicks ? "클릭 강조 켬" : "클릭 강조 끔"
+        case .keys: ["키 표시 끔", "키 표시: 단축키만", "키 표시: 모든 키"][keys == .off ? 0 : keys == .shortcuts ? 1 : 2]
+        case .more: "녹화 옵션"
+        case .gif: "GIF로 녹화 (소리 없음)  ⌥↩"
+        case .video: "동영상 녹화  ↩"
+        }
     }
     func toggle(_ d: Drawer) { drawer = drawer == d ? nil : d }
 
@@ -66,134 +96,221 @@ final class RecordBarModel: ObservableObject {
     }
 }
 
-/// 녹화할 영역 아래에 붙는 막대. 크기와 소리, 표시할 것을 정하고 바로 녹화를 시작한다.
+/// 녹화할 영역 아래에 붙는 막대. 위는 영역, 가운데는 소리와 표시, 아래는 시작 버튼이다. 크기가 변하지 않으며, 고를 것이 여럿이면 팝업을 따로 띄운다.
 struct RecordBar: View {
     @ObservedObject var model: RecordBarModel
     let run: (AreaAction) -> Void
     let cancel: () -> Void
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
+        VStack(spacing: 8) {
+            HStack(spacing: 4) {
                 field("너비", model.width) { model.onResize($0, nil) }
-                Text("×").foregroundStyle(.secondary)
+                Text("×").font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
                 field("높이", model.height) { model.onResize(nil, $0) }
-                tile("전체 화면", "arrow.up.left.and.arrow.down.right", on: model.isFull) { model.onFull() }
-                tile(model.ratioIndex == 0 ? "비율" : AreaMath.ratios[model.ratioIndex].name, "aspectratio", on: model.ratioIndex != 0, open: .ratio) { model.toggle(.ratio) }
-                tile("더 보기", "slider.horizontal.3", on: false, open: .more) { model.toggle(.more) }
+                icon(.full, model.isFull ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", on: model.isFull) { model.onFull() }
+                icon(.ratio, "aspectratio", text: model.ratioIndex == 0 ? nil : AreaMath.ratios[model.ratioIndex].name, on: model.ratioIndex != 0, open: .ratio) { model.toggle(.ratio) }
+                Spacer(minLength: 0)
+                icon(.more, "gearshape.fill", on: false, open: .more) { model.toggle(.more) }
+                icon(.close, "xmark", on: false, action: cancel)
             }
-            HStack(spacing: 8) {
+            HStack(spacing: 4) {
                 if #available(macOS 15, *) {
-                    tile("마이크", model.microphone == nil ? "mic.slash" : "mic.fill", on: model.microphone != nil, open: .microphone) { model.toggle(.microphone) }
+                    icon(.microphone, model.microphone == nil ? "mic.slash.fill" : "mic.fill", on: model.microphone != nil, open: .microphone, wide: true) { model.toggle(.microphone) }
                 }
-                tile("컴퓨터 소리", model.systemAudio ? "speaker.wave.2.fill" : "speaker.slash", on: model.systemAudio) { model.systemAudio.toggle() }
-                tile("클릭 강조", "cursorarrow.click.2", on: model.clicks) { model.clicks.toggle() }
-                tile("키 표시", "keyboard", on: model.keys != .off, open: .keys) { model.toggle(.keys) }
+                icon(.sound, model.systemAudio ? "speaker.wave.2.fill" : "speaker.slash.fill", on: model.systemAudio, wide: true) { model.systemAudio.toggle() }
+                icon(.clicks, "cursorarrow.click.2", on: model.clicks, wide: true) { model.clicks.toggle() }
+                icon(.keys, "command", on: model.keys != .off, open: .keys, wide: true) { model.toggle(.keys) }
             }
-            if let d = model.drawer { drawer(d) }
+            .padding(3).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
             HStack(spacing: 8) {
-                start("동영상 녹화", "record.circle", "↩", main: true) { run(.record) }
-                start("GIF 녹화", "photo.stack", "⌥↩", main: false) { run(.recordGIF) }.help("소리 없이 녹화해서 GIF로 만듭니다")
-                Button(action: cancel) {
-                    Image(systemName: "xmark").frame(width: 32, height: 32).background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
-                }.buttonStyle(.plain).help("취소 (Esc)").accessibilityLabel("취소")
+                start(.gif, "GIF 녹화", .white.opacity(0.14)) { run(.recordGIF) }
+                start(.video, "동영상 녹화", Color(red: 0.87, green: 0.23, blue: 0.21)) { run(.record) }
             }
         }
-        .font(.system(size: 12, weight: .medium))
+        .frame(width: 316)
+        .font(.system(size: 13, weight: .semibold))
         .foregroundStyle(.white)
-        .padding(12)
+        .padding(10)
+        .coordinateSpace(.named("bar"))
         .background(Color(white: 0.13).opacity(0.97), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.15)))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.14)))
         .fixedSize()
         .environment(\.colorScheme, .dark)
     }
 
-    @ViewBuilder private func drawer(_ d: RecordBarModel.Drawer) -> some View {
-        Group {
-            switch d {
-            case .ratio:
-                HStack(spacing: 3) { ForEach(AreaMath.ratios.indices, id: \.self) { i in chip(AreaMath.ratios[i].name, model.ratioIndex == i) { model.ratioIndex = i } } }
-            case .microphone:
-                VStack(alignment: .leading, spacing: 2) {
-                    row("마이크 안 씀", model.microphone == nil) { model.microphone = nil }
-                    row("시스템 기본 마이크", model.microphone == "") { model.microphone = "" }
-                    ForEach(model.microphones) { m in row(m.name, model.microphone == m.id) { model.microphone = m.id } }
-                }
-            case .keys:
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 3) {
-                        chip("안 함", model.keys == .off) { model.keys = .off }
-                        chip("단축키만", model.keys == .shortcuts) { model.keys = .shortcuts }
-                        chip("모든 키", model.keys == .all) { model.keys = .all }
-                    }
-                    if model.keys == .all { Text("입력한 글자가 영상에 그대로 남습니다.").foregroundStyle(.secondary) }
-                    if model.keys != .off, !KeyAccess.allowed {
-                        HStack {
-                            Text("손쉬운 사용 권한이 필요합니다.").foregroundStyle(.secondary)
-                            chip("닫고 권한 요청…", true, model.onPermission)
-                        }
-                    }
-                }
-            case .more:
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 3) {
-                        Text("카운트다운").foregroundStyle(.secondary).padding(.trailing, 4)
-                        ForEach([0, 3, 5, 10], id: \.self) { s in chip(s == 0 ? "안 함" : "\(s)초", model.countdown == s) { model.countdown = s } }
-                    }
-                    HStack(spacing: 3) {
-                        Text("영역 밖 어둡게").foregroundStyle(.secondary).padding(.trailing, 4)
-                        chip("켬", model.dim) { model.dim = true }
-                        chip("끔", !model.dim) { model.dim = false }
-                    }
-                }
-            }
-        }
-        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
-    }
     private func field(_ name: String, _ value: Int, _ set: @escaping (Int) -> Void) -> some View {
         TextField(name, value: Binding(get: { value }, set: { if $0 != value { set($0) } }), format: .number.grouping(.never))
-            .textFieldStyle(.plain).multilineTextAlignment(.center).monospacedDigit().labelsHidden()
-            .frame(width: 52, height: 28).background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
-            .onSubmit { model.onTyped() }.help("\(name) (포인트)").accessibilityLabel(name)
+            .textFieldStyle(.plain).multilineTextAlignment(.center).monospacedDigit().labelsHidden().font(.system(size: 12, weight: .medium))
+            .frame(width: 46, height: 28).background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
+            .onSubmit { model.onTyped() }.accessibilityLabel(name)
     }
-    private func tile(_ title: String, _ symbol: String, on: Bool, open: RecordBarModel.Drawer? = nil, _ action: @escaping () -> Void) -> some View {
+    /// 켜지면 밝은 배경과 흰 아이콘, 꺼지면 흐린 아이콘. 팝업이 열리는 버튼에는 작은 화살표가 붙는다.
+    private func icon(_ item: RecordBarModel.Item, _ symbol: String, text: String? = nil, on: Bool, open: RecordBarModel.Drawer? = nil,
+                      wide: Bool = false, action: @escaping () -> Void) -> some View {
         let opened = open != nil && model.drawer == open
         return Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: symbol).frame(width: 16)
-                Text(title).fixedSize()
-                if open != nil { Image(systemName: opened ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .bold)).opacity(0.7) }
+            HStack(spacing: 3) {
+                Group {
+                    if let text { Text(text).font(.system(size: 11, weight: .bold)).monospacedDigit() }
+                    else { Image(systemName: symbol).contentTransition(.symbolEffect(.replace)) }
+                }.frame(width: open == .ratio ? 28 : 20)
+                if open != nil {
+                    Image(systemName: "chevron.down").font(.system(size: 7, weight: .black)).opacity(0.55).rotationEffect(.degrees(opened ? 180 : 0))
+                }
             }
-            .padding(.horizontal, 9).frame(height: 28)
-            .background(on ? Color.accentColor.opacity(0.85) : .white.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(opened ? 0.7 : 0)))
+            .foregroundStyle(.white.opacity(on || opened ? 1 : 0.6))
+            .padding(.horizontal, 5).frame(maxWidth: wide ? .infinity : nil).frame(height: wide ? 34 : 28)
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+        }
+        .buttonStyle(BarButtonStyle(fill: opened ? 0.26 : on ? 0.16 : 0))
+        .animation(.easeOut(duration: 0.18), value: opened)
+        .animation(.easeOut(duration: 0.18), value: on)
+        .accessibilityLabel(model.label(item)).accessibilityAddTraits(on ? .isSelected : [])
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("bar")) } action: { model.frames[item] = $0 }
     }
-    private func chip(_ title: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
+    private func start(_ item: RecordBarModel.Item, _ title: String, _ color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).padding(.horizontal, 7).padding(.vertical, 4)
-                .background(on ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+            Text(title).frame(maxWidth: .infinity).frame(height: 36).background(color, in: RoundedRectangle(cornerRadius: 9)).contentShape(Rectangle())
+        }
+        .buttonStyle(BarButtonStyle(fill: 0))
+        .accessibilityLabel(model.label(item))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("bar")) } action: { model.frames[item] = $0 }
     }
-    private func row(_ title: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark").opacity(on ? 1 : 0).accessibilityHidden(true)
-                Text(title).lineLimit(1).truncationMode(.middle)
-            }.frame(maxWidth: 320, alignment: .leading).padding(.vertical, 4).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+}
+
+/// 마우스를 올리면 밝아지고 누르면 살짝 줄어든다.
+private struct BarButtonStyle: ButtonStyle {
+    let fill: Double
+    func makeBody(configuration: Configuration) -> some View { Look(fill: fill, configuration: configuration) }
+    private struct Look: View {
+        let fill: Double, configuration: Configuration
+        @State private var hovering = false
+        var body: some View {
+            configuration.label
+                .background(.white.opacity(max(fill, hovering ? 0.1 : 0)), in: RoundedRectangle(cornerRadius: 8))
+                .brightness(hovering ? 0.05 : 0)
+                .scaleEffect(configuration.isPressed ? 0.94 : 1)
+                .animation(.easeOut(duration: 0.12), value: hovering)
+                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+                .onHover { hovering = $0 }
+        }
     }
-    private func start(_ title: String, _ symbol: String, _ key: String, main: Bool, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol)
-                Text(title)
-                Text(key).opacity(0.6)
+}
+
+/// 버튼에서 펼쳐지는 팝업. 다른 버튼을 누르면 닫혔다 열리지 않고 그 자리로 옮겨 가며 크기가 바뀐다.
+struct RecordPopup: View {
+    static let height: CGFloat = 250
+    @ObservedObject var model: RecordBarModel
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        GeometryReader { area in
+            let above = model.popupPlace.above
+            ZStack(alignment: above ? .bottomLeading : .topLeading) {
+                Color.clear
+                if let d = model.drawer {
+                    let (item, width) = Self.shape(d)
+                    let middle = model.popupPlace.x + (model.frames[item]?.midX ?? 0)
+                    // 버튼 가운데에 맞추되 막대의 양 끝을 넘지 않는다.
+                    let left = model.popupPlace.x, x = min(max(middle - width / 2, left), left + max(0, model.popupPlace.width - width))
+                    // 내용만 바뀌고 상자는 그대로 남아야 자리와 크기가 이어서 움직인다.
+                    ZStack(alignment: .topLeading) { content(d).id(d).transition(Self.swap) }
+                        .padding(12).frame(width: width, alignment: .leading)
+                        .background(Color(white: 0.13).opacity(0.97), in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.14)))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .shadow(color: .black.opacity(0.3), radius: 10, y: 3)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("popup")) } action: { model.popupFrame = $0 }
+                        .offset(x: x)
+                        .transition(still ? .opacity : .scale(scale: 0.9, anchor: UnitPoint(x: middle / width, y: above ? 1 : 0)).combined(with: .opacity))
+                }
             }
-            .frame(maxWidth: .infinity).frame(height: 32)
-            .background(main ? Color.red.opacity(0.85) : .white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+            .animation(still ? .easeOut(duration: 0.12) : .snappy(duration: 0.26), value: model.drawer)
+            .animation(.snappy(duration: 0.22), value: model.keys)
+        }
+        .coordinateSpace(.named("popup"))
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
     }
+
+    /// 앞 내용이 먼저 사라진 뒤 새 내용이 나와 글자가 겹치지 않게 한다.
+    private static let swap = AnyTransition.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.16).delay(0.07)),
+                                                       removal: .opacity.animation(.easeOut(duration: 0.07)))
+    static func shape(_ d: RecordBarModel.Drawer) -> (RecordBarModel.Item, CGFloat) {
+        switch d {
+        case .ratio: (.ratio, 250)
+        case .microphone: (.microphone, 250)
+        case .keys: (.keys, 230)
+        case .more: (.more, 260)
+        }
+    }
+    @ViewBuilder private func content(_ d: RecordBarModel.Drawer) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            switch d {
+            case .ratio:
+                title("비율")
+                segments(AreaMath.ratios.map(\.name), model.ratioIndex) { model.ratioIndex = $0; model.drawer = nil }
+            case .microphone:
+                title("마이크")
+                if model.microphones.count > 5 { ScrollView { microphones }.frame(height: 180) } else { microphones }
+            case .keys:
+                title("키 표시")
+                segments(["끔", "단축키만", "모든 키"], model.keys == .off ? 0 : model.keys == .shortcuts ? 1 : 2) { model.keys = [.off, .shortcuts, .all][$0] }
+                if model.keys == .all { note("입력한 글자가 영상에 그대로 남습니다.") }
+                if model.keys != .off, !KeyAccess.allowed {
+                    note("손쉬운 사용 권한이 필요합니다.")
+                    Button("닫고 권한 요청…", action: model.onPermission).controlSize(.small)
+                }
+            case .more:
+                title("카운트다운")
+                segments(["끔", "3초", "5초", "10초"], [0, 3, 5, 10].firstIndex(of: model.countdown) ?? -1) { model.countdown = [0, 3, 5, 10][$0] }
+                Toggle(isOn: Binding(get: { model.dim }, set: { model.dim = $0 })) { Text("영역 밖 어둡게").frame(maxWidth: .infinity, alignment: .leading) }
+                    .toggleStyle(.switch).controlSize(.mini).padding(.top, 2)
+            }
+        }
+    }
+    private var microphones: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            row("사용 안 함", model.microphone == nil) { model.microphone = nil }
+            row("시스템 기본", model.microphone == "") { model.microphone = "" }
+            ForEach(model.microphones) { m in row(m.name, model.microphone == m.id) { model.microphone = m.id } }
+        }
+    }
+    private func title(_ s: String) -> some View { Text(s).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.55)) }
+    private func note(_ s: String) -> some View { Text(s).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).fixedSize(horizontal: false, vertical: true) }
+    private func segments(_ names: [String], _ selected: Int, _ pick: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: 2) {
+            ForEach(names.indices, id: \.self) { i in
+                Button { pick(i) } label: { Text(names[i]).lineLimit(1).frame(maxWidth: .infinity).frame(height: 24).contentShape(Rectangle()) }
+                    .buttonStyle(BarButtonStyle(fill: i == selected ? 0.24 : 0)).accessibilityAddTraits(i == selected ? .isSelected : [])
+            }
+        }
+        .padding(2).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
+        .animation(.easeOut(duration: 0.15), value: selected)
+    }
+    private func row(_ name: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button { action(); model.drawer = nil } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).opacity(on ? 1 : 0).accessibilityHidden(true)
+                Text(name).lineLimit(1).truncationMode(.middle)
+            }.padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: .leading).frame(height: 27).contentShape(Rectangle())
+        }.buttonStyle(BarButtonStyle(fill: 0)).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// 팝업이 보이는 자리만 클릭을 받고 나머지는 아래로 넘긴다.
+final class RecordPopupHost: NSHostingView<RecordPopup> {
+    private let model: RecordBarModel
+    init(model: RecordBarModel) { self.model = model; super.init(rootView: RecordPopup(model: model)) }
+    required init?(coder: NSCoder) { fatalError() }
+    required init(rootView: RecordPopup) { fatalError() }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    func covers(_ p: NSPoint) -> Bool {
+        guard model.drawer != nil else { return false }
+        let q = convert(p, from: superview)
+        return model.popupFrame.contains(isFlipped ? q : NSPoint(x: q.x, y: bounds.height - q.y))
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? { covers(point) ? super.hitTest(point) : nil }
 }

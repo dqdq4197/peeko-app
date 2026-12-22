@@ -29,8 +29,8 @@ enum RecordTest {
         guard let (window, view) = found, let bar = view.bar else { check("막대가 화면에 나옴", false, ""); return }
         try? await Task.sleep(for: .milliseconds(400))
         check("막대가 화면에 나옴", window.isVisible && window.isKeyWindow && !bar.isHidden && view.recording.width == Int(rect.width), "")
-        func click(_ x: CGFloat, _ yFromTop: CGFloat) async {
-            let p = CGPoint(x: bar.frame.minX + x, y: bar.frame.maxY - yFromTop)
+        func click(_ item: RecordBarModel.Item) async {
+            let f = view.recording.frames[item] ?? .zero, p = CGPoint(x: bar.frame.minX + f.midX, y: bar.frame.maxY - f.midY)
             for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 NSApp.postEvent(NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
@@ -38,20 +38,31 @@ enum RecordTest {
             }
             try? await Task.sleep(for: .milliseconds(200))
         }
-        await click(365, 26)
-        let opened = view.recording.drawer == .more
+        // 팝업이 펼쳐지고 다른 팝업으로 옮겨 가는 장면을 실제 화면에서 이어서 찍는다.
         let id = CGWindowID(window.windowNumber)
         Capture.visibleWindows.insert(id)
-        if let content = try? await Capture.content(), let shot = try? await Capture.image(of: screen, content: content) {
-            let k = CGFloat(shot.width) / screen.frame.width, b = bar.frame.insetBy(dx: -20, dy: -20)
-            if let part = shot.cropping(to: CGRect(x: b.minX * k, y: (view.bounds.height - b.maxY) * k, width: b.width * k, height: b.height * k)) {
-                try? Library.writePNG(part, to: dir.appendingPathComponent("record-bar-real.png"), scale: 1)
+        if let content = try? await Capture.content() {
+            var shots: [CGImage] = []
+            for d in [RecordBarModel.Drawer.more, .microphone] {
+                view.recording.drawer = d
+                for _ in 0..<6 {
+                    guard let shot = try? await Capture.image(of: screen, content: content) else { continue }
+                    let k = CGFloat(shot.width) / screen.frame.width
+                    let b = CGRect(x: bar.frame.minX - 20, y: bar.frame.minY - 190, width: bar.frame.width + 40, height: bar.frame.height + 210)
+                    if let part = shot.cropping(to: CGRect(x: b.minX * k, y: (view.bounds.height - b.maxY) * k, width: b.width * k, height: b.height * k)) { shots.append(part) }
+                }
+                try? await Task.sleep(for: .milliseconds(300))
             }
+            for (i, shot) in shots.enumerated() { try? Library.writePNG(shot, to: dir.appendingPathComponent(String(format: "bar-%02d.png", i)), scale: 1) }
         }
         Capture.visibleWindows.remove(id)
-        await click(189, 26)
+        view.recording.drawer = nil
+        await click(.more)
+        let opened = view.recording.drawer == .more
+        await click(.more)
+        await click(.full)
         let full = view.recording.isFull
-        await click(189, 26)
+        await click(.full)
         check("막대 버튼 클릭", opened && full && !view.recording.isFull, "더 보기 \(opened), 전체 화면 \(full)")
         NSApp.postEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!, atStart: false)

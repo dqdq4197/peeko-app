@@ -30,7 +30,10 @@ final class SelectionView: NSView {
     private let sizeBadge = BadgeLayer(), hintBadge = BadgeLayer()
     private let loupe: LoupeLayer?
     private(set) var bar: NSView?
-    private var drawer: AnyCancellable?
+    private(set) var popup: RecordPopupHost?
+    private var changes: AnyCancellable?
+    private let tip = BadgeLayer()
+    var tipText: String? { tip.isHidden ? nil : tip.shown }
 
     init(screen: NSScreen, image: CGImage, mode: SelectionOverlay.Mode,
          windows: [(id: CGWindowID, frame: CGRect)] = [], hint: String, loupe showLoupe: Bool = true) {
@@ -107,12 +110,44 @@ final class SelectionView: NSView {
         m.onTyped = { [weak self] in self?.window?.makeFirstResponder(self) }
         m.onPermission = { [weak self] in self?.onFinish(nil); KeyAccess.request() }
         attach(FirstMouseHost(rootView: RecordBar(model: m, run: { [weak self] in self?.finish($0) }, cancel: { [weak self] in self?.onFinish(nil) })))
-        // 아래 칸을 열거나 내용이 바뀌면 막대의 크기와 위치를 다시 맞춘다.
-        drawer = m.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
-            guard let self, let bar else { return }
-            let size = bar.fittingSize
-            if size != bar.frame.size { bar.frame.size = size; refresh() }
+        let host = RecordPopupHost(model: m)
+        host.sizingOptions = []
+        host.isHidden = true
+        addSubview(host)
+        host.layer?.zPosition = 11
+        popup = host
+        tip.contentsScale = screen.backingScaleFactor
+        tip.zPosition = 12
+        tip.isHidden = true
+        layer?.addSublayer(tip)
+        // 켜고 끈 상태가 이름표에도 바로 보이게 한다.
+        changes = m.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.updateTip() }
+    }
+    /// 막대나 팝업 위에 있는지.
+    private func overControls(_ p: CGPoint) -> Bool {
+        guard let bar, !bar.isHidden else { return false }
+        return bar.frame.contains(p) || popup?.covers(p) == true
+    }
+    /// 막대의 자리에 맞춰 팝업을 놓는다. 아래에 자리가 없으면 위로 띄운다.
+    private func placePopup() {
+        guard let bar, let popup else { return }
+        let above = bar.frame.minY - 8 - RecordPopup.height < 0
+        popup.isHidden = bar.isHidden
+        popup.frame = CGRect(x: 0, y: above ? bar.frame.maxY + 8 : bar.frame.minY - 8 - RecordPopup.height, width: bounds.width, height: RecordPopup.height)
+        recording.place(.init(x: bar.frame.minX, width: bar.frame.width, above: above))
+    }
+    private func updateTip() {
+        guard let bar else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        let hit = cursor.flatMap { c in
+            recording.frames.first { $0.value.contains(CGPoint(x: c.x - bar.frame.minX, y: bar.frame.maxY - c.y)) }
         }
+        guard let hit, !bar.isHidden, recording.drawer == nil else { tip.isHidden = true; return }
+        tip.isHidden = false
+        tip.set(recording.label(hit.key))
+        tip.center(CGPoint(x: bar.frame.minX + hit.value.midX, y: recording.popupPlace.above ? bar.frame.maxY + 20 : bar.frame.minY - 20), in: bounds)
     }
     /// 화면 전체를 골랐을 때 안쪽을 끌면 옮기는 대신 새로 그린다.
     private func handle(at p: CGPoint) -> AreaMath.Handle? {
@@ -137,6 +172,8 @@ final class SelectionView: NSView {
         let p = event.locationInWindow
         // 크기를 입력하던 중이면 입력을 끝낸다.
         if window?.firstResponder !== self { window?.makeFirstResponder(self) }
+        // 팝업이 열려 있으면 바깥 클릭은 팝업만 닫는다.
+        if mode == .record, recording.drawer != nil { recording.drawer = nil; return }
         if mode == .window {
             mouseMoved(with: event)
             if let hovered { onFinish(.window(hovered.id, screen)) }
@@ -189,7 +226,7 @@ final class SelectionView: NSView {
 
     private func updateCursor() {
         guard mode.editable, let c = cursor else { return }
-        if let bar, !bar.isHidden, bar.frame.contains(c) { NSCursor.arrow.set(); return }
+        if overControls(c) { NSCursor.arrow.set(); return }
         switch handle(at: c) {
         case nil: NSCursor.crosshair.set()
         case .some(.move): NSCursor.openHand.set()
@@ -214,7 +251,7 @@ final class SelectionView: NSView {
 
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
-        case 53: onFinish(nil)
+        case 53: if mode == .record, recording.drawer != nil { recording.drawer = nil } else { onFinish(nil) }
         case 49: spaceHeld = true
         case 36, 76:
             if mode == .adjust { finish(.capture) }
@@ -300,15 +337,23 @@ final class SelectionView: NSView {
 
         if mode == .record { recording.show(hole, full: hole == bounds) }
         if let bar {
-            bar.isHidden = hole.isEmpty || busy
+            let hide = hole.isEmpty || busy
+            if mode == .record, hide, recording.drawer != nil { recording.drawer = nil }
+            if bar.isHidden, !hide {
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = 0; fade.duration = 0.16
+                bar.layer?.add(fade, forKey: "appear")
+            }
+            bar.isHidden = hide
             var y = hole.minY - bar.frame.height - 14
             if y < 8 { y = hole.maxY + 40 }
             if y + bar.frame.height > bounds.height - 8 { y = hole.minY + 16 }
             bar.setFrameOrigin(CGPoint(x: min(max(hole.midX - bar.frame.width / 2, 8), bounds.width - bar.frame.width - 8), y: max(8, y)))
+            if mode == .record { placePopup(); updateTip() }
         }
         if let loupe {
             let aiming = cursor.map { c in
-                busy ? grabbed != .move : (handle(at: c) != .move && !(bar.map { !$0.isHidden && $0.frame.contains(c) } ?? false))
+                busy ? grabbed != .move : (handle(at: c) != .move && !overControls(c))
             } ?? false
             loupe.isHidden = !aiming
             if aiming, let c = cursor { loupe.look(at: c, in: bounds) }
@@ -319,7 +364,7 @@ final class SelectionView: NSView {
 /// 글자가 들어간 어두운 이름표.
 private final class BadgeLayer: CALayer {
     private let text = CATextLayer()
-    private var shown = ""
+    private(set) var shown = ""
     override init() {
         super.init()
         backgroundColor = CGColor(gray: 0, alpha: 0.78)

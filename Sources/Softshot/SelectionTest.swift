@@ -133,15 +133,43 @@ enum SelectionTest {
         check("숫자 칸에 입력하고 Return", boxes.count == 2 && v3.selection.width == 620 && p3.firstResponder === v3 && r3() == nil, boxes.count == 2 ? "\(v3.selection.width)" : tree(v3.bar!))
         v3.recording.onResize(500, nil)
         let closed = v3.bar!.frame
-        for (d, name) in [(RecordBarModel.Drawer.microphone, "mic"), (.keys, "keys"), (.more, "more")] {
+        func center(_ i: RecordBarModel.Item) -> CGPoint {
+            let b = v3.bar!.frame, f = v3.recording.frames[i] ?? .zero
+            return CGPoint(x: b.minX + f.midX, y: b.maxY - f.midY)
+        }
+        func move(_ p: CGPoint) {
+            v3.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: p, modifierFlags: [], timestamp: 0, windowNumber: p3.windowNumber,
+                                                  context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!)
+        }
+        move(center(.clicks))
+        let tip = v3.tipText
+        snapshot(v3, dir.appendingPathComponent("record-bar-tip.png"))
+        move(CGPoint(x: 5, y: 5))
+        check("아이콘 이름표", tip?.hasPrefix("클릭 강조") == true && v3.tipText == nil, tip ?? "")
+        var steady = true, inside = true
+        func popupRect() -> CGRect { let h = v3.popup!.frame, f = v3.recording.popupFrame; return CGRect(x: h.minX + f.minX, y: h.maxY - f.maxY, width: f.width, height: f.height) }
+        for (d, name) in [(RecordBarModel.Drawer.ratio, "ratio"), (.microphone, "mic"), (.keys, "keys"), (.more, "more")] {
             v3.recording.drawer = d
-            try? await Task.sleep(for: .milliseconds(150))
+            try? await Task.sleep(for: .milliseconds(450))
+            if v3.bar!.frame != closed { steady = false }
+            let r = popupRect()
+            if r.height < 40 || r.minX < closed.minX || r.maxX > closed.maxX || !v3.bounds.contains(r) || r.intersects(closed) || v3.popup!.hitTest(CGPoint(x: r.midX, y: r.midY)) == nil { inside = false }
             snapshot(v3, dir.appendingPathComponent("record-bar-\(name).png"))
         }
-        let opened = v3.bar!.frame
-        check("칸을 열면 막대가 커짐", opened.height > closed.height + 20 && opened.maxY <= v3.selection.minY && v3.bounds.contains(opened), "\(closed.height) → \(opened.height)")
+        check("팝업을 열어도 막대는 그대로", steady && inside, "\(popupRect())")
+        let before = v3.selection
+        send(p3, .leftMouseDown, 60, 900); send(p3, .leftMouseUp, 60, 900)
+        let outside = v3.recording.drawer == nil && v3.selection == before
+        v3.recording.drawer = .keys
+        key(v3, 53)
+        check("바깥 클릭과 Esc는 팝업만 닫음", outside && v3.recording.drawer == nil && r3() == nil && v3.selection == before, "")
         v3.recording.onFull()
         let full = v3.selection == v3.bounds && v3.recording.isFull && v3.bounds.contains(v3.bar!.frame)
+        v3.recording.drawer = .more
+        try? await Task.sleep(for: .milliseconds(450))
+        check("전체 화면에서는 팝업이 위로", v3.bounds.contains(popupRect()) && popupRect().minY >= v3.bar!.frame.maxY, "\(popupRect())")
+        snapshot(v3, dir.appendingPathComponent("record-bar-full.png"))
+        v3.recording.drawer = nil
         v3.recording.onFull()
         check("전체 화면과 되돌리기", full && v3.selection == CGRect(x: 250, y: 500, width: 500, height: 300), "")
         v3.recording.onFull()
