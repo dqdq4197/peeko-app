@@ -7,17 +7,19 @@ enum Pref {
     static let cardSeconds = "cardSeconds", cardSaves = "cardSaves", cardSize = "cardSize", cardFollows = "cardFollows"
     static let recordCountdown = "recordCountdown", recordClicks = "recordClicks", recordKeys = "recordKeys", recordDim = "recordDim"
     static let microphoneID = "microphoneID", recordBar = "recordBar", lastRecordArea = "lastRecordArea"
+    static let namePrefix = "namePrefix", nameApp = "nameApp", nameStamp = "nameStamp", nameNumber = "nameNumber", singleScale = "singleScale"
     static let windowStyle = "windowStyle", windowPadding = "windowPadding", islandStyle = "islandStyle", welcomed = "welcomed", welcomeStep = "welcomeStep"
 }
 
 @MainActor
 enum Actions {
-    static func deliver(_ image: CGImage, scale: CGFloat, copyOnly: Bool = false, framed: Bool = false) {
+    static func deliver(_ image: CGImage, scale: CGFloat, copyOnly: Bool = false, framed: Bool = false, app: String? = nil) {
+        let (image, scale) = CaptureSize.fit(image, scale: scale)
         if copyOnly {
             do { try Library.copyImage(image, scale: scale); HUD.show("클립보드에 복사했습니다") } catch { HUD.show(error.localizedDescription) }
             return
         }
-        let url = Library.newURL("png")
+        let url = Library.newURL("png", app: app)
         do {
             try Library.writePNG(image, to: url, scale: scale, framed: framed)
             if UserDefaults.standard.bool(forKey: Pref.autoCopy) { Library.copyToPasteboard(url) }
@@ -47,12 +49,14 @@ enum Actions {
             let frame = Capture.windowsFrontToBack().first { $0.id == id }?.frame
             // 편집기에는 배경 도구가 있고, 고정할 때는 창이 있던 자리에 꼭 맞아야 하므로 창만 찍는다.
             let style = next == .save ? chosenStyle : .plain
-            return try finish(try await Capture.image(ofWindow: id, on: screen, style: style), scale: screen.backingScaleFactor, next, from: frame, framed: style != .plain)
+            return try finish(try await Capture.image(ofWindow: id, on: screen, style: style), scale: screen.backingScaleFactor, next, from: frame, framed: style != .plain, app: Capture.owner(of: id))
         default: return []
         }
     }
-    private static func finish(_ image: CGImage, scale: CGFloat, _ next: Next, from rect: CGRect?, framed: Bool = false) throws -> [URL] {
-        let url = Library.newURL("png")
+    private static func finish(_ image: CGImage, scale: CGFloat, _ next: Next, from rect: CGRect?, framed: Bool = false, app: String? = nil) throws -> [URL] {
+        // 고정한 이미지는 화면에 다시 보여 주는 것이라 줄이면 흐려진다.
+        let (image, scale) = CaptureSize.fit(image, scale: scale, single: next != .pin && CaptureSize.single)
+        let url = Library.newURL("png", app: app)
         try Library.writePNG(image, to: url, scale: scale, framed: framed)
         switch next {
         case .edit: AnnotateWindow.open(url)
@@ -86,7 +90,7 @@ enum Actions {
             deliver(image, scale: screen.backingScaleFactor, copyOnly: copy)
         case let .window(id, screen):
             let style = chosenStyle
-            deliver(try await Capture.image(ofWindow: id, on: screen, style: style), scale: screen.backingScaleFactor, copyOnly: copy, framed: style != .plain)
+            deliver(try await Capture.image(ofWindow: id, on: screen, style: style), scale: screen.backingScaleFactor, copyOnly: copy, framed: style != .plain, app: Capture.owner(of: id))
         default: return false
         }
         return true
@@ -131,7 +135,7 @@ enum Actions {
             guard case let .window(id, screen)? = try await SelectionOverlay.pick(.window, hint: "캡처할 창을 클릭하세요", style: .load()) else { return }
             let copy = SelectionOverlay.copies
             let style = chosenStyle
-            deliver(try await Capture.image(ofWindow: id, on: screen, style: style), scale: screen.backingScaleFactor, copyOnly: copy, framed: style != .plain)
+            deliver(try await Capture.image(ofWindow: id, on: screen, style: style), scale: screen.backingScaleFactor, copyOnly: copy, framed: style != .plain, app: Capture.owner(of: id))
         }
     }
     static func fullscreen() {

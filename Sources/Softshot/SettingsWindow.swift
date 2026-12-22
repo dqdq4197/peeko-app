@@ -62,10 +62,11 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             Picker("설정 종류", selection: $tab) {
-                Text("일반").tag(0); Text("녹화").tag(3); Text("카드").tag(1); Text("단축키").tag(2)
-            }.pickerStyle(.segmented).labelsHidden().frame(width: 280).padding(.top, 14)
+                Text("일반").tag(0); Text("파일").tag(4); Text("녹화").tag(3); Text("카드").tag(1); Text("단축키").tag(2)
+            }.pickerStyle(.segmented).labelsHidden().frame(width: 340).padding(.top, 14)
             switch tab {
             case 3: RecordSettings()
+            case 4: FileSettings()
             case 1: CardSettings()
             case 2: ShortcutSettings(shortcuts: shortcuts)
             default: GeneralSettings()

@@ -134,6 +134,7 @@ enum SelfTest {
         await RescueTest.run(dir: dir, check: check)
         await WindowStyleTest.run(dir: dir, check: check)
         await ClipboardTest.run(image: base, dir: dir, check: check)
+        await FileRuleTest.run(image: base, check: check)
         await OCRTest.run(dir: dir, check: check)
         await PinTest.run(image: base, dir: dir, check: check)
         await HistoryTest.run(image: base, dir: dir, check: check)

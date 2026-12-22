@@ -316,9 +316,9 @@ enum SelectionTest {
             let right = size.map { CGFloat($0.image.width) / $0.scale == 320 && CGFloat($0.image.height) / $0.scale == 200 } ?? false
             let place = CGRect(x: f.minX + 300, y: f.minY + 300, width: 320, height: 200)
             switch next {
-            case .edit: check("찍고 바로 편집", right && files.count == 1 && fresh.contains { $0.title == files[0].lastPathComponent }, "")
-            case .pin: check("찍은 자리에 고정", right && fresh.contains { $0.frame == place }, "\(fresh.map(\.frame))")
-            case .save: check("데스크탑에 저장", right && files.count == 2 && FileManager.default.fileExists(atPath: files.last!.path), "")
+            case .edit: check("찍고 바로 편집", right && files.count == 1 && fresh.contains { $0.title == files[0].lastPathComponent }, "\(files.map(\.lastPathComponent)), \(size?.image.width ?? 0) × \(size?.image.height ?? 0)")
+            case .pin: check("찍은 자리에 고정", right && fresh.contains { $0.frame == place }, "\(files.map(\.lastPathComponent)), \(size?.image.width ?? 0) × \(size?.image.height ?? 0), \(fresh.map(\.frame))")
+            case .save: check("데스크탑에 저장", right && files.count == 2 && FileManager.default.fileExists(atPath: files.last!.path), "\(files.map(\.lastPathComponent)), \(size?.image.width ?? 0) × \(size?.image.height ?? 0)")
             }
             for u in files { try? FileManager.default.removeItem(at: u) }
         }

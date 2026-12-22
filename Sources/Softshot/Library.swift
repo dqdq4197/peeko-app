@@ -11,16 +11,16 @@ enum Library {
         return url
     }()
 
-    static func newURL(_ ext: String) -> URL {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        return unique(folder.appendingPathComponent("Softshot \(f.string(from: Date())).\(ext)"))
+    /// 설정에서 정한 이름으로 새 파일 자리를 만든다. app을 주지 않으면 지금 쓰고 있는 앱으로 본다.
+    static func newURL(_ ext: String, app: String? = nil) -> URL {
+        let rule = FileRule.load(), name = rule.name(app: app ?? FileRule.frontApp, number: rule.stamp == .number ? FileRule.take() : 0)
+        // 지운 이미지와 이름이 같아도 그 편집 정보가 새 이미지에 붙지 않게 한다.
+        return unique(folder.appendingPathComponent("\(name).\(ext)")) { u in Project.sidecar(for: u).map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
     }
 
-    static func unique(_ url: URL) -> URL {
+    static func unique(_ url: URL, taken: (URL) -> Bool = { _ in false }) -> URL {
         var candidate = url, n = 2
-        while FileManager.default.fileExists(atPath: candidate.path) {
+        while FileManager.default.fileExists(atPath: candidate.path) || taken(candidate) {
             candidate = url.deletingLastPathComponent().appendingPathComponent(
                 "\(url.deletingPathExtension().lastPathComponent) (\(n)).\(url.pathExtension)")
             n += 1

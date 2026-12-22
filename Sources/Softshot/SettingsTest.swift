@@ -72,7 +72,7 @@ enum SettingsTest {
         let kept = UserDefaults.standard.string(forKey: Pref.windowStyle)
         UserDefaults.standard.set(WindowStyle.wallpaper.rawValue, forKey: Pref.windowStyle)
         defer { if let kept { UserDefaults.standard.set(kept, forKey: Pref.windowStyle) } else { UserDefaults.standard.removeObject(forKey: Pref.windowStyle) } }
-        for (i, mode) in [(0, "light"), (0, "dark"), (1, "dark"), (2, "dark"), (3, "dark"), (3, "light")] {
+        for (i, mode) in [(0, "light"), (0, "dark"), (1, "dark"), (2, "dark"), (3, "dark"), (3, "light"), (4, "dark"), (4, "light")] {
             let host = NSHostingView(rootView: SettingsView(shortcuts: again, tab: i))
             let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 520, height: SettingsView.height), styleMask: [.titled], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
@@ -84,7 +84,7 @@ enum SettingsTest {
                 host.cacheDisplay(in: host.bounds, to: rep)
                 let tone = brightness(rep)
                 check("설정 창 \(i) \(mode)", mode == "dark" ? tone < 0.35 : tone > 0.75, String(format: "밝기 %.2f", tone))
-                if i == 0, mode == "dark" { check("일반 설정이 스크롤 없이 다 보임", overflow(host) <= 0, "넘치는 높이 \(overflow(host)), 창 높이 \(SettingsView.height)") }
+                if i == 0 || i == 4, mode == "dark" { check("\(i == 0 ? "일반" : "파일") 설정이 스크롤 없이 다 보임", overflow(host) <= 0, "넘치는 높이 \(overflow(host)), 창 높이 \(SettingsView.height)") }
                 try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("settings-\(i)-\(mode).png"))
             }
             w.close()

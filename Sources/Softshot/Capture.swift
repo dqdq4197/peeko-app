@@ -82,6 +82,11 @@ enum Capture {
         }
     }
 
+    /// 창을 가진 앱의 이름.
+    static func owner(of id: CGWindowID) -> String? {
+        (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first?[kCGWindowOwnerName as String] as? String
+    }
+
     static func ensurePermission() -> Bool {
         if CGPreflightScreenCaptureAccess() { return true }
         if CGRequestScreenCaptureAccess() { return true }
