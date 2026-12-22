@@ -3,6 +3,7 @@ class Softshot < Formula
   homepage "https://github.com/dqdq4197/softshot"
   url "https://github.com/dqdq4197/softshot/archive/refs/tags/v0.5.0.tar.gz"
   sha256 "0e8a7a85de939a9cd5a427aa14d8be3114ff13ab81ad8027724ee72f301523fa"
+  license "MIT"
 
   depends_on macos: :sonoma
   uses_from_macos "swift" => :build

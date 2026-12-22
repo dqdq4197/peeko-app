@@ -187,3 +187,7 @@ brew upgrade softshot
 ```bash
 swift Icon/make-icon.swift /tmp/Softshot.iconset && iconutil -c icns /tmp/Softshot.iconset -o Icon/AppIcon.icns
 ```
+
+## 라이선스
+
+[MIT](LICENSE)
