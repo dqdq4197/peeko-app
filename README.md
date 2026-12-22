@@ -47,6 +47,7 @@ brew upgrade softshot
 | ⌃⇧3 | 전체 화면 캡처 | `softshot://capture-fullscreen` |
 | ⌃⇧6 | 스크롤 캡처 | `softshot://scrolling-capture` |
 | ⌃⇧2 | 텍스트/QR 복사 | `softshot://capture-text` |
+| ⌃⇧T | 줄바꿈 없이 텍스트/QR 복사 | `softshot://capture-text-line` |
 | ⌃⇧5 | 영역 녹화 시작/중지 | `softshot://record-area` |
 | 없음 | 전체 화면 녹화 | `softshot://record-screen` |
 | ⌃⇧9 | 데스크탑 아이콘 숨기기 | `softshot://toggle-desktop-icons` |
@@ -91,6 +92,11 @@ brew upgrade softshot
 모니터가 여러 대면 쓰고 있는 모니터로 카드가 따라갑니다. 왼쪽에 다른 모니터가 있어도 왼쪽으로 밀면 닫히고, 그 모니터 안쪽까지 끌고 가면 파일 끌기로 바뀝니다.
 
 카드 크기와 자동 닫기 시간은 **설정… > 카드**에서 바꿉니다.
+
+### 텍스트와 QR 복사
+
+- ⌃⇧2는 보이는 줄 그대로, ⌃⇧T는 여러 줄을 한 문단으로 이어 복사합니다. 카드에서는 오른쪽 클릭 메뉴에 있습니다.
+- QR에 웹 주소가 있으면 복사한 뒤 주소를 보여 줍니다. **브라우저로 열기**를 눌러야만 열립니다.
 
 ### 고정 이미지
 

@@ -140,10 +140,10 @@ enum Actions {
             ScrollCapture.start(rect, on: screen)
         }
     }
-    static func text() {
+    static func text(breaks: Bool = true) {
         perform {
             guard let (_, _, image) = try await pickArea("텍스트를 읽을 영역을 드래그하거나 창을 클릭하세요") else { return }
-            await OCR.copyText(from: image)
+            await OCR.copyText(from: image, breaks: breaks)
         }
     }
     static func record() {
@@ -194,7 +194,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Command(title: "창 캡처", url: "capture-window", key: kVK_ANSI_7, run: Actions.window),
         Command(title: "전체 화면 캡처", url: "capture-fullscreen", key: kVK_ANSI_3, run: Actions.fullscreen),
         Command(title: "스크롤 캡처", url: "scrolling-capture", key: kVK_ANSI_6, run: Actions.scrolling),
-        Command(title: "텍스트 복사(OCR)", url: "capture-text", key: kVK_ANSI_2, run: Actions.text),
+        Command(title: "텍스트 복사(OCR)", url: "capture-text", key: kVK_ANSI_2, run: { Actions.text() }),
+        Command(title: "줄바꿈 없이 텍스트 복사", url: "capture-text-line", key: kVK_ANSI_T, run: { Actions.text(breaks: false) }),
         Command(title: "영역 녹화", url: "record-area", key: kVK_ANSI_5, run: Actions.record),
         Command(title: "전체 화면 녹화", url: "record-screen", key: nil, run: Actions.recordScreen),
         Command(title: "데스크탑 아이콘 숨기기", url: "toggle-desktop-icons", key: kVK_ANSI_9, run: DesktopIcons.toggle),
@@ -223,6 +224,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let i = args.firstIndex(of: "--pin-test"), i + 1 < args.count {
             Task { await PinTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+        }
+        if let i = args.firstIndex(of: "--ocr-test"), i + 1 < args.count {
+            Task { await OCRTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
         if let i = args.firstIndex(of: "--rescue-test"), i + 1 < args.count {
             Task { await RescueTest.record(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)) }
@@ -289,7 +293,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let item = add(c.next == nil ? menu : quick, c.next ?? title, #selector(runCommand(_:)), key: combo?.menuKey ?? "", icon: icon)
             item.keyEquivalentModifierMask = combo?.modifiers ?? []
             item.tag = i
-            if ["capture-fullscreen", "capture-text", "record-screen"].contains(c.url) { menu.addItem(.separator()) }
+            if ["capture-fullscreen", "capture-text-line", "record-screen"].contains(c.url) { menu.addItem(.separator()) }
         }
         menu.addItem(.separator())
         add(menu, "파일 열어 편집…", #selector(openImage), icon: "open-image")

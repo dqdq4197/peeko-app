@@ -176,6 +176,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
             for a in bar { menu.addItem(BlockItem(a.title, a.run)) }
             if isMovie { menu.addItem(BlockItem("재생", preview)) }
             if isImage {
+                menu.addItem(BlockItem("줄바꿈 없이 텍스트 복사") { OCR.copyText(from: url, breaks: false) })
                 menu.addItem(BlockItem("화면에 고정", pin))
                 menu.addItem(BlockItem("크게 보기", preview))
             }

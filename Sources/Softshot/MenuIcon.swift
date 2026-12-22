@@ -6,7 +6,7 @@ enum MenuIcon {
     static let names = [
         "capture-area": "rectangle.dashed", "capture-area-next": "bolt", "capture-area-edit": "pencil.and.outline", "capture-area-pin": "pin", "capture-area-save": "square.and.arrow.down", "capture-adjust": "crop", "capture-previous-area": "arrow.counterclockwise",
         "capture-window": "macwindow", "capture-fullscreen": "display", "scrolling-capture": "arrow.up.and.down.text.horizontal",
-        "capture-text": "text.viewfinder", "record-area": "record.circle", "record-screen": "menubar.dock.rectangle.badge.record",
+        "capture-text": "text.viewfinder", "capture-text-line": "text.append", "record-area": "record.circle", "record-screen": "menubar.dock.rectangle.badge.record",
         "toggle-desktop-icons": "eye.slash", "restore-last-capture": "rectangle.stack", "open-history": "clock.arrow.circlepath",
         "open-image": "square.and.pencil", "pins": "pin", "pin-lock": "lock", "pin-unlock": "lock.open", "pin-close": "pin.slash", "toggle-pins": "pin", "settings": "gearshape", "about": "info.circle",
         "stop": "stop.circle", "scrolling-done": "checkmark.circle", "show-desktop-icons": "eye",

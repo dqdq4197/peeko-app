@@ -57,7 +57,7 @@ enum SelfTest {
             let m = Mark(tool: .text, start: CGPoint(x: 40, y: 160 - i * 100), end: .zero, color: CGColor(gray: 0, alpha: 1), width: 9, text: t)
             Renderer.paint(m, in: c)
         }
-        let text = (try? await OCR.recognize(c.makeImage()!)) ?? ""
+        let text = (try? await OCR.read(c.makeImage()!))?.text(breaks: true) ?? ""
         check("OCR", text.contains("화면 캡처") && text.contains("Softshot"), text.replacingOccurrences(of: "\n", with: " / "))
 
         // 주석 렌더링
@@ -132,6 +132,7 @@ enum SelfTest {
         await PaletteTest.run(dir: dir, check: check)
         await TextTest.run(base: base, dir: dir, check: check)
         await RescueTest.run(dir: dir, check: check)
+        await OCRTest.run(dir: dir, check: check)
         await PinTest.run(image: base, dir: dir, check: check)
         await HistoryTest.run(image: base, dir: dir, check: check)
 
