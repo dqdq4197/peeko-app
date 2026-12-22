@@ -173,6 +173,10 @@ enum EditorTest {
         window.appearance = NSAppearance(named: .darkAqua)
         await settle(); await settle()
         snapshot(host, dir.appendingPathComponent("editor-dark.png"))
+        if let rep = NSBitmapImageRep(data: (try? Data(contentsOf: dir.appendingPathComponent("editor-dark.png"))) ?? Data()),
+           let c = rep.colorAt(x: 6, y: 6)?.usingColorSpace(.sRGB) {
+            check("편집기 도구 막대 다크 모드", c.alphaComponent > 0.99 && c.redComponent < 0.35, String(format: "밝기 %.2f", c.redComponent))
+        } else { check("편집기 도구 막대 다크 모드", false, "이미지 없음") }
         window.appearance = NSAppearance(named: .aqua)
 
         editor.tool = .crop

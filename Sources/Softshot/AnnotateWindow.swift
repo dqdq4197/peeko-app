@@ -275,6 +275,7 @@ struct EditorView: View {
             Divider()
             CanvasHost(canvas: canvas, editor: editor)
         }
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
