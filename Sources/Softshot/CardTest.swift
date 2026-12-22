@@ -49,6 +49,12 @@ enum CardTest {
             card.layer?.render(in: c.cgContext)
             try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("card.png"))
         }
+        func gray(_ mode: NSAppearance.Name) -> CGFloat {
+            panel.appearance = NSAppearance(named: mode)
+            return copy.layer?.backgroundColor?.components?.first ?? -1
+        }
+        let light = gray(.aqua), dark = gray(.darkAqua)
+        check("카드 버튼 다크 모드", light > 0.9 && dark < 0.3, "\(light) / \(dark)")
         card.setHover(false)
         check("숨은 버튼은 눌리지 않음", card.hitTest(spot) === card, "")
 

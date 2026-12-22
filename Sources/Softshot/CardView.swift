@@ -302,10 +302,9 @@ final class CardButton: NSButton {
         image = NSImage(systemSymbolName: action.symbol, accessibilityDescription: action.title)?
             .withSymbolConfiguration(.init(pointSize: 11, weight: .bold))
         imagePosition = .imageOnly
-        contentTintColor = .black
         wantsLayer = true
         layer?.cornerRadius = 13
-        layer?.backgroundColor = CGColor(gray: 1, alpha: 0.85)
+        recolor()
         target = self
         self.action = #selector(fire)
         setAccessibilityLabel(action.title)
@@ -317,10 +316,17 @@ final class CardButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseEntered(with event: NSEvent) { setActive(true) }
     override func mouseExited(with event: NSEvent) { setActive(false) }
+    private var active = false
     private func setActive(_ on: Bool) {
-        layer?.backgroundColor = on ? NSColor.controlAccentColor.cgColor : CGColor(gray: 1, alpha: 0.85)
-        contentTintColor = on ? .white : .black
+        active = on
+        recolor()
         onHover(on ? name : nil)
+    }
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); recolor() }
+    private func recolor() {
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        layer?.backgroundColor = active ? NSColor.controlAccentColor.cgColor : dark ? CGColor(gray: 0.17, alpha: 0.92) : CGColor(gray: 1, alpha: 0.88)
+        contentTintColor = active || dark ? .white : .black
     }
 }
 

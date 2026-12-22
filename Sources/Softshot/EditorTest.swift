@@ -85,6 +85,11 @@ enum EditorTest {
         await settle()
         snapshot(host, dir.appendingPathComponent("editor.png"))
 
+        window.appearance = NSAppearance(named: .darkAqua)
+        await settle(); await settle()
+        snapshot(host, dir.appendingPathComponent("editor-dark.png"))
+        window.appearance = NSAppearance(named: .aqua)
+
         editor.tool = .crop
         drag(CGPoint(x: 440, y: 80), CGPoint(x: 980, y: 560))
         editor.drawing.backdrop = 1

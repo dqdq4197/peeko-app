@@ -59,19 +59,31 @@ enum SettingsTest {
         let popped = [cards.pop { $0 != u[2] }, cards.pop { _ in true }, cards.pop { _ in true }]
         check("닫은 카드 복원 순서", popped == [u[0], u[1], nil], "")
 
-        for i in 0..<3 {
+        for (i, mode) in [(0, "light"), (0, "dark"), (1, "dark"), (2, "dark")] {
             let host = NSHostingView(rootView: SettingsView(shortcuts: again, tab: i))
             let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 520, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
-            w.appearance = NSAppearance(named: .aqua)
+            w.appearance = NSAppearance(named: mode == "dark" ? .darkAqua : .aqua)
             w.contentView = host
             w.orderFrontRegardless()
             try? await Task.sleep(for: .milliseconds(250))
             if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
                 host.cacheDisplay(in: host.bounds, to: rep)
-                try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("settings-\(i).png"))
+                let tone = brightness(rep)
+                check("설정 창 \(i) \(mode)", mode == "dark" ? tone < 0.35 : tone > 0.75, String(format: "밝기 %.2f", tone))
+                try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("settings-\(i)-\(mode).png"))
             }
             w.close()
         }
+    }
+
+    /// 화면 전체의 평균 밝기. 0은 검정, 1은 흰색이고 비어 있는 곳은 검정으로 치지 않는다.
+    static func brightness(_ rep: NSBitmapImageRep) -> CGFloat {
+        var sum: CGFloat = 0, n: CGFloat = 0
+        for y in stride(from: 2, to: rep.pixelsHigh, by: 23) { for x in stride(from: 2, to: rep.pixelsWide, by: 23) {
+            guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.9 else { continue }
+            sum += (c.redComponent + c.greenComponent + c.blueComponent) / 3; n += 1
+        } }
+        return n > 0 ? sum / n : -1
     }
 }

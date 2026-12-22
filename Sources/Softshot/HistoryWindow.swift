@@ -206,7 +206,7 @@ private struct HistoryCell: View {
     private func icon(_ name: String, _ help: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: name).font(.system(size: 11, weight: .bold)).frame(width: 26, height: 26)
-                .background(.white.opacity(0.92), in: Circle()).foregroundStyle(.black).shadow(radius: 2)
+                .background(Color(nsColor: .controlBackgroundColor).opacity(0.94), in: Circle()).foregroundStyle(.primary).shadow(radius: 2)
         }.buttonStyle(.plain).help(help).accessibilityLabel(help)
     }
 }

@@ -39,13 +39,16 @@ enum HistoryTest {
         let host = NSHostingView(rootView: HistoryView(model: model))
         let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 860, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
-        w.appearance = NSAppearance(named: .aqua)
         w.contentView = host
         w.orderFrontRegardless()
-        try? await Task.sleep(for: .milliseconds(500))
-        if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+        for mode in ["light", "dark"] {
+            w.appearance = NSAppearance(named: mode == "dark" ? .darkAqua : .aqua)
+            try? await Task.sleep(for: .milliseconds(400))
+            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
             host.cacheDisplay(in: host.bounds, to: rep)
-            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("history.png"))
+            let c = rep.colorAt(x: rep.pixelsWide - 30, y: rep.pixelsHigh / 2)?.usingColorSpace(.sRGB)?.redComponent ?? -1
+            check("기록 창 \(mode)", mode == "dark" ? c < 0.35 : c > 0.75, String(format: "배경 %.2f", c))
+            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("history-\(mode).png"))
         }
         w.close()
     }

@@ -67,6 +67,7 @@ struct SettingsView: View {
             }
         }
         .frame(width: 520, height: 600)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
