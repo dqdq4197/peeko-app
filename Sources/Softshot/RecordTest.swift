@@ -18,6 +18,47 @@ enum RecordTest {
         check("키 표시: 끔", off.add(undo, characters: "z", at: 0) == nil, "")
     }
 
+    /// 설정 막대를 실제 화면에 띄워 버튼을 누르고 Return으로 끝낸다. 사용자의 설정은 바꾸지 않는다.
+    private static func bar(_ rect: CGRect, on screen: NSScreen, dir: URL, check: (String, Bool, String) -> Void) async {
+        async let picked = SelectionOverlay.pick(.record, hint: "점검", initial: rect)
+        var found: (NSWindow, SelectionView)?
+        for _ in 0..<50 where found == nil {
+            try? await Task.sleep(for: .milliseconds(100))
+            for w in NSApp.windows { if let v = w.contentView as? SelectionView, !v.selection.isEmpty { found = (w, v) } }
+        }
+        guard let (window, view) = found, let bar = view.bar else { check("막대가 화면에 나옴", false, ""); return }
+        try? await Task.sleep(for: .milliseconds(400))
+        check("막대가 화면에 나옴", window.isVisible && window.isKeyWindow && !bar.isHidden && view.recording.width == Int(rect.width), "")
+        func click(_ x: CGFloat, _ yFromTop: CGFloat) async {
+            let p = CGPoint(x: bar.frame.minX + x, y: bar.frame.maxY - yFromTop)
+            for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                NSApp.postEvent(NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
+                try? await Task.sleep(for: .milliseconds(60))
+            }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        await click(365, 26)
+        let opened = view.recording.drawer == .more
+        let id = CGWindowID(window.windowNumber)
+        Capture.visibleWindows.insert(id)
+        if let content = try? await Capture.content(), let shot = try? await Capture.image(of: screen, content: content) {
+            let k = CGFloat(shot.width) / screen.frame.width, b = bar.frame.insetBy(dx: -20, dy: -20)
+            if let part = shot.cropping(to: CGRect(x: b.minX * k, y: (view.bounds.height - b.maxY) * k, width: b.width * k, height: b.height * k)) {
+                try? Library.writePNG(part, to: dir.appendingPathComponent("record-bar-real.png"), scale: 1)
+            }
+        }
+        Capture.visibleWindows.remove(id)
+        await click(189, 26)
+        let full = view.recording.isFull
+        await click(189, 26)
+        check("막대 버튼 클릭", opened && full && !view.recording.isFull, "더 보기 \(opened), 전체 화면 \(full)")
+        NSApp.postEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!, atStart: false)
+        if case let .adjusted(action, r, s, _, _)?? = try? await picked { check("Return으로 녹화 시작", action == .record && r == rect && s == screen, "\(r)") }
+        else { check("Return으로 녹화 시작", false, "") }
+    }
+
     static func run(dir: URL) async {
         var lines: [String] = []
         func check(_ name: String, _ ok: Bool, _ note: String) { lines.append("\(ok ? "PASS" : "FAIL")  \(name)  \(note)") }
@@ -28,6 +69,7 @@ enum RecordTest {
         try? FileManager.default.removeItem(at: url)
         let options = RecordOptions(countdown: 1, clicks: true, keys: .all, dim: true)
 
+        await bar(rect, on: screen, dir: dir, check: check)
         await Recorder.start(rect, on: screen, options: options, url: url)
         guard let first = Recorder.current, first.ready else { check("녹화 시작", false, ""); return }
         check("카운트다운 뒤 녹화 시작", true, "")
@@ -51,9 +93,12 @@ enum RecordTest {
             try? Library.writePNG(during, to: dir.appendingPathComponent("record-frame.png"), scale: 1)
             let k = during.width / 400
             // 고리의 테두리(반지름 20)와 키 상자 안쪽.
-            let ring = [before, during, after].map { EditorTest.pixel($0, 120 * k, 200 * k) }
+            // 녹화가 시작되는 시점이 조금씩 달라서 누르고 있던 동안을 여러 번 본다.
+            var held: [[UInt8]] = []
+            for t in stride(from: 0.4, through: 1.4, by: 0.1) { held.append(EditorTest.pixel(try await frame(t), 120 * k, 200 * k)) }
+            let ring = [before, after].map { EditorTest.pixel($0, 120 * k, 200 * k) }
             func yellow(_ p: [UInt8]) -> Bool { p[0] > 180 && p[1] > 140 && Int(p[2]) < Int(p[0]) - 60 }
-            check("영상에 클릭 표시", yellow(ring[1]) && !yellow(ring[0]) && !yellow(ring[2]), "\(ring)")
+            check("영상에 클릭 표시", held.filter(yellow).count >= 4 && !yellow(ring[0]) && !yellow(ring[1]), "\(held.map { Int($0[0]) })")
             // 글자는 밝고 상자는 어두워서, 배경이 무엇이든 표시 전후로 달라진 점이 많아야 한다.
             func changed(_ a: CGImage, _ b: CGImage) -> Int {
                 var n = 0
