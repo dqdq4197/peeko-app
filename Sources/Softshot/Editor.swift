@@ -1,0 +1,192 @@
+import AppKit
+import SwiftUI
+
+/// 편집기의 상태. 그림, 고른 도구와 모양, 실행 취소, 자르는 중인 틀을 갖는다.
+@MainActor
+final class Editor: ObservableObject {
+    /// 다음에 열 때도 이어지는 도구와 모양. 형광펜은 색을, 글자와 번호는 크기를 따로 기억한다.
+    private struct Memory: Codable {
+        var tool = Tool.arrow
+        var color: [CGFloat] = [0.95, 0.2, 0.2]
+        var highlight: [CGFloat] = [1, 0.84, 0.1]
+        var widths: [String: CGFloat] = [:]
+        var filled = false
+    }
+    private static let memoryKey = "editorStyle"
+    private let defaults: UserDefaults?
+    private var memory: Memory { didSet { if let d = try? JSONEncoder().encode(memory) { defaults?.set(d, forKey: Self.memoryKey) } } }
+
+    let renderer: Renderer
+    let scale: CGFloat
+    @Published var drawing = Drawing()
+    @Published var tool: Tool = .arrow { didSet { if tool != oldValue { switched(from: oldValue) } } }
+    @Published var color = Color.red { didSet { restyle { $0.color = markColor } } }
+    @Published var thickness: CGFloat = 4 { didSet { restyle { $0.width = markWidth } } }
+    @Published var filled = false { didSet { restyle { if $0.canFill { $0.filled = filled } } } }
+    /// 표시를 고르면 옵션 막대도 그 표시의 색과 굵기로 바뀐다.
+    @Published var selected: UUID? { didSet { if selected != oldValue { syncStyle() } } }
+    @Published var showsBackdrop = false
+    /// 화면에 보이는 배율(%). 캔버스가 알려 준다.
+    @Published var zoom = 100
+    private var syncing = false
+    private var lastTouch: (id: UUID, time: Date)?
+    private var undoStack: [Drawing] = []
+    private var redoStack: [Drawing] = []
+
+    init(image: CGImage, scale: CGFloat, defaults: UserDefaults? = nil) {
+        renderer = Renderer(image); self.scale = scale; self.defaults = defaults
+        memory = defaults?.data(forKey: Self.memoryKey).flatMap { try? JSONDecoder().decode(Memory.self, from: $0) } ?? Memory()
+        for list in [memory.color, memory.highlight] where list.count != 3 || !list.allSatisfy(\.isFinite) { memory = Memory() }
+        tool = memory.tool
+        syncStyle()
+    }
+
+    var markWidth: CGFloat { thickness * scale }
+    var markColor: CGColor { NSColor(color).usingColorSpace(.sRGB)?.cgColor ?? CGColor(srgbRed: 0.95, green: 0.2, blue: 0.2, alpha: 1) }
+    var selectedMark: Mark? { drawing.marks.first { $0.id == selected } }
+    /// 옵션 막대가 다룰 도구. 고른 표시가 있으면 그 표시의 도구다.
+    var styledTool: Tool { selectedMark?.tool ?? tool }
+
+    // MARK: 모양
+
+    private func widthGroup(_ t: Tool) -> String { t == .text || t == .counter ? t.rawValue : "stroke" }
+
+    /// 색과 굵기를 고른 표시나 지금 도구에 맞춘다.
+    private func syncStyle() {
+        syncing = true
+        defer { syncing = false }
+        if let m = selectedMark {
+            color = Color(cgColor: m.color)
+            thickness = m.width / scale
+            if m.canFill { filled = m.filled }
+        } else {
+            let c = tool == .highlight ? memory.highlight : memory.color
+            color = Color(red: c[0], green: c[1], blue: c[2])
+            thickness = min(12, max(2, memory.widths[widthGroup(tool)] ?? 4))
+            filled = memory.filled
+        }
+    }
+    private func restyle(_ change: (inout Mark) -> Void) {
+        guard !syncing else { return }
+        let t = styledTool
+        var m = memory
+        if t.hasColor, let c = markColor.components, c.count >= 3 { if t == .highlight { m.highlight = Array(c[0..<3]) } else { m.color = Array(c[0..<3]) } }
+        if t.hasWidth { m.widths[widthGroup(t)] = thickness }
+        if t.canFill { m.filled = filled }
+        memory = m
+        changeSelected(change)
+    }
+    private func switched(from old: Tool) {
+        if old == .crop { applyCrop() }
+        if tool == .crop {
+            selected = nil
+            showsBackdrop = false
+            cropDraft = drawing.crop?.intersection(renderer.full) ?? renderer.full
+        } else if tool != .select { memory.tool = tool }
+        syncStyle()
+    }
+
+    /// 고른 표시를 바꾼다. 슬라이더처럼 이어지는 조작은 실행 취소 한 번으로 묶는다.
+    func changeSelected(_ change: (inout Mark) -> Void) {
+        guard let i = drawing.marks.firstIndex(where: { $0.id == selected }) else { return }
+        var m = drawing.marks[i]
+        change(&m)
+        guard m != drawing.marks[i] else { return }
+        if lastTouch?.id != m.id || Date().timeIntervalSince(lastTouch!.time) > 0.8 { checkpoint() }
+        lastTouch = (m.id, Date())
+        drawing.marks[i] = m
+    }
+    private static let backdropTouch = UUID()
+    /// 배경 설정을 바꾼다. 슬라이더를 끄는 동안의 변화는 한 번에 취소된다.
+    func changeBackdrop(_ change: (inout Drawing) -> Void) {
+        var d = drawing
+        change(&d)
+        guard d != drawing else { return }
+        if lastTouch?.id != Self.backdropTouch || Date().timeIntervalSince(lastTouch!.time) > 0.8 { checkpoint() }
+        lastTouch = (Self.backdropTouch, Date())
+        drawing = d
+    }
+
+    // MARK: 실행 취소
+
+    var canUndo: Bool { !undoStack.isEmpty }
+    var canRedo: Bool { !redoStack.isEmpty }
+    var nextNumber: Int { (drawing.marks.map(\.number).max() ?? 0) + 1 }
+
+    func checkpoint() { undoStack.append(drawing); redoStack = []; lastTouch = nil }
+    func dropCheckpointIfUnchanged() { if undoStack.last == drawing { undoStack.removeLast() } }
+    func undo() { if let d = undoStack.popLast() { redoStack.append(drawing); restore(d) } }
+    func redo() { if let d = redoStack.popLast() { undoStack.append(drawing); restore(d) } }
+    private func restore(_ d: Drawing) {
+        drawing = d
+        selected = nil
+        lastTouch = nil
+        if tool == .crop { cropDraft = d.crop ?? renderer.full }
+    }
+    func deleteSelected() {
+        guard let id = selected else { return }
+        checkpoint()
+        drawing.marks.removeAll { $0.id == id }
+        selected = nil
+    }
+    /// 고른 표시를 조금 비켜 놓아 하나 더 만든다. 번호는 다음 숫자가 된다.
+    func duplicateSelected() {
+        guard var m = selectedMark?.copy() else { return }
+        checkpoint()
+        m.offset(14 * scale, -14 * scale)
+        if m.tool == .counter { m.number = nextNumber }
+        drawing.marks.append(m)
+        selected = m.id
+    }
+
+    // MARK: 자르기
+
+    static let cropRatios = ["자유", "원본", "1:1", "4:3", "16:9"]
+    /// 맞추는 중인 틀. 자르기를 마치기 전에는 그림을 바꾸지 않는다.
+    @Published var cropDraft: CGRect? { didSet { if let r = cropDraft { cropShown = r } } }
+    /// 막대에 보이는 틀. 마친 뒤 막대가 사라지는 동안에도 마지막 크기를 보여 준다.
+    private(set) var cropShown = CGRect.zero
+    @Published private(set) var cropRatioIndex = 0
+    /// 가로세로를 바꾼 비율인지.
+    @Published private(set) var cropTurned = false
+    var cropRatio: CGFloat? {
+        let full = renderer.full
+        let r: CGFloat? = [nil, full.width / full.height, 1, 4.0 / 3, 16.0 / 9][cropRatioIndex]
+        return cropTurned ? r.map { 1 / $0 } : r
+    }
+    func setCropRatio(_ i: Int) {
+        cropRatioIndex = i
+        cropTurned = false
+        fitCrop()
+    }
+    /// 가로와 세로를 바꾼다. 비율이 자유면 지금 틀의 크기를 바꾼다.
+    func turnCrop() {
+        guard let r = cropDraft else { return }
+        if cropRatio == nil { cropDraft = AreaMath.sized(r, width: r.height, height: r.width, ratio: nil, in: renderer.full) } else {
+            cropTurned.toggle()
+            // 돌릴 때마다 작아지지 않도록 긴 변의 길이를 지킨다.
+            let side = max(r.width, r.height), k = cropRatio!
+            cropDraft = AreaMath.sized(r, width: k >= 1 ? side : side * k, height: nil, ratio: k, in: renderer.full)
+        }
+    }
+    private func fitCrop() {
+        guard let k = cropRatio, let r = cropDraft else { return }
+        cropDraft = AreaMath.fit(r, ratio: k, in: renderer.full)
+    }
+    func sizeCrop(width: Int? = nil, height: Int? = nil) {
+        guard let r = cropDraft else { return }
+        cropDraft = AreaMath.sized(r, width: width.map { CGFloat($0) }, height: height.map { CGFloat($0) }, ratio: cropRatio, in: renderer.full)
+    }
+    func resetCrop() { cropRatioIndex = 0; cropTurned = false; cropDraft = renderer.full }
+    func cancelCrop() { cropDraft = nil; tool = .select }
+    /// 자르는 중이면 지금 틀로 마친다.
+    func settleCrop() { if tool == .crop { tool = .select } }
+    private func applyCrop() {
+        guard let r = cropDraft else { return }
+        cropDraft = nil
+        let crop = r == renderer.full ? nil : r
+        guard crop != drawing.crop else { return }
+        checkpoint()
+        drawing.crop = crop
+    }
+}

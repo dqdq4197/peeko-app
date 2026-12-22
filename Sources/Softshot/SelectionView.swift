@@ -242,20 +242,7 @@ final class SelectionView: NSView {
         switch handle(at: c) {
         case nil: NSCursor.crosshair.set()
         case .some(.move): NSCursor.openHand.set()
-        case .some(let h):
-            if #available(macOS 15, *) {
-                let position: NSCursor.FrameResizePosition = switch (h.x, h.y) {
-                case (-1, 1): .topLeft
-                case (0, 1): .top
-                case (1, 1): .topRight
-                case (1, 0): .right
-                case (1, -1): .bottomRight
-                case (0, -1): .bottom
-                case (-1, -1): .bottomLeft
-                default: .left
-                }
-                NSCursor.frameResize(position: position, directions: .all).set()
-            } else { (h.y == 0 ? NSCursor.resizeLeftRight : h.x == 0 ? .resizeUpDown : .crosshair).set() }
+        case .some(let h): h.cursor.set()
         }
     }
 

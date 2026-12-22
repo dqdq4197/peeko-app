@@ -82,7 +82,7 @@ enum EditorTest {
         check("Delete로 삭제", editor.drawing.marks.count == count - 1, "")
 
         drag(CGPoint(x: 650, y: 500), CGPoint(x: 650, y: 500))
-        await settle()
+        await settle(); try? await Task.sleep(for: .milliseconds(400))
         snapshot(host, dir.appendingPathComponent("editor.png"))
 
         // 펜, 채운 도형, 손잡이, 고른 표시의 색과 굵기, 텍스트 고치기
@@ -109,7 +109,7 @@ enum EditorTest {
         // 이미지 왼쪽 끝 근처로 옮기면 붙고, ⌘를 누르면 붙지 않는다.
         drag(CGPoint(x: 180, y: 265), CGPoint(x: 83, y: 265), .command)
         let free = editor.selectedMark!.rect.minX
-        drag(CGPoint(x: 83, y: 265), CGPoint(x: 83.5, y: 265))
+        drag(CGPoint(x: 83, y: 265), CGPoint(x: 83.5, y: 275))
         let stuck = editor.selectedMark!.rect
         check("스냅 정렬", abs(free - 3) < 0.6 && abs(stuck.minX) < 0.01 && abs(stuck.width - resized.width) < 0.01 && canvas.guides == Snap.Guides(), "\(free) → \(stuck.minX)")
         let lines = Snap(to: [CGRect(x: 0, y: 0, width: 100, height: 50)], reach: 5)
@@ -171,22 +171,167 @@ enum EditorTest {
         check("배경 조절 한 번에 취소", editor.drawing == kept, "")
 
         window.appearance = NSAppearance(named: .darkAqua)
-        await settle(); await settle()
+        editor.tool = .rect
+        await settle(); try? await Task.sleep(for: .milliseconds(400))
         snapshot(host, dir.appendingPathComponent("editor-dark.png"))
+        editor.tool = .select
         if let rep = NSBitmapImageRep(data: (try? Data(contentsOf: dir.appendingPathComponent("editor-dark.png"))) ?? Data()),
            let c = rep.colorAt(x: 6, y: 6)?.usingColorSpace(.sRGB) {
             check("편집기 도구 막대 다크 모드", c.alphaComponent > 0.99 && c.redComponent < 0.35, String(format: "밝기 %.2f", c.redComponent))
         } else { check("편집기 도구 막대 다크 모드", false, "이미지 없음") }
         window.appearance = NSAppearance(named: .aqua)
 
+        func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber,
+                             context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
+        }
+        func pause() async { try? await Task.sleep(for: .milliseconds(500)); await settle() }
+
+        // 확대: 가리킨 곳이 제자리에 있고, 옮겨도 이미지가 화면을 벗어나지 않는다.
+        let spotView = CGPoint(x: 300, y: 400), under = spotView.applying(canvas.transform.inverted())
+        canvas.zoom(to: 300, at: spotView)
+        let held = spotView.applying(canvas.transform.inverted())
+        check("확대할 때 가리킨 곳 유지", near(under, held) && abs(canvas.transform.a - 3) < 0.001 && !canvas.isFitted, "\(under) → \(held)")
+        await pause()
+        snapshot(host, dir.appendingPathComponent("editor-zoom.png"))
+        check("배율 표시", editor.zoom == 300, "\(editor.zoom)%")
+        editor.tool = .rect
+        drag(CGPoint(x: held.x, y: held.y), CGPoint(x: held.x + 30, y: held.y + 20), .command)
+        check("확대한 채 그리기", near(editor.drawing.marks.last!.end, CGPoint(x: held.x + 30, y: held.y + 20)), "")
+        editor.undo()
+        canvas.keyDown(with: key(49))
+        drag(CGPoint(x: 300, y: 300), CGPoint(x: 9000, y: 9000))
+        let left = CGPoint.zero.applying(canvas.transform)
+        canvas.keyUp(with: NSEvent.keyEvent(with: .keyUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                            context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)!)
+        check("Space로 옮기기", left.x < 60 && left.y < 110 && left.x > 0 && editor.drawing == kept, "\(left)")
+        _ = canvas.performKeyEquivalent(with: key(29, .command))
+        check("⌘0 화면에 맞춤", canvas.isFitted, "")
+        _ = canvas.performKeyEquivalent(with: key(18, .command))
+        check("⌘1 실제 크기", abs(canvas.transform.a - 1) < 0.001, "\(canvas.transform.a)")
+        canvas.zoomToFit()
+
+        // 자판 위치로 받으므로 한글 입력 상태에서도 같다.
+        canvas.keyDown(with: key(46))
+        let byKey = editor.tool
+        canvas.keyDown(with: key(9))
+        check("도구 단축키", byKey == .pixelate && editor.tool == .select && Set(Tool.allCases.map(\.key.code)).count == Tool.allCases.count, "")
+
+        // 복제
+        let n1 = kept.marks.first { $0.number == 1 }!
+        drag(n1.start, n1.start)
+        check("클릭만으로 움직이지 않음", editor.drawing == kept && editor.selected == n1.id, "")
+        _ = canvas.performKeyEquivalent(with: key(2, .command))
+        let twin = editor.selectedMark!
+        check("⌘D 복제", twin.id != n1.id && twin.number == 3 && editor.drawing.marks.count == kept.marks.count + 1, "번호 \(twin.number)")
+        editor.undo()
+        let oval = kept.marks.first { $0.tool == .ellipse }!, mid = CGPoint(x: oval.rect.midX, y: oval.rect.midY)
+        drag(mid, CGPoint(x: mid.x - 40, y: mid.y - 150), [.option, .command])
+        check("⌥ 끌어서 복제", editor.drawing.marks.count == kept.marks.count + 1 && editor.drawing.marks.contains(oval)
+              && near(editor.drawing.marks.last!.start, CGPoint(x: oval.start.x - 40, y: oval.start.y - 150)), "")
+        await pause()
+        snapshot(host, dir.appendingPathComponent("editor-selected.png"))
+        editor.undo()
+        check("복제 한 번에 취소", editor.drawing == kept, "\(editor.drawing.marks.count)/\(kept.marks.count) 다른 표시: \(zip(editor.drawing.marks, kept.marks).filter { $0 != $1 }.map { "\($0) ← \($1)" })")
+
+        // 도구마다 색과 크기를 기억하고 다음에 열 때 이어진다.
+        let suite = "softshot-editor-test-\(getpid())", store = UserDefaults(suiteName: suite)!
+        defer { store.removePersistentDomain(forName: suite) }
+        let first = Editor(image: base, scale: 2, defaults: store)
+        first.tool = .highlight
+        let yellow = first.markColor.components!
+        first.tool = .text; first.thickness = 9
+        first.tool = .rect; first.thickness = 3; first.color = Color(red: 0, green: 0, blue: 1); first.filled = true
+        let second = Editor(image: base, scale: 1, defaults: store)
+        let kind = second.tool, size3 = second.thickness, blue = second.markColor.components!, full = second.filled
+        second.tool = .text
+        let size9 = second.thickness
+        second.tool = .highlight
+        check("모양 기억", kind == .rect && size3 == 3 && size9 == 9 && full && blue[2] > 0.99 && blue[0] < 0.01
+              && yellow[1] > 0.8 && zip(yellow, second.markColor.components!).allSatisfy { abs($0 - $1) < 0.01 }, "\(kind) \(size3) \(size9)")
+
+        // 자르기: 그리고, 옮기고, 비율을 정하고, 취소하고, 마친다.
+        let whole = editor.renderer.full
         editor.tool = .crop
+        check("자르기 시작", editor.cropDraft == whole && editor.drawing.crop == nil, "")
         drag(CGPoint(x: 440, y: 80), CGPoint(x: 980, y: 560))
+        check("자르기 틀은 마치기 전까지 그대로", editor.cropDraft?.size == CGSize(width: 540, height: 480) && editor.drawing.crop == nil && editor.tool == .crop, "\(editor.cropDraft ?? .zero)")
+        drag(CGPoint(x: 700, y: 300), CGPoint(x: 660, y: 290), .command)
+        let shifted = editor.cropDraft!
+        drag(CGPoint(x: 940, y: 550), CGPoint(x: 900, y: 500), .command)
+        check("틀 옮기고 모서리 끌기", shifted.origin == CGPoint(x: 400, y: 70) && editor.cropDraft == CGRect(x: 400, y: 70, width: 500, height: 430), "\(shifted) \(editor.cropDraft!)")
+        canvas.mouseDown(with: event(.leftMouseDown, CGPoint(x: 900, y: 500)))
+        canvas.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: 902, y: 503), .command))
+        await pause()
+        snapshot(host, dir.appendingPathComponent("editor-cropping.png"))
+        canvas.mouseUp(with: event(.leftMouseUp, CGPoint(x: 902, y: 503)))
+        editor.setCropRatio(4)
+        let wide = editor.cropDraft!
+        editor.turnCrop()
+        let tall = editor.cropDraft!
+        check("자르기 비율과 돌리기", abs(wide.width / wide.height - 16.0 / 9) < 0.02 && abs(tall.height / tall.width - 16.0 / 9) < 0.02 && whole.contains(tall), "\(wide.size) \(tall.size)")
+        editor.sizeCrop(width: 180)
+        check("자르기 크기 입력", editor.cropDraft?.size == CGSize(width: 180, height: 320), "\(editor.cropDraft!.size)")
+        canvas.keyDown(with: key(53))
+        check("Esc로 자르기 취소", editor.tool == .select && editor.cropDraft == nil && editor.drawing == kept, "")
+        editor.tool = .crop
+        editor.resetCrop()
+        drag(CGPoint(x: 440, y: 80), CGPoint(x: 980, y: 560))
+        canvas.keyDown(with: key(36))
         editor.drawing.backdrop = 1
         editor.selected = nil
-        await settle()
+        await pause()
         let crop = editor.drawing.crop ?? .zero
         check("자르기", crop.size == CGSize(width: 540, height: 480) && editor.tool == .select, "\(crop)")
         snapshot(host, dir.appendingPathComponent("editor-crop.png"))
+        window.close()
+    }
+
+    /// 실제 창에서 배율, 자르기, 옵션 막대가 끊기지 않고 이어서 움직이는지 본다.
+    static func live(dir: URL) async {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var lines: [String] = []
+        func check(_ name: String, _ ok: Bool, _ note: String) { lines.append("\(ok ? "PASS" : "FAIL")  \(name)  \(note)") }
+        let c = CGContext(data: nil, width: 2400, height: 1500, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        for i in 0..<24 { for j in 0..<15 { c.setFillColor(CGColor(srgbRed: 0.55 + CGFloat(i) / 60, green: 0.65 + CGFloat(j) / 50, blue: 0.9, alpha: 1)); c.fill(CGRect(x: i * 100, y: j * 100, width: 98, height: 98)) } }
+        let editor = Editor(image: c.makeImage()!, scale: 2), canvas = CanvasView(editor: editor)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1100, height: 760), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.titlebarAppearsTransparent = true
+        window.title = "편집기 점검"
+        let host = NSHostingView(rootView: EditorView(editor: editor, canvas: canvas, copy: {}, save: {}, pin: {}, saveProject: {}))
+        window.contentView = host
+        window.center()
+        AppWindows.present(window)
+        window.makeFirstResponder(canvas)
+        try? await Task.sleep(for: .milliseconds(600))
+        /// 바꾼 뒤 멈출 때까지의 배율. 처음과 끝 사이의 값이 여럿이고 한 방향이어야 부드럽다.
+        func watch(_ name: String, shot: String, _ change: () -> Void) async {
+            let from = canvas.transform.a, began = Date()
+            change()
+            var seen: [CGFloat] = []
+            try? await Task.sleep(for: .milliseconds(8))
+            while Date().timeIntervalSince(began) < 1.5 {
+                seen.append(canvas.transform.a)
+                if seen.count == 9 { snapshot(host, dir.appendingPathComponent(shot)) }
+                if seen.count > 3, !canvas.isMoving { break }
+                try? await Task.sleep(for: .milliseconds(8))
+            }
+            let time = Date().timeIntervalSince(began), to = canvas.transform.a, between = Set(seen.filter { $0 != from && $0 != to })
+            let steady = zip(seen, seen.dropFirst()).allSatisfy { to > from ? $1 >= $0 - 0.0001 : $1 <= $0 + 0.0001 }
+            check(name, between.count >= 6 && steady && time < 1, String(format: "%.2f → %.2f, 중간 %d번, %.2f초", from, to, between.count, time))
+        }
+        await watch("확대", shot: "live-zoom.png") { canvas.zoom(to: 200) }
+        await watch("화면에 맞춤", shot: "live-fit.png") { canvas.zoomToFit() }
+        editor.tool = .crop
+        try? await Task.sleep(for: .milliseconds(400))
+        editor.cropDraft = CGRect(x: 1200, y: 300, width: 800, height: 500)
+        await watch("자르고 다가가기", shot: "live-crop.png") { editor.settleCrop() }
+        await watch("배경 넣고 물러나기", shot: "live-back.png") { editor.changeBackdrop { $0.backdrop = 0; $0.padding = 0.2 } }
+        canvas.pick(.rect)
+        for i in 0..<4 { try? await Task.sleep(for: .milliseconds(70)); snapshot(host, dir.appendingPathComponent("live-bar\(i).png")) }
+        try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("editor.txt"), atomically: true, encoding: .utf8)
         window.close()
     }
 

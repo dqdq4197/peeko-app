@@ -161,6 +161,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let i = args.firstIndex(of: "--record-test"), i + 1 < args.count {
             Task { await RecordTest.run(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
+        if let i = args.firstIndex(of: "--editor-test"), i + 1 < args.count {
+            Task { await EditorTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+        }
     }
 
     private func updateIcon() {

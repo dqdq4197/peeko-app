@@ -1,0 +1,344 @@
+import AppKit
+import SwiftUI
+
+/// 위에는 도구, 아래에는 지금 도구에 필요한 옵션만 띄운다.
+struct EditorView: View {
+    @ObservedObject var editor: Editor
+    let canvas: CanvasView
+    let copy: () -> Void, save: () -> Void, pin: () -> Void, saveProject: () -> Void
+
+    enum Item: Hashable { case tool(Tool), backdrop, undo, redo, project, pin, copy, save }
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Namespace private var mark
+    @State private var frames: [Item: CGRect] = [:]
+    @State private var hovered: Item?
+    @State private var tip: Item?
+    @State private var tipWidth: CGFloat = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            toolbar
+            Divider()
+            ZStack(alignment: .bottom) {
+                CanvasHost(canvas: canvas, editor: editor)
+                OptionBar(editor: editor, canvas: canvas).padding(.bottom, 16)
+                ZoomBar(editor: editor, canvas: canvas).padding(.horizontal, 16).padding(.bottom, 20).frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .overlay(alignment: .topLeading) { tipView }
+        .coordinateSpace(.named("editor"))
+        .task(id: hovered) {
+            // 처음에는 잠깐 기다렸다가 보이고, 보이는 동안에는 옆 버튼으로 바로 옮겨 간다.
+            try? await Task.sleep(for: .milliseconds(hovered == nil ? 120 : tip == nil ? 450 : 0))
+            if !Task.isCancelled { tip = hovered }
+        }
+    }
+
+    // MARK: 도구 막대
+
+    private static let groups: [[Tool]] = [[.select], [.arrow, .line, .pen, .rect, .ellipse], [.text, .counter, .highlight], [.pixelate, .spotlight]]
+
+    private var toolbar: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 2) {
+                button(.undo, "arrow.uturn.backward") { editor.undo() }.keyboardShortcut("z").disabled(!editor.canUndo)
+                button(.redo, "arrow.uturn.forward") { editor.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!editor.canRedo)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 6) {
+                ForEach(Self.groups, id: \.self) { group in cluster { ForEach(group, id: \.self, content: toolButton) } }
+                cluster {
+                    toolButton(.crop)
+                    button(.backdrop, "photo.artframe", on: editor.showsBackdrop || editor.drawing.backdrop != nil) { canvas.commitText(); editor.settleCrop(); editor.showsBackdrop.toggle() }
+                        .popover(isPresented: $editor.showsBackdrop, arrowEdge: .bottom) { BackdropPanel(editor: editor) }
+                }
+            }
+            HStack(spacing: 2) {
+                button(.project, "square.and.arrow.down.on.square", action: saveProject).keyboardShortcut("s", modifiers: [.command, .shift])
+                button(.pin, "pin", action: pin)
+                button(.copy, "doc.on.doc", action: copy).keyboardShortcut("c")
+                Button(action: save) {
+                    Text("저장").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, 13).frame(height: 28)
+                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
+                }
+                .buttonStyle(BarButtonStyle(fill: 0, tint: .primary) { hover(.save, $0) }).keyboardShortcut("s").padding(.leading, 6)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("editor")) } action: { frames[.save] = $0 }
+            }.frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(.horizontal, 12).frame(height: 46)
+    }
+    private func cluster(@ViewBuilder _ content: () -> some View) -> some View {
+        HStack(spacing: 1, content: content).padding(2).background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
+    }
+    private func toolButton(_ tool: Tool) -> some View {
+        let on = editor.tool == tool
+        return Button { tip = nil; canvas.pick(tool) } label: {
+            Image(systemName: tool.symbol).font(.system(size: 14, weight: .medium))
+                .foregroundStyle(on ? .white : .primary.opacity(0.8))
+                .frame(width: 32, height: 28)
+                .background {
+                    // 고른 표시가 새 도구로 미끄러져 간다.
+                    if on { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor).matchedGeometryEffect(id: "tool", in: mark) }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(BarButtonStyle(fill: 0, tint: .primary) { hover(.tool(tool), $0) })
+        .animation(still ? nil : .snappy(duration: 0.24), value: editor.tool)
+        .accessibilityLabel(tool.title).accessibilityAddTraits(on ? .isSelected : [])
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("editor")) } action: { frames[.tool(tool)] = $0 }
+    }
+    private func button(_ item: Item, _ symbol: String, on: Bool = false, action: @escaping () -> Void) -> some View {
+        Button { tip = nil; action() } label: {
+            Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(on ? Color.accentColor : .primary.opacity(0.8))
+                .frame(width: 32, height: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(BarButtonStyle(fill: on ? 0.09 : 0, tint: .primary) { hover(item, $0) })
+        .accessibilityLabel(Self.label(item).name)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("editor")) } action: { frames[item] = $0 }
+    }
+
+    // MARK: 이름표
+
+    private func hover(_ item: Item, _ on: Bool) { if on { hovered = item } else if hovered == item { hovered = nil } }
+    static func label(_ i: Item) -> (name: String, key: String) {
+        switch i {
+        case .tool(let t): (t.title, t.key.name)
+        case .backdrop: ("배경", "B")
+        case .undo: ("실행 취소", "⌘Z")
+        case .redo: ("다시 실행", "⇧⌘Z")
+        case .project: ("다시 편집할 수 있게 저장", "⇧⌘S")
+        case .pin: ("화면에 고정", "")
+        case .copy: ("복사", "⌘C")
+        case .save: ("데스크탑에 저장", "⌘S")
+        }
+    }
+    @ViewBuilder private var tipView: some View {
+        GeometryReader { area in
+            if let tip, let f = frames[tip] {
+                let (name, key) = Self.label(tip)
+                HStack(spacing: 6) {
+                    Text(name)
+                    if !key.isEmpty { Text(key).font(.system(size: 10, weight: .bold)).padding(.horizontal, 5).frame(height: 16).background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 4)) }
+                }
+                .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white).fixedSize()
+                .padding(.horizontal, 9).frame(height: 26)
+                .background(Color(white: 0.13).opacity(0.97), in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(0.14)))
+                .shadow(color: .black.opacity(0.25), radius: 5, y: 2)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tipWidth = $0 }
+                .offset(x: min(max(8, f.midX - tipWidth / 2), area.size.width - tipWidth - 8), y: f.maxY + 13)
+                .transition(.opacity)
+            }
+        }
+        .animation(still ? nil : .snappy(duration: 0.18), value: tip)
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// 어두운 알약 모양의 떠 있는 막대. 녹화 막대와 같은 생김새다.
+private struct FloatingBar: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+            .background(Color(white: 0.13).opacity(0.97), in: RoundedRectangle(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.white.opacity(0.14)))
+            .clipShape(RoundedRectangle(cornerRadius: 13))
+            .shadow(color: .black.opacity(0.28), radius: 10, y: 3)
+            .environment(\.colorScheme, .dark)
+    }
+}
+
+struct ZoomBar: View {
+    @ObservedObject var editor: Editor
+    let canvas: CanvasView
+    var body: some View {
+        HStack(spacing: 0) {
+            step("minus", "축소", -1)
+            Menu {
+                Button("화면에 맞춤  ⌘0") { canvas.zoomToFit() }
+                Button("실제 크기  ⌘1") { canvas.zoom(to: 100) }
+                Button("200%") { canvas.zoom(to: 200) }
+                Button("400%") { canvas.zoom(to: 400) }
+            } label: {
+                Text("\(editor.zoom)%").monospacedDigit().frame(width: 44, height: 28).contentShape(Rectangle())
+            }
+            .menuStyle(.button).menuIndicator(.hidden).buttonStyle(BarButtonStyle(fill: 0)).fixedSize()
+            .accessibilityLabel("배율 \(editor.zoom)%")
+            step("plus", "확대", 1)
+        }
+        .padding(4).modifier(FloatingBar())
+    }
+    private func step(_ symbol: String, _ name: String, _ d: Int) -> some View {
+        Button { canvas.zoomStep(d) } label: { Image(systemName: symbol).font(.system(size: 11, weight: .bold)).frame(width: 28, height: 28).contentShape(Rectangle()) }
+            .buttonStyle(BarButtonStyle(fill: 0)).help(d > 0 ? "확대  ⌘+" : "축소  ⌘−").accessibilityLabel(name)
+    }
+}
+
+/// 고른 표시나 지금 도구에 필요한 것만 보여 주는 막대. 필요한 것이 없으면 사라진다.
+struct OptionBar: View {
+    @ObservedObject var editor: Editor
+    let canvas: CanvasView
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    /// 같은 값이면 막대를 다시 만들지 않는다.
+    private struct Shape: Hashable { var crop = false, color = false, width = false, fill = false, selected = false }
+    private var shape: Shape? {
+        if editor.tool == .crop { return Shape(crop: true) }
+        let t = editor.styledTool
+        let s = Shape(color: t.hasColor, width: t.hasWidth, fill: t.canFill, selected: editor.selectedMark != nil)
+        return s == Shape() ? nil : s
+    }
+    private static let palette: [(String, Color)] = [
+        ("빨강", Color(red: 0.95, green: 0.2, blue: 0.2)), ("주황", Color(red: 1, green: 0.55, blue: 0.1)), ("노랑", Color(red: 1, green: 0.84, blue: 0.1)),
+        ("초록", Color(red: 0.2, green: 0.75, blue: 0.35)), ("파랑", Color(red: 0.15, green: 0.5, blue: 1)), ("검정", Color(red: 0.1, green: 0.1, blue: 0.11)), ("하양", Color(red: 1, green: 1, blue: 1)),
+    ]
+
+    var body: some View {
+        ZStack {
+            if let s = shape {
+                ZStack {
+                    if s.crop { CropOptions(editor: editor, done: { editor.settleCrop(); focus() }, focus: focus).transition(Self.swap) } else { style(s).transition(Self.swap) }
+                }
+                .padding(.horizontal, 8).frame(height: 44).fixedSize()
+                .modifier(FloatingBar())
+                .transition(still ? .opacity : .scale(scale: 0.92, anchor: .bottom).combined(with: .opacity).combined(with: .offset(y: 8)))
+            }
+        }
+        .animation(still ? .easeOut(duration: 0.12) : .snappy(duration: 0.26), value: shape)
+    }
+    /// 앞 내용이 먼저 사라진 뒤 새 내용이 나와 겹치지 않게 한다.
+    private static let swap = AnyTransition.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.16).delay(0.07)), removal: .opacity.animation(.easeOut(duration: 0.07)))
+    private func focus() { canvas.window?.makeFirstResponder(canvas) }
+
+    private func style(_ s: Shape) -> some View {
+        HStack(spacing: 9) {
+            if s.color { colors.transition(Self.swap) }
+            if s.width { line.transition(Self.swap); width.transition(Self.swap) }
+            if s.fill { line.transition(Self.swap); fill.transition(Self.swap) }
+            if s.selected {
+                if s.color { line.transition(Self.swap) }
+                HStack(spacing: 2) {
+                    small("plus.square.on.square", "복제  ⌘D") { editor.duplicateSelected() }
+                    small("trash", "삭제  ⌫") { editor.deleteSelected() }
+                }.transition(Self.swap)
+            }
+        }
+    }
+    private var line: some View { Capsule().fill(.white.opacity(0.14)).frame(width: 1, height: 20) }
+
+    private func same(_ c: Color) -> Bool {
+        guard let a = NSColor(c).usingColorSpace(.sRGB), let b = NSColor(editor.color).usingColorSpace(.sRGB) else { return false }
+        return abs(a.redComponent - b.redComponent) + abs(a.greenComponent - b.greenComponent) + abs(a.blueComponent - b.blueComponent) < 0.02
+    }
+    private var colors: some View {
+        let picked = Self.palette.firstIndex { same($0.1) }
+        return HStack(spacing: 1) {
+            ForEach(Self.palette.indices, id: \.self) { i in
+                swatch(Self.palette[i].0, picked == i) { Circle().fill(Self.palette[i].1) } action: { editor.color = Self.palette[i].1 }
+            }
+            swatch("다른 색…", picked == nil) {
+                ZStack {
+                    Circle().fill(AngularGradient(colors: [.red, .yellow, .green, .cyan, .blue, .purple, .red], center: .center))
+                    if picked == nil { Circle().fill(editor.color).padding(3.5) }
+                }
+            } action: { ColorPanel.shared.show(for: editor) }
+        }
+    }
+    private func swatch(_ name: String, _ on: Bool, @ViewBuilder _ content: () -> some View, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            content().overlay(Circle().strokeBorder(.white.opacity(0.28), lineWidth: 1))
+                .frame(width: 17, height: 17).scaleEffect(on ? 0.88 : 1)
+                .overlay(Circle().strokeBorder(.white, lineWidth: 2).frame(width: 23, height: 23).opacity(on ? 1 : 0).scaleEffect(on ? 1 : 0.7))
+                .frame(width: 27, height: 30).contentShape(Rectangle())
+                .animation(still ? nil : .snappy(duration: 0.2), value: on)
+        }.buttonStyle(BarButtonStyle(fill: 0)).help(name).accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
+    }
+    private var width: some View {
+        HStack(spacing: 6) {
+            // 실제 굵기를 눈으로 가늠할 수 있게 점 크기로 보여 준다.
+            Circle().fill(.white).frame(width: editor.thickness + 2, height: editor.thickness + 2).frame(width: 16, height: 20)
+            Slider(value: $editor.thickness, in: 2...12).frame(width: 88).controlSize(.small).tint(.white.opacity(0.8))
+                .accessibilityLabel([.text, .counter].contains(editor.styledTool) ? "크기" : "굵기")
+        }.help([.text, .counter].contains(editor.styledTool) ? "크기  [  ]" : "굵기  [  ]")
+    }
+    private var fill: some View {
+        HStack(spacing: 2) {
+            small("rectangle", "테두리만", on: !editor.filled) { editor.filled = false }
+            small("rectangle.fill", "안쪽 채우기", on: editor.filled) { editor.filled = true }
+        }.animation(.easeOut(duration: 0.15), value: editor.filled)
+    }
+    private func small(_ symbol: String, _ name: String, on: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).font(.system(size: 13, weight: .medium)).frame(width: 30, height: 30).contentShape(Rectangle()) }
+            .buttonStyle(BarButtonStyle(fill: on ? 0.2 : 0)).help(name).accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// 자르는 동안의 막대: 크기, 비율, 마치기.
+private struct CropOptions: View {
+    @ObservedObject var editor: Editor
+    let done: () -> Void, focus: () -> Void
+
+    var body: some View {
+        let r = editor.cropShown, changed = r != editor.renderer.full
+        HStack(spacing: 8) {
+            HStack(spacing: 4) {
+                field("너비", Int(r.width)) { editor.sizeCrop(width: $0) }
+                Text("×").foregroundStyle(.white.opacity(0.4))
+                field("높이", Int(r.height)) { editor.sizeCrop(height: $0) }
+            }
+            HStack(spacing: 1) {
+                ForEach(Editor.cropRatios.indices, id: \.self) { i in
+                    let on = editor.cropRatioIndex == i
+                    Button { editor.setCropRatio(i); focus() } label: {
+                        Text(on && editor.cropTurned && i > 2 ? Editor.cropRatios[i].split(separator: ":").reversed().joined(separator: ":") : Editor.cropRatios[i])
+                            .font(.system(size: 11.5, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(on ? 1 : 0.65))
+                            .padding(.horizontal, 7).frame(height: 26).contentShape(Rectangle())
+                    }.buttonStyle(BarButtonStyle(fill: on ? 0.22 : 0)).accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .padding(2).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+            .animation(.easeOut(duration: 0.15), value: editor.cropRatioIndex)
+            HStack(spacing: 1) {
+                icon("rectangle.portrait.rotate", "가로세로 바꾸기") { editor.turnCrop() }.disabled(editor.cropRatioIndex == 2)
+                icon("arrow.counterclockwise", "자르기 전으로") { editor.resetCrop() }.disabled(!changed)
+            }
+            HStack(spacing: 4) {
+                Button { editor.cancelCrop(); focus() } label: { Text("취소").padding(.horizontal, 9).frame(height: 30).contentShape(Rectangle()) }
+                    .buttonStyle(BarButtonStyle(fill: 0.1)).help("취소  Esc")
+                Button(action: done) {
+                    Text("자르기").padding(.horizontal, 11).frame(height: 30).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
+                }.buttonStyle(BarButtonStyle(fill: 0)).help("자르기  ↩")
+            }
+        }
+    }
+    private func field(_ name: String, _ value: Int, _ set: @escaping (Int) -> Void) -> some View {
+        TextField(name, value: Binding(get: { value }, set: { if $0 != value { set($0) } }), format: .number.grouping(.never))
+            .textFieldStyle(.plain).multilineTextAlignment(.center).monospacedDigit().labelsHidden()
+            .frame(width: 46, height: 28).background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
+            .onSubmit(focus).accessibilityLabel(name)
+    }
+    private func icon(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
+        Button { action(); focus() } label: { Image(systemName: symbol).font(.system(size: 13, weight: .medium)).frame(width: 30, height: 30).contentShape(Rectangle()) }
+            .buttonStyle(BarButtonStyle(fill: 0)).help(name).accessibilityLabel(name)
+    }
+}
+
+/// macOS 색상 창을 편집기와 잇는다.
+@MainActor
+final class ColorPanel: NSObject {
+    static let shared = ColorPanel()
+    private weak var editor: Editor?
+    func show(for e: Editor) {
+        let p = NSColorPanel.shared
+        editor = nil
+        p.showsAlpha = false
+        p.isContinuous = true
+        p.color = NSColor(e.color)
+        p.setTarget(self)
+        p.setAction(#selector(changed))
+        editor = e
+        p.orderFront(nil)
+    }
+    func close(for e: Editor) { if editor === e { editor = nil; NSColorPanel.shared.close() } }
+    @objc private func changed(_ p: NSColorPanel) { editor?.color = Color(nsColor: p.color) }
+}

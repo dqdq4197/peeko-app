@@ -9,14 +9,14 @@ enum Tool: String, CaseIterable, Codable {
         case .select: "cursorarrow"
         case .arrow: "arrow.up.right"
         case .line: "line.diagonal"
-        case .pen: "scribble"
+        case .pen: "scribble.variable"
         case .rect: "rectangle"
         case .ellipse: "circle"
         case .text: "textformat"
         case .counter: "1.circle.fill"
         case .highlight: "highlighter"
-        case .pixelate: "square.grid.3x3.fill"
-        case .spotlight: "light.max"
+        case .pixelate: "mosaic.fill"
+        case .spotlight: "flashlight.on.fill"
         case .crop: "crop"
         }
     }
@@ -36,10 +36,30 @@ enum Tool: String, CaseIterable, Codable {
         case .crop: "자르기"
         }
     }
+    /// 한글 입력 상태에서도 듣도록 글자 대신 자판 위치로 받는 단축키.
+    var key: (code: UInt16, name: String) {
+        switch self {
+        case .select: (9, "V")
+        case .arrow: (0, "A")
+        case .line: (37, "L")
+        case .pen: (35, "P")
+        case .rect: (15, "R")
+        case .ellipse: (31, "O")
+        case .text: (17, "T")
+        case .counter: (45, "N")
+        case .highlight: (4, "H")
+        case .pixelate: (46, "M")
+        case .spotlight: (1, "S")
+        case .crop: (8, "C")
+        }
+    }
+    var hasColor: Bool { ![.select, .pixelate, .spotlight, .crop].contains(self) }
+    var hasWidth: Bool { hasColor && self != .highlight }
+    var canFill: Bool { self == .rect || self == .ellipse }
 }
 
 struct Mark: Identifiable, Equatable {
-    let id = UUID()
+    private(set) var id = UUID()
     var tool: Tool
     var start: CGPoint
     var end: CGPoint
@@ -51,7 +71,7 @@ struct Mark: Identifiable, Equatable {
     /// 펜으로 그린 점. 다른 도구에서는 비어 있다.
     var points: [CGPoint] = []
 
-    var canFill: Bool { tool == .rect || tool == .ellipse }
+    var canFill: Bool { tool.canFill }
     var isLine: Bool { tool == .line || tool == .arrow }
 
     /// 맞춤에 쓰는 테두리. 선 굵기는 빼고 모양만 본다.
@@ -69,6 +89,8 @@ struct Mark: Identifiable, Equatable {
     }
     /// i번째 손잡이를 끌 때 움직이지 않는 점.
     func anchor(for i: Int) -> CGPoint { isLine ? handles[1 - i] : handles[(i + 2) % 4] }
+
+    func copy() -> Mark { var m = self; m.id = UUID(); return m }
 
     mutating func offset(_ dx: CGFloat, _ dy: CGFloat) {
         func moved(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x + dx, y: p.y + dy) }

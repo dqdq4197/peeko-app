@@ -1,0 +1,543 @@
+import AppKit
+import SwiftUI
+
+struct CanvasHost: NSViewRepresentable {
+    let canvas: CanvasView
+    @ObservedObject var editor: Editor
+    func makeNSView(context: Context) -> CanvasView { canvas }
+    func updateNSView(_ view: CanvasView, context: Context) { view.refresh() }
+}
+
+/// 그림을 보여 주고 마우스와 자판을 받는 면.
+@MainActor
+final class CanvasView: NSView, NSTextFieldDelegate {
+    private let editor: Editor
+    private var draft: Mark?
+    private var lastPoint: CGPoint?
+    private(set) var field: NSTextField?
+    private var textOrigin = CGPoint.zero
+    private var editing: UUID?
+    private var grabbed: Int?
+    /// 옮기기 시작할 때의 표시. 붙었다가도 다시 떨어질 수 있도록 항상 여기서부터 계산한다.
+    private var moving: Mark?
+    /// ⌥를 누르고 끌기 시작하면 원래 표시는 두고 사본을 옮긴다.
+    private var cloning = false
+    /// 클릭만 했는데 손떨림으로 옆 표시에 끌려가지 않게, 조금 끌어야 옮기기 시작한다.
+    private var pulled = false
+    private(set) var guides = Snap.Guides()
+    private var hovered: UUID?
+    private var cropGrab: (handle: AreaMath.Handle?, rect: CGRect, from: CGPoint)?
+    private var spaceHeld = false
+    private var panFrom: CGPoint?
+
+    init(editor: Editor) {
+        self.editor = editor
+        super.init(frame: .zero)
+        clipsToBounds = true
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var acceptsFirstResponder: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func resignFirstResponder() -> Bool { spaceHeld = false; return super.resignFirstResponder() }
+
+    // MARK: 보는 위치와 배율
+
+    struct Camera: Equatable {
+        var k: CGFloat
+        /// 화면 가운데에 오는 이미지 좌표.
+        var center: CGPoint
+    }
+    /// 직접 정한 위치. nil이면 창에 맞춘다.
+    private var chosen: Camera?
+    /// 움직이는 동안 화면에 보이는 위치. 멈춰 있으면 nil.
+    private var shown: Camera?
+    private var rest = Camera(k: 1, center: .zero)
+    private var link: CADisplayLink?
+    private var pinching = false
+
+    private var visibleDrawing: Drawing {
+        var d = editor.drawing
+        if editor.tool == .crop { d.crop = nil; d.backdrop = nil }
+        return d
+    }
+    private var out: CGRect { editor.renderer.outputRect(visibleDrawing) }
+    /// 이미지를 놓는 자리. 아래쪽은 떠 있는 막대에 가리지 않게 비운다.
+    private var area: CGRect {
+        CGRect(x: 24, y: 74, width: max(1, bounds.width - 48), height: max(1, bounds.height - 98))
+    }
+    private var fit: Camera {
+        let o = out
+        return Camera(k: max(0.01, min(area.width / o.width, area.height / o.height, 2 / editor.scale)), center: CGPoint(x: o.midX, y: o.midY))
+    }
+    private var goal: Camera { chosen.map(clamped) ?? fit }
+    /// 이미지 좌표 → 뷰 좌표
+    var transform: CGAffineTransform { transform(shown ?? goal) }
+    private func transform(_ c: Camera) -> CGAffineTransform {
+        CGAffineTransform(translationX: area.midX - c.center.x * c.k, y: area.midY - c.center.y * c.k).scaledBy(x: c.k, y: c.k)
+    }
+    /// 이미지가 화면 밖으로 사라지지 않게 한다.
+    private func clamped(_ c: Camera) -> Camera {
+        func keep(_ v: CGFloat, _ low: CGFloat, _ high: CGFloat, _ half: CGFloat) -> CGFloat {
+            high - low <= half * 2 ? (low + high) / 2 : min(max(v, low + half), high - half)
+        }
+        let o = out
+        return Camera(k: c.k, center: CGPoint(x: keep(c.center.x, o.minX, o.maxX, area.width / 2 / c.k),
+                                              y: keep(c.center.y, o.minY, o.maxY, area.height / 2 / c.k)))
+    }
+
+    var isFitted: Bool { chosen == nil }
+    var isMoving: Bool { shown != nil }
+    /// 100%는 캡처한 화면과 같은 크기다. at은 제자리에 머물 뷰 좌표.
+    func zoom(to percent: CGFloat, at p: CGPoint? = nil, animated: Bool = true) {
+        let f = fit, low = min(f.k, 1 / editor.scale), high = max(f.k, 8 / editor.scale)
+        let k = min(high, max(low, percent / 100 / editor.scale))
+        let v = p ?? CGPoint(x: area.midX, y: area.midY), i = v.applying(transform.inverted())
+        chosen = abs(k / f.k - 1) < 0.01 ? nil : clamped(Camera(k: k, center: CGPoint(x: i.x - (v.x - area.midX) / k, y: i.y - (v.y - area.midY) / k)))
+        sync(animated: animated)
+    }
+    func zoomToFit() { chosen = nil; sync(animated: true) }
+    private static let steps: [CGFloat] = [10, 25, 50, 75, 100, 150, 200, 300, 400, 600, 800]
+    func zoomStep(_ direction: Int) {
+        let now = goal.k * editor.scale * 100
+        if let next = direction > 0 ? Self.steps.first(where: { $0 > now * 1.02 }) : Self.steps.last(where: { $0 < now * 0.98 }) { zoom(to: next) }
+    }
+
+    /// 도구나 그림이 바뀐 뒤 부른다. 자르기나 배경으로 보이는 범위가 바뀌면 그쪽으로 부드럽게 옮겨 간다.
+    func refresh() {
+        sync(animated: true)
+        styleField()
+        needsDisplay = true
+    }
+    override func layout() { super.layout(); sync(animated: false) }
+
+    private func sync(animated: Bool) {
+        let before = rest
+        rest = goal
+        if !animated || window?.isVisible != true || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            shown = nil
+            stop()
+        } else if rest != before {
+            shown = shown ?? before
+            if link == nil {
+                link = displayLink(target: self, selector: #selector(tick))
+                link?.add(to: .main, forMode: .common)
+            }
+        }
+        if rest != before || shown != nil { placeField(); needsDisplay = true }
+        let percent = Int((rest.k * editor.scale * 100).rounded())
+        // 화면을 갱신하는 도중에 상태를 바꾸지 않는다.
+        if percent != editor.zoom { DispatchQueue.main.async { [editor] in if editor.zoom != percent { editor.zoom = percent } } }
+    }
+    private func stop() { link?.invalidate(); link = nil }
+    @objc private func tick(_ l: CADisplayLink) {
+        guard var c = shown else { stop(); return }
+        let f = 1 - exp(-CGFloat(min(0.05, max(0.004, l.targetTimestamp - l.timestamp))) * 17)
+        c.k *= pow(rest.k / c.k, f)
+        c.center.x += (rest.center.x - c.center.x) * f
+        c.center.y += (rest.center.y - c.center.y) * f
+        let done = abs(log(rest.k / c.k)) < 0.001 && hypot(rest.center.x - c.center.x, rest.center.y - c.center.y) * c.k < 0.3
+        shown = done ? nil : c
+        if done { stop() }
+        placeField()
+        needsDisplay = true
+    }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { stop(); shown = nil }
+    }
+
+    override func magnify(with event: NSEvent) {
+        pinching = event.phase != .ended && event.phase != .cancelled
+        zoom(to: (shown ?? goal).k * editor.scale * 100 * (1 + event.magnification), at: convert(event.locationInWindow, from: nil), animated: false)
+        needsDisplay = true
+    }
+    override func smartMagnify(with event: NSEvent) {
+        if isFitted { zoom(to: max(100, fit.k * editor.scale * 200), at: convert(event.locationInWindow, from: nil)) } else { zoomToFit() }
+    }
+    override func scrollWheel(with event: NSEvent) {
+        let fine = event.hasPreciseScrollingDeltas
+        if event.modifierFlags.contains(.command) {
+            zoom(to: goal.k * editor.scale * 100 * exp(event.scrollingDeltaY * (fine ? 0.01 : 0.1)), at: convert(event.locationInWindow, from: nil), animated: !fine)
+        } else {
+            let speed: CGFloat = fine ? 1 : 12
+            pan(event.scrollingDeltaX * speed, -event.scrollingDeltaY * speed)
+        }
+    }
+    /// 이미지를 화면에서 이만큼 옮긴다. 창에 맞춘 상태에서는 옮길 곳이 없다.
+    private func pan(_ dx: CGFloat, _ dy: CGFloat) {
+        guard var c = chosen else { return }
+        c.center.x -= dx / c.k
+        c.center.y -= dy / c.k
+        chosen = clamped(c)
+        sync(animated: false)
+    }
+
+    // MARK: 그리기
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        NSColor.underPageBackgroundColor.setFill()
+        bounds.fill()
+        let t = transform, k = t.a
+        ctx.saveGState()
+        ctx.concatenate(t)
+        // 크게 확대하면 화소가 또렷하게, 움직이는 동안에는 빠르게 그린다.
+        let pixels = k * (window?.backingScaleFactor ?? 2)
+        ctx.interpolationQuality = pixels >= 3 ? .none : shown != nil || pinching ? .low : .high
+        var d = visibleDrawing
+        if let draft { d.marks.append(draft) }
+        if let editing { d.marks.removeAll { $0.id == editing } }
+        editor.renderer.draw(d, in: ctx)
+        if guides != Snap.Guides() {
+            let o = out
+            ctx.setStrokeColor(NSColor.systemPink.cgColor); ctx.setLineWidth(1 / k)
+            if let x = guides.x { ctx.move(to: CGPoint(x: x, y: o.minY)); ctx.addLine(to: CGPoint(x: x, y: o.maxY)) }
+            if let y = guides.y { ctx.move(to: CGPoint(x: o.minX, y: y)); ctx.addLine(to: CGPoint(x: o.maxX, y: y)) }
+            ctx.strokePath()
+        }
+        if editor.tool == .select, let hovered, hovered != editor.selected, let m = editor.drawing.marks.first(where: { $0.id == hovered }) {
+            outline(m, in: ctx, k: k, alpha: 0.5)
+        }
+        if let m = editor.selectedMark, editing != m.id {
+            outline(m, in: ctx, k: k, alpha: 1)
+            ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.setLineWidth(1.5 / k)
+            for h in m.handles {
+                let dot = CGRect(x: h.x - 4.5 / k, y: h.y - 4.5 / k, width: 9 / k, height: 9 / k)
+                ctx.fillEllipse(in: dot); ctx.strokeEllipse(in: dot)
+            }
+        }
+        ctx.restoreGState()
+        if let crop = editor.cropDraft { drawCrop(crop.applying(t), whole: editor.renderer.full.applying(t), in: ctx) }
+    }
+    private func outline(_ m: Mark, in ctx: CGContext, k: CGFloat, alpha: CGFloat) {
+        ctx.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(alpha).cgColor)
+        ctx.setLineWidth(1.5 / k)
+        if m.isLine {
+            // 고른 선은 손잡이가 보여 주므로, 올렸을 때만 선을 따라 비춘다.
+            guard alpha < 1 else { return }
+            ctx.setLineWidth(m.width + 6 / k); ctx.setLineCap(.round)
+            ctx.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(0.3).cgColor)
+            ctx.move(to: m.start); ctx.addLine(to: m.end); ctx.strokePath()
+        } else {
+            // 손잡이가 있는 표시는 테두리가 손잡이를 지나게 한다.
+            let r = m.handles.isEmpty ? m.bounds.insetBy(dx: -4 / k, dy: -4 / k) : m.rect, c = min(3 / k, r.width / 2, r.height / 2)
+            ctx.addPath(CGPath(roundedRect: r, cornerWidth: c, cornerHeight: c, transform: nil)); ctx.strokePath()
+        }
+    }
+    /// 화면 선택과 같은 모서리 틀. 확대해도 두께가 같도록 뷰 좌표에서 그린다.
+    private func drawCrop(_ r: CGRect, whole: CGRect, in ctx: CGContext) {
+        ctx.addRect(whole.insetBy(dx: -1, dy: -1)); ctx.addRect(r)
+        ctx.setFillColor(CGColor(gray: 0, alpha: 0.55)); ctx.fillPath(using: .evenOdd)
+        ctx.setLineWidth(1)
+        if cropGrab != nil {   // 끄는 동안 구도를 잡는 삼등분선
+            for i in 1...2 {
+                let x = r.minX + r.width * CGFloat(i) / 3, y = r.minY + r.height * CGFloat(i) / 3
+                ctx.move(to: CGPoint(x: x, y: r.minY)); ctx.addLine(to: CGPoint(x: x, y: r.maxY))
+                ctx.move(to: CGPoint(x: r.minX, y: y)); ctx.addLine(to: CGPoint(x: r.maxX, y: y))
+            }
+            let lines = ctx.path?.copy()
+            ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.25)); ctx.setLineWidth(2); ctx.strokePath()
+            if let lines { ctx.addPath(lines) }
+            ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.6)); ctx.setLineWidth(1); ctx.strokePath()
+        }
+        ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.6)); ctx.stroke(r.insetBy(dx: -0.5, dy: -0.5))
+        // 확대해서 틀이 화면 밖으로 나가도 잘린 모서리가 엉뚱한 곳에 생기지 않게 그대로 둔다.
+        let marks = AreaMarks.corners(r.insetBy(dx: -4, dy: -4), bars: true)
+        ctx.setLineCap(.round); ctx.setLineJoin(.round)
+        ctx.addPath(marks); ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.45)); ctx.setLineWidth(5); ctx.strokePath()
+        ctx.addPath(marks); ctx.setStrokeColor(CGColor(gray: 1, alpha: 1)); ctx.setLineWidth(3); ctx.strokePath()
+    }
+
+    // MARK: 마우스
+
+    private func point(_ event: NSEvent) -> CGPoint {
+        convert(event.locationInWindow, from: nil).applying(transform.inverted())
+    }
+    private func grip(at p: CGPoint) -> Int? {
+        let reach = 9 / transform.a
+        return editor.selectedMark?.handles.firstIndex { hypot($0.x - p.x, $0.y - p.y) < reach }
+    }
+    private func cropHandle(at p: CGPoint) -> AreaMath.Handle? {
+        guard let r = editor.cropDraft else { return nil }
+        let h = AreaMath.handle(at: p, of: r, reach: 10 / transform.a)
+        // 아직 자르지 않았으면 안쪽을 끌어 새 틀을 그린다.
+        return h == .move && r == editor.renderer.full ? nil : h
+    }
+
+    override func mouseMoved(with event: NSEvent) { hover(event) }
+    override func cursorUpdate(with event: NSEvent) { hover(event) }
+    override func mouseExited(with event: NSEvent) { if hovered != nil { hovered = nil; needsDisplay = true }; NSCursor.arrow.set() }
+    private func hover(_ event: NSEvent) {
+        // 위에 뜬 막대에 올렸으면 캔버스가 아니다.
+        let top = window?.contentView.flatMap { $0.hitTest($0.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow) }
+        let mine = top === self
+        let p = point(event), now = mine && editor.tool == .select ? editor.drawing.marks.last { $0.hit(p) }?.id : nil
+        if now != hovered { hovered = now; needsDisplay = true }
+        if mine { cursor(at: p).set() } else if top == nil || top?.isDescendant(of: self) == false { NSCursor.arrow.set() }
+    }
+    func cursor(at p: CGPoint) -> NSCursor {
+        if spaceHeld { return panFrom == nil ? .openHand : .closedHand }
+        switch editor.tool {
+        case .select:
+            if let i = grip(at: p), let m = editor.selectedMark {
+                return m.isLine ? .crosshair : [AreaMath.Handle(x: -1, y: -1), .init(x: 1, y: -1), .init(x: 1, y: 1), .init(x: -1, y: 1)][i].cursor
+            }
+            return hovered != nil ? .openHand : .arrow
+        case .text: return .iBeam
+        case .crop: return cropHandle(at: p)?.cursor ?? .crosshair
+        default: return .crosshair
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        if spaceHeld { panFrom = convert(event.locationInWindow, from: nil); NSCursor.closedHand.set(); return }
+        commitText()
+        let p = point(event), color = editor.markColor
+        lastPoint = p
+        pulled = false
+        switch editor.tool {
+        case .select:
+            grabbed = grip(at: p)
+            if let i = grabbed, let m = editor.selectedMark {
+                editor.checkpoint()
+                let fixed = m.anchor(for: i), moving = m.handles[i]
+                // 항상 end가 움직이는 쪽이 되게 한다. 화살표는 방향이 뒤집히지 않도록 그대로 둔다.
+                if !m.isLine { update(m.id) { $0.start = fixed; $0.end = moving } }
+                return
+            }
+            editor.selected = editor.drawing.marks.last { $0.hit(p) }?.id
+            if event.clickCount == 2, let m = editor.selectedMark, m.tool == .text { beginText(at: m.start, editing: m); return }
+            moving = editor.selectedMark
+            cloning = event.modifierFlags.contains(.option)
+            editor.checkpoint()
+            if moving != nil { NSCursor.closedHand.set() }
+        case .crop:
+            guard let r = editor.cropDraft else { return }
+            let h = cropHandle(at: p)
+            if event.clickCount == 2, h == .move { editor.settleCrop(); return }
+            cropGrab = (h, r, p)
+            if h == .move { NSCursor.closedHand.set() }
+        case .text:
+            beginText(at: p)
+        case .counter:
+            editor.checkpoint()
+            editor.drawing.marks.append(Mark(tool: .counter, start: p, end: p, color: color,
+                                             width: editor.markWidth, number: editor.nextNumber))
+        default:
+            draft = Mark(tool: editor.tool, start: p, end: p, color: color, width: editor.markWidth,
+                         filled: editor.filled && editor.tool.canFill, points: editor.tool == .pen ? [p] : [])
+        }
+        needsDisplay = true
+    }
+
+    private func update(_ id: UUID?, _ change: (inout Mark) -> Void) {
+        if let i = editor.drawing.marks.firstIndex(where: { $0.id == id }) { change(&editor.drawing.marks[i]) }
+    }
+    /// Shift: 선은 45도 단위, 상자는 정사각형.
+    private func constrain(_ p: CGPoint, from s: CGPoint, line: Bool) -> CGPoint {
+        if line {
+            let len = hypot(p.x - s.x, p.y - s.y), a = (atan2(p.y - s.y, p.x - s.x) / (.pi / 4)).rounded() * .pi / 4
+            return CGPoint(x: s.x + cos(a) * len, y: s.y + sin(a) * len)
+        }
+        let side = max(abs(p.x - s.x), abs(p.y - s.y))
+        return CGPoint(x: s.x + (p.x < s.x ? -side : side), y: s.y + (p.y < s.y ? -side : side))
+    }
+
+    private func snap(without id: UUID?) -> Snap {
+        let base = editor.tool == .crop ? editor.renderer.full : editor.renderer.contentRect(editor.drawing)
+        let others = editor.tool == .crop ? [] : editor.drawing.marks.filter { $0.id != id }.map(\.snapRect)
+        return Snap(to: [base] + others, reach: 6 / transform.a)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if let from = panFrom {
+            let v = convert(event.locationInWindow, from: nil)
+            pan(v.x - from.x, v.y - from.y)
+            panFrom = v
+            return
+        }
+        var p = point(event)
+        guides = Snap.Guides()
+        // ⌘를 누르고 있으면 붙지 않는다.
+        let snaps = !event.modifierFlags.contains(.command)
+        let shift = event.modifierFlags.contains(.shift)
+        if !pulled, editor.tool == .select || cropGrab != nil, let from = lastPoint {
+            guard hypot(p.x - from.x, p.y - from.y) * transform.a > 3 else { return }
+            pulled = true
+        }
+        if let g = cropGrab {
+            dragCrop(g, to: p, square: shift, snaps: snaps)
+        } else if editor.tool == .select, let i = grabbed, let m = editor.selectedMark {
+            let fixed = m.isLine ? m.anchor(for: i) : m.start
+            if shift { p = constrain(p, from: fixed, line: m.isLine) } else if snaps { (p, guides) = snap(without: m.id).point(p) }
+            update(m.id) { if m.isLine, i == 0 { $0.start = p } else { $0.end = p } }
+        } else if editor.tool == .select, let from = lastPoint, var m = moving {
+            if cloning {
+                cloning = false
+                m = m.copy()
+                if m.tool == .counter { m.number = editor.nextNumber }
+                editor.drawing.marks.append(m)
+                editor.selected = m.id
+                moving = m
+            }
+            m.offset(p.x - from.x, p.y - from.y)
+            if snaps {
+                let s = snap(without: m.id).move(m.snapRect)
+                m.offset(s.dx, s.dy)
+                guides = s.guides
+            }
+            update(m.id) { $0 = m }
+        } else if let d = draft {
+            if d.tool == .pen {
+                if let q = d.points.last, hypot(p.x - q.x, p.y - q.y) >= 2 { draft?.points.append(p) }
+            } else if shift { p = constrain(p, from: d.start, line: d.isLine) } else if snaps { (p, guides) = snap(without: nil).point(p) }
+            draft?.end = p
+        }
+        needsDisplay = true
+    }
+    private func dragCrop(_ g: (handle: AreaMath.Handle?, rect: CGRect, from: CGPoint), to raw: CGPoint, square: Bool, snaps: Bool) {
+        let full = editor.renderer.full, ratio = square ? 1 : editor.cropRatio
+        if g.handle == .move {
+            var r = AreaMath.move(g.rect, by: CGPoint(x: raw.x - g.from.x, y: raw.y - g.from.y), in: full)
+            if snaps {
+                let s = snap(without: nil).move(r)
+                r = AreaMath.move(r, by: CGPoint(x: s.dx, y: s.dy), in: full)
+                guides = s.guides
+            }
+            editor.cropDraft = r
+            return
+        }
+        var p = raw
+        if snaps, ratio == nil { (p, guides) = snap(without: nil).point(p) }
+        if let h = g.handle {
+            // 한 방향만 바뀌는 변에서는 다른 방향의 안내선을 보이지 않는다.
+            if h.x == 0 { guides.x = nil }
+            if h.y == 0 { guides.y = nil }
+            let r = AreaMath.resize(g.rect, h, to: p, ratio: ratio, in: full)
+            if r.width >= 8, r.height >= 8 { editor.cropDraft = r }
+        } else {
+            let a = CGPoint(x: min(max(g.from.x, 0), full.width), y: min(max(g.from.y, 0), full.height))
+            let r = AreaMath.rect(from: a, to: p, ratio: ratio, in: full)
+            if r.width >= 8, r.height >= 8 { editor.cropDraft = r }
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guides = Snap.Guides()
+        needsDisplay = true
+        defer { hover(event) }
+        if panFrom != nil { panFrom = nil; return }
+        cropGrab = nil
+        if editor.tool == .select, moving != nil || grabbed != nil || lastPoint != nil {
+            editor.dropCheckpointIfUnchanged()
+            grabbed = nil; moving = nil; cloning = false
+        }
+        lastPoint = nil
+        guard let m = draft else { return }
+        draft = nil
+        guard m.tool == .pen ? m.points.count > 2 : hypot(m.end.x - m.start.x, m.end.y - m.start.y) > 4 else { return }
+        editor.checkpoint()
+        editor.drawing.marks.append(m)
+    }
+
+    // MARK: 자판
+
+    override func keyDown(with event: NSEvent) {
+        let code = event.keyCode, flags = event.modifierFlags
+        let plain = flags.intersection([.command, .control, .option]).isEmpty
+        switch code {
+        case 49:
+            if !spaceHeld { spaceHeld = true; NSCursor.openHand.set() }
+        case 51, 117: editor.deleteSelected()
+        case 53:   // 자르기 → 선택 해제 → 선택 도구 순서로 한 단계씩 물러난다.
+            if editor.tool == .crop { editor.cancelCrop() } else if editor.selected != nil { editor.selected = nil } else { editor.tool = .select }
+        case 36, 76: editor.settleCrop()
+        case 33 where plain: editor.thickness = max(2, editor.thickness.rounded() - 1)
+        case 30 where plain: editor.thickness = min(12, editor.thickness.rounded() + 1)
+        case 11 where plain: editor.settleCrop(); editor.showsBackdrop.toggle()
+        case 123...126:
+            let n: CGFloat = (flags.contains(.shift) ? 10 : 1) * editor.scale
+            let dx = code == 123 ? -n : code == 124 ? n : 0, dy = code == 125 ? -n : code == 126 ? n : 0
+            if let r = editor.cropDraft { editor.cropDraft = AreaMath.move(r, by: CGPoint(x: dx, y: dy), in: editor.renderer.full) } else { editor.changeSelected { $0.offset(dx, dy) } }
+        default:
+            guard plain, let tool = Tool.allCases.first(where: { $0.key.code == code }) else { super.keyDown(with: event); return }
+            pick(tool)
+        }
+    }
+    override func keyUp(with event: NSEvent) { if event.keyCode == 49 { spaceHeld = false; NSCursor.arrow.set() } else { super.keyUp(with: event) } }
+    func pick(_ tool: Tool) {
+        commitText()
+        editor.selected = nil
+        editor.tool = tool
+        window?.makeFirstResponder(self)
+    }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.modifierFlags.intersection([.command, .control, .option]) == .command else { return super.performKeyEquivalent(with: event) }
+        switch event.keyCode {
+        case 24, 69: zoomStep(1)
+        case 27, 78: zoomStep(-1)
+        case 29, 82: zoomToFit()
+        case 18, 83: zoom(to: 100)
+        case 2 where field == nil && editor.selected != nil: editor.duplicateSelected()
+        default: return super.performKeyEquivalent(with: event)
+        }
+        return true
+    }
+
+    // MARK: 텍스트 입력
+
+    /// 이미 있는 텍스트를 주면 그 글을 고친다.
+    private func beginText(at p: CGPoint, editing m: Mark? = nil) {
+        textOrigin = p
+        editing = m?.id
+        needsDisplay = true
+        let f = NSTextField(frame: .zero)
+        f.isBordered = false; f.drawsBackground = false; f.focusRingType = .none
+        f.placeholderString = "텍스트"
+        f.stringValue = m?.text ?? ""
+        f.delegate = self
+        f.target = self; f.action = #selector(textEntered)
+        addSubview(f)
+        field = f
+        styleField()
+        window?.makeFirstResponder(f)
+    }
+    /// 입력하는 동안 색이나 크기를 바꾸면 바로 보이게 한다.
+    private func styleField() {
+        guard let f = field else { return }
+        let c = NSColor(cgColor: editor.markColor)
+        if f.textColor != c { f.textColor = c }
+        placeField()
+    }
+    private func placeField() {
+        guard let f = field else { return }
+        let t = transform, v = textOrigin.applying(t)
+        let width = editing.flatMap { id in editor.drawing.marks.first { $0.id == id }?.width } ?? editor.markWidth
+        let size = width * 6 * t.a
+        if abs((f.font?.pointSize ?? 0) - size) > 0.01 { f.font = .boldSystemFont(ofSize: size) }
+        f.frame = CGRect(x: v.x - 2, y: v.y - size * 0.35, width: max(200, bounds.maxX - v.x - 10), height: size * 1.5)
+    }
+    @objc private func textEntered() { commitText(); window?.makeFirstResponder(self) }
+
+    func commitText() {
+        guard let f = field else { return }
+        field = nil
+        let text = f.stringValue
+        f.removeFromSuperview()
+        needsDisplay = true
+        if let id = editing {
+            editing = nil
+            guard let old = editor.drawing.marks.first(where: { $0.id == id }), old.text != text else { return }
+            editor.checkpoint()
+            if text.trimmingCharacters(in: .whitespaces).isEmpty { editor.drawing.marks.removeAll { $0.id == id } } else { update(id) { $0.text = text } }
+            return
+        }
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        editor.checkpoint()
+        editor.drawing.marks.append(Mark(tool: .text, start: textOrigin, end: textOrigin,
+            color: editor.markColor, width: editor.markWidth, text: text))
+    }
+}

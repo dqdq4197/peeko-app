@@ -209,18 +209,22 @@ struct HoverSensor: NSViewRepresentable {
 /// 마우스를 올리면 밝아지고 누르면 살짝 줄어든다.
 struct BarButtonStyle: ButtonStyle {
     let fill: Double
-    func makeBody(configuration: Configuration) -> some View { Look(fill: fill, configuration: configuration) }
+    var tint = Color.white
+    var hover: (Bool) -> Void = { _ in }
+    func makeBody(configuration: Configuration) -> some View { Look(style: self, configuration: configuration) }
     private struct Look: View {
-        let fill: Double, configuration: Configuration
+        let style: BarButtonStyle, configuration: Configuration
         @State private var hovering = false
+        @Environment(\.isEnabled) private var enabled
         var body: some View {
             configuration.label
-                .background(.white.opacity(max(fill, hovering ? 0.1 : 0)), in: RoundedRectangle(cornerRadius: 8))
+                .opacity(enabled ? 1 : 0.35)
+                .background(style.tint.opacity(max(style.fill, hovering && enabled ? 0.1 : 0)), in: RoundedRectangle(cornerRadius: 8))
                 .brightness(hovering ? 0.05 : 0)
                 .scaleEffect(configuration.isPressed ? 0.94 : 1)
                 .animation(.easeOut(duration: 0.12), value: hovering)
                 .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-                .background(HoverSensor { hovering = $0 })
+                .background(HoverSensor { hovering = $0; style.hover($0) })
         }
     }
 }
