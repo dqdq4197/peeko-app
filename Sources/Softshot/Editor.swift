@@ -41,6 +41,7 @@ final class Editor: ObservableObject {
     /// 표시를 고르면 옵션 막대도 그 표시의 색과 굵기로 바뀐다.
     @Published var selected: UUID? { didSet { if selected != oldValue { syncStyle() } } }
     @Published var showsBackdrop = false
+    let presets: PresetStore
     /// 화면에 보이는 배율(%). 캔버스가 알려 준다.
     @Published var zoom = 100
     private var syncing = false
@@ -50,6 +51,7 @@ final class Editor: ObservableObject {
 
     init(image: CGImage, scale: CGFloat, defaults: UserDefaults? = nil) {
         renderer = Renderer(image); self.scale = scale; self.defaults = defaults
+        presets = PresetStore(defaults: defaults)
         memory = defaults?.data(forKey: Self.memoryKey).flatMap { try? JSONDecoder().decode(Memory.self, from: $0) } ?? Memory()
         for list in [memory.color, memory.highlight] where list.count != 3 || !list.allSatisfy(\.isFinite) { memory = Memory() }
         tool = memory.tool
@@ -122,9 +124,10 @@ final class Editor: ObservableObject {
         if old == .crop { applyCrop() }
         if tool == .crop {
             selected = nil
-            showsBackdrop = false
             cropDraft = drawing.crop?.intersection(renderer.full) ?? renderer.full
         } else if tool != .select { memory.tool = tool }
+        // 배경 패널과 그리기 도구는 한 번에 하나만 쓴다.
+        if tool != .select { showsBackdrop = false }
         syncStyle()
         findText()
     }
@@ -159,6 +162,50 @@ final class Editor: ObservableObject {
         if lastTouch?.id != Self.backdropTouch || Date().timeIntervalSince(lastTouch!.time) > 0.8 { checkpoint() }
         lastTouch = (Self.backdropTouch, Date())
         drawing = d
+        presets.remember(d.stage)
+    }
+    /// 배경 패널을 여닫는다. 열 때는 그리던 도구를 내려놓는다.
+    func toggleBackdrop() {
+        settleCrop()
+        if !showsBackdrop { tool = .select; selected = nil }
+        showsBackdrop.toggle()
+    }
+    /// 사진을 보관하고 배경으로 쓴다.
+    func usePicture(_ url: URL) {
+        Task {
+            guard let name = await Task.detached(operation: { PictureStore.add(url) }).value else { HUD.show("이 사진을 읽을 수 없습니다"); return }
+            pictures = PictureStore.all()
+            changeBackdrop { $0.stage.picture = name; $0.backdrop = Stage.picked }
+        }
+    }
+    @Published private(set) var pictures = PictureStore.all()
+    func removePicture(_ name: String) {
+        // 담아 둔 설정이 빈 배경이 되지 않게 한다.
+        if presets.presets.contains(where: { $0.stage.backdrop == Stage.picked && $0.stage.picture == name }) { HUD.show("내 설정에서 쓰는 사진입니다"); return }
+        PictureStore.remove(name)
+        pictures = PictureStore.all()
+    }
+
+    private var thumbs: [String: CGImage] = [:]
+    /// 배경만 작게. whole이면 지금 이미지를 올린 모습까지.
+    func thumb(_ stage: Stage, size: CGSize, whole: Bool = false) -> CGImage? {
+        let d = Drawing(crop: drawing.crop, stage: stage), content = renderer.contentRect(d)
+        let key = whole ? "\(stage) \(content)" : "\(stage.backdrop ?? -1) \(stage.picture ?? "") \(stage.solidColor) \(stage.backdrop == Stage.selfBlur ? "\(content)" : "")"
+        if let t = thumbs[key] { return t }
+        guard let c = Renderer.bitmap(Int(size.width * 2), Int(size.height * 2)) else { return nil }
+        let r = CGRect(x: 0, y: 0, width: size.width * 2, height: size.height * 2)
+        if whole {
+            let o = renderer.outputRect(d), k = min(r.width / o.width, r.height / o.height)
+            c.translateBy(x: r.midX - o.midX * k, y: r.midY - o.midY * k); c.scaleBy(x: k, y: k)
+            renderer.draw(d, in: c)
+        } else {
+            var s = stage
+            s.blur = 0
+            renderer.fill(s, content: content, in: r, c)
+        }
+        if thumbs.count > 80 { thumbs = [:] }
+        thumbs[key] = c.makeImage()
+        return thumbs[key]
     }
 
     // MARK: 실행 취소

@@ -256,32 +256,39 @@ struct Mark: Identifiable, Equatable {
 }
 
 /// 이미지 픽셀 좌표(왼쪽 아래 원점)로 편집 내용을 보관한다. 화면 표시와 내보내기가 같은 draw를 쓴다.
-struct Drawing: Equatable, Codable {
+struct Drawing: Equatable {
     var marks: [Mark] = []
     var crop: CGRect?
-    /// backdrops의 번호 또는 solid. nil이면 배경 없음.
-    var backdrop: Int?
-    /// 단색 배경의 sRGB 값.
-    var solidColor: [CGFloat] = [0.90, 0.92, 0.95, 1]
-    /// 여백은 긴 변, 모서리는 짧은 변에 대한 비율.
-    var padding: CGFloat = 0.07
-    var corner: CGFloat = 0.02
-    var shadow: CGFloat = 0.45
+    var stage = Stage()
     /// 스포트라이트 바깥을 어둡게 하는 정도.
     var dim: CGFloat = 0.6
 
-    enum CodingKeys: String, CodingKey { case marks, crop, backdrop, solidColor, padding, corner, shadow, dim }
     static let solid = 100
     static func colors(_ i: Int, solid c: [CGFloat]) -> [CGColor] {
-        if backdrops.indices.contains(i) { return backdrops[i].1 }
+        if backdrops.indices.contains(i) { return pair(backdrops[i].from, backdrops[i].to) }
         let color = CGColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1)
         return [color, color]
     }
-    static let backdrops: [(String, [CGColor])] = [
-        ("바다", [CGColor(srgbRed: 0.16, green: 0.45, blue: 0.95, alpha: 1), CGColor(srgbRed: 0.35, green: 0.85, blue: 0.85, alpha: 1)]),
-        ("노을", [CGColor(srgbRed: 0.98, green: 0.45, blue: 0.35, alpha: 1), CGColor(srgbRed: 0.98, green: 0.78, blue: 0.40, alpha: 1)]),
-        ("숲", [CGColor(srgbRed: 0.08, green: 0.40, blue: 0.35, alpha: 1), CGColor(srgbRed: 0.60, green: 0.82, blue: 0.45, alpha: 1)]),
-        ("먹", [CGColor(srgbRed: 0.10, green: 0.11, blue: 0.14, alpha: 1), CGColor(srgbRed: 0.32, green: 0.35, blue: 0.42, alpha: 1)]),
+    // 배경 설정의 지름길
+    var backdrop: Int? { get { stage.backdrop } set { stage.backdrop = newValue } }
+    var solidColor: [CGFloat] { get { stage.solidColor } set { stage.solidColor = newValue } }
+    var padding: CGFloat { get { stage.padding } set { stage.padding = newValue } }
+    var corner: CGFloat { get { stage.corner } set { stage.corner = newValue } }
+    var shadow: CGFloat { get { stage.shadow } set { stage.shadow = newValue } }
+
+    private static func pair(_ a: Int, _ b: Int) -> [CGColor] { [rgb(a), rgb(b)] }
+    private static func rgb(_ v: Int) -> CGColor {
+        let r = CGFloat((v >> 16) & 255), g = CGFloat((v >> 8) & 255), b = CGFloat(v & 255)
+        return CGColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: 1)
+    }
+    /// 번호가 파일에 저장되므로 뒤에만 덧붙인다.
+    static let backdrops: [(name: String, from: Int, to: Int)] = [
+        ("바다", 0x2973F2, 0x59D9D9),
+        ("노을", 0xFA7359, 0xFAC766),
+        ("숲", 0x146659, 0x99D173),
+        ("먹", 0x1A1C24, 0x52596B),
+        ("복숭아", 0xFFB199, 0xFFE3C4), ("라벤더", 0x8E7CF0, 0xE3B8F5), ("새벽", 0x2B2E6B, 0xD86B9C), ("민트", 0x3FBFA3, 0xCFF3DC),
+        ("하늘", 0x8EC5FF, 0xE6F1FF), ("장미", 0xD9366B, 0xFF9FA8), ("모래", 0xCDB79E, 0xF3EADB), ("안개", 0xC3CBD6, 0xF1F3F7),
     ]
 }
 
@@ -289,6 +296,8 @@ final class Renderer {
     let base: CGImage
     /// 덩어리마다 평균 낸 작은 이미지. 세기별로 한 번만 만든다.
     private var averaged: [Int: CGImage] = [:]
+    var edges: [String: Edge] = [:], blurred: [String: CGImage] = [:]
+    private(set) lazy var autoColors = Self.dominant(base)
     var full: CGRect { CGRect(x: 0, y: 0, width: base.width, height: base.height) }
 
     init(_ base: CGImage) { self.base = base }
@@ -313,40 +322,33 @@ final class Renderer {
 
     func contentRect(_ d: Drawing) -> CGRect { d.crop?.intersection(full) ?? full }
 
-    func outputRect(_ d: Drawing) -> CGRect {
-        let content = contentRect(d)
-        guard d.backdrop != nil else { return content }
-        let pad = (max(content.width, content.height) * d.padding).rounded()
-        return content.insetBy(dx: -pad, dy: -pad)
-    }
+    func outputRect(_ d: Drawing) -> CGRect { layout(d).out }
 
-    /// ctx의 원점과 배율은 이미지 좌표에 맞춰져 있어야 한다.
-    func draw(_ d: Drawing, in ctx: CGContext) {
-        let content = contentRect(d)
+    /// ctx의 원점과 배율은 이미지 좌표에 맞춰져 있어야 한다. 움직이는 동안에는 자리(at)와 사라지는 배경(from)을 따로 준다.
+    func draw(_ d: Drawing, in ctx: CGContext, at place: Layout? = nil, from old: (stage: Stage, left: CGFloat)? = nil) {
+        let content = contentRect(d), l = place ?? layout(d), out = l.out, card = l.cardPath
         ctx.saveGState()
-        ctx.clip(to: outputRect(d))
-        if let i = d.backdrop {
-            let out = outputRect(d)
-            let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
-                                      colors: Drawing.colors(i, solid: d.solidColor) as CFArray, locations: [0, 1])!
-            ctx.saveGState()
-            ctx.clip(to: out)
-            ctx.drawLinearGradient(gradient, start: CGPoint(x: out.minX, y: out.maxY),
-                                   end: CGPoint(x: out.maxX, y: out.minY), options: [])
-            ctx.restoreGState()
-            let side = min(content.width, content.height), radius = side * d.corner
-            let path = CGPath(roundedRect: content, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        ctx.clip(to: out)
+        if let old, old.left > 0 {
+            // 배경끼리는 겹쳐서 바뀌고, 없던 배경은 서서히 나타난다.
+            if d.backdrop == nil { ctx.saveGState(); ctx.setAlpha(old.left); fill(old.stage, content: content, in: out, ctx); ctx.restoreGState() } else {
+                fill(old.stage, content: content, in: out, ctx)
+                ctx.saveGState(); ctx.setAlpha(1 - old.left); fill(d.stage, content: content, in: out, ctx); ctx.restoreGState()
+            }
+        } else { fill(d.stage, content: content, in: out, ctx) }
+        let edge = d.backdrop == nil ? nil : edge(content)
+        if d.backdrop != nil || l.shadow > 0 {
             ctx.saveGState()
             // 그림자는 변환을 따르지 않으므로 배율을 직접 곱하고, 뒤집힌 뷰에서도 같도록 방향을 두지 않는다.
-            let zoom = hypot(ctx.ctm.a, ctx.ctm.b)
-            ctx.setShadow(offset: .zero, blur: side * 0.06 * zoom,
-                          color: CGColor(gray: 0, alpha: d.shadow))
-            ctx.addPath(path); ctx.setFillColor(CGColor(gray: 0, alpha: 1)); ctx.fillPath()
+            ctx.setShadow(offset: .zero, blur: min(l.card.width, l.card.height) * 0.06 * hypot(ctx.ctm.a, ctx.ctm.b), color: CGColor(gray: 0, alpha: l.shadow))
+            if edge?.transparent == true {   // 창 캡처는 자기 모양대로 그림자를 낸다.
+                ctx.beginTransparencyLayer(auxiliaryInfo: nil); ctx.clip(to: content); ctx.draw(base, in: full); ctx.endTransparencyLayer()
+            } else { ctx.addPath(card); ctx.setFillColor(edge?.color ?? CGColor(gray: 0, alpha: 1)); ctx.fillPath() }
             ctx.restoreGState()
-            ctx.addPath(path); ctx.clip()
-        } else {
-            ctx.clip(to: content)
         }
+        if edge?.transparent != true { ctx.addPath(card); ctx.clip() }
+        ctx.saveGState()
+        ctx.clip(to: content)
         ctx.draw(base, in: full)
         // 모자이크는 항상 가장 아래에 깔아 다른 표시를 가리지 않는다.
         for m in d.marks where m.tool == .pixelate {
@@ -359,11 +361,12 @@ final class Renderer {
             }
             ctx.restoreGState()
         }
+        ctx.restoreGState()
         let spots = d.marks.filter { $0.tool == .spotlight }
         if !spots.isEmpty {
             // 겹친 영역도 밝게 유지되도록 투명 레이어에서 구멍을 낸다.
             ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-            ctx.setFillColor(CGColor(gray: 0, alpha: d.dim)); ctx.fill(full)
+            ctx.setFillColor(CGColor(gray: 0, alpha: d.dim)); ctx.fill(l.card.union(content))
             ctx.setBlendMode(.clear)
             for m in spots {
                 let c = min(CGFloat(max(base.width, base.height)) / 250, m.rect.width / 2, m.rect.height / 2)
@@ -371,6 +374,7 @@ final class Renderer {
             }
             ctx.endTransparencyLayer()
         }
+        ctx.clip(to: content)
         for m in d.marks { Self.paint(m, in: ctx) }
         ctx.restoreGState()
     }

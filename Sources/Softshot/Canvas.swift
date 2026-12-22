@@ -62,7 +62,14 @@ final class CanvasView: NSView, NSTextViewDelegate {
         if editor.tool == .crop { d.crop = nil; d.backdrop = nil }
         return d
     }
-    private var out: CGRect { editor.renderer.outputRect(visibleDrawing) }
+    private var out: CGRect { (place ?? held)?.out ?? editor.renderer.outputRect(visibleDrawing) }
+    /// 표시를 끄는 동안 붙잡아 둔 자리. 표시를 따라 화면이 흔들리지 않게 놓을 때 한 번만 맞춘다.
+    private var held: Layout?
+    /// 배경 설정이 바뀌는 동안 화면에 보이는 자리. 멈춰 있으면 nil.
+    private var place: Layout?
+    private var restPlace: Layout?, restContent = CGRect.zero, restStage = Stage()
+    /// 겹치며 사라지는 이전 배경과 남은 정도.
+    private var fading: (stage: Stage, left: CGFloat)?
     /// 이미지를 놓는 자리. 아래쪽은 떠 있는 막대에 가리지 않게 비운다.
     private var area: CGRect {
         CGRect(x: 24, y: 74, width: max(1, bounds.width - 48), height: max(1, bounds.height - 98))
@@ -88,7 +95,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     var isFitted: Bool { chosen == nil }
-    var isMoving: Bool { shown != nil }
+    var isMoving: Bool { shown != nil || place != nil || fading != nil }
     /// 100%는 캡처한 화면과 같은 크기다. at은 제자리에 머물 뷰 좌표.
     func zoom(to percent: CGFloat, at p: CGPoint? = nil, animated: Bool = true) {
         let f = fit, low = min(f.k, 1 / editor.scale), high = max(f.k, 8 / editor.scale)
@@ -110,42 +117,64 @@ final class CanvasView: NSView, NSTextViewDelegate {
         styleField()
         needsDisplay = true
     }
-    override func layout() { super.layout(); sync(animated: false) }
+    override func layout() { super.layout(); sync(animated: !inLiveResize) }
+    /// 옆 패널이 열리고 닫힐 때 이미지가 튀지 않게, 보이던 자리에서 이어서 움직인다.
+    override func setFrameSize(_ size: NSSize) {
+        let before = transform, had = bounds.width > 1 && window?.isVisible == true && !inLiveResize
+        super.setFrameSize(size)
+        guard had else { return }
+        shown = Camera(k: before.a, center: CGPoint(x: area.midX, y: area.midY).applying(before.inverted()))
+    }
 
     private func sync(animated: Bool) {
+        let smooth = animated && window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let d = visibleDrawing, target = held ?? editor.renderer.layout(d), content = editor.renderer.contentRect(d)
+        if smooth, let old = restPlace {
+            // 같은 이미지에서 배경만 바뀌면 판과 배경이 함께 움직이고, 자르기처럼 보는 범위가 바뀌면 화면이 다가간다.
+            if target != old { place = content == restContent ? place ?? old : nil }
+            if !d.stage.sameFill(restStage), content == restContent || d.backdrop != nil { fading = (restStage, 1) }
+        } else { place = nil; fading = nil }
+        restPlace = target; restContent = content; restStage = d.stage
+
         let before = rest
         rest = goal
-        if !animated || window?.isVisible != true || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            shown = nil
-            stop()
-        } else if rest != before {
-            shown = shown ?? before
-            if link == nil {
-                link = displayLink(target: self, selector: #selector(tick))
-                link?.add(to: .main, forMode: .common)
-            }
+        if !smooth { shown = nil } else if rest != before, place == nil { shown = shown ?? before }
+        if !isMoving { stop() } else if link == nil {
+            link = displayLink(target: self, selector: #selector(tick))
+            link?.add(to: .main, forMode: .common)
         }
-        if rest != before || shown != nil { placeField(); needsDisplay = true }
+        if rest != before || isMoving { placeField(); needsDisplay = true }
+        report()
+    }
+    private func report() {
         let percent = Int((rest.k * editor.scale * 100).rounded())
         // 화면을 갱신하는 도중에 상태를 바꾸지 않는다.
         if percent != editor.zoom { DispatchQueue.main.async { [editor] in if editor.zoom != percent { editor.zoom = percent } } }
     }
     private func stop() { link?.invalidate(); link = nil }
     @objc private func tick(_ l: CADisplayLink) {
-        guard var c = shown else { stop(); return }
         let f = 1 - exp(-CGFloat(min(0.05, max(0.004, l.targetTimestamp - l.timestamp))) * 17)
-        c.k *= pow(rest.k / c.k, f)
-        c.center.x += (rest.center.x - c.center.x) * f
-        c.center.y += (rest.center.y - c.center.y) * f
-        let done = abs(log(rest.k / c.k)) < 0.001 && hypot(rest.center.x - c.center.x, rest.center.y - c.center.y) * c.k < 0.3
-        shown = done ? nil : c
-        if done { stop() }
+        if let p = place, let t = restPlace {
+            let next = p.toward(t, f)
+            place = next.near(t, 0.3 / rest.k) ? nil : next
+            rest = goal
+            report()
+        }
+        if let old = fading { fading = old.left < 0.02 ? nil : (old.stage, old.left * (1 - f)) }
+        if var c = shown {
+            c.k *= pow(rest.k / c.k, f)
+            c.center.x += (rest.center.x - c.center.x) * f
+            c.center.y += (rest.center.y - c.center.y) * f
+            let done = abs(log(rest.k / c.k)) < 0.001 && hypot(rest.center.x - c.center.x, rest.center.y - c.center.y) * c.k < 0.3
+            shown = done ? nil : c
+        }
+        if !isMoving { stop() }
         placeField()
         needsDisplay = true
     }
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
-        if newWindow == nil { stop(); shown = nil }
+        if newWindow == nil { stop(); shown = nil; place = nil; fading = nil }
     }
 
     override func magnify(with event: NSEvent) {
@@ -185,11 +214,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
         ctx.concatenate(t)
         // 크게 확대하면 화소가 또렷하게, 움직이는 동안에는 빠르게 그린다.
         let pixels = k * (window?.backingScaleFactor ?? 2)
-        ctx.interpolationQuality = pixels >= 3 ? .none : shown != nil || pinching ? .low : .high
+        ctx.interpolationQuality = pixels >= 3 ? .none : isMoving || pinching ? .low : .high
         var d = visibleDrawing
         if let draft { d.marks.append(draft) }
         if let editing { d.marks.removeAll { $0.id == editing } }
-        editor.renderer.draw(d, in: ctx)
+        editor.renderer.draw(d, in: ctx, at: place ?? held, from: fading)
         if guides != Snap.Guides() {
             let o = out
             ctx.setStrokeColor(NSColor.systemPink.cgColor); ctx.setLineWidth(1 / k)
@@ -297,6 +326,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     override func mouseDown(with event: NSEvent) {
+        held = editor.drawing.stage.balance && editor.tool != .crop ? editor.renderer.layout(visibleDrawing) : nil
         window?.makeFirstResponder(self)
         if spaceHeld { panFrom = convert(event.locationInWindow, from: nil); NSCursor.closedHand.set(); return }
         commitText()
@@ -447,6 +477,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        defer { if held != nil { held = nil; sync(animated: true) } }
         guides = Snap.Guides()
         needsDisplay = true
         defer { hover(event) }
@@ -478,14 +509,14 @@ final class CanvasView: NSView, NSTextViewDelegate {
         case 49:
             if !spaceHeld { spaceHeld = true; NSCursor.openHand.set() }
         case 51, 117: editor.deleteSelected()
-        case 53:   // 자르기 → 선택 해제 → 선택 도구 순서로 한 단계씩 물러난다.
-            if editor.tool == .crop { editor.cancelCrop() } else if editor.selected != nil { editor.selected = nil } else { editor.tool = .select }
+        case 53:   // 자르기 → 선택 해제 → 배경 패널 → 선택 도구 순서로 한 단계씩 물러난다.
+            if editor.tool == .crop { editor.cancelCrop() } else if editor.showsBackdrop, editor.selected == nil { editor.showsBackdrop = false } else if editor.selected != nil { editor.selected = nil } else { editor.tool = .select }
         case 36, 76: editor.settleCrop()
         case 33 where plain && editor.styledTool == .pixelate: editor.strength = max(0, editor.strength - 0.125)
         case 30 where plain && editor.styledTool == .pixelate: editor.strength = min(1, editor.strength + 0.125)
         case 33 where plain: editor.thickness = max(2, editor.thickness.rounded() - 1)
         case 30 where plain: editor.thickness = min(12, editor.thickness.rounded() + 1)
-        case 11 where plain: editor.settleCrop(); editor.showsBackdrop.toggle()
+        case 11 where plain: editor.toggleBackdrop()
         case 123...126:
             let n: CGFloat = (flags.contains(.shift) ? 10 : 1) * editor.scale
             let dx = code == 123 ? -n : code == 124 ? n : 0, dy = code == 125 ? -n : code == 126 ? n : 0

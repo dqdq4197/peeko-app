@@ -25,18 +25,20 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
             } catch { HUD.show("편집 정보를 읽지 못해 이미지만 엽니다") }
         }
         guard let (image, scale) = Library.loadImage(url) else { HUD.show("이미지를 열 수 없습니다"); return false }
-        open.insert(AnnotateWindow(image: image, scale: scale, title: url.lastPathComponent))
+        open.insert(AnnotateWindow(image: image, scale: scale, title: url.lastPathComponent, fresh: true))
         return true
     }
 
-    private init(image: CGImage, scale: CGFloat, title: String, drawing: Drawing = Drawing()) {
+    private init(image: CGImage, scale: CGFloat, title: String, drawing: Drawing = Drawing(), fresh: Bool = false) {
         editor = Editor(image: image, scale: scale, defaults: .standard)
         editor.drawing = drawing
-        saved = drawing
+        // 처음 여는 이미지에는 정해 둔 배경을 입힌다. 직접 바꾼 것이 아니므로 닫을 때 저장할지 묻지 않는다.
+        if fresh, let auto = editor.presets.auto { editor.drawing.stage = auto.stage }
+        saved = editor.drawing
         if !drawing.marks.isEmpty { editor.tool = .select }
         canvas = CanvasView(editor: editor)
         let visible = NSScreen.main!.visibleFrame
-        let w = min(visible.width * 0.85, max(1000, CGFloat(image.width) / scale + 60))
+        let w = min(visible.width * 0.85, max(1040, CGFloat(image.width) / scale + 60))
         let h = min(visible.height * 0.85, max(520, CGFloat(image.height) / scale + 160))
         window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: w, height: h),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -46,7 +48,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.contentMinSize = CGSize(width: 1000, height: 440)
+        window.contentMinSize = CGSize(width: 1040, height: 440)
         window.contentView = NSHostingView(rootView: EditorView(
             editor: editor, canvas: canvas,
             copy: { [weak self] in self?.copy() }, save: { [weak self] in self?.save() },

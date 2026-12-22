@@ -8,6 +8,8 @@ struct Project: Codable {
     var scale: CGFloat
     var png: Data
     var drawing: Drawing
+    /// 배경 사진. 다른 컴퓨터에서 열어도 보이게 함께 담는다.
+    var picture: Data?
 
     static let type = UTType(filenameExtension: "softshot") ?? .data
 
@@ -25,14 +27,21 @@ struct Project: Codable {
     func write(to url: URL) throws {
         let e = PropertyListEncoder()
         e.outputFormat = .binary
-        try e.encode(self).write(to: url, options: .atomic)
+        var p = self
+        p.picture = drawing.backdrop == Stage.picked ? drawing.stage.picture.flatMap(PictureStore.data) : nil
+        try e.encode(p).write(to: url, options: .atomic)
     }
     static func load(_ url: URL) throws -> (image: CGImage, scale: CGFloat, drawing: Drawing) {
         let p = try PropertyListDecoder().decode(Project.self, from: Data(contentsOf: url))
         guard p.version == 1 else { throw CaptureError("더 새로운 Softshot에서 만든 파일입니다.") }
         guard let src = CGImageSourceCreateWithData(p.png as CFData, nil), let image = CGImageSourceCreateImageAtIndex(src, 0, nil),
-              p.scale.isFinite, let drawing = p.drawing.checked(in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+              p.scale.isFinite, var drawing = p.drawing.checked(in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         else { throw CaptureError("파일이 손상되었습니다.") }
+        if drawing.backdrop == Stage.picked, let name = drawing.stage.picture {
+            let embedded = p.picture.map { PictureStore.embed($0, as: name) } ?? false
+            // 사진을 찾을 수 없으면 이미지 색으로 대신한다.
+            if !embedded, PictureStore.image(name) == nil { drawing.backdrop = Stage.autoColor }
+        }
         return (image, min(4, max(1, p.scale)), drawing)
     }
     static func png(_ image: CGImage) -> Data? { NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) }
@@ -42,18 +51,17 @@ extension Drawing {
     /// 파일에서 읽은 값이 그리기에 안전한지 확인하고, 범위를 벗어난 값은 고친다.
     func checked(in full: CGRect) -> Drawing? {
         func ok(_ v: CGFloat...) -> Bool { v.allSatisfy { $0.isFinite && abs($0) < 1_000_000 } }
-        guard ok(padding, corner, shadow, dim), solidColor.count == 4, solidColor.allSatisfy({ ok($0) }),
+        guard ok(dim), let stage = stage.checked(),
               marks.allSatisfy({ m in ok(m.start.x, m.start.y, m.end.x, m.end.y, m.width) && m.width > 0 && m.width < 1000 && ok(m.strength, m.bend.x, m.bend.y, m.wrap) && (0...9999).contains(m.number) && m.points.allSatisfy { ok($0.x, $0.y) } })
         else { return nil }
         var d = self
-        d.padding = min(0.3, max(0, padding)); d.corner = min(0.5, max(0, corner)); d.shadow = min(1, max(0, shadow)); d.dim = min(0.95, max(0, dim))
+        d.stage = stage; d.dim = min(0.95, max(0, dim))
         for i in d.marks.indices {
             // 모르는 모양은 기본으로 그린다.
             if !d.marks[i].tool.variants.contains(where: { $0.value == d.marks[i].style }) { d.marks[i].style = 0 }
             if !(0...2).contains(d.marks[i].font) { d.marks[i].font = 0 }
             d.marks[i].bend = CGPoint(x: min(2, max(-2, d.marks[i].bend.x)), y: min(2, max(-2, d.marks[i].bend.y)))
         }
-        if let b = backdrop, b != Self.solid, !Self.backdrops.indices.contains(b) { d.backdrop = nil }
         if let c = crop {
             guard ok(c.minX, c.minY, c.width, c.height) else { return nil }
             let r = c.intersection(full)
@@ -63,14 +71,27 @@ extension Drawing {
     }
 }
 
-extension Drawing {
-    /// 전에 저장한 파일에는 없는 값이 있어도 열 수 있게 한다.
+extension Drawing: Codable {
+    /// 배경 값은 처음 만든 파일과 같은 자리에 두고, 전에 없던 값은 없어도 열 수 있게 한다.
+    private enum Key: String, CodingKey { case marks, crop, dim, backdrop, solidColor, padding, corner, shadow, picture, blur, inset, balance, ratio, align }
     init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let c = try decoder.container(keyedBy: Key.self), base = Stage()
         self.init(marks: try c.decode([Mark].self, forKey: .marks), crop: try c.decodeIfPresent(CGRect.self, forKey: .crop),
-                  backdrop: try c.decodeIfPresent(Int.self, forKey: .backdrop), solidColor: try c.decode([CGFloat].self, forKey: .solidColor),
-                  padding: try c.decode(CGFloat.self, forKey: .padding), corner: try c.decode(CGFloat.self, forKey: .corner),
-                  shadow: try c.decode(CGFloat.self, forKey: .shadow), dim: try c.decodeIfPresent(CGFloat.self, forKey: .dim) ?? 0.6)
+                  stage: Stage(backdrop: try c.decodeIfPresent(Int.self, forKey: .backdrop), solidColor: try c.decode([CGFloat].self, forKey: .solidColor),
+                               picture: try c.decodeIfPresent(String.self, forKey: .picture), blur: try c.decodeIfPresent(CGFloat.self, forKey: .blur) ?? base.blur,
+                               padding: try c.decode(CGFloat.self, forKey: .padding), corner: try c.decode(CGFloat.self, forKey: .corner),
+                               shadow: try c.decode(CGFloat.self, forKey: .shadow), inset: try c.decodeIfPresent(CGFloat.self, forKey: .inset) ?? base.inset,
+                               balance: try c.decodeIfPresent(Bool.self, forKey: .balance) ?? base.balance, ratio: try c.decodeIfPresent(CGFloat.self, forKey: .ratio),
+                               align: try c.decodeIfPresent(Int.self, forKey: .align) ?? base.align),
+                  dim: try c.decodeIfPresent(CGFloat.self, forKey: .dim) ?? 0.6)
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Key.self)
+        try c.encode(marks, forKey: .marks); try c.encodeIfPresent(crop, forKey: .crop); try c.encode(dim, forKey: .dim)
+        try c.encodeIfPresent(stage.backdrop, forKey: .backdrop); try c.encode(stage.solidColor, forKey: .solidColor)
+        try c.encode(stage.padding, forKey: .padding); try c.encode(stage.corner, forKey: .corner); try c.encode(stage.shadow, forKey: .shadow)
+        try c.encodeIfPresent(stage.picture, forKey: .picture); try c.encode(stage.blur, forKey: .blur); try c.encode(stage.inset, forKey: .inset)
+        try c.encode(stage.balance, forKey: .balance); try c.encodeIfPresent(stage.ratio, forKey: .ratio); try c.encode(stage.align, forKey: .align)
     }
 }
 

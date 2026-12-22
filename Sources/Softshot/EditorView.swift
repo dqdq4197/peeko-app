@@ -19,11 +19,23 @@ struct EditorView: View {
         VStack(spacing: 0) {
             toolbar
             Divider()
-            ZStack(alignment: .bottom) {
-                CanvasHost(canvas: canvas, editor: editor)
-                OptionBar(editor: editor, canvas: canvas).padding(.bottom, 16)
-                ZoomBar(editor: editor, canvas: canvas).padding(.horizontal, 16).padding(.bottom, 20).frame(maxWidth: .infinity, alignment: .trailing)
+            HStack(spacing: 0) {
+                ZStack(alignment: .bottom) {
+                    CanvasHost(canvas: canvas, editor: editor)
+                    OptionBar(editor: editor, canvas: canvas).padding(.bottom, 16)
+                    // 패널이 열려 좁을 때 표시를 고르면 옵션 막대에 자리를 내준다.
+                    if !(editor.showsBackdrop && editor.selected != nil) {
+                        ZoomBar(editor: editor, canvas: canvas).padding(.horizontal, 16).padding(.bottom, 20).frame(maxWidth: .infinity, alignment: .trailing).transition(.opacity)
+                    }
+                }
+                if editor.showsBackdrop {
+                    BackdropPanel(editor: editor, presets: editor.presets) { editor.showsBackdrop = false; canvas.window?.makeFirstResponder(canvas) }
+                        .transition(still ? .opacity : .move(edge: .trailing))
+                }
             }
+            .clipped()
+            .animation(still ? .easeOut(duration: 0.12) : .snappy(duration: 0.3), value: editor.showsBackdrop)
+            .animation(.easeOut(duration: 0.15), value: editor.selected == nil)
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .overlay(alignment: .topLeading) { tipView }
@@ -49,8 +61,7 @@ struct EditorView: View {
                 ForEach(Self.groups, id: \.self) { group in cluster { ForEach(group, id: \.self, content: toolButton) } }
                 cluster {
                     toolButton(.crop)
-                    button(.backdrop, "photo.artframe", on: editor.showsBackdrop || editor.drawing.backdrop != nil) { canvas.commitText(); editor.settleCrop(); editor.showsBackdrop.toggle() }
-                        .popover(isPresented: $editor.showsBackdrop, arrowEdge: .bottom) { BackdropPanel(editor: editor) }
+                    button(.backdrop, "photo.artframe", on: editor.showsBackdrop || editor.drawing.backdrop != nil) { canvas.commitText(); editor.toggleBackdrop() }
                 }
             }
             HStack(spacing: 2) {
@@ -315,8 +326,9 @@ struct OptionBar: View {
 }
 
 /// 고른 칸이 미끄러져 옮겨 가는 작은 고르기 막대.
-private struct Segments<Content: View>: View {
+struct Segments<Content: View>: View {
     let count: Int, selected: Int?
+    var tint = Color.white, cell: CGFloat? = 32
     let name: (Int) -> String, pick: (Int) -> Void
     @ViewBuilder let content: (Int) -> Content
     @Namespace private var space
@@ -327,13 +339,13 @@ private struct Segments<Content: View>: View {
             ForEach(0..<count, id: \.self) { i in
                 let on = selected == i
                 Button { pick(i) } label: {
-                    content(i).frame(width: 32, height: 28).opacity(on ? 1 : 0.65)
-                        .background { if on { RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.2)).matchedGeometryEffect(id: "on", in: space) } }
+                    content(i).frame(width: cell).frame(maxWidth: cell == nil ? .infinity : nil).frame(height: cell == nil ? 24 : 28).opacity(on ? 1 : 0.65)
+                        .background { if on { RoundedRectangle(cornerRadius: 8).fill(tint.opacity(tint == .white ? 0.2 : 0.13)).matchedGeometryEffect(id: "on", in: space) } }
                         .contentShape(Rectangle())
-                }.buttonStyle(BarButtonStyle(fill: 0)).help(name(i)).accessibilityLabel(name(i)).accessibilityAddTraits(on ? .isSelected : [])
+                }.buttonStyle(BarButtonStyle(fill: 0, tint: tint)).help(name(i)).accessibilityLabel(name(i)).accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(2).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+        .padding(2).background(tint.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
         .animation(still ? nil : .snappy(duration: 0.22), value: selected)
     }
 }

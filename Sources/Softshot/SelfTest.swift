@@ -123,6 +123,7 @@ enum SelfTest {
         await MovieTest.run(movie: mov, dir: dir, check: check)
         RecordTest.captions(check: check)
         await EditorTest.run(base: base, dir: dir, check: check)
+        await StageTest.run(base: base, dir: dir, check: check)
         await CardTest.run(image: base, dir: dir, check: check)
         await SelectionTest.run(image: base, dir: dir, check: check)
         await SettingsTest.run(dir: dir, check: check)

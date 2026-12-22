@@ -134,7 +134,7 @@ enum EditorTest {
             let a = editor.renderer.export(project.drawing)?.dataProvider?.data as Data?
             let b = Renderer(back.image).export(back.drawing)?.dataProvider?.data as Data?
             check("프로젝트 저장하고 다시 열기", a != nil && a == b && back.drawing.marks.map(\.text) == editor.drawing.marks.map(\.text), "표시 \(back.drawing.marks.count)개")
-            project.drawing.backdrop = 7; project.drawing.crop = CGRect(x: 9000, y: 9000, width: 5, height: 5); project.drawing.padding = 50
+            project.drawing.backdrop = 70; project.drawing.crop = CGRect(x: 9000, y: 9000, width: 5, height: 5); project.drawing.padding = 50
             try project.write(to: file)
             let fixed = try Project.load(file).drawing
             project.drawing.marks[0].start.x = .infinity
@@ -162,8 +162,8 @@ enum EditorTest {
         editor.changeBackdrop { $0.backdrop = Drawing.solid; $0.solidColor = [0, 1, 0, 1]; $0.corner = 0; $0.shadow = 0 }
         for v in [0.1, 0.15, 0.2] { editor.changeBackdrop { $0.padding = v } }
         let backed = editor.renderer.export(editor.drawing)!, pad = Int((CGFloat(max(base.width, base.height)) * 0.2).rounded())
-        let panel = NSHostingView(rootView: BackdropPanel(editor: editor).background(Color(nsColor: .windowBackgroundColor)))
-        panel.frame = CGRect(origin: .zero, size: panel.fittingSize)
+        let panel = NSHostingView(rootView: BackdropPanel(editor: editor, presets: editor.presets).background(Color(nsColor: .windowBackgroundColor)))
+        panel.frame = CGRect(x: 0, y: 0, width: BackdropPanel.width, height: 860)
         snapshot(panel, dir.appendingPathComponent("backdrop.png"))
         editor.undo()
         let edge = pixel(backed, 3, 3), corner = pixel(backed, pad + 1, pad + 1)
@@ -433,12 +433,12 @@ enum EditorTest {
             check("모양까지 저장하고 열기", a != nil && a == lit.dataProvider?.data as Data?, "")
             var root = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil) as! [String: Any]
             var old = root["drawing"] as! [String: Any]
-            old["dim"] = nil
+            for k in ["dim", "picture", "blur", "inset", "balance", "ratio", "align"] { old[k] = nil }
             old["marks"] = (old["marks"] as! [[String: Any]]).map { m in m.filter { !["style", "font", "shadow", "strength", "bend", "wrap"].contains($0.key) } }
             root["drawing"] = old
             try PropertyListSerialization.data(fromPropertyList: root, format: .binary, options: 0).write(to: file)
             let older = try Project.load(file).drawing
-            check("예전 프로젝트 열기", older.marks.count == editor.drawing.marks.count && older.dim == 0.6 && older.marks.allSatisfy { $0.style == 0 }, "")
+            check("예전 프로젝트 열기", older.marks.count == editor.drawing.marks.count && older.dim == 0.6 && older.stage.align == 4 && older.marks.allSatisfy { $0.style == 0 }, "")
         } catch { check("모양까지 저장하고 열기", false, "\(error)") }
         // 다음 점검에 남지 않게 되돌린다.
         for t in Tool.allCases where !t.variants.isEmpty { editor.tool = t; editor.style = 0 }
@@ -480,7 +480,7 @@ enum EditorTest {
         window.makeFirstResponder(canvas)
         try? await Task.sleep(for: .milliseconds(600))
         /// 바꾼 뒤 멈출 때까지의 배율. 처음과 끝 사이의 값이 여럿이고 한 방향이어야 부드럽다.
-        func watch(_ name: String, shot: String, _ change: () -> Void) async {
+        func watch(_ name: String, shot: String, least: Double = 0, _ change: () -> Void) async {
             let from = canvas.transform.a, began = Date()
             change()
             var seen: [CGFloat] = []
@@ -488,7 +488,7 @@ enum EditorTest {
             while Date().timeIntervalSince(began) < 1.5 {
                 seen.append(canvas.transform.a)
                 if seen.count == 9 { snapshot(host, dir.appendingPathComponent(shot)) }
-                if seen.count > 3, !canvas.isMoving { break }
+                if seen.count > 3, !canvas.isMoving, Date().timeIntervalSince(began) > least { break }
                 try? await Task.sleep(for: .milliseconds(8))
             }
             let time = Date().timeIntervalSince(began), to = canvas.transform.a, between = Set(seen.filter { $0 != from && $0 != to })
@@ -502,6 +502,23 @@ enum EditorTest {
         editor.cropDraft = CGRect(x: 1200, y: 300, width: 800, height: 500)
         await watch("자르고 다가가기", shot: "live-crop.png") { editor.settleCrop() }
         await watch("배경 넣고 물러나기", shot: "live-back.png") { editor.changeBackdrop { $0.backdrop = 0; $0.padding = 0.2 } }
+        await watch("여백 줄이기", shot: "live-pad.png") { editor.changeBackdrop { $0.padding = 0.12 } }
+        await watch("세로 비율로", shot: "live-ratio.png") { editor.changeBackdrop { $0.stage.ratio = 9.0 / 16 } }
+        await watch("배경 패널 열기", shot: "live-panel.png", least: 0.6) { editor.changeBackdrop { $0.stage.ratio = nil }; editor.toggleBackdrop() }
+        editor.changeBackdrop { $0.backdrop = 1 }
+        for i in 0..<3 { try? await Task.sleep(for: .milliseconds(50)); snapshot(host, dir.appendingPathComponent("live-fade\(i).png")) }
+        try? await Task.sleep(for: .milliseconds(500))
+        await watch("배경 패널 닫기", shot: "live-close.png", least: 0.6) { editor.toggleBackdrop() }
+        // 지금 바탕화면 사진을 실제로 읽는지 본다. 보관은 점검용 폴더에만 한다.
+        let real = PictureStore.folder, mine = dir.appendingPathComponent("pictures")
+        PictureStore.folder = mine
+        let paper = window.screen.flatMap { NSWorkspace.shared.desktopImageURL(for: $0) }, name = paper.flatMap(PictureStore.add)
+        check("지금 바탕화면 사진", name.flatMap(PictureStore.image) != nil, name.flatMap(PictureStore.image).map { "\($0.width)×\($0.height)" } ?? "없음")
+        editor.changeBackdrop { $0.stage.picture = name; $0.backdrop = Stage.picked }
+        try? await Task.sleep(for: .milliseconds(600))
+        snapshot(host, dir.appendingPathComponent("live-desktop.png"))
+        PictureStore.folder = real
+        try? FileManager.default.removeItem(at: mine)
         canvas.pick(.rect)
         for i in 0..<4 { try? await Task.sleep(for: .milliseconds(70)); snapshot(host, dir.appendingPathComponent("live-bar\(i).png")) }
         try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("editor.txt"), atomically: true, encoding: .utf8)
