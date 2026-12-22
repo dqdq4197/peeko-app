@@ -1,0 +1,120 @@
+import AppKit
+
+/// 영역 계산과 선택 화면을 화면 밖 창에서 조작한다.
+@MainActor
+enum SelectionTest {
+    static func run(image: CGImage, dir: URL, check: (String, Bool, String) -> Void) async {
+        let b = CGRect(x: 0, y: 0, width: 1000, height: 600), r = CGRect(x: 100, y: 100, width: 320, height: 180)
+        let wide: CGFloat = 16.0 / 9
+        func fits(_ q: CGRect, _ ratio: CGFloat) -> Bool { b.contains(q) && abs(q.width / q.height - ratio) < 0.03 }
+
+        // 어떤 방향으로 끌어도 비율과 화면 안쪽을 지킨다.
+        var ok = true
+        for a in [CGPoint(x: 500, y: 300), CGPoint(x: 5, y: 590), CGPoint(x: 900, y: 40)] {
+            for p in [CGPoint(x: 990, y: 595), CGPoint(x: 2, y: 3), CGPoint(x: 990, y: 3), CGPoint(x: 2, y: 595)] {
+                let q = AreaMath.rect(from: a, to: p, ratio: wide, in: b)
+                if q.width > 40, !fits(q, wide) { ok = false }
+                if !b.contains(q) { ok = false }
+            }
+        }
+        check("비율 고정 그리기", ok, "")
+        ok = true
+        for x in -1...1 { for y in -1...1 where x != 0 || y != 0 {
+            let q = AreaMath.resize(r, .init(x: x, y: y), to: CGPoint(x: x < 0 ? 40 : 700, y: y < 0 ? 40 : 500), ratio: wide, in: b)
+            if !fits(q, wide) || q.width <= r.width { ok = false }
+        } }
+        check("비율 고정 크기 조절", ok, "")
+        check("변 하나만 조절", AreaMath.resize(r, .init(x: 1, y: 0), to: CGPoint(x: 500, y: 9), ratio: nil, in: b)
+              == CGRect(x: 100, y: 100, width: 400, height: 180), "")
+        check("화면 밖으로 못 나감", AreaMath.move(r, by: CGPoint(x: 5000, y: -5000), in: b).origin == CGPoint(x: 680, y: 0), "")
+
+        // 2배 화면의 네 귀퉁이를 다른 색으로 칠하고 돋보기가 읽은 색을 본다.
+        let q = CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let paint: [(CGPoint, CGColor)] = [(CGPoint(x: 0, y: 0), CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)), (CGPoint(x: 200, y: 0), CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)),
+                                          (CGPoint(x: 0, y: 100), CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)), (CGPoint(x: 200, y: 100), CGColor(srgbRed: 1, green: 1, blue: 0, alpha: 1))]
+        for (o, c) in paint { q.setFillColor(c); q.fill(CGRect(origin: o, size: CGSize(width: 200, height: 100))) }
+        let loupe = LoupeLayer(image: q.makeImage()!), area = CGRect(x: 0, y: 0, width: 200, height: 100)
+        let colors = [CGPoint(x: 0, y: 0), CGPoint(x: 199, y: 1), CGPoint(x: 1, y: 99), CGPoint(x: 101, y: 51)].map { loupe.look(at: $0, in: area); return loupe.color }
+        check("돋보기 색과 위치", colors == ["#FF0000", "#00FF00", "#0000FF", "#FFFF00"], "\(colors)")
+
+        guard let screen = NSScreen.main else { return }
+        func make(_ mode: SelectionOverlay.Mode) -> (KeyPanel, SelectionView, () -> SelectionResult?) {
+            let v = SelectionView(screen: screen, image: image, mode: mode, hint: "점검")
+            let p = KeyPanel.overlay(frame: CGRect(origin: CGPoint(x: -20000, y: -20000), size: screen.frame.size), level: .normal)
+            p.contentView = v
+            p.orderFrontRegardless()
+            var result: SelectionResult?
+            v.onFinish = { result = $0 }
+            return (p, v, { result })
+        }
+        func send(_ p: KeyPanel, _ t: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, _ f: NSEvent.ModifierFlags = [], clicks: Int = 1) {
+            p.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: x, y: y), modifierFlags: f, timestamp: 0, windowNumber: p.windowNumber,
+                                           context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)!)
+        }
+        func key(_ v: SelectionView, _ code: UInt16, _ f: NSEvent.ModifierFlags = [], up: Bool = false) {
+            let e = NSEvent.keyEvent(with: up ? .keyUp : .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: 0, context: nil,
+                                     characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: code)!
+            if up { v.keyUp(with: e) } else { v.keyDown(with: e) }
+        }
+
+        // 바로 캡처: 드래그 중 Space로 옮기고 Shift로 정사각형, 놓으면 끝난다.
+        let (p1, v1, r1) = make(.area)
+        send(p1, .leftMouseDown, 200, 200); send(p1, .leftMouseDragged, 300, 260)
+        key(v1, 49); send(p1, .leftMouseDragged, 350, 280); key(v1, 49, up: true)
+        check("Space로 옮기기", v1.selection == CGRect(x: 250, y: 220, width: 100, height: 60), "\(v1.selection)")
+        send(p1, .leftMouseDragged, 370, 300, .shift)
+        check("Shift 정사각형 선택", v1.selection == CGRect(x: 250, y: 220, width: 120, height: 120), "\(v1.selection)")
+        send(p1, .leftMouseUp, 370, 300)
+        if case let .area(rect, _, shot)? = r1() {
+            let sx = CGFloat(image.width) / screen.frame.width
+            check("놓으면 바로 캡처", rect.size == CGSize(width: 120, height: 120) && abs(CGFloat(shot.width) - 120 * sx) <= 2, "\(shot.width)px")
+        } else { check("놓으면 바로 캡처", false, "") }
+        p1.close()
+
+        // 조절 모드
+        let (p2, v2, r2) = make(.adjust)
+        send(p2, .leftMouseDown, 300, 400); send(p2, .leftMouseDragged, 700, 700); send(p2, .leftMouseUp, 700, 700)
+        check("조절 모드는 놓아도 유지", r2() == nil && v2.selection == CGRect(x: 300, y: 400, width: 400, height: 300), "")
+        send(p2, .leftMouseDown, 700, 700); send(p2, .leftMouseDragged, 740, 720); send(p2, .leftMouseUp, 740, 720)
+        send(p2, .leftMouseDown, 500, 500); send(p2, .leftMouseDragged, 510, 490); send(p2, .leftMouseUp, 510, 490)
+        check("손잡이와 이동", v2.selection == CGRect(x: 310, y: 390, width: 440, height: 320), "\(v2.selection)")
+        key(v2, 124); key(v2, 126, .shift); key(v2, 124, .option)
+        check("화살표 키", v2.selection == CGRect(x: 311, y: 400, width: 441, height: 320), "\(v2.selection)")
+        v2.options.ratioIndex = 3
+        check("비율 버튼", abs(v2.selection.width / v2.selection.height - wide) < 0.02, "\(v2.selection.size)")
+        v2.options.delay = 5
+        send(p2, .mouseMoved, v2.selection.maxX, v2.selection.maxY)
+        v2.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: v2.selection.maxX + 30, y: v2.selection.maxY + 10), modifierFlags: [],
+            timestamp: 0, windowNumber: p2.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!)
+        let start = Date()
+        for i in 0..<200 {
+            v2.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: v2.selection.maxX + 30 + CGFloat(i % 9), y: v2.selection.maxY + 10),
+                modifierFlags: [], timestamp: 0, windowNumber: p2.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!)
+        }
+        let cost = Date().timeIntervalSince(start) / 200 * 1000
+        check("돋보기 갱신 속도", cost < 4, String(format: "%.2fms", cost))
+        try? await Task.sleep(for: .milliseconds(150))
+        snapshot(v2, dir.appendingPathComponent("adjust.png"))
+        send(p2, .leftMouseDown, v2.selection.midX, v2.selection.midY, clicks: 2)
+        if case let .adjusted(action, rect, _, _, delay)? = r2() {
+            check("더블클릭 캡처와 타이머 전달", action == .capture && delay == 5 && rect.width == v2.selection.width, "")
+        } else { check("더블클릭 캡처와 타이머 전달", false, "") }
+        p2.close()
+
+        async let done = Countdown.run(1, over: CGRect(x: -20000, y: -20000, width: 200, height: 200))
+        let finished = await done
+        async let stopped = Countdown.run(3, over: CGRect(x: -20000, y: -20000, width: 200, height: 200))
+        try? await Task.sleep(for: .milliseconds(200))
+        let cancelled = Countdown.cancel()
+        let result = await stopped
+        check("타이머 완료와 취소", finished && cancelled && !result, "")
+    }
+
+    private static func snapshot(_ v: NSView, _ url: URL) {
+        let c = CGContext(data: nil, width: Int(v.bounds.width), height: Int(v.bounds.height), bitsPerComponent: 8, bytesPerRow: 0,
+                          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        v.layer?.render(in: c)
+        if let i = c.makeImage() { try? Library.writePNG(i, to: url, scale: 1) }
+    }
+}

@@ -1,0 +1,457 @@
+import AppKit
+import SwiftUI
+
+/// 화면 하나를 덮는 선택 화면. 배경은 한 번만 올리고 움직이는 부분은 레이어로 얹어 가볍게 갱신한다.
+@MainActor
+final class SelectionView: NSView {
+    private let screen: NSScreen
+    private let image: CGImage
+    private let mode: SelectionOverlay.Mode
+    private let windows: [(id: CGWindowID, frame: CGRect)]
+    private let hint: String
+    var onFinish: (SelectionResult?) -> Void = { _ in }
+    /// 이 화면에서 새로 고르기 시작했을 때. 다른 화면의 선택을 지운다.
+    var onBegin: () -> Void = {}
+
+    private(set) var selection = CGRect.zero
+    private var hovered: (id: CGWindowID, frame: CGRect)?
+    private var cursor: CGPoint?
+    private var anchor: CGPoint?, dragStart = CGPoint.zero, dragPoint = CGPoint.zero
+    private var grabbed: AreaMath.Handle?, grabbedRect = CGRect.zero
+    private var spaceHeld = false
+    let options = AdjustOptions()
+
+    private let dim = CAShapeLayer(), border = CAShapeLayer(), handles = CAShapeLayer()
+    private let vertical = CALayer(), horizontal = CALayer()
+    private let sizeBadge = BadgeLayer(), hintBadge = BadgeLayer()
+    private let loupe: LoupeLayer?
+    private var bar: NSView?
+
+    init(screen: NSScreen, image: CGImage, mode: SelectionOverlay.Mode,
+         windows: [(id: CGWindowID, frame: CGRect)] = [], hint: String, loupe showLoupe: Bool = true) {
+        self.screen = screen; self.image = image; self.mode = mode
+        self.windows = windows; self.hint = hint
+        loupe = showLoupe && mode != .window ? LoupeLayer(image: image) : nil
+        super.init(frame: CGRect(origin: .zero, size: screen.frame.size))
+        wantsLayer = true
+        layer?.contents = image
+        layer?.contentsGravity = .resize
+        dim.fillColor = CGColor(gray: 0, alpha: 0.38)
+        dim.fillRule = .evenOdd
+        border.fillColor = nil
+        border.strokeColor = CGColor(gray: 1, alpha: 1)
+        border.lineWidth = 1
+        handles.fillColor = CGColor(gray: 1, alpha: 1)
+        handles.shadowOpacity = 0.4; handles.shadowRadius = 2; handles.shadowOffset = .zero
+        for l in [vertical, horizontal] { l.backgroundColor = CGColor(gray: 1, alpha: 0.6) }
+        for l in [dim, border, handles, vertical, horizontal, sizeBadge, hintBadge, loupe].compactMap({ $0 }) {
+            l.contentsScale = screen.backingScaleFactor
+            layer?.addSublayer(l)
+        }
+        addTrackingArea(NSTrackingArea(rect: .zero,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        if mode == .adjust {
+            options.onRatio = { [weak self] in
+                guard let self, let r = options.ratio, !selection.isEmpty else { return }
+                selection = AreaMath.fit(selection, ratio: r, in: bounds)
+                refresh()
+            }
+            let host = FirstMouseHost(rootView: AdjustBar(options: options, run: { [weak self] in self?.finish($0) },
+                                                          cancel: { [weak self] in self?.onFinish(nil) }))
+            host.frame.size = host.fittingSize
+            host.isHidden = true
+            addSubview(host)
+            host.layer?.zPosition = 10
+            bar = host
+        }
+        refresh()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { if mode != .adjust { addCursorRect(bounds, cursor: .crosshair) } }
+
+    /// 화면 안 좌표로 영역을 미리 놓는다.
+    func preset(_ r: CGRect) { selection = r; refresh() }
+    func clear() { selection = .zero; anchor = nil; grabbed = nil; refresh() }
+
+    // MARK: 마우스
+
+    override func mouseMoved(with event: NSEvent) {
+        cursor = event.locationInWindow
+        if mode == .window {
+            let global = CGPoint(x: event.locationInWindow.x + screen.frame.minX, y: event.locationInWindow.y + screen.frame.minY)
+            hovered = windows.first { $0.frame.contains(global) }
+        }
+        updateCursor()
+        refresh()
+    }
+    override func mouseExited(with event: NSEvent) { cursor = nil; hovered = nil; refresh() }
+
+    override func mouseDown(with event: NSEvent) {
+        let p = event.locationInWindow
+        if mode == .window {
+            mouseMoved(with: event)
+            if let hovered { onFinish(.window(hovered.id, screen)) }
+            return
+        }
+        cursor = p; dragStart = p; dragPoint = p
+        if mode == .adjust, let h = AreaMath.handle(at: p, of: selection) {
+            if h == .move, event.clickCount == 2 { finish(.capture); return }
+            grabbed = h; grabbedRect = selection
+        } else {
+            onBegin()
+            anchor = p
+            selection = .zero
+        }
+        refresh()
+    }
+    override func mouseDragged(with event: NSEvent) {
+        let p = event.locationInWindow
+        if spaceHeld, let a = anchor {   // 그리는 도중 Space: 크기는 두고 위치만 옮긴다.
+            let moved = AreaMath.move(selection, by: CGPoint(x: p.x - dragPoint.x, y: p.y - dragPoint.y), in: bounds)
+            anchor = CGPoint(x: a.x + moved.minX - selection.minX, y: a.y + moved.minY - selection.minY)
+            selection = moved
+            cursor = p; dragPoint = p
+            refresh()
+            return
+        }
+        cursor = p; dragPoint = p
+        track(shift: event.modifierFlags.contains(.shift))
+    }
+    private func track(shift: Bool) {
+        let ratio = shift ? 1 : options.ratio
+        if let a = anchor {
+            selection = AreaMath.rect(from: a, to: dragPoint, ratio: ratio, in: bounds)
+        } else if let h = grabbed {
+            selection = h == .move
+                ? AreaMath.move(grabbedRect, by: CGPoint(x: dragPoint.x - dragStart.x, y: dragPoint.y - dragStart.y), in: bounds)
+                : AreaMath.resize(grabbedRect, h, to: dragPoint, ratio: ratio, in: bounds)
+        }
+        refresh()
+    }
+    override func mouseUp(with event: NSEvent) {
+        guard anchor != nil || grabbed != nil else { return }
+        anchor = nil; grabbed = nil
+        if selection.width < 4 || selection.height < 4 { selection = .zero }
+        if mode == .area, !selection.isEmpty { finish(.capture); return }
+        updateCursor()
+        refresh()
+    }
+    override func rightMouseDown(with event: NSEvent) { onFinish(nil) }
+
+    private func updateCursor() {
+        guard mode == .adjust, let c = cursor else { return }
+        if let bar, !bar.isHidden, bar.frame.contains(c) { NSCursor.arrow.set(); return }
+        switch AreaMath.handle(at: c, of: selection) {
+        case nil: NSCursor.crosshair.set()
+        case .some(.move): NSCursor.openHand.set()
+        case .some(let h):
+            if #available(macOS 15, *) {
+                let position: NSCursor.FrameResizePosition = switch (h.x, h.y) {
+                case (-1, 1): .topLeft
+                case (0, 1): .top
+                case (1, 1): .topRight
+                case (1, 0): .right
+                case (1, -1): .bottomRight
+                case (0, -1): .bottom
+                case (-1, -1): .bottomLeft
+                default: .left
+                }
+                NSCursor.frameResize(position: position, directions: .all).set()
+            } else { (h.y == 0 ? NSCursor.resizeLeftRight : h.x == 0 ? .resizeUpDown : .crosshair).set() }
+        }
+    }
+
+    // MARK: 키보드
+
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 53: onFinish(nil)
+        case 49: spaceHeld = true
+        case 36, 76: if mode == .adjust, !selection.isEmpty { finish(.capture) }
+        case 123...126:
+            guard mode == .adjust, !selection.isEmpty else { return }
+            let n: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
+            let d = [123: CGPoint(x: -n, y: 0), 124: CGPoint(x: n, y: 0), 125: CGPoint(x: 0, y: -n), 126: CGPoint(x: 0, y: n)][event.keyCode]!
+            if event.modifierFlags.contains(.option) {   // 오른쪽 아래 모서리를 움직인다.
+                let horizontal = d.x != 0
+                let r = AreaMath.resize(selection, .init(x: horizontal ? 1 : 0, y: horizontal ? 0 : -1),
+                                        to: CGPoint(x: selection.maxX + d.x, y: selection.minY + d.y), ratio: options.ratio, in: bounds)
+                if r.width >= 4, r.height >= 4 { selection = r }
+            } else { selection = AreaMath.move(selection, by: d, in: bounds) }
+            refresh()
+        default: break   // 다른 키에 경고음이 나지 않게 한다.
+        }
+    }
+    override func keyUp(with event: NSEvent) { if event.keyCode == 49 { spaceHeld = false } }
+    override func flagsChanged(with event: NSEvent) {
+        if anchor != nil || (grabbed != nil && grabbed != .move), !spaceHeld { track(shift: event.modifierFlags.contains(.shift)) }
+    }
+
+    // MARK: 결과
+
+    private func finish(_ action: AreaAction) {
+        guard !selection.isEmpty else { return }
+        let sx = CGFloat(image.width) / bounds.width, sy = CGFloat(image.height) / bounds.height
+        let px = CGRect(x: selection.minX * sx, y: (bounds.height - selection.maxY) * sy,
+                        width: selection.width * sx, height: selection.height * sy).integral
+        guard let cropped = image.cropping(to: px) else { onFinish(nil); return }
+        let area = selection.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
+        onFinish(mode == .adjust ? .adjusted(action, area, screen, cropped, delay: options.delay) : .area(area, screen, cropped))
+    }
+
+    // MARK: 그리기
+
+    private func refresh() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        var hole = selection
+        if mode == .window { hole = hovered.map { $0.frame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY) } ?? .zero }
+        let path = CGMutablePath()
+        path.addRect(bounds)
+        if !hole.isEmpty { path.addRect(hole) }
+        dim.path = path
+        border.path = hole.isEmpty ? nil : CGPath(rect: hole.insetBy(dx: -0.5, dy: -0.5), transform: nil)
+
+        let busy = anchor != nil || grabbed != nil
+        if mode == .adjust, !hole.isEmpty {
+            let dots = CGMutablePath()
+            for x in [hole.minX, hole.midX, hole.maxX] {
+                for y in [hole.minY, hole.midY, hole.maxY] where x != hole.midX || y != hole.midY {
+                    dots.addEllipse(in: CGRect(x: x - 4.5, y: y - 4.5, width: 9, height: 9))
+                }
+            }
+            handles.path = dots
+        } else { handles.path = nil }
+
+        let lines = mode != .window && hole.isEmpty && cursor != nil
+        vertical.isHidden = !lines; horizontal.isHidden = !lines
+        if let c = cursor {
+            vertical.frame = CGRect(x: c.x, y: 0, width: 1, height: bounds.height)
+            horizontal.frame = CGRect(x: 0, y: c.y, width: bounds.width, height: 1)
+        }
+
+        sizeBadge.isHidden = hole.isEmpty || mode == .window
+        if !sizeBadge.isHidden {
+            sizeBadge.set("\(Int(hole.width)) × \(Int(hole.height))")
+            // 조절 모드에서는 아래쪽에 도구 막대가 오므로 크기는 위에 둔다.
+            let below = mode == .area
+            var y = below ? hole.minY - 22 : hole.maxY + 22
+            if y < 16 || y > bounds.height - 16 { y = below ? hole.minY + 22 : hole.maxY - 22 }
+            sizeBadge.center(CGPoint(x: hole.midX, y: y), in: bounds)
+        }
+        hintBadge.isHidden = !hole.isEmpty
+        if !hintBadge.isHidden {
+            hintBadge.set(hint + "  ·  Esc 취소")
+            hintBadge.center(CGPoint(x: bounds.midX, y: bounds.height - 80), in: bounds)
+        }
+
+        if let bar {
+            bar.isHidden = hole.isEmpty || busy
+            var y = hole.minY - bar.frame.height - 14
+            if y < 8 { y = hole.maxY + 40 }
+            if y + bar.frame.height > bounds.height - 8 { y = hole.minY + 16 }
+            bar.setFrameOrigin(CGPoint(x: min(max(hole.midX - bar.frame.width / 2, 8), bounds.width - bar.frame.width - 8), y: max(8, y)))
+        }
+        if let loupe {
+            let aiming = cursor.map { c in
+                busy ? grabbed != .move : (AreaMath.handle(at: c, of: selection) != .move && !(bar.map { !$0.isHidden && $0.frame.contains(c) } ?? false))
+            } ?? false
+            loupe.isHidden = !aiming
+            if aiming, let c = cursor { loupe.look(at: c, in: bounds) }
+        }
+    }
+}
+
+/// 글자가 들어간 어두운 이름표.
+private final class BadgeLayer: CALayer {
+    private let text = CATextLayer()
+    private var shown = ""
+    override init() {
+        super.init()
+        backgroundColor = CGColor(gray: 0, alpha: 0.78)
+        cornerRadius = 6
+        addSublayer(text)
+    }
+    override init(layer: Any) { super.init(layer: layer) }
+    required init?(coder: NSCoder) { fatalError() }
+    func set(_ s: String) {
+        guard s != shown else { return }
+        shown = s
+        let a = NSAttributedString(string: s, attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.white])
+        let size = a.size()
+        text.string = a
+        text.contentsScale = contentsScale
+        bounds.size = CGSize(width: ceil(size.width) + 18, height: ceil(size.height) + 10)
+        text.frame = CGRect(x: 9, y: 5, width: ceil(size.width) + 1, height: ceil(size.height))
+    }
+    func center(_ p: CGPoint, in area: CGRect) {
+        let w = bounds.width, h = bounds.height
+        frame = CGRect(x: min(max(p.x - w / 2, 4), area.width - w - 4).rounded(), y: (p.y - h / 2).rounded(), width: w, height: h)
+    }
+}
+
+/// 커서 주변 화소를 확대하고 좌표와 색을 보여 준다.
+final class LoupeLayer: CALayer {
+    private(set) var color = ""
+    private let image: CGImage, picture = CALayer(), mark = CALayer(), badge = BadgeLayer()
+    private let count = 15, cell: CGFloat = 8
+    private let ctx: CGContext
+
+    init(image: CGImage) {
+        self.image = image
+        ctx = CGContext(data: nil, width: 15, height: 15, bitsPerComponent: 8, bytesPerRow: 60, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        super.init()
+        let side = CGFloat(count) * cell
+        bounds.size = CGSize(width: side, height: side + 32)
+        picture.frame = CGRect(x: 0, y: 32, width: side, height: side)
+        picture.magnificationFilter = .nearest
+        picture.cornerRadius = 14
+        picture.masksToBounds = true
+        picture.borderWidth = 2
+        picture.borderColor = CGColor(gray: 1, alpha: 0.95)
+        mark.frame = CGRect(x: 7 * cell - 1, y: 32 + 7 * cell - 1, width: cell + 2, height: cell + 2)
+        mark.borderWidth = 1.5
+        mark.borderColor = CGColor(srgbRed: 1, green: 0.25, blue: 0.4, alpha: 1)
+        shadowOpacity = 0.35; shadowRadius = 6; shadowOffset = .zero
+        [picture, mark, badge].forEach(addSublayer)
+    }
+    override init(layer: Any) { let l = layer as! LoupeLayer; image = l.image; ctx = l.ctx; super.init(layer: layer) }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func look(at c: CGPoint, in area: CGRect) {
+        let px = min(image.width - 1, max(0, Int(c.x * CGFloat(image.width) / area.width)))
+        let py = min(image.height - 1, max(0, Int((area.height - c.y) * CGFloat(image.height) / area.height)))
+        let want = CGRect(x: px - 7, y: py - 7, width: count, height: count)
+        let piece = want.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        ctx.setFillColor(CGColor(gray: 0.2, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: count, height: count))
+        ctx.interpolationQuality = .none
+        if let part = image.cropping(to: piece) {
+            ctx.draw(part, in: CGRect(x: piece.minX - want.minX, y: want.maxY - piece.maxY, width: piece.width, height: piece.height))
+        }
+        picture.contents = ctx.makeImage()
+        let p = ctx.data!.assumingMemoryBound(to: UInt8.self) + 7 * 60 + 7 * 4
+        badge.contentsScale = contentsScale
+        color = String(format: "#%02X%02X%02X", p[0], p[1], p[2])
+        badge.set("\(Int(c.x)), \(Int(area.height - c.y))  \(color)")
+        badge.position = CGPoint(x: bounds.midX, y: 14)
+        var o = CGPoint(x: c.x + 24, y: c.y - 24 - bounds.height)
+        if o.x + bounds.width > area.width - 8 { o.x = c.x - 24 - bounds.width }
+        if o.y < 8 { o.y = c.y + 24 }
+        frame = CGRect(origin: o, size: bounds.size)
+    }
+}
+
+final class FirstMouseHost<V: View>: NSHostingView<V> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+@MainActor
+final class AdjustOptions: ObservableObject {
+    @Published var ratioIndex = 0 { didSet { onRatio() } }
+    @Published var delay = 0
+    var onRatio: () -> Void = {}
+    var ratio: CGFloat? { AreaMath.ratios[ratioIndex].value }
+}
+
+/// 조절 모드에서 선택 영역 아래에 붙는 도구 막대.
+private struct AdjustBar: View {
+    @ObservedObject var options: AdjustOptions
+    let run: (AreaAction) -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 14) {
+                HStack(spacing: 3) {
+                    Image(systemName: "aspectratio").foregroundStyle(.secondary).accessibilityHidden(true)
+                    ForEach(AreaMath.ratios.indices, id: \.self) { i in
+                        chip(AreaMath.ratios[i].name, options.ratioIndex == i) { options.ratioIndex = i }
+                    }
+                }
+                HStack(spacing: 3) {
+                    Image(systemName: "timer").foregroundStyle(.secondary).accessibilityHidden(true)
+                    ForEach([0, 3, 5, 10], id: \.self) { s in
+                        chip(s == 0 ? "바로" : "\(s)초", options.delay == s) { options.delay = s }
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                button("캡처", "camera.fill", true) { run(.capture) }
+                button("녹화", "record.circle") { run(.record) }
+                button("스크롤", "arrow.up.and.down.square") { run(.scroll) }
+                button("텍스트", "text.viewfinder") { run(.text) }
+                button("취소", "xmark", action: cancel)
+            }
+        }
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(.white)
+        .padding(12)
+        .background(Color(white: 0.13).opacity(0.96), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.15)))
+        .fixedSize()
+        .environment(\.colorScheme, .dark)
+    }
+    private func chip(_ title: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).padding(.horizontal, 7).padding(.vertical, 4)
+                .background(on ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+    }
+    private func button(_ title: String, _ symbol: String, _ main: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol).padding(.horizontal, 10).padding(.vertical, 7)
+                .background(main ? Color.accentColor : .white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+}
+
+/// 타이머 숫자. 숫자를 클릭하거나 단축키를 다시 누르면 취소한다.
+@MainActor
+enum Countdown {
+    private static var task: Task<Bool, Never>?
+    static func cancel() -> Bool {
+        guard let task else { return false }
+        task.cancel()
+        return true
+    }
+    static func run(_ seconds: Int, over rect: CGRect) async -> Bool {
+        let t = Task { @MainActor in
+            let frame = makeFrameIndicator(rect, color: .controlAccentColor)
+            let model = CountdownModel()
+            let host = FirstMouseHost(rootView: CountdownBadge(model: model) { task?.cancel() })
+            let p = KeyPanel.overlay(frame: CGRect(x: rect.midX - 48, y: rect.midY - 48, width: 96, height: 96), level: .statusBar)
+            p.contentView = host
+            p.orderFrontRegardless()
+            defer { frame.close(); p.close() }
+            for n in stride(from: seconds, to: 0, by: -1) {
+                model.left = n
+                do { try await Task.sleep(for: .seconds(1)) } catch { return false }
+            }
+            return true
+        }
+        task = t
+        defer { task = nil }
+        return await t.value
+    }
+}
+@MainActor private final class CountdownModel: ObservableObject { @Published var left = 0 }
+private struct CountdownBadge: View {
+    @ObservedObject var model: CountdownModel
+    let cancel: () -> Void
+    var body: some View {
+        Button(action: cancel) {
+            Text("\(model.left)").font(.system(size: 44, weight: .bold, design: .rounded).monospacedDigit())
+                .contentTransition(.numericText(countsDown: true)).animation(.snappy, value: model.left)
+                .foregroundStyle(.white).frame(width: 96, height: 96).background(.black.opacity(0.7), in: Circle())
+        }.buttonStyle(.plain).accessibilityLabel("\(model.left)초 남음, 누르면 취소")
+    }
+}

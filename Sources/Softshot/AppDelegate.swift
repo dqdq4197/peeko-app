@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 
 enum Pref {
     static let autoCopy = "autoCopy", systemAudio = "systemAudio", microphone = "microphone"
-    static let urlAllowed = "urlCommandsAllowed", lastArea = "lastArea"
+    static let urlAllowed = "urlCommandsAllowed", lastArea = "lastArea", loupe = "loupe"
 }
 
 @MainActor
@@ -32,6 +32,27 @@ enum Actions {
             guard let (rect, screen, image) = try await pickArea("드래그해서 캡처할 영역을 고르세요") else { return }
             UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastArea)
             deliver(image, scale: screen.backingScaleFactor)
+        }
+    }
+    /// 영역을 놓고 크기, 비율, 타이머를 맞춘 뒤 할 일을 고른다.
+    static func adjust() {
+        if Countdown.cancel() { HUD.show("타이머를 취소했습니다"); return }
+        perform {
+            let last = UserDefaults.standard.string(forKey: Pref.lastArea).map(NSRectFromString)
+            guard case let .adjusted(action, rect, screen, image, delay)? =
+                    try await SelectionOverlay.pick(.adjust, hint: "드래그해서 영역을 고른 뒤 크기를 맞추세요", initial: last) else { return }
+            if action == .record, Recorder.current != nil { HUD.show("이미 녹화 중입니다"); return }
+            if action == .scroll, ScrollCapture.isRunning { HUD.show("이미 스크롤 캡처 중입니다"); return }
+            UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastArea)
+            if delay > 0, !(await Countdown.run(delay, over: rect)) { return }
+            // 타이머를 쓰면 고를 때가 아니라 끝난 순간의 화면을 찍는다.
+            func shot() async throws -> CGImage { delay > 0 ? try await Capture.image(of: screen, rect: rect) : image }
+            switch action {
+            case .capture: deliver(try await shot(), scale: screen.backingScaleFactor)
+            case .record: await Recorder.start(rect, on: screen)
+            case .scroll: ScrollCapture.start(rect, on: screen)
+            case .text: await OCR.copyText(from: try await shot())
+            }
         }
     }
     static func previousArea() {
@@ -89,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private lazy var commands: [Command] = [
         Command(title: "영역 캡처", url: "capture-area", key: kVK_ANSI_4, label: "4", run: Actions.area),
+        Command(title: "영역 조절해서 캡처", url: "capture-adjust", key: kVK_ANSI_1, label: "1", run: Actions.adjust),
         Command(title: "이전 영역 다시 캡처", url: "capture-previous-area", key: kVK_ANSI_8, label: "8", run: Actions.previousArea),
         Command(title: "창 캡처", url: "capture-window", key: kVK_ANSI_7, label: "7", run: Actions.window),
         Command(title: "전체 화면 캡처", url: "capture-fullscreen", key: kVK_ANSI_3, label: "3", run: Actions.fullscreen),
@@ -100,7 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     ]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        UserDefaults.standard.register(defaults: [Pref.autoCopy: true, Pref.systemAudio: true])
+        UserDefaults.standard.register(defaults: [Pref.autoCopy: true, Pref.systemAudio: true, Pref.loupe: true])
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let menu = NSMenu()
         menu.delegate = self
@@ -144,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let item = add(menu, title, #selector(runCommand(_:)), key: free ? c.label : "")
             item.keyEquivalentModifierMask = [.control, .shift]
             item.tag = i
-            if [3, 5, 7].contains(i) { menu.addItem(.separator()) }
+            if [4, 6, 8].contains(i) { menu.addItem(.separator()) }
         }
         menu.addItem(.separator())
         let history = NSMenu()
@@ -159,6 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "이미지 열어 편집…", #selector(openImage))
         menu.addItem(.separator())
         toggle(menu, "캡처 후 자동 복사", Pref.autoCopy)
+        toggle(menu, "영역 선택에 돋보기 표시", Pref.loupe)
         toggle(menu, "녹화에 컴퓨터 소리 포함", Pref.systemAudio)
         if #available(macOS 15, *) { toggle(menu, "녹화에 마이크 포함", Pref.microphone) }
         menu.addItem(.separator())

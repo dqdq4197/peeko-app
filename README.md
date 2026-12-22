@@ -26,6 +26,7 @@ softshot
 | 단축키 | 기능 | URL |
 |---|---|---|
 | ⌃⇧4 | 영역 캡처 | `softshot://capture-area` |
+| ⌃⇧1 | 영역 조절해서 캡처(비율, 타이머, 녹화·스크롤·텍스트 선택) | `softshot://capture-adjust` |
 | ⌃⇧8 | 이전 영역 다시 캡처 | `softshot://capture-previous-area` |
 | ⌃⇧7 | 창 캡처 | `softshot://capture-window` |
 | ⌃⇧3 | 전체 화면 캡처 | `softshot://capture-fullscreen` |
@@ -34,6 +35,12 @@ softshot
 | ⌃⇧5 | 영역 녹화 시작/중지 | `softshot://record-area` |
 | 없음 | 전체 화면 녹화 | `softshot://record-screen` |
 | ⌃⇧9 | 데스크탑 아이콘 숨기기 | `softshot://toggle-desktop-icons` |
+
+## 영역 선택
+
+- 드래그하는 동안 Space를 누르면 위치를 옮기고, Shift를 누르면 정사각형이 됩니다.
+- 조절 모드(⌃⇧1)에서는 손잡이로 크기를, 안쪽을 끌어 위치를 바꿉니다. 화살표 키는 1pt, Shift를 더하면 10pt씩 옮기고, ⌥를 더하면 크기를 바꿉니다. Return이나 더블클릭으로 캡처합니다.
+- 타이머는 숫자를 클릭하거나 ⌃⇧1을 다시 누르면 취소됩니다.
 
 ## 캡처 카드
 
