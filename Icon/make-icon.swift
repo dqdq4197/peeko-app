@@ -17,13 +17,13 @@ func draw(_ ctx: CGContext, pixels: Int) {
     let shape = CGPath(roundedRect: body, cornerWidth: 190, cornerHeight: 190, transform: nil)
 
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -10 * zoom), blur: 26 * zoom, color: rgb(0x5A3D6B, 0.35))
-    ctx.addPath(shape); ctx.setFillColor(rgb(0xE9B8D0)); ctx.fillPath()
+    ctx.setShadow(offset: CGSize(width: 0, height: -10 * zoom), blur: 26 * zoom, color: rgb(0x27276B, 0.35))
+    ctx.addPath(shape); ctx.setFillColor(rgb(0x7B80F5)); ctx.fillPath()
     ctx.restoreGState()
 
     ctx.saveGState()
     ctx.addPath(shape); ctx.clip()
-    ctx.drawLinearGradient(gradient([rgb(0xFFC9A8), rgb(0xF5A9C4), rgb(0xA99BEA)]),
+    ctx.drawLinearGradient(gradient([rgb(0xA974F7), rgb(0x7B78F6), rgb(0x3F8CF7)]),
                            start: CGPoint(x: 140, y: 924), end: CGPoint(x: 884, y: 100), options: [])
     ctx.drawRadialGradient(gradient([rgb(0xFFFFFF, 0.45), rgb(0xFFFFFF, 0)]),
                            startCenter: CGPoint(x: 330, y: 850), startRadius: 0,
@@ -34,7 +34,7 @@ func draw(_ ctx: CGContext, pixels: Int) {
     let small = pixels <= 32
     let a: CGFloat = 262, b: CGFloat = 762, arm: CGFloat = small ? 135 : 118, r: CGFloat = 78
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -5 * zoom), blur: 14 * zoom, color: rgb(0x6B3F7A, 0.28))
+    ctx.setShadow(offset: CGSize(width: 0, height: -5 * zoom), blur: 14 * zoom, color: rgb(0x2C2A7D, 0.28))
     ctx.setStrokeColor(rgb(0xFFFFFF)); ctx.setLineWidth(small ? 72 : 50); ctx.setLineCap(.round)
     for (x, y, sx, sy) in [(a, a, 1, 1), (b, a, -1, 1), (a, b, 1, -1), (b, b, -1, -1)] as [(CGFloat, CGFloat, CGFloat, CGFloat)] {
         ctx.move(to: CGPoint(x: x, y: y + sy * arm))
@@ -53,12 +53,12 @@ func draw(_ ctx: CGContext, pixels: Int) {
     p.addCurve(to: CGPoint(x: 372, y: 500), control1: CGPoint(x: 424, y: 382), control2: CGPoint(x: 376, y: 424))
     p.closeSubpath()
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -12 * zoom), blur: 34 * zoom, color: rgb(0x6B3F7A, 0.38))
-    ctx.addPath(p); ctx.setFillColor(rgb(0xFFF6EE)); ctx.fillPath()
+    ctx.setShadow(offset: CGSize(width: 0, height: -12 * zoom), blur: 34 * zoom, color: rgb(0x2C2A7D, 0.38))
+    ctx.addPath(p); ctx.setFillColor(rgb(0xF4F2FF)); ctx.fillPath()
     ctx.restoreGState()
     ctx.saveGState()
     ctx.addPath(p); ctx.clip()
-    ctx.drawLinearGradient(gradient([rgb(0xFFFFFF), rgb(0xFFE6DC)]), start: CGPoint(x: 440, y: 650), end: CGPoint(x: 580, y: 380), options: [])
+    ctx.drawLinearGradient(gradient([rgb(0xFFFFFF), rgb(0xD5DEFF)]), start: CGPoint(x: 440, y: 650), end: CGPoint(x: 580, y: 380), options: [])
     ctx.restoreGState()
 }
 
