@@ -142,6 +142,50 @@ enum SelectionTest {
         send(p6, .leftMouseDown, 400, 400); send(p6, .leftMouseUp, 400, 400)
         if case let .area(rect, _, _)? = r6() { check("스크롤, 텍스트는 창 자리를 고름", rect == wins[0].frame, "") } else { check("스크롤, 텍스트는 창 자리를 고름", false, "") }
         p6.close()
+        // ⌃를 누른 채 찍으면 클립보드에만. 창 이벤트로 보내 ⌃클릭이 오른쪽 클릭으로 바뀌지 않는지도 본다.
+        let (c1, w1, s1) = make(.area, wins)
+        w1.takesWindow = true
+        send(c1, .leftMouseDown, 400, 400, .control); send(c1, .leftMouseDragged, 460, 450, .control)
+        let byDrag = w1.copies; snapshot(w1, dir.appendingPathComponent("copy-only.png"))
+        send(c1, .leftMouseUp, 460, 450, .control)
+        if case .area? = s1() { check("⌃ 드래그는 복사만", byDrag && w1.copies, "") } else { check("⌃ 드래그는 복사만", false, "\(String(describing: s1()))") }
+        c1.close()
+        let (c2, w2, s2) = make(.area, wins)
+        w2.takesWindow = true
+        hoverMove(c2, w2, 400, 400); flags(w2, .control); let lit = w2.copies
+        snapshot(w2, dir.appendingPathComponent("copy-only-hint.png"))
+        flags(w2, []); let off2 = !w2.copies
+        send(c2, .leftMouseDown, 400, 400, .control); send(c2, .leftMouseUp, 400, 400, .control)
+        if case .window? = s2() { check("⌃ 클릭은 창을 복사만", lit && off2 && w2.copies, "") } else { check("⌃ 클릭은 창을 복사만", false, "\(String(describing: s2()))") }
+        c2.close()
+        let (c3, w3, s3) = make(.area, wins)
+        w3.takesWindow = true
+        send(c3, .leftMouseDown, 400, 400, .control); send(c3, .leftMouseDragged, 460, 450, .control); send(c3, .leftMouseUp, 460, 450)
+        check("놓기 전에 ⌃를 떼면 평소대로", s3() != nil && !w3.copies, "")
+        c3.close()
+        let (c4, w4, s4) = make(.area, wins)
+        send(c4, .leftMouseDown, 400, 400, .control); send(c4, .leftMouseUp, 400, 400, .control)
+        check("스크롤, 텍스트에는 복사만이 없음", s4() != nil && !w4.copies, "")
+        c4.close()
+        let (c5, w5, s5) = make(.adjust, wins)
+        send(c5, .leftMouseDown, 400, 400); send(c5, .leftMouseUp, 400, 400)
+        flags(w5, .control)
+        try? await Task.sleep(for: .milliseconds(150))
+        snapshot(w5, dir.appendingPathComponent("copy-only-adjust.png"))
+        if let bar = w5.bar {   // 막대의 캡처 단추도 ⌃를 누른 채 눌린다.
+            for x in stride(from: bar.frame.minX + 24, to: bar.frame.midX, by: 12) where s5() == nil {
+                let y = bar.frame.minY + bar.frame.height * 0.28
+                send(c5, .leftMouseDown, x, y, .control); send(c5, .leftMouseUp, x, y, .control)
+                try? await Task.sleep(for: .milliseconds(15))
+            }
+        }
+        check("조절 막대의 단추도 ⌃를 누른 채 눌림", s5() != nil && w5.copies, "\(String(describing: s5()).prefix(60))")
+        c5.close()
+        let board = NSPasteboard.withUniqueName()
+        try? Library.copyImage(image, scale: 2, to: board)
+        let got = board.data(forType: .png).flatMap { NSBitmapImageRep(data: $0) }
+        check("클립보드에 이미지만", got?.pixelsWide == image.width && abs((got?.size.width ?? 0) - CGFloat(image.width) / 2) < 1 && board.string(forType: .fileURL) == nil, "\(board.types?.map(\.rawValue) ?? [])")
+        board.releaseGlobally()
         let (p7, v7, r7) = make(.adjust, wins)
         send(p7, .leftMouseDown, 400, 400); send(p7, .leftMouseUp, 400, 400); let picked = v7.selection
         send(p7, .leftMouseDown, 200, 250); send(p7, .leftMouseUp, 200, 250); let cleared = v7.selection.isEmpty

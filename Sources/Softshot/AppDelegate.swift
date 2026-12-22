@@ -12,7 +12,11 @@ enum Pref {
 
 @MainActor
 enum Actions {
-    static func deliver(_ image: CGImage, scale: CGFloat) {
+    static func deliver(_ image: CGImage, scale: CGFloat, copyOnly: Bool = false) {
+        if copyOnly {
+            do { try Library.copyImage(image, scale: scale); HUD.show("클립보드에 복사했습니다") } catch { HUD.show(error.localizedDescription) }
+            return
+        }
         let url = Library.newURL("png")
         do {
             try Library.writePNG(image, to: url, scale: scale)
@@ -33,12 +37,13 @@ enum Actions {
 
     /// 영역을 드래그하거나 창을 클릭해 찍는다. 취소하면 false.
     private static func areaOrWindow(_ hint: String) async throws -> Bool {
-        switch try await SelectionOverlay.pick(.area, hint: hint, takesWindow: true) {
+        let picked = try await SelectionOverlay.pick(.area, hint: hint, takesWindow: true), copy = SelectionOverlay.copies
+        switch picked {
         case let .area(rect, screen, image):
             UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastArea)
-            deliver(image, scale: screen.backingScaleFactor)
+            deliver(image, scale: screen.backingScaleFactor, copyOnly: copy)
         case let .window(id, screen):
-            deliver(try await Capture.image(ofWindow: id, scale: screen.backingScaleFactor), scale: screen.backingScaleFactor)
+            deliver(try await Capture.image(ofWindow: id, scale: screen.backingScaleFactor), scale: screen.backingScaleFactor, copyOnly: copy)
         default: return false
         }
         return true
@@ -53,6 +58,7 @@ enum Actions {
             let last = UserDefaults.standard.string(forKey: Pref.lastArea).map(NSRectFromString)
             guard case let .adjusted(action, rect, screen, image, delay)? =
                     try await SelectionOverlay.pick(.adjust, hint: "드래그하거나 창을 클릭해 영역을 고른 뒤 크기를 맞추세요", initial: last) else { return }
+            let copy = SelectionOverlay.copies
             if action == .record || action == .recordGIF, Recorder.current != nil { HUD.show("이미 녹화 중입니다"); return }
             if action == .scroll, ScrollCapture.isRunning { HUD.show("이미 스크롤 캡처 중입니다"); return }
             UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastArea)
@@ -60,7 +66,7 @@ enum Actions {
             // 타이머를 쓰면 고를 때가 아니라 끝난 순간의 화면을 찍는다.
             func shot() async throws -> CGImage { delay > 0 ? try await Capture.image(of: screen, rect: rect) : image }
             switch action {
-            case .capture: deliver(try await shot(), scale: screen.backingScaleFactor)
+            case .capture: deliver(try await shot(), scale: screen.backingScaleFactor, copyOnly: copy)
             case .record, .recordGIF:
                 // 이미 타이머를 기다렸으면 카운트다운을 또 하지 않는다.
                 var options = RecordOptions.current
@@ -80,7 +86,8 @@ enum Actions {
     static func window() {
         perform {
             guard case let .window(id, screen)? = try await SelectionOverlay.pick(.window, hint: "캡처할 창을 클릭하세요") else { return }
-            deliver(try await Capture.image(ofWindow: id, scale: screen.backingScaleFactor), scale: screen.backingScaleFactor)
+            let copy = SelectionOverlay.copies
+            deliver(try await Capture.image(ofWindow: id, scale: screen.backingScaleFactor), scale: screen.backingScaleFactor, copyOnly: copy)
         }
     }
     static func fullscreen() {

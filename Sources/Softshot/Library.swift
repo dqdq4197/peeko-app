@@ -37,6 +37,16 @@ enum Library {
         guard CGImageDestinationFinalize(dest) else { throw CaptureError("PNG 저장에 실패했습니다.") }
     }
 
+    /// 파일로 남기지 않고 이미지만 클립보드에 넣는다.
+    static func copyImage(_ image: CGImage, scale: CGFloat, to board: NSPasteboard = .general) throws {
+        let data = NSMutableData(), dpi = 72 * scale
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { throw CaptureError("이미지를 복사할 수 없습니다.") }
+        CGImageDestinationAddImage(dest, image, [kCGImagePropertyDPIWidth: dpi, kCGImagePropertyDPIHeight: dpi] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { throw CaptureError("이미지를 복사할 수 없습니다.") }
+        board.clearContents()
+        guard board.setData(data as Data, forType: .png) else { throw CaptureError("클립보드에 넣지 못했습니다.") }
+    }
+
     static func loadImage(_ url: URL) -> (image: CGImage, scale: CGFloat)? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }

@@ -34,6 +34,8 @@ final class SelectionOverlay {
         var editable: Bool { self == .adjust || self == .record }
     }
     private static var current: SelectionOverlay?
+    /// 마지막으로 고를 때 ⌃를 누르고 있었는지. 그러면 클립보드에만 복사한다.
+    private(set) static var copies = false
 
     private var panels: [KeyPanel] = []
     private var continuation: CheckedContinuation<SelectionResult?, Never>?
@@ -59,10 +61,12 @@ final class SelectionOverlay {
                                      loupe: UserDefaults.standard.bool(forKey: Pref.loupe))
             view.onFinish = { [weak self, weak view] in
                 if mode == .record, let view { RecordBarModel.lastRatio = view.recording.ratioIndex }
+                Self.copies = view?.copies ?? false
                 self?.finish($0)
             }
             view.takesWindow = takesWindow
             view.onGuides = { [weak self] on in self?.views.forEach { $0.showGuides(on) } }
+            view.onControl = { [weak self] f in self?.views.forEach { $0.control(f) } }
             view.onBegin = { [weak self, weak view] in self?.views.filter { $0 !== view }.forEach { $0.clear() } }
             // 카운트다운에서 돌아왔으면 고르던 비율도 되살린다.
             if mode == .record, resume { view.recording.ratioIndex = RecordBarModel.lastRatio }

@@ -17,6 +17,19 @@ final class SelectionView: NSView {
     var onGuides: (Bool) -> Void = { _ in }
     /// 영역 모드에서 창을 클릭하면 그 자리를 자르지 않고 창 자체를 찍는다.
     var takesWindow = false
+    /// ⌃를 누르거나 뗐을 때. 키보드를 받지 않는 다른 화면에도 전한다.
+    var onControl: (NSEvent.ModifierFlags) -> Void = { _ in }
+    /// ⌃를 누른 채 찍으면 파일과 카드를 만들지 않고 클립보드에만 복사한다. 단축키로 열면서 누르고 있던 ⌃는 한 번 뗄 때까지 세지 않는다.
+    private(set) var copies = false
+    private var controlFresh = !NSEvent.modifierFlags.contains(.control)
+    /// 찍은 이미지를 받는 모드인지. 녹화, 스크롤, 텍스트를 고를 때는 상관없다.
+    private var canCopy: Bool { takesWindow || mode == .window || mode == .adjust }
+    func control(_ flags: NSEvent.ModifierFlags) {
+        let down = flags.contains(.control)
+        if !down { controlFresh = true }
+        let now = down && controlFresh && canCopy
+        if now != copies { copies = now; refresh() }
+    }
 
     private(set) var selection = CGRect.zero
     private var hovered: (id: CGWindowID, frame: CGRect)?
@@ -189,6 +202,7 @@ final class SelectionView: NSView {
     // MARK: 마우스
 
     override func mouseMoved(with event: NSEvent) {
+        control(event.modifierFlags)
         point(at: event.locationInWindow)
     }
     /// 처음 열릴 때도 마우스를 움직이기 전부터 창과 돋보기를 보여 준다.
@@ -210,6 +224,7 @@ final class SelectionView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let p = event.locationInWindow
+        control(event.modifierFlags)
         // 크기를 입력하던 중이면 입력을 끝낸다.
         if window?.firstResponder !== self { window?.makeFirstResponder(self) }
         // 팝업이 열려 있으면 바깥 클릭은 팝업만 닫는다.
@@ -258,6 +273,7 @@ final class SelectionView: NSView {
     }
     override func mouseUp(with event: NSEvent) {
         guard anchor != nil || grabbed != nil else { return }
+        control(event.modifierFlags)
         anchor = nil; grabbed = nil
         if tiny {
             selection = .zero
@@ -293,7 +309,7 @@ final class SelectionView: NSView {
         case 53: if mode == .record, recording.drawer != nil { recording.drawer = nil } else { onFinish(nil) }
         case 49: spaceHeld = true
         case 36, 76:
-            if mode == .adjust { finish(.capture) }
+            if mode == .adjust { control(event.modifierFlags); finish(.capture) }
             if mode == .record { finish(event.modifierFlags.contains(.option) ? .recordGIF : .record) }
         case 123...126:
             guard mode.editable, !selection.isEmpty else { return }
@@ -312,6 +328,7 @@ final class SelectionView: NSView {
     override func keyUp(with event: NSEvent) { if event.keyCode == 49 { spaceHeld = false } }
     func showGuides(_ on: Bool) { if on != guides { guides = on; refresh() } }
     override func flagsChanged(with event: NSEvent) {
+        control(event.modifierFlags); onControl(event.modifierFlags)
         let command = event.modifierFlags.contains(.command)
         if !command { commandFresh = true }
         if mode != .window { showGuides(command && commandFresh); onGuides(guides) }
@@ -381,9 +398,9 @@ final class SelectionView: NSView {
         }
 
         // 녹화 막대에는 크기가 적혀 있다.
-        sizeBadge.isHidden = hole.isEmpty || mode == .window || (mode == .record && !busy)
+        sizeBadge.isHidden = hole.isEmpty || (mode == .window && !copies) || (mode == .record && !busy)
         if !sizeBadge.isHidden {
-            sizeBadge.set("\(Int(hole.width)) × \(Int(hole.height))")
+            sizeBadge.set("\(Int(hole.width)) × \(Int(hole.height))" + (copies ? "  ·  클립보드에만 복사" : ""))
             // 조절 모드에서는 아래쪽에 도구 막대가 오므로 크기는 위에 둔다.
             let below = mode == .area
             var y = below ? hole.minY - 22 : hole.maxY + 22
@@ -392,7 +409,7 @@ final class SelectionView: NSView {
         }
         hintBadge.isHidden = !hole.isEmpty
         if !hintBadge.isHidden {
-            hintBadge.set(hint + "  ·  Esc 취소")
+            hintBadge.set(copies ? "찍으면 클립보드에만 복사됩니다" : hint + (canCopy ? "  ·  ⌃ 복사만" : "") + "  ·  Esc 취소")
             hintBadge.center(CGPoint(x: bounds.midX, y: bounds.height - 80), in: bounds)
         }
 
