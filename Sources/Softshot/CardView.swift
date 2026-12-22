@@ -35,8 +35,9 @@ final class CardView: NSView, NSDraggingSource {
 
     private(set) var hovering = false
     /// 사용자가 만지고 있는 동안은 자동으로 닫지 않는다.
-    var inUse: Bool { hovering || pressed != nil || horizontal != nil || dragging || focused }
-    private var dragging = false
+    var inUse: Bool { hovering || pressed != nil || horizontal != nil || dragging || (clicked && focused) }
+    /// 앱이 활성화되며 저절로 포커스를 받은 것과 직접 클릭한 것을 구분한다.
+    private var dragging = false, clicked = false
     private(set) var buttons: [CardButton] = []
     private let thumbnail: NSImage
     private let picture = CALayer(), shade = CALayer()
@@ -113,6 +114,7 @@ final class CardView: NSView, NSDraggingSource {
 
     private var focused: Bool { window?.isKeyWindow ?? false }
     func refreshColors() {
+        if !focused { clicked = false }
         effectiveAppearance.performAsCurrentDrawingAppearance {
             layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
             layer?.borderColor = focused ? NSColor.controlAccentColor.cgColor : CGColor(gray: 1, alpha: 0.3)
@@ -153,6 +155,7 @@ final class CardView: NSView, NSDraggingSource {
 
     override func mouseDown(with event: NSEvent) {
         pressed = event
+        clicked = true
         pressPoint = pointer(event)
         pushPoint = nil
     }
