@@ -40,6 +40,15 @@ struct RecentColors {
     func add(_ hex: String) { defaults.set(Array(([hex] + all.filter { $0 != hex }).prefix(Self.limit)), forKey: Self.key) }
 }
 
+/// 사용자가 담아 둔 색. 자리를 외울 수 있게 담은 차례를 지킨다.
+struct SavedColors {
+    static let key = "savedColors", limit = 20
+    let defaults: UserDefaults
+    var all: [String] { Array((defaults.stringArray(forKey: Self.key) ?? []).prefix(Self.limit)) }
+    func add(_ hex: String) { let a = all; if !a.contains(hex), a.count < Self.limit { defaults.set(a + [hex], forKey: Self.key) } }
+    func remove(_ hex: String) { defaults.set(all.filter { $0 != hex }, forKey: Self.key) }
+}
+
 /// 색을 고르는 팝업. 고르는 대로 바로 입혀진다.
 struct ColorPalette: View {
     @Binding var color: Color
@@ -49,6 +58,7 @@ struct ColorPalette: View {
     @State private var started = ""
     @State private var text = ""
     @State private var shown: [String]
+    @State private var mine: [String]
     @State private var held: Part?
     @FocusState private var typing: Bool
     @Environment(\.accessibilityReduceMotion) private var still
@@ -61,7 +71,10 @@ struct ColorPalette: View {
     init(color: Binding<Color>, recent: RecentColors = RecentColors(defaults: .standard)) {
         _color = color; self.recent = recent
         _shown = State(initialValue: recent.all)
+        _mine = State(initialValue: SavedColors(defaults: recent.defaults).all)
     }
+    private var saved: SavedColors { SavedColors(defaults: recent.defaults) }
+    private func change(_ edit: () -> Void) { edit(); withAnimation(still ? nil : .snappy(duration: 0.25)) { mine = saved.all } }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -82,19 +95,24 @@ struct ColorPalette: View {
                 Button(action: sample) { Image(systemName: "eyedropper").font(.system(size: 13, weight: .medium)).frame(width: 32, height: 30).contentShape(Rectangle()) }
                     .buttonStyle(BarButtonStyle(fill: 0.07, tint: .primary)).help("화면에서 색 뽑기").accessibilityLabel("화면에서 색 뽑기")
             }
-            if !shown.isEmpty {
-                HStack(spacing: 0) {
-                    ForEach(Array(shown.enumerated()), id: \.element) { i, hex in
-                        if i > 0 { Spacer(minLength: 0) }
-                        let on = hex == HSB.hex(now.color)
-                        Button { if let c = HSB.color(hex: hex) { choose(c) } } label: {
-                            Circle().fill(HSB.color(hex: hex) ?? .clear).overlay(Circle().strokeBorder(.primary.opacity(0.16)))
-                                .frame(width: 18, height: 18).scaleEffect(on ? 0.85 : 1)
-                                .overlay(Circle().strokeBorder(Color.accentColor, lineWidth: 2).frame(width: 24, height: 24).opacity(on ? 1 : 0))
-                                .frame(width: 26, height: 26).contentShape(Rectangle())
-                        }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("#\(hex)").accessibilityLabel("최근 색 #\(hex)")
+            row("내 색") {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(26), spacing: (Self.width - 26 * 7) / 6), count: 7), alignment: .leading, spacing: 4) {
+                    keep
+                    ForEach(mine, id: \.self) { hex in
+                        dot(hex, "내 색").contextMenu { Button("내 색에서 빼기") { change { saved.remove(hex) } } }
+                            .transition(.scale(scale: 0.4).combined(with: .opacity))
                     }
-                    ForEach(shown.count..<max(shown.count, RecentColors.limit), id: \.self) { _ in Spacer(minLength: 0); Color.clear.frame(width: 26, height: 26) }
+                }
+            }
+            if !shown.isEmpty {
+                row("최근") {
+                    HStack(spacing: 0) {
+                        ForEach(Array(shown.enumerated()), id: \.element) { i, hex in
+                            if i > 0 { Spacer(minLength: 0) }
+                            dot(hex, "최근 색")
+                        }
+                        ForEach(shown.count..<max(shown.count, RecentColors.limit), id: \.self) { _ in Spacer(minLength: 0); Color.clear.frame(width: 26, height: 26) }
+                    }
                 }
             }
         }
@@ -104,6 +122,33 @@ struct ColorPalette: View {
         // 실행 취소처럼 밖에서 바뀐 색만 받아들인다. 내가 보낸 색이면 무채색에서도 색상 자리가 남는다.
         .onChange(of: HSB.hex(color)) { _, hex in if hex != sent { now = HSB(color); sent = hex; text = hex } }
         .onDisappear { let hex = HSB.hex(color); if hex != started { recent.add(hex) } }
+    }
+
+    private func row(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.secondary).padding(.leading, 3)
+            content()
+        }.frame(width: Self.width, alignment: .leading)
+    }
+    private func dot(_ hex: String, _ kind: String) -> some View {
+        let on = hex == HSB.hex(now.color)
+        return Button { if let c = HSB.color(hex: hex) { choose(c) } } label: {
+            Circle().fill(HSB.color(hex: hex) ?? .clear).overlay(Circle().strokeBorder(.primary.opacity(0.16)))
+                .frame(width: 18, height: 18).scaleEffect(on ? 0.85 : 1)
+                .overlay(Circle().strokeBorder(Color.accentColor, lineWidth: 2).frame(width: 24, height: 24).opacity(on ? 1 : 0))
+                .frame(width: 26, height: 26).contentShape(Rectangle())
+        }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("#\(hex)").accessibilityLabel("\(kind) #\(hex)").accessibilityAddTraits(on ? .isSelected : [])
+    }
+    /// 지금 색을 담는다. 이미 담은 색이면 뺀다.
+    private var keep: some View {
+        let hex = HSB.hex(now.color), has = mine.contains(hex), full = !has && mine.count >= SavedColors.limit
+        let name = has ? "내 색에서 빼기" : full ? "\(SavedColors.limit)개까지 담을 수 있습니다" : "지금 색 담기"
+        return Button { change { if has { saved.remove(hex) } else { saved.add(hex) } } } label: {
+            Image(systemName: has ? "minus" : "plus").font(.system(size: 9.5, weight: .bold)).foregroundStyle(.secondary)
+                .contentTransition(.symbolEffect(.replace)).frame(width: 19, height: 19)
+                .overlay(Circle().strokeBorder(.primary.opacity(0.35), style: StrokeStyle(lineWidth: 1.2, dash: [2.6, 2.2])))
+                .frame(width: 26, height: 26).contentShape(Rectangle())
+        }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).disabled(full).opacity(full ? 0.4 : 1).help(name).accessibilityLabel(name)
     }
 
     private var shades: some View {

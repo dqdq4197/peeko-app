@@ -40,6 +40,13 @@ enum PaletteTest {
         (codes + ["FFFFFF"]).forEach(recent.add)
         check("최근 색", recent.all == ["FFFFFF", "7A00FF", "E5B80B", "00FF7F", "FF0000", "808080", "000000"], "\(recent.all)")
 
+        let saved = SavedColors(defaults: d)
+        (codes + ["FFFFFF"]).forEach(saved.add); saved.remove("808080")
+        let order = saved.all
+        (0..<40).forEach { saved.add(String(format: "0000%02X", $0 + 16)) }
+        check("내 색 담기와 빼기", order == codes.filter { $0 != "808080" } && saved.all.count == SavedColors.limit && Array(saved.all.prefix(7)) == order, "\(saved.all.count)개")
+        saved.all.dropFirst(2).forEach(saved.remove)
+
         let box = Box(), host = FirstMouseHost(rootView: Host(box: box, recent: recent)), w = window(host), h = host.fittingSize.height
         await wait(200)
         await shots(w, "palette", dir)
@@ -64,6 +71,15 @@ enum PaletteTest {
         check("밖에서 바뀐 색 따라가기", HSB.hex(box.c) == "FF0000", HSB.hex(box.c))
         await drag(CGPoint(x: 45, y: h - 28 - 13), CGPoint(x: 45, y: h - 28 - 13)); await wait(100)
         check("최근 색 누르기", HSB.hex(box.c) == "7A00FF", HSB.hex(box.c))
+        // 최근 줄 위에 내 색이 있다. 첫 칸은 담기 단추.
+        let mineY = h - 28 - 13 - 26 - 12 - 17, step = 26 + (ColorPalette.width - 26 * 7) / 6
+        func tap(_ i: CGFloat) async { let p = CGPoint(x: 13 + step * i, y: mineY); await drag(p, p); await wait(350) }
+        await tap(0); let added = saved.all
+        await tap(1); let used = HSB.hex(box.c)
+        await tap(3); let again3 = HSB.hex(box.c)
+        await shots(w, "palette-mine", dir)
+        await tap(0); let removed = saved.all
+        check("단추로 내 색 담고 고르고 빼기", added == ["3B82F6", "FFFFFF", "7A00FF"] && used == "3B82F6" && again3 == "7A00FF" && removed == ["3B82F6", "FFFFFF"], "\(added), \(used), \(again3), \(removed)")
         w.close()
 
         // 글자 크기 목록
