@@ -59,7 +59,7 @@ enum SettingsTest {
         let popped = [cards.pop { $0 != u[2] }, cards.pop { _ in true }, cards.pop { _ in true }]
         check("닫은 카드 복원 순서", popped == [u[0], u[1], nil], "")
 
-        for (i, mode) in [(0, "light"), (0, "dark"), (1, "dark"), (2, "dark")] {
+        for (i, mode) in [(0, "light"), (0, "dark"), (1, "dark"), (2, "dark"), (3, "dark")] {
             let host = NSHostingView(rootView: SettingsView(shortcuts: again, tab: i))
             let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 520, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false

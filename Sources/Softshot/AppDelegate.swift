@@ -5,6 +5,7 @@ enum Pref {
     static let autoCopy = "autoCopy", systemAudio = "systemAudio", microphone = "microphone"
     static let urlAllowed = "urlCommandsAllowed", lastArea = "lastArea", loupe = "loupe"
     static let cardSeconds = "cardSeconds", cardSaves = "cardSaves", cardSize = "cardSize"
+    static let recordCountdown = "recordCountdown", recordClicks = "recordClicks", recordKeys = "recordKeys", recordDim = "recordDim"
 }
 
 @MainActor
@@ -50,7 +51,11 @@ enum Actions {
             func shot() async throws -> CGImage { delay > 0 ? try await Capture.image(of: screen, rect: rect) : image }
             switch action {
             case .capture: deliver(try await shot(), scale: screen.backingScaleFactor)
-            case .record: await Recorder.start(rect, on: screen)
+            case .record:
+                // 이미 타이머를 기다렸으면 카운트다운을 또 하지 않는다.
+                var options = RecordOptions.current
+                if delay > 0 { options.countdown = 0 }
+                await Recorder.start(rect, on: screen, options: options)
             case .scroll: ScrollCapture.start(rect, on: screen)
             case .text: await OCR.copyText(from: try await shot())
             }
@@ -124,7 +129,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     ]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        UserDefaults.standard.register(defaults: [Pref.autoCopy: true, Pref.systemAudio: true, Pref.loupe: true])
+        UserDefaults.standard.register(defaults: [Pref.autoCopy: true, Pref.systemAudio: true, Pref.loupe: true,
+                                                 Pref.recordCountdown: 3, Pref.recordClicks: true, Pref.recordDim: true])
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let menu = NSMenu()
         menu.delegate = self
@@ -133,6 +139,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Recorder.onChange = { [weak self] in self?.updateIcon() }
         Shortcuts.shared.load(commands.map { c in .init(id: c.url, title: c.title, standard: c.key.map { KeyCombo($0) }, run: c.run) })
         installMainMenu()
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--record-test"), i + 1 < args.count {
+            Task { await RecordTest.run(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+        }
     }
 
     private func updateIcon() {

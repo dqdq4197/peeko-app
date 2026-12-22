@@ -58,9 +58,10 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             Picker("설정 종류", selection: $tab) {
-                Text("일반").tag(0); Text("카드").tag(1); Text("단축키").tag(2)
+                Text("일반").tag(0); Text("녹화").tag(3); Text("카드").tag(1); Text("단축키").tag(2)
             }.pickerStyle(.segmented).labelsHidden().frame(width: 280).padding(.top, 14)
             switch tab {
+            case 3: RecordSettings()
             case 1: CardSettings()
             case 2: ShortcutSettings(shortcuts: shortcuts)
             default: GeneralSettings()
@@ -74,8 +75,6 @@ struct SettingsView: View {
 private struct GeneralSettings: View {
     @AppStorage(Pref.autoCopy) private var autoCopy = true
     @AppStorage(Pref.loupe) private var loupe = true
-    @AppStorage(Pref.systemAudio) private var systemAudio = true
-    @AppStorage(Pref.microphone) private var microphone = false
     @AppStorage(Pref.urlAllowed) private var urlAllowed = false
     @StateObject private var login = LoginItem()
 
@@ -95,16 +94,58 @@ private struct GeneralSettings: View {
                 Toggle("캡처 후 자동으로 복사", isOn: $autoCopy)
                 Toggle("영역 선택에 돋보기 표시", isOn: $loupe)
             }
-            Section("녹화") {
-                Toggle("컴퓨터 소리 포함", isOn: $systemAudio)
-                if #available(macOS 15, *) { Toggle("마이크 포함", isOn: $microphone) }
-            }
             Section("자동화") {
                 Toggle("다른 앱이 softshot:// 주소로 캡처하도록 허용", isOn: $urlAllowed)
             }
         }
         .formStyle(.grouped)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in login.refresh() }
+    }
+}
+
+private struct RecordSettings: View {
+    @AppStorage(Pref.systemAudio) private var systemAudio = true
+    @AppStorage(Pref.microphone) private var microphone = false
+    @AppStorage(Pref.recordCountdown) private var countdown = 3
+    @AppStorage(Pref.recordClicks) private var clicks = true
+    @AppStorage(Pref.recordKeys) private var keys = RecordOptions.Keys.off.rawValue
+    @AppStorage(Pref.recordDim) private var dim = true
+    @State private var allowed = KeyAccess.allowed
+
+    var body: some View {
+        Form {
+            Section("시작") {
+                Picker("카운트다운", selection: $countdown) {
+                    Text("안 함").tag(0)
+                    ForEach([3, 5, 10], id: \.self) { Text("\($0)초").tag($0) }
+                }
+                Toggle("녹화 영역 밖을 어둡게", isOn: $dim)
+            }
+            Section("소리") {
+                Toggle("컴퓨터 소리 포함", isOn: $systemAudio)
+                if #available(macOS 15, *) { Toggle("마이크 포함", isOn: $microphone) }
+            }
+            Section {
+                Toggle("클릭한 곳 강조", isOn: $clicks)
+                Picker("누른 키 보여 주기", selection: $keys) {
+                    Text("안 함").tag(RecordOptions.Keys.off.rawValue)
+                    Text("단축키만").tag(RecordOptions.Keys.shortcuts.rawValue)
+                    Text("모든 키").tag(RecordOptions.Keys.all.rawValue)
+                }
+                if keys != RecordOptions.Keys.off.rawValue, !allowed {
+                    HStack {
+                        Text("손쉬운 사용 권한이 필요합니다.").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("권한 요청…", action: KeyAccess.request)
+                    }
+                }
+            } header: { Text("영상에 표시") } footer: {
+                Text("'모든 키'를 고르면 입력한 글자가 영상에 그대로 보입니다. 비밀번호 칸은 대부분 자동으로 빠지지만, 비밀번호를 입력할 때는 녹화를 멈추는 것이 안전합니다.")
+                    .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .formStyle(.grouped)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in allowed = KeyAccess.allowed }
     }
 }
 

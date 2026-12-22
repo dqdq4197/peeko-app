@@ -35,19 +35,31 @@ final class Recorder: ObservableObject {
     @Published var ready = false
     private let rect: CGRect
     private let screen: NSScreen
-    private let url = Library.newURL("mov")
+    private let options: RecordOptions
+    /// 점검할 때만 정한다. 정하면 카드를 띄우지 않는다.
+    private let custom: URL?
+    private let url: URL
+    private(set) var overlay: RecordOverlay?
     private var stream: SCStream?
     private var sink: StreamSink?
     private var panels: [KeyPanel] = []
     private var timer: Timer?
 
-    private init(rect: CGRect, screen: NSScreen) { self.rect = rect; self.screen = screen }
+    private init(rect: CGRect, screen: NSScreen, options: RecordOptions, custom: URL?) {
+        self.rect = rect; self.screen = screen; self.options = options; self.custom = custom
+        url = custom ?? Library.newURL("mov")
+    }
 
-    static func start(_ rect: CGRect, on screen: NSScreen) async {
+    static func start(_ rect: CGRect, on screen: NSScreen, options: RecordOptions = .current, url: URL? = nil) async {
         guard current == nil else { return }
-        let r = Recorder(rect: rect, screen: screen)
+        let r = Recorder(rect: rect, screen: screen, options: options, custom: url)
         current = r
         onChange?()
+        if options.countdown > 0, !(await Countdown.run(options.countdown, over: rect)) {
+            r.close()
+            HUD.show("녹화를 취소했습니다")
+            return
+        }
         do { try await r.begin() } catch {
             r.close()
             HUD.show("녹화를 시작할 수 없습니다: \(error.localizedDescription)")
@@ -63,6 +75,15 @@ final class Recorder: ObservableObject {
         }
         panels = [makeFrameIndicator(rect, color: .systemRed),
                   makeControlPanel(RecorderPanel(model: self), near: rect, on: screen)]
+        if options.dim, let p = makeDimPanel(around: rect, on: screen) { panels.append(p) }
+        var keys = options.keys
+        if keys != .off, !KeyAccess.allowed, custom == nil {
+            keys = .off
+            HUD.show("손쉬운 사용 권한이 없어 키 입력 없이 녹화합니다")
+        }
+        if options.clicks || keys != .off {
+            overlay = RecordOverlay(rect: rect, scale: screen.backingScaleFactor, clicks: options.clicks, keys: keys)
+        }
         // 패널이 화면에 올라온 뒤 목록을 받아야 우리 앱을 녹화에서 뺄 수 있다.
         try await Task.sleep(for: .milliseconds(250))
         let content = try await Capture.content()
@@ -83,7 +104,6 @@ final class Recorder: ObservableObject {
         config.channelCount = 2
         config.excludesCurrentProcessAudio = true
         if #available(macOS 15, *) {
-            config.showMouseClicks = true
             config.captureMicrophone = microphone
         }
         let tracks: [MovieWriter.Track] = (systemAudio ? [.system] : []) + (microphone ? [.microphone] : [])
@@ -116,7 +136,27 @@ final class Recorder: ObservableObject {
         sink.queue.async { pause ? sink.writer.pause(at: now) : sink.writer.resume(at: now) }
     }
 
+    /// 카운트다운 중이면 취소하고, 녹화 중이면 저장한다.
     func stop() async {
+        guard stream != nil else { _ = Countdown.cancel(); return }
+        do {
+            try await finish()
+            if custom == nil { QuickAccess.shared.show(url) }
+        } catch { HUD.show("녹화 저장 실패: \(error.localizedDescription)") }
+    }
+    /// 지금까지 녹화한 것을 휴지통으로 옮긴다. restart면 같은 영역을 처음부터 다시 녹화한다.
+    func discard(restart: Bool) async {
+        guard stream != nil else { return }
+        try? await finish()
+        if custom != nil { try? FileManager.default.removeItem(at: url) }
+        else if FileManager.default.fileExists(atPath: url.path) {
+            do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
+            catch { HUD.show("휴지통으로 옮기지 못해 캡처 기록에 남겨 두었습니다") }
+        }
+        if restart { await Self.start(rect, on: screen, options: options, url: custom) }
+        else { HUD.show("녹화를 휴지통으로 옮겼습니다") }
+    }
+    private func finish() async throws {
         guard let stream, let sink else { return }
         self.stream = nil
         let end = CMClockGetTime(CMClockGetHostTimeClock())
@@ -124,16 +164,15 @@ final class Recorder: ObservableObject {
         try? await stream.stopCapture()
         // 큐에 남은 샘플을 모두 처리한 뒤 마무리한다.
         await withCheckedContinuation { c in sink.queue.async { c.resume() } }
-        do {
-            try await sink.writer.finish(at: end)
-            QuickAccess.shared.show(url)
-        } catch { HUD.show("녹화 저장 실패: \(error.localizedDescription)") }
+        try await sink.writer.finish(at: end)
     }
 
     private func close() {
         timer?.invalidate()
         panels.forEach { $0.close() }
         panels = []
+        overlay?.close()
+        overlay = nil
         Self.current = nil
         Self.onChange?()
     }
@@ -147,9 +186,14 @@ private struct RecorderPanel: View {
             Text(String(format: "%02d:%02d", model.elapsed / 60, model.elapsed % 60))
                 .font(.system(size: 14, weight: .semibold).monospacedDigit())
             Button(model.paused ? "계속" : "일시정지") { model.togglePause() }
+            icon("arrow.counterclockwise", "처음부터 다시 녹화") { await model.discard(restart: true) }
+            icon("trash", "버리기") { await model.discard(restart: false) }
             Button("중지") { Task { await model.stop() } }.buttonStyle(.borderedProminent)
         }
         .disabled(!model.ready)
         .padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+    }
+    private func icon(_ name: String, _ title: String, _ run: @escaping () async -> Void) -> some View {
+        Button { Task { await run() } } label: { Image(systemName: name) }.help(title).accessibilityLabel(title)
     }
 }
