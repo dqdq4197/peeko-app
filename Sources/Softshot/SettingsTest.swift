@@ -69,9 +69,12 @@ enum SettingsTest {
         check("녹화 표시 설정", fresh == .auto && old == .bar && chosen == .island && fresh.usesIsland(notch: true) && !fresh.usesIsland(notch: false)
               && chosen.usesIsland(notch: false) && !old.usesIsland(notch: true), "")
 
+        let kept = UserDefaults.standard.string(forKey: Pref.windowStyle)
+        UserDefaults.standard.set(WindowStyle.wallpaper.rawValue, forKey: Pref.windowStyle)
+        defer { if let kept { UserDefaults.standard.set(kept, forKey: Pref.windowStyle) } else { UserDefaults.standard.removeObject(forKey: Pref.windowStyle) } }
         for (i, mode) in [(0, "light"), (0, "dark"), (1, "dark"), (2, "dark"), (3, "dark"), (3, "light")] {
             let host = NSHostingView(rootView: SettingsView(shortcuts: again, tab: i))
-            let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 520, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+            let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 520, height: SettingsView.height), styleMask: [.titled], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
             w.appearance = NSAppearance(named: mode == "dark" ? .darkAqua : .aqua)
             w.contentView = host
@@ -81,12 +84,18 @@ enum SettingsTest {
                 host.cacheDisplay(in: host.bounds, to: rep)
                 let tone = brightness(rep)
                 check("설정 창 \(i) \(mode)", mode == "dark" ? tone < 0.35 : tone > 0.75, String(format: "밝기 %.2f", tone))
+                if i == 0, mode == "dark" { check("일반 설정이 스크롤 없이 다 보임", overflow(host) <= 0, "넘치는 높이 \(overflow(host)), 창 높이 \(SettingsView.height)") }
                 try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("settings-\(i)-\(mode).png"))
             }
             w.close()
         }
     }
 
+    /// 스크롤해야 보이는 높이.
+    private static func overflow(_ v: NSView) -> CGFloat {
+        if let sv = v as? NSScrollView, let d = sv.documentView { return max(0, d.frame.height - sv.contentSize.height) }
+        return v.subviews.map(overflow).max() ?? 0
+    }
     /// 화면 전체의 평균 밝기. 0은 검정, 1은 흰색이고 비어 있는 곳은 검정으로 치지 않는다.
     static func brightness(_ rep: NSBitmapImageRep) -> CGFloat {
         var sum: CGFloat = 0, n: CGFloat = 0

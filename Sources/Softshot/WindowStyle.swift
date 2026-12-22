@@ -87,7 +87,7 @@ struct WindowStylePicker: View {
                 }
             }
             Text(style.note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: 32, alignment: .topLeading).id(style).transition(.opacity)
+                .frame(maxWidth: .infinity, minHeight: 16, alignment: .topLeading).id(style).transition(.opacity)
         }.padding(.vertical, 4)
         if style == .wallpaper {
             LabeledContent("여백") {

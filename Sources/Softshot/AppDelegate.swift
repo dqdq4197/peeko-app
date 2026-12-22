@@ -209,6 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Command(title: "고정 이미지 숨기기/보이기", url: "toggle-pins", key: kVK_ANSI_H, run: PinWindow.toggleAll),
         Command(title: "마지막 카드 다시 보기", url: "restore-last-capture", key: kVK_ANSI_0, run: { QuickAccess.shared.restoreLast() }),
         Command(title: "캡처 기록 보기", url: "open-history", key: nil, run: HistoryWindow.show),
+        Command(title: "클립보드 이미지 편집", url: "edit-clipboard", key: kVK_ANSI_V, run: ClipboardImage.edit),
     ]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -300,13 +301,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 parent.action = nil
                 parent.submenu = quick
             }
+            if c.url == "edit-clipboard" {   // 파일 열기와 한 묶음이다.
+                menu.addItem(.separator())
+                add(menu, "파일 열어 편집…", #selector(openImage), icon: "open-image")
+            }
             let item = add(c.next == nil ? menu : quick, c.next ?? title, #selector(runCommand(_:)), key: combo?.menuKey ?? "", icon: icon)
             item.keyEquivalentModifierMask = combo?.modifiers ?? []
             item.tag = i
+            if c.url == "edit-clipboard", !ClipboardImage.available() { item.action = nil }
             if ["capture-fullscreen", "capture-text-line", "record-screen"].contains(c.url) { menu.addItem(.separator()) }
         }
-        menu.addItem(.separator())
-        add(menu, "파일 열어 편집…", #selector(openImage), icon: "open-image")
         menu.addItem(.separator())
         add(menu, "설정…", #selector(openSettings), key: ",", icon: "settings")
         add(menu, "Softshot 정보", #selector(openAbout), icon: "about")

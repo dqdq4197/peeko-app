@@ -46,7 +46,7 @@ final class SingleWindow: NSObject, NSWindowDelegate {
 @MainActor
 enum SettingsWindow {
     private static let single = SingleWindow {
-        let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 520, height: 600), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 520, height: SettingsView.height), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.title = "Softshot 설정"
         w.contentView = NSHostingView(rootView: SettingsView(shortcuts: .shared))
         return w
@@ -57,6 +57,8 @@ enum SettingsWindow {
 struct SettingsView: View {
     @ObservedObject var shortcuts: Shortcuts
     @State var tab = 0
+    /// 스크롤하지 않아도 일반 탭이 다 보이는 높이. 작은 화면에서는 화면에 맞춘다.
+    static var height: CGFloat { min(700, (NSScreen.main?.visibleFrame.height ?? 800) - 60) }
     var body: some View {
         VStack(spacing: 0) {
             Picker("설정 종류", selection: $tab) {
@@ -69,7 +71,7 @@ struct SettingsView: View {
             default: GeneralSettings()
             }
         }
-        .frame(width: 520, height: 600)
+        .frame(width: 520, height: Self.height)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 }
@@ -91,15 +93,16 @@ private struct GeneralSettings: View {
                         Button("시스템 설정 열기") { SMAppService.openSystemSettingsLoginItems() }
                     }
                 }
+                LabeledContent("시작 안내") { Button("다시 보기", action: WelcomeWindow.show) }
             }
-            Section { LabeledContent("시작 안내") { Button("다시 보기", action: WelcomeWindow.show) } }
             Section("캡처") {
                 Toggle("캡처 후 자동으로 복사", isOn: $autoCopy)
                 Toggle("영역 선택에 돋보기 표시", isOn: $loupe)
             }
-            Section("창 캡처") {
+            Section {
                 WindowStylePicker()
-                Text("⇧를 누른 채 창을 찍으면 그때만 바탕화면과 투명 배경을 바꿔 찍습니다.").font(.callout).foregroundStyle(.secondary)
+            } header: { Text("창 캡처") } footer: {
+                Text("⇧를 누른 채 창을 찍으면 그때만 바탕화면과 투명 배경을 바꿔 찍습니다.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
             Section("자동화") {
                 Toggle("다른 앱이 softshot:// 주소로 캡처하도록 허용", isOn: $urlAllowed)
