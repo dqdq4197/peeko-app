@@ -78,13 +78,25 @@ final class AreaMarks {
 
     private func path(gap: CGFloat) -> CGPath {
         let origin = panel?.frame.origin ?? .zero
-        let b = outline(gap: gap).offsetBy(dx: -origin.x, dy: -origin.y)
+        return Self.corners(outline(gap: gap).offsetBy(dx: -origin.x, dy: -origin.y))
+    }
+
+    /// 네 모서리의 둥근 꺾쇠. bars면 변 가운데에도 짧은 막대를 두어 변을 끌 수 있음을 알린다.
+    static func corners(_ b: CGRect, bars: Bool = false) -> CGMutablePath {
         let arm = min(20, min(b.width, b.height) * 0.3), r = min(6, arm / 2), p = CGMutablePath()
         for (x, y, sx, sy) in [(b.minX, b.minY, 1.0, 1.0), (b.maxX, b.minY, -1, 1), (b.maxX, b.maxY, -1, -1), (b.minX, b.maxY, 1, -1)] {
             p.move(to: CGPoint(x: x, y: y + sy * arm))
             p.addLine(to: CGPoint(x: x, y: y + sy * r))
             p.addQuadCurve(to: CGPoint(x: x + sx * r, y: y), control: CGPoint(x: x, y: y))
             p.addLine(to: CGPoint(x: x + sx * arm, y: y))
+        }
+        guard bars else { return p }
+        // 모서리와 붙어 보일 만큼 짧은 변에는 막대를 그리지 않는다.
+        if b.width >= 90 {
+            for y in [b.minY, b.maxY] { p.move(to: CGPoint(x: b.midX - 10, y: y)); p.addLine(to: CGPoint(x: b.midX + 10, y: y)) }
+        }
+        if b.height >= 90 {
+            for x in [b.minX, b.maxX] { p.move(to: CGPoint(x: x, y: b.midY - 10)); p.addLine(to: CGPoint(x: x, y: b.midY + 10)) }
         }
         return p
     }

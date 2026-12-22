@@ -166,6 +166,7 @@ enum SelectionTest {
         check("바깥 클릭과 Esc는 팝업만 닫음", outside && v3.recording.drawer == nil && r3() == nil && v3.selection == before, "")
         v3.recording.onFull()
         let full = v3.selection == v3.bounds && v3.recording.isFull && v3.bounds.contains(v3.bar!.frame)
+        check("전체 화면에서 틀이 잘리지 않음", v3.bounds.contains(v3.handleBounds) && v3.handleBounds.width > v3.bounds.width - 10, "\(v3.handleBounds)")
         v3.recording.drawer = .more
         try? await Task.sleep(for: .milliseconds(450))
         check("전체 화면에서는 팝업이 위로", v3.bounds.contains(popupRect()) && popupRect().minY >= v3.bar!.frame.maxY, "\(popupRect())")

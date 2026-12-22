@@ -26,10 +26,14 @@ final class SelectionView: NSView {
     private var ratio: CGFloat? { mode == .record ? recording.ratio : options.ratio }
 
     private let dim = CAShapeLayer(), border = CAShapeLayer(), handles = CAShapeLayer()
+    /// 밝은 화면에서도 틀이 보이게 하는 어두운 테두리.
+    private let handleEdge = CAShapeLayer()
     private let vertical = CALayer(), horizontal = CALayer()
     private let sizeBadge = BadgeLayer(), hintBadge = BadgeLayer()
     private let loupe: LoupeLayer?
     private(set) var bar: NSView?
+    /// 선 두께까지 더한 틀의 자리.
+    var handleBounds: CGRect { handles.path.map { $0.boundingBoxOfPath.insetBy(dx: -2.5, dy: -2.5) } ?? .zero }
     private(set) var popup: RecordPopupHost?
     private var changes: AnyCancellable?
     private let tip = BadgeLayer()
@@ -49,10 +53,18 @@ final class SelectionView: NSView {
         border.fillColor = nil
         border.strokeColor = CGColor(gray: 1, alpha: 1)
         border.lineWidth = 1
-        handles.fillColor = CGColor(gray: 1, alpha: 1)
+        handles.fillColor = nil
+        handles.strokeColor = CGColor(gray: 1, alpha: 1)
+        handles.lineWidth = 3
+        handles.lineCap = .round
+        handleEdge.fillColor = nil
+        handleEdge.strokeColor = CGColor(gray: 0, alpha: 0.45)
+        handleEdge.lineWidth = 5
+        handleEdge.lineCap = .round
+        if mode.editable { border.strokeColor = CGColor(gray: 1, alpha: 0.45) }
         handles.shadowOpacity = 0.4; handles.shadowRadius = 2; handles.shadowOffset = .zero
         for l in [vertical, horizontal] { l.backgroundColor = CGColor(gray: 1, alpha: 0.6) }
-        for l in [dim, border, handles, vertical, horizontal, sizeBadge, hintBadge, loupe].compactMap({ $0 }) {
+        for l in [dim, border, handleEdge, handles, vertical, horizontal, sizeBadge, hintBadge, loupe].compactMap({ $0 }) {
             l.contentsScale = screen.backingScaleFactor
             layer?.addSublayer(l)
         }
@@ -300,18 +312,14 @@ final class SelectionView: NSView {
         path.addRect(bounds)
         if !hole.isEmpty { path.addRect(hole) }
         dim.path = path
-        border.path = hole.isEmpty ? nil : CGPath(rect: hole.insetBy(dx: -0.5, dy: -0.5), transform: nil)
+        border.path = hole.isEmpty ? nil : CGPath(rect: hole.insetBy(dx: -0.5, dy: -0.5).intersection(bounds.insetBy(dx: 0.5, dy: 0.5)), transform: nil)
 
         let busy = anchor != nil || grabbed != nil
         if mode.editable, !hole.isEmpty {
-            let dots = CGMutablePath()
-            for x in [hole.minX, hole.midX, hole.maxX] {
-                for y in [hole.minY, hole.midY, hole.maxY] where x != hole.midX || y != hole.midY {
-                    dots.addEllipse(in: CGRect(x: x - 4.5, y: y - 4.5, width: 9, height: 9))
-                }
-            }
-            handles.path = dots
+            // 영역 바로 바깥에 그리되, 화면 끝에 붙은 쪽은 잘리지 않게 안쪽으로 당긴다.
+            handles.path = AreaMarks.corners(hole.insetBy(dx: -4, dy: -4).intersection(bounds.insetBy(dx: 4, dy: 4)), bars: true)
         } else { handles.path = nil }
+        handleEdge.path = handles.path
 
         let lines = mode != .window && hole.isEmpty && cursor != nil
         vertical.isHidden = !lines; horizontal.isHidden = !lines
