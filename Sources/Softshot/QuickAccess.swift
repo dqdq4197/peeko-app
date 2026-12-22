@@ -55,7 +55,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         let card = makeCard(url)
         let panel = KeyPanel.overlay(frame: card.frame, level: .floating)
-        panel.hasShadow = true
+        CardView.softShadow(panel)
         panel.allowsToolTipsWhenApplicationIsInactive = true
         panel.contentView = card
         panel.initialFirstResponder = card
@@ -129,9 +129,11 @@ final class QuickAccess: NSObject, NSWindowDelegate {
 
     // MARK: 배치
 
+    /// 화면 가장자리에서 띄우는 거리.
+    static let margin: CGFloat = 40
     private var base: CGPoint {
         let area = (screen ?? NSScreen.main)?.visibleFrame ?? .zero
-        return CGPoint(x: area.minX + 20, y: area.minY + 20)
+        return CGPoint(x: area.minX + Self.margin, y: area.minY + Self.margin)
     }
     /// 아래에서 i번째 자리. 최근 카드가 맨 아래에 오고, 크기가 섞여 있어도 겹치지 않는다.
     private func target(_ i: Int) -> CGPoint {
@@ -166,7 +168,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         let item = items.remove(at: i), from = item.panel.frame.origin
         closed.push(card.url)
         item.panel.ignoresMouseEvents = true
-        item.mover.go(to: CGPoint(x: from.x - card.frame.width - 40, y: from.y), alpha: 0,
+        item.mover.go(to: CGPoint(x: from.x - card.frame.width - Self.margin - 20, y: from.y), alpha: 0,
                       velocity: CGVector(dx: max(-2600, min(0, velocity.dx)), dy: 0),
                       response: 0.5, damping: 1, fade: 13) { item.panel.close() }
         layout()
@@ -185,7 +187,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         for item in items {
             item.card.setHover(false)
             let p = item.panel.frame.origin
-            item.mover.go(to: CGPoint(x: p.x, y: p.y - 130), alpha: 0, response: 0.5, damping: 1, fade: 14) { [weak self] in
+            item.mover.go(to: CGPoint(x: p.x, y: p.y - 110 - Self.margin), alpha: 0, response: 0.5, damping: 1, fade: 14) { [weak self] in
                 if self?.stashed == true { item.panel.orderOut(nil) }
             }
         }
@@ -327,7 +329,7 @@ enum HUD {
     static func show(_ text: String) {
         panel?.close()
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
-        if Island.enabled { Island.on(screen).toast(text); return }
+        if IslandStyle.load(.standard).usesIsland(on: screen) { Island.on(screen).toast(text); return }
         let label = NSHostingView(rootView: Text(text).font(.system(size: 14, weight: .medium)).lineLimit(3)
             .foregroundStyle(.white).padding(.horizontal, 18).padding(.vertical, 11)
             .background(.black.opacity(0.8), in: Capsule()))

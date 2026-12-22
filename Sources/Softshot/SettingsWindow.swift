@@ -78,7 +78,6 @@ private struct GeneralSettings: View {
     @AppStorage(Pref.autoCopy) private var autoCopy = true
     @AppStorage(Pref.loupe) private var loupe = true
     @AppStorage(Pref.urlAllowed) private var urlAllowed = false
-    @AppStorage(Pref.notch) private var notch = true
     @StateObject private var login = LoginItem()
 
     var body: some View {
@@ -98,11 +97,6 @@ private struct GeneralSettings: View {
                 Toggle("캡처 후 자동으로 복사", isOn: $autoCopy)
                 Toggle("영역 선택에 돋보기 표시", isOn: $loupe)
             }
-            Section {
-                Toggle("노치에 녹화 조작과 알림 보이기", isOn: $notch)
-            } header: { Text("노치") } footer: {
-                Text("노치가 없는 화면에서는 위쪽 가운데에 알약 모양으로 나옵니다. 끄면 조작 막대는 녹화 영역 옆에, 알림은 화면 아래에 나옵니다.")
-            }
             Section("자동화") {
                 Toggle("다른 앱이 softshot:// 주소로 캡처하도록 허용", isOn: $urlAllowed)
             }
@@ -121,9 +115,13 @@ private struct RecordSettings: View {
     @AppStorage(Pref.recordDim) private var dim = true
     @AppStorage(Pref.recordBar) private var bar = true
     @State private var allowed = KeyAccess.allowed
+    @State private var style = IslandStyle.load(.standard)
 
     var body: some View {
         Form {
+            Section("녹화 상태와 알림") {
+                IslandStylePicker(style: Binding(get: { style }, set: { style = $0; UserDefaults.standard.set($0.rawValue, forKey: Pref.islandStyle) }))
+            }
             Section("시작") {
                 Toggle("영역을 고른 뒤 설정 막대 보이기", isOn: $bar)
                 Picker("카운트다운", selection: $countdown) {

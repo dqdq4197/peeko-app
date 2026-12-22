@@ -48,6 +48,7 @@ final class CardView: NSView, NSDraggingSource {
     private var pressPoint = CGPoint.zero, pushPoint: CGPoint?
     private var total = CGSize.zero, speed = CGVector.zero, lastTime: TimeInterval = 0
     private var horizontal: Bool?, armed = false
+    private var look: NSKeyValueObservation?
 
     init(url: URL, thumbnail: NSImage, hint text: String, corner: [Action], bar: [Action],
          size: CGSize = CardView.normalSize) {
@@ -55,11 +56,14 @@ final class CardView: NSView, NSDraggingSource {
         self.thumbnail = thumbnail
         defaultHint = text
         super.init(frame: CGRect(origin: .zero, size: size))
+        // 창은 그림자 때문에 늘 밝은 모양이라, 카드와 버튼은 시스템 모양을 직접 따른다.
+        look = NSApp.observe(\.effectiveAppearance, options: [.initial]) { [weak self] app, _ in
+            MainActor.assumeIsolated { self?.appearance = app.effectiveAppearance }
+        }
         wantsLayer = true
         layer?.cornerRadius = 12
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
-        layer?.borderWidth = 1
 
         picture.frame = bounds
         picture.contents = thumbnail
@@ -112,14 +116,20 @@ final class CardView: NSView, NSDraggingSource {
     override func updateLayer() { refreshColors() }
     override var wantsUpdateLayer: Bool { true }
 
+    /// 다크 모드의 창 그림자에는 진한 검은 윤곽선이 붙는다. 창만 밝은 모양으로 두어 부드러운 그림자만 남긴다.
+    static func softShadow(_ panel: NSPanel) {
+        panel.appearance = NSAppearance(named: .aqua)
+        panel.hasShadow = true
+    }
     private var focused: Bool { window?.isKeyWindow ?? false }
     func refreshColors() {
         if !focused { clicked = false }
         effectiveAppearance.performAsCurrentDrawingAppearance {
             layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            layer?.borderColor = focused ? NSColor.controlAccentColor.cgColor : CGColor(gray: 1, alpha: 0.3)
+            layer?.borderColor = focused ? NSColor.controlAccentColor.cgColor : CGColor(gray: 1, alpha: 0.14)
         }
-        layer?.borderWidth = focused ? 2.5 : 1
+        // 평소에는 그림자로 구분되니, 어두운 배경에서 끝이 보일 만큼만 가늘게 둔다.
+        layer?.borderWidth = focused ? 2.5 : 0.5
     }
 
     // MARK: 마우스 올리기

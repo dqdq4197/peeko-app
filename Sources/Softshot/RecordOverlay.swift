@@ -9,8 +9,8 @@ struct RecordOptions {
     var microphone: String?
     /// 녹화가 끝나면 GIF로 바꾼다. 소리는 녹음하지 않는다.
     var gif = false
-    /// 조작 버튼을 영역 옆 막대 대신 노치에 둔다.
-    var notch = false
+    /// 조작 버튼을 노치에 둘지, 영역 아래 막대에 둘지.
+    var style = IslandStyle.bar
 
     static var current: RecordOptions { load(.standard) }
     static func load(_ d: UserDefaults) -> RecordOptions {
@@ -18,7 +18,7 @@ struct RecordOptions {
                       keys: Keys(rawValue: d.string(forKey: Pref.recordKeys) ?? "") ?? .off, dim: d.bool(forKey: Pref.recordDim),
                       systemAudio: d.bool(forKey: Pref.systemAudio),
                       microphone: d.bool(forKey: Pref.microphone) ? d.string(forKey: Pref.microphoneID) ?? "" : nil,
-                      notch: d.bool(forKey: Pref.notch))
+                      style: IslandStyle.load(d))
     }
 }
 

@@ -6,7 +6,6 @@ import SwiftUI
 final class Island: ObservableObject {
     enum Mode: Equatable { case hidden, compact, open, toast }
     private static var all: [CGDirectDisplayID: Island] = [:]
-    static var enabled: Bool { UserDefaults.standard.bool(forKey: Pref.notch) }
 
     static func on(_ screen: NSScreen) -> Island {
         if let i = all[screen.displayID] { return i }

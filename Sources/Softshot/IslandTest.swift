@@ -47,7 +47,7 @@ enum IslandTest {
 
             let rect = CGRect(x: f.midX - 150, y: f.midY - 100, width: 300, height: 200), url = dir.appendingPathComponent("notch\(n).mov")
             try? FileManager.default.removeItem(at: url)
-            await Recorder.start(rect, on: screen, options: RecordOptions(notch: true), url: url)
+            await Recorder.start(rect, on: screen, options: RecordOptions(style: .island), url: url)
             guard let r = Recorder.current, r.ready else { check("\(who): 녹화 시작", false, ""); continue }
             let began = CACurrentMediaTime()
             await wait(200)
@@ -89,6 +89,19 @@ enum IslandTest {
             click(bx + (island.notch == nil ? 16 + 4 + 23 : 17 + 10 + 24), by)   // 정지
             await wait(1200)
             check("\(who): 정지하면 저장하고 닫힘", Recorder.current == nil && island.panel == nil && FileManager.default.fileExists(atPath: url.path), "")
+        }
+        for (n, screen) in NSScreen.screens.enumerated() {
+            let f = screen.frame, url = dir.appendingPathComponent("auto\(n).mov"), rect = CGRect(x: f.midX - 150, y: f.midY - 100, width: 300, height: 200)
+            try? FileManager.default.removeItem(at: url)
+            await Recorder.start(rect, on: screen, options: RecordOptions(style: .auto), url: url)
+            guard let r = Recorder.current, r.ready else { check("자동 \(n): 녹화 시작", false, ""); continue }
+            await wait(500)
+            if Island.notch(of: screen) != nil { check("자동 \(n): 노치 화면은 아일랜드", r.controls == nil && Island.showing(r) != nil, "") } else {
+                let c = r.controls?.frame ?? .zero
+                check("자동 \(n): 일반 화면은 영역 아래 막대", Island.showing(r) == nil && c.maxY <= rect.minY && f.contains(c) && r.controls?.isMovableByWindowBackground == true, "\(c)")
+            }
+            await r.stop()
+            await wait(700)
         }
         try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("notch.txt"), atomically: true, encoding: .utf8)
     }

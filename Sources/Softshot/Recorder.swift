@@ -86,7 +86,7 @@ final class Recorder: ObservableObject {
             microphone = await AVCaptureDevice.requestAccess(for: .audio)
             if !microphone { HUD.show("마이크 권한이 없어 마이크 없이 녹화합니다") }
         }
-        if options.notch { Island.on(screen).attach(self) } else {
+        if options.style.usesIsland(on: screen) { Island.on(screen).attach(self) } else {
             let p = makeControlPanel(RecorderPanel(model: self), near: rect, on: screen)
             if let o = Self.controlsOrigin { p.setFrameOrigin(o) }
             controls = p
