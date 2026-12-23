@@ -25,7 +25,7 @@ func makeControlPanel<V: View>(_ view: V, near rect: CGRect, on screen: NSScreen
 
 /// 화면이 바뀔 때마다 프레임을 받아 바로 이어 붙인다. 이어 붙이는 동안 밀린 프레임은 건너뛰고 가장 새것을 쓴다.
 private final class ScrollFeed: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
-    struct Report { var outcome: Stitcher.Outcome?, pixels: Int, offset: Int, upward: Bool, most: Int, preview: Peek? }
+    struct Report { var outcome: Stitcher.Outcome?, pixels: Int, offset: Int, position: Int, upward: Bool, most: Int, preview: Peek? }
     /// from은 그림의 맨 위가 전체의 맨 위에서 떨어진 거리(pt).
     struct Peek { var image: CGImage, from: CGFloat, above: Bool, below: Bool }
     let queue = DispatchQueue(label: "peeko.scroll", qos: .userInteractive)
@@ -61,7 +61,7 @@ private final class ScrollFeed: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         return s.peek(width: Int(thumb.width * 2), height: Int(thumb.height * 2)).map { Peek(image: $0.image, from: CGFloat($0.from / 2), above: $0.above, below: $0.below) }
     }
     private func report(_ outcome: Stitcher.Outcome?, _ s: Stitcher, _ preview: Peek?) {
-        let r = Report(outcome: outcome, pixels: s.totalHeight, offset: s.offset, upward: s.upward, most: s.maxHeight, preview: preview)
+        let r = Report(outcome: outcome, pixels: s.totalHeight, offset: s.offset, position: s.position, upward: s.upward, most: s.maxHeight, preview: preview)
         DispatchQueue.main.async { MainActor.assumeIsolated { self.onReport?(r) } }
     }
     func stream(_ stream: SCStream, didStopWithError error: Error) { Task { @MainActor in self.onError?(error) } }
@@ -79,7 +79,7 @@ final class ScrollCapture: ObservableObject {
     static var most: Int?
     var windows: [NSWindow] { panels + [marks?.panel].compactMap { $0 } }
 
-    enum Phase: Equatable { case ready, joining, back, lost, auto, away, waiting, stuck, permission, full, saving }
+    enum Phase: Equatable { case ready, joining, back, lost, auto, away, waiting, stuck, end, permission, full, saving }
     /// 길이 안내. 창을 띄워 묻지 않고 막대 안에서만 알린다.
     enum Length: Equatable { case fine, long, nearly(Int) }
     /// 이보다 길면 그림을 줄여서 보여 주는 앱이 있다. 이 앱도 다른 그림에 붙일 때 이 크기로 줄인다.
@@ -100,7 +100,20 @@ final class ScrollCapture: ObservableObject {
     @Published private(set) var tellsLong = false
     /// 되돌아갔거나 놓쳤을 때, 미리보기에서 지금 보는 자리.
     @Published private(set) var spot: ClosedRange<CGFloat>?
-    /// 자라는 쪽. 자동 스크롤은 이쪽으로 간다.
+    /// 자동 스크롤이 갈 쪽. 마지막으로 스크롤한 쪽을 따라가고, 단추의 화살표로 미리 보여 준다.
+    @Published private(set) var aim = Aim()
+    struct Aim: Equatable {
+        var up = false, mark = 0
+        /// slack보다 많이 되돌아가야 바뀐다. 손은 아래로 밀었는데 화면만 위로 돌아오는 것(wheelUp이 반대)은 끝에서 튕긴 것이다.
+        mutating func follow(_ at: Int, slack: Int, wheelUp: Bool?) {
+            if up ? at <= mark : at >= mark { mark = at; return }
+            guard abs(at - mark) > slack else { return }
+            if wheelUp == nil || wheelUp == !up { up.toggle() }
+            mark = at
+        }
+    }
+    private var wheel: (time: Double, up: Bool)?, watch: Any?
+    /// 자라는 쪽.
     @Published private(set) var upward = false
     /// 지나쳤다가 되돌아온 자리에서 끝낼 수 있는지.
     @Published private(set) var canCut = false
@@ -136,6 +149,11 @@ final class ScrollCapture: ObservableObject {
         panels = [makeControlPanel(ScrollPanel(model: self), near: rect, on: screen)]
         if thumb != .zero { panels.append(previewPanel()) }
         panels.forEach { $0.contentView?.wantsLayer = true }   // 가득 찼을 때 흔든다.
+        // 튕김과 스크롤을 가리는 데만 쓴다. 다른 앱의 스크롤을 보는 데는 권한이 필요 없다.
+        watch = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
+            let y = e.scrollingDeltaY
+            if y != 0 { MainActor.assumeIsolated { self?.wheel = (CACurrentMediaTime(), y > 0) } }
+        }
         _ = HotKeys.shared.holdEscape { [weak self] in self?.finish(save: false) }
         feed.onReport = { [weak self] in self?.take($0) }
         feed.onError = { [weak self] in HUD.show("스크롤 캡처가 멈췄습니다: \($0.localizedDescription)"); self?.finish(save: true) }
@@ -183,8 +201,14 @@ final class ScrollCapture: ObservableObject {
         }
         if r.outcome == .first { first = r.pixels }
         // 이미 찍은 곳을 지나는 동안에도 움직이고 있는 것이다.
-        if r.pixels != pixels || (r.outcome == .moved && abs(r.offset - offset) > 2) { grew = CACurrentMediaTime() }
+        if r.pixels != pixels || (r.outcome == .moved && abs(r.offset - offset) > 2) { grew = CACurrentMediaTime(); went = true }
         pixels = r.pixels; offset = r.offset
+        var next = aim
+        if auto { next.mark = r.position } else {
+            let recent = wheel.flatMap { CACurrentMediaTime() - $0.time < 1 ? $0.up : nil }
+            next.follow(r.position, slack: Int(24 * screen.backingScaleFactor), wheelUp: recent)
+        }
+        if next != aim { aim = next }
         if r.pixels > first, r.upward != upward { upward = r.upward }
         defer { if Self.current === self, phase != .full { measure(r) } }
         switch r.outcome {
@@ -212,6 +236,7 @@ final class ScrollCapture: ObservableObject {
     }
     /// 점검에서 막대의 모습만 볼 때 쓴다.
     func pose(_ p: Phase, _ pixels: Int, _ preview: CGImage?, most: Int = 60_000, spot: ClosedRange<CGFloat>? = nil, upward: Bool = false, more: More? = nil) {
+        aim.up = upward
         let full = preview.map { CGFloat($0.height) / 2 >= thumb.height - 1 } ?? false
         self.more = more ?? More(above: full && !upward, below: full && upward)
         phase = p; auto = p == .auto || p == .away || p == .waiting; self.upward = upward; canCut = p == .back; self.pixels = pixels; self.preview = preview; self.spot = spot
@@ -253,16 +278,16 @@ final class ScrollCapture: ObservableObject {
         guard AXIsProcessTrustedWithOptions(options) else { phase = .permission; return }
         let primary = NSScreen.screens[0].frame.maxY
         CGWarpMouseCursorPosition(CGPoint(x: rect.midX, y: primary - rect.midY))
-        heading = pixels > first && upward ? -1 : 1
+        heading = aim.up ? -1 : 1; went = false
         auto = true; phase = .auto; speed = 0; carry = 0; autoStart = pixels
-        mayTurn = pixels <= first; if mayTurn { upward = false }
+        mayTurn = pixels <= first && !aim.up; if mayTurn { upward = false }
         lastTick = CACurrentMediaTime(); grew = lastTick + 0.4
         let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         RunLoop.main.add(t, forMode: .common)
         ticker = t
     }
     /// 아직 어느 쪽으로도 가지 않았으면, 아래로 가 보고 막혀 있을 때 위로 돌아선다.
-    private var mayTurn = false, heading: CGFloat = 1
+    private var mayTurn = false, heading: CGFloat = 1, went = false
     private func stopAuto(_ next: Phase) { ticker?.invalidate(); ticker = nil; auto = false; phase = next }
     /// 뚝뚝 끊어 넘기지 않고 매 순간 조금씩 민다. 놓치면 멈췄다가 되돌아가서 다시 잇는다.
     private func tick() {
@@ -282,12 +307,13 @@ final class ScrollCapture: ObservableObject {
         let idle = now - grew, moved = pixels > first
         if mayTurn, idle > 0.6, CGFloat(pixels - first) < rect.height * screen.backingScaleFactor * 0.1 {
             // 채팅처럼 맨 아래에서 시작했다.
-            mayTurn = false; heading = -1; upward = true; speed = 0; grew = now
+            mayTurn = false; heading = -1; upward = true; aim.up = true; speed = 0; grew = now
             return
         }
         // 위로 가면 지난 대화를, 아래로 가면 다음 글을 불러오는 곳이 많다. 끝이라고 하기 전에 기다린다.
         if idle > (!moved ? 1.1 : way < 0 ? 3 : 1.8) {
-            if moved { finish(save: true) } else { stopAuto(.stuck) }
+            // 누른 뒤로 전혀 가지 못했으면 저장하지 않는다. 이미 끝에 있는 줄 모르고 눌렀을 수 있다.
+            if !moved { stopAuto(.stuck) } else if went { finish(save: true) } else { stopAuto(.end) }
             return
         }
         if moved, idle > 0.7 { set(.waiting) }
@@ -305,6 +331,7 @@ final class ScrollCapture: ObservableObject {
 
     /// here면 지나친 쪽을 지금 보는 곳까지 잘라 낸다.
     func finish(save: Bool, here: Bool = false) {
+        if let w = watch { NSEvent.removeMonitor(w); watch = nil }
         guard Self.current === self else { return }
         Self.current = nil
         ticker?.invalidate(); ticker = nil
@@ -339,9 +366,9 @@ struct ScrollPanel: View {
     @ObservedObject var model: ScrollCapture
     @Environment(\.accessibilityReduceMotion) private var still
     private var text: (symbol: String, title: String, detail: String) {
-        let up = model.upward
+        let up = model.aim.up
         return switch model.phase {
-        case .ready: ("arrow.up.arrow.down", "아래나 위로 스크롤하세요", "가는 쪽으로 이어 붙입니다")
+        case .ready: ("arrow.up.arrow.down", "아래나 위로 스크롤하세요", "자동도 스크롤한 쪽으로 갑니다")
         case .joining: ("checkmark", "이어 붙이는 중", "다 됐으면 완료를 누르세요")
         case .back: ("arrow.uturn.backward", "이미 찍은 곳입니다", "지나친 쪽을 자르려면 '여기까지'")
         case .lost: ("exclamationmark.triangle", "이어지는 곳을 놓쳤습니다", up ? "아래로 조금 내리면 다시 이어집니다" : "위로 조금 올리면 다시 이어집니다")
@@ -349,6 +376,7 @@ struct ScrollPanel: View {
         case .away: ("pause.fill", "잠시 멈췄습니다", "마우스를 영역 안에 두면 이어집니다")
         case .waiting: ("ellipsis", "끝인지 확인하는 중", "더 불러오면 이어서 찍습니다")
         case .stuck: ("exclamationmark.triangle", "스크롤되지 않는 곳입니다", "스크롤되는 부분을 골라 다시 찍어 보세요")
+        case .end: (up ? "arrow.up.to.line" : "arrow.down.to.line", up ? "더 올라갈 곳이 없습니다" : "더 내려갈 곳이 없습니다", "반대로 스크롤하면 방향이 바뀝니다")
         case .permission: ("lock.fill", "손쉬운 사용 권한이 필요합니다", "켠 뒤 자동을 다시 누르세요")
         case .full: ("exclamationmark.triangle", "가득 찼습니다", "여기까지 저장합니다. esc로 취소")
         case .saving: ("square.and.arrow.down", "저장하는 중", "긴 그림이라 조금 걸립니다")
@@ -387,7 +415,7 @@ struct ScrollPanel: View {
             .frame(width: 70, alignment: .trailing)
             Capsule().fill(.white.opacity(0.14)).frame(width: 1, height: 20)
             HStack(spacing: 4) {
-                button(model.auto ? "멈춤" : "자동", model.auto ? 0.2 : 0.08) { model.toggleAuto() }.disabled(model.phase == .full).opacity(model.phase == .full ? 0.4 : 1).help(model.auto ? "자동 스크롤 멈추기" : "끝까지 자동으로 스크롤하고 저장")
+                autoButton.disabled(model.phase == .full).opacity(model.phase == .full ? 0.4 : 1)
                 button("취소", 0.08) { model.finish(save: false) }.help("저장하지 않고 닫기  esc")
                 Button { model.finish(save: true) } label: { Text("완료").font(.system(size: 12.5, weight: .semibold)).padding(.horizontal, 13).frame(height: 28).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle()) }
                     .buttonStyle(BarButtonStyle(fill: 0)).help("여기까지 저장")
@@ -400,6 +428,24 @@ struct ScrollPanel: View {
         .animation(still ? nil : .easeOut(duration: 0.16), value: model.tellsLong)
         .animation(still ? nil : .easeOut(duration: 0.16), value: model.canCut)
         .animation(still ? nil : .easeOut(duration: 0.12), value: model.pixels)
+    }
+    /// 화살표가 갈 쪽을 가리킨다. 도는 동안에는 같은 자리에서 멈춤이 되어 막대가 움직이지 않는다.
+    private var autoButton: some View {
+        let up = model.aim.up
+        return Button { model.toggleAuto() } label: {
+            HStack(spacing: 6) {
+                ZStack {
+                    Circle().fill(.white.opacity(0.2))
+                    Image(systemName: "arrow.down").font(.system(size: 9, weight: .heavy)).rotationEffect(.degrees(up ? 180 : 0)).opacity(model.auto ? 0 : 1)
+                        .animation(still ? nil : .spring(duration: 0.28, bounce: 0.25), value: up)
+                    Image(systemName: "pause.fill").font(.system(size: 8, weight: .bold)).opacity(model.auto ? 1 : 0)
+                }.frame(width: 17, height: 17)
+                Text(model.auto ? "멈춤" : "자동").font(.system(size: 12.5, weight: .medium)).frame(width: 24)
+            }.padding(.leading, 6).padding(.trailing, 10).frame(height: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(BarButtonStyle(fill: model.auto ? 0.2 : 0.08))
+        .help(model.auto ? "자동 스크롤 멈추기" : "\(up ? "위로" : "아래로") 끝까지 스크롤하고 저장. 반대로 조금 스크롤하면 방향이 바뀝니다")
+        .accessibilityLabel(model.auto ? "멈춤" : up ? "위로 자동 스크롤" : "아래로 자동 스크롤")
     }
     private func button(_ name: String, _ fill: Double, _ run: @escaping () -> Void) -> some View {
         Button(action: run) { Text(name).font(.system(size: 12.5, weight: .medium)).padding(.horizontal, 11).frame(height: 28).contentShape(Rectangle()) }.buttonStyle(BarButtonStyle(fill: fill))

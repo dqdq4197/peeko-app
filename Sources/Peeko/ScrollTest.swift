@@ -210,7 +210,7 @@ enum ScrollTest {
         check("둥근 모서리가 메뉴 아래에 검은 줄로 남지 않음", sideways.height == h + 1500 && dark == 0, "\(sideways.height) \(dark)")
         let far = ScrollCapture.spot(position: 200, pixels: 9000, scale: 0.1, view: 1000, from: 500, tall: 400), near = ScrollCapture.spot(position: 6000, pixels: 9000, scale: 0.1, view: 1000, from: 500, tall: 400)
         check("미리보기의 지금 자리", ScrollCapture.spot(position: 8000, pixels: 9000, scale: 0.1, view: 1000, from: 500, tall: 400) == nil && ScrollCapture.spot(position: 8000, pixels: 9000, scale: 0.1, view: 1000, from: 500, tall: 400, always: true) == 300...400 && far == 0...12 && near == 100...200, "\(String(describing: far)) \(String(describing: near))")
-        let all: [(ScrollCapture.Phase, Int)] = [(.ready, 1800), (.joining, 5240), (.back, 5240), (.lost, 5240), (.auto, 12480), (.away, 12480), (.stuck, 1800), (.permission, 1800), (.joining, 17200), (.auto, 55300), (.full, 60000), (.saving, 60000), (.auto, 8800), (.waiting, 21000), (.lost, 8800)]
+        let all: [(ScrollCapture.Phase, Int)] = [(.ready, 1800), (.joining, 5240), (.back, 5240), (.lost, 5240), (.auto, 12480), (.away, 12480), (.stuck, 1800), (.permission, 1800), (.joining, 17200), (.auto, 55300), (.full, 60000), (.saving, 60000), (.auto, 8800), (.waiting, 21000), (.lost, 8800), (.joining, 5240)]
         var wide: Set<CGFloat> = []
         let sheet = NSImage(size: CGSize(width: 2120, height: 340)); sheet.lockFocus(); NSColor(white: 0.62, alpha: 1).setFill(); NSRect(origin: .zero, size: sheet.size).fill()
         for (n, (phase, px)) in all.enumerated() {
@@ -221,6 +221,12 @@ enum ScrollTest {
         sheet.unlockFocus()
         if let d = sheet.tiffRepresentation, let r = NSBitmapImageRep(data: d) { try? r.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("scroll-panel.png")) }
         check("안내가 바뀌어도 막대 폭은 그대로", wide.count == 1, "\(wide)")
+        m.pose(.end, 5240, i, upward: true)
+        let last = NSHostingView(rootView: ScrollPanel(model: m)); check("더 갈 곳이 없을 때도 막대 폭은 그대로", wide.contains(last.fittingSize.width), "\(last.fittingSize.width)")
+        // 자동이 갈 쪽: 스크롤한 쪽을 따라가되, 조금 흔들리거나 끝에서 튕긴 것으로는 바뀌지 않는다.
+        func aim(_ path: [(Int, Bool?)]) -> String { var a = ScrollCapture.Aim(); return path.map { a.follow($0.0, slack: 48, wheelUp: $0.1); return a.up ? "↑" : "↓" }.joined() }
+        let ways = [aim([(0, nil), (-30, true), (-60, true), (-400, true)]), aim([(900, false), (870, true), (900, false), (860, true), (840, true)]), aim([(900, false), (1010, false), (900, false), (900, nil), (950, false)]), aim([(900, false), (700, true), (640, true), (670, false), (700, false)]), aim([(300, nil), (100, nil), (160, nil)])]
+        check("자동 화살표가 스크롤한 쪽을 따라감", ways == ["↓↓↑↑", "↓↓↓↓↑", "↓↓↓↓↓", "↓↑↑↑↓", "↓↑↓"], "\(ways)")
         let up = Stitcher(width: w, height: h)
         for y in [5000, 4700, 4300, 3900, 3400, 2900] { _ = up.add(art.cropping(to: CGRect(x: 0, y: y, width: w, height: h))!) }
         // 자라는 동안 이미 그린 줄은 한 화소도 달라지지 않아야 떨려 보이지 않는다.
@@ -372,6 +378,33 @@ enum ScrollTest {
                 c.toggleAuto(); let t = CACurrentMediaTime(); var waited = false
                 while ScrollCapture.isRunning, CACurrentMediaTime() - t < 15 { if c.phase == .waiting { waited = true }; await nap(30) }
                 note(String(format: "위로 자동 %.1f초, 남은 거리 %.0f, 끝인지 기다림 \(waited)", CACurrentMediaTime() - t, y()))
+            }
+            // 중간에서 위로 살짝 올리고 자동
+            let mid = end / 2
+            await shoot("mid-up", from: mid, reach: { [0, Int(mid * k)] }) {
+                guard let c = ScrollCapture.current else { return }
+                let before = c.aim.up; await glide(mid, mid - 60, 0.3); await nap(200)
+                ok("위로 살짝 올리면 화살표도 위로", !before && c.aim.up, "\(before) → \(c.aim.up)")
+                c.toggleAuto(); let t = CACurrentMediaTime()
+                while ScrollCapture.isRunning, CACurrentMediaTime() - t < 15 { await nap(30) }
+                ok("맨 위까지 올라가 저장", !ScrollCapture.isRunning && y() < 1, "\(y())")
+            }
+            // 아래로 찍다가 위로 올리고 자동: 찍은 곳을 거슬러 올라가 시작한 곳 위로 잇는다
+            await shoot("cross", from: mid, reach: { [0, Int((mid + 700) * k)] }) {
+                guard let c = ScrollCapture.current else { return }
+                await glide(mid, mid + 700, 0.7); await nap(150); let down = c.aim.up
+                await glide(mid + 700, mid + 600, 0.3); await nap(200)
+                ok("아래로 찍다가 올리면 화살표가 위로", !down && c.aim.up && c.phase == .back, "\(down) → \(c.aim.up)")
+                c.toggleAuto(); let t = CACurrentMediaTime()
+                while ScrollCapture.isRunning, CACurrentMediaTime() - t < 15 { await nap(30) }
+                ok("거슬러 올라가 맨 위에서 저장", !ScrollCapture.isRunning && y() < 1, "\(y())")
+            }
+            // 이미 맨 위인데 위로 자동: 저장하지 않고 알린다
+            await shoot("top", from: 0, reach: { [0, Int(300 * k)] }) {
+                guard let c = ScrollCapture.current else { return }
+                await glide(0, 300, 0.4); await nap(150); await glide(300, 0, 0.4); await nap(200)
+                c.toggleAuto(); await nap(3600)
+                ok("더 갈 곳이 없으면 저장하지 않고 알림", ScrollCapture.isRunning && c.phase == .end, "\(c.phase)")
             }
             // 위로 자라는 미리보기가 떨리는지: 연달아 찍어 아래쪽(이미 그린 곳)을 비교한다
             await shoot("steady", from: end, reach: { [Int((end - 700) * k), Int(end * k)] }) {

@@ -26,7 +26,8 @@ final class Stitcher: @unchecked Sendable {
     var offset: Int { position - top }
     /// 마지막으로 자란 쪽.
     private(set) var upward = false
-    private var position = 0, deepest = 0, highest = 0, velocity = 0
+    private(set) var position = 0
+    private var deepest = 0, highest = 0, velocity = 0
     private var last: Frame?, tail: Frame?, head: Frame?
     private var lastPixels: UnsafeMutablePointer<UInt8>
     /// 처음 화면과 그 아래. 위로 자란 줄은 above에 아래에서 위 순서로 담는다.
