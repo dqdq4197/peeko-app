@@ -185,7 +185,7 @@ struct WelcomeView: View {
                 VStack(alignment: .leading, spacing: 9) {
                     line(1, "아래 버튼을 누르면 화면이 잠깐 멈춥니다.")
                     line(2, "찍고 싶은 곳을 드래그하거나 창을 클릭합니다.")
-                    line(3, "화면 왼쪽 아래에 찍은 이미지가 카드로 나옵니다.")
+                    line(3, "화면 \(CardCorner.current.title)에 찍은 이미지가 카드로 나옵니다.")
                 }
             }
             if model.canceled { Text("찍지 않고 돌아왔습니다. 다시 해 보거나 건너뛰어도 됩니다.").note() }
@@ -201,7 +201,7 @@ struct WelcomeView: View {
         page {
             symbol(setup.state == .on ? "checkmark" : "command", setup.state == .on ? .green : .accentColor)
             if setup.state == .on { heading("이제 기본 스크린샷 도구입니다", "macOS 대신 Peeko가 이 단축키를 받습니다.") }
-            else if model.shot { heading("잘 찍혔어요. 이제 ⇧⌘4로 찍을까요?", "왼쪽 아래 카드를 더블클릭하면 꾸밀 수 있고,\n끌면 다른 앱에 넣을 수 있습니다.") }
+            else if model.shot { heading("잘 찍혔어요. 이제 ⇧⌘4로 찍을까요?", "\(CardCorner.current.title) 카드를 더블클릭하면 꾸밀 수 있고,\n끌면 다른 앱에 넣을 수 있습니다.") }
             else { heading("기본 스크린샷 도구로 쓸까요?", "익숙한 macOS 단축키로 Peeko를 엽니다.") }
             card {
                 if setup.state == .manual {

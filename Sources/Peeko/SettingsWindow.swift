@@ -247,13 +247,19 @@ private struct RecordSettings: View {
 }
 
 private struct CardSettings: View {
+    @AppStorage(Pref.cardCorner) private var corner = CardCorner.left.rawValue
     @AppStorage(Pref.cardSize) private var size = "normal"
+    @LocalState private var strip: CardCorner?
+    @LocalState private var dock = "bottom"
     @AppStorage(Pref.cardSeconds) private var seconds = 0.0
     @AppStorage(Pref.cardFollows) private var follows = true
     @AppStorage(Pref.cardSaves) private var saves = false
 
     var body: some View {
         Form {
+            Section {
+                LabeledContent("카드 위치") { CornerPicker(choice: $corner, strip: strip, dock: dock) }
+            } footer: { note("카드는 화면 바깥쪽으로 밀면 닫힙니다. 스테이지 매니저의 앱 목록이 있으면 가리지 않게 비켜 섭니다.") }
             Section {
                 Picker("카드 크기", selection: $size) {
                     Text("작게").tag("small"); Text("보통").tag("normal"); Text("크게").tag("large")
@@ -272,6 +278,15 @@ private struct CardSettings: View {
         }
         .formStyle(.grouped)
         .onChange(of: seconds) { QuickAccess.shared.updateTimers() }
+        .onChange(of: corner) { QuickAccess.shared.cornerChanged() }
+        .onAppear(perform: look)
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in look() }
+    }
+    /// 스테이지 매니저나 Dock을 바꾸면 그림도 따라간다.
+    private func look() {
+        let s = NSScreen.main.flatMap { AppStrip.strip(on: $0)?.corner }, d = AppStrip.dock
+        if s != strip { strip = s }
+        if d != dock { dock = d }
     }
     private func note(_ t: String) -> some View {
         Text(t).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)

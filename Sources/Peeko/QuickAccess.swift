@@ -28,7 +28,7 @@ struct ClosedCards {
     }
 }
 
-/// 화면 왼쪽 아래에 쌓이는 캡처 카드.
+/// 화면 아래 구석에 쌓이는 캡처 카드.
 @MainActor
 final class QuickAccess: NSObject, NSWindowDelegate {
     static let shared = QuickAccess()
@@ -42,6 +42,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
     var active: () -> NSScreen? = { ActiveScreen.current() }
     var frames: [CGRect] { items.map(\.panel.frame) }
     var cards: [CardView] { items.map(\.card) }
+    var tabFrame: CGRect? { tab?.frame }
     private var stashed = false
     private var tab: KeyPanel?
     private let limit = 4
@@ -69,37 +70,46 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         activeID = to.displayID
         if to.displayID != screen?.displayID { move(to: to) }
     }
-    /// 모니터 사이를 가로지르지 않고, 옅어진 뒤 새 화면의 왼쪽에서 다시 들어온다.
+    /// 모니터 사이를 가로지르지 않고, 옅어진 뒤 새 화면의 바깥쪽에서 다시 들어온다.
     private func move(to next: NSScreen) {
         moving += 1
         let mine = moving
         if stashed {
             screen = next
+            corner = .current
+            side = Self.margin
             measureSide()
-            tab?.setFrameOrigin(base)
-            for item in items { item.mover.follow(CGPoint(x: base.x, y: base.y - 110 - Self.margin), alpha: 0) }
+            placeTab()
+            for item in items { item.mover.follow(CGPoint(x: place.x(item.card.frame.width), y: bottom - 110 - Self.margin), alpha: 0) }
             return
         }
         for item in items {
             let p = item.panel.frame.origin
-            item.mover.go(to: CGPoint(x: p.x - 24, y: p.y), alpha: 0, response: 0.3, damping: 1, fade: 26)
+            item.mover.go(to: CGPoint(x: p.x + corner.way * 24, y: p.y), alpha: 0, response: 0.3, damping: 1, fade: 26)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.16)) { [weak self] in
             guard let self, moving == mine else { return }
             screen = next
+            corner = .current
+            side = Self.margin
             measureSide()
             for (i, item) in items.reversed().enumerated() {
                 item.card.setHover(false)
-                item.mover.follow(CGPoint(x: base.x - (leftEdge == nil ? 90 : 30), y: target(i).y), alpha: 0)
+                item.mover.follow(CGPoint(x: place.start(item.card.frame.width), y: target(i).y), alpha: 0)
             }
             layout()
         }
+    }
+    /// 설정에서 구석을 바꾸면 떠 있는 카드도 바로 옮긴다. 화면을 가로지르지 않는다.
+    func cornerChanged() {
+        guard corner != .current, !items.isEmpty, let s = screen ?? NSScreen.main else { return }
+        move(to: s)
     }
     /// 카드가 있던 모니터를 뽑거나 배치를 바꿨을 때.
     private func screensChanged() {
         guard !items.isEmpty else { return }
         let id = screen?.displayID
-        if let same = NSScreen.screens.first(where: { $0.displayID == id }) { screen = same; measureSide(); tab?.setFrameOrigin(base); layout() }
+        if let same = NSScreen.screens.first(where: { $0.displayID == id }) { screen = same; measureSide(); placeTab(); layout() }
         else if let to = active() ?? NSScreen.main { activeID = to.displayID; move(to: to) }
     }
 
@@ -117,7 +127,8 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         moving += 1
         screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         activeID = active()?.displayID
-        if measureSide() { tab?.setFrameOrigin(base) }
+        corner = .current
+        if measureSide() { placeTab() }
         let card = makeCard(url)
         let panel = KeyPanel.overlay(frame: card.frame, level: .floating)
         CardView.softShadow(panel)
@@ -125,7 +136,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         panel.contentView = card
         panel.initialFirstResponder = card
         panel.delegate = self
-        let mover = CardMover(panel, at: CGPoint(x: base.x - (leftEdge == nil ? 90 : 30), y: base.y), alpha: 0)
+        let mover = CardMover(panel, at: CGPoint(x: place.start(card.frame.width), y: bottom), alpha: 0)
         items.append(Item(panel: panel, card: card, mover: mover, timer: AutoClose(limit: UserDefaults.standard.double(forKey: Pref.cardSeconds))))
         startClock()
         if items.count > limit { close(items[0].card) }
@@ -165,7 +176,8 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         ref.card = card
         card.onOpen = open; card.onClose = close; card.onPreview = preview; card.onCopy = copy; card.onSave = save
         card.onSwipe = { [weak self] d in self?.drag(ref.card, d) }
-        card.leftScreenEdge = { [weak self] in self?.leftEdge }
+        card.corner = { [weak self] in self?.corner ?? .left }
+        card.outerEdge = { [weak self] in self?.place.edge }
         card.onSwipeEnd = { [weak self] result, velocity in
             guard let self, let c = ref.card else { return }
             switch result {
@@ -197,36 +209,35 @@ final class QuickAccess: NSObject, NSWindowDelegate {
 
     /// 화면 가장자리에서 띄우는 거리.
     static let margin: CGFloat = 40
-    private var base: CGPoint {
-        let area = (screen ?? NSScreen.main)?.visibleFrame ?? .zero
-        return CGPoint(x: area.minX + side, y: area.minY + Self.margin)
+    private(set) var corner = CardCorner.current
+    private var place: CardPlace {
+        let s = screen ?? NSScreen.main
+        return CardPlace(corner: corner, area: s?.visibleFrame ?? .zero, side: side,
+                         edge: s.flatMap { CardPlace.edge(corner, of: $0.frame, among: NSScreen.screens.map(\.frame)) })
     }
-    /// 왼쪽에서 띄우는 거리. 스테이지 매니저의 앱 목록이 있으면 그 옆에 선다.
+    private var bottom: CGFloat { ((screen ?? NSScreen.main)?.visibleFrame.minY ?? 0) + Self.margin }
+    private func placeTab() {
+        guard let tab else { return }
+        tab.setFrameOrigin(CGPoint(x: place.x(tab.frame.width), y: bottom))
+    }
+    /// 구석에서 띄우는 거리. 스테이지 매니저의 앱 목록이 있으면 그 옆에 선다.
     private(set) var side = QuickAccess.margin
     /// 점검할 때만 바꾼다.
-    var strip: (NSScreen) -> CGFloat = { AppStrip.width(on: $0) }
+    var strip: (NSScreen, CardCorner) -> CGFloat = { AppStrip.width(on: $0, at: $1) }
+    /// 목록의 폭은 앱마다 달라서, 카드가 떠 있는 동안에는 좁아져도 그대로 있는다. 목록이 사라지면 제자리로 간다.
+    static func stays(_ old: CGFloat, _ new: CGFloat) -> Bool { new < old && new > margin }
     /// 바뀌었으면 true. 목록이 조금씩 움직이는 것은 따라가지 않는다.
     @discardableResult func measureSide() -> Bool {
         guard let s = screen ?? NSScreen.main else { return false }
-        let w = strip(s), new = w > 0 ? max(Self.margin, w + AppStrip.gap) : Self.margin
-        guard abs(new - side) > 12 else { return false }
+        let w = strip(s, corner), new = w > 0 ? max(Self.margin, w + AppStrip.gap) : Self.margin
+        guard abs(new - side) > 12, items.isEmpty || !Self.stays(side, new) else { return false }
         side = new
         return true
     }
     /// 아래에서 i번째 자리. 최근 카드가 맨 아래에 오고, 크기가 섞여 있어도 겹치지 않는다.
     private func target(_ i: Int) -> CGPoint {
-        CGPoint(x: base.x, y: base.y + items.reversed().prefix(i).reduce(0) { $0 + $1.card.frame.height + 12 })
-    }
-    /// 왼쪽에 이어진 모니터가 있으면 그 경계. 없으면 화면 밖으로 마음껏 내보내도 된다.
-    private var leftEdge: CGFloat? {
-        guard let f = (screen ?? NSScreen.main)?.frame else { return nil }
-        return NSScreen.screens.contains { $0.frame.maxX <= f.minX + 1 && $0.frame.minY < f.maxY && $0.frame.maxY > f.minY } ? f.minX : nil
-    }
-    /// 왼쪽 모니터로 넘어가 보이지 않게, 카드의 절반이 넘게 경계를 지나지 못하게 한다.
-    private func held(_ x: CGFloat, _ card: CardView) -> CGFloat {
-        guard let edge = leftEdge else { return x }
-        let stop = edge - card.frame.width * 0.3
-        return x >= stop ? x : stop - card.frame.width * 0.15 * (1 - exp((x - stop) / 60))
+        let list = Array(items.reversed())
+        return CGPoint(x: place.x(list.indices.contains(i) ? list[i].card.frame.width : 0), y: bottom + list.prefix(i).reduce(0) { $0 + $1.card.frame.height + 12 })
     }
     private func layout(released: CardView? = nil, velocity: CGVector = .zero) {
         guard !stashed else { return }
@@ -242,20 +253,20 @@ final class QuickAccess: NSObject, NSWindowDelegate {
     private func drag(_ card: CardView?, _ d: CGSize) {
         guard let i = items.reversed().map(\.card).firstIndex(where: { $0 === card }) else { return }
         let item = Array(items.reversed())[i], p = target(i)
-        item.mover.follow(CGPoint(x: held(p.x + d.width, item.card), y: p.y - d.height), alpha: max(0.35, 1 - max(-d.width, d.height, 0) / 320))
+        item.mover.follow(CGPoint(x: place.held(p.x + d.width, item.card.frame.width), y: p.y - d.height), alpha: max(0.35, 1 - max(d.width * corner.way, d.height, 0) / 320))
     }
 
     // MARK: 닫기와 숨기기
 
-    /// 밀던 속도를 이어받아 왼쪽으로 빠져나간다.
+    /// 밀던 속도를 이어받아 화면 바깥으로 빠져나간다.
     private func close(_ card: CardView, velocity: CGVector = .zero) {
         guard let i = items.firstIndex(where: { $0.card === card }) else { return }
         let item = items.remove(at: i), from = item.panel.frame.origin
         closed.push(card.url)
         item.panel.ignoresMouseEvents = true
-        let beside = leftEdge != nil
-        item.mover.go(to: CGPoint(x: held(from.x - card.frame.width - Self.margin - 20, card), y: from.y), alpha: 0,
-                      velocity: CGVector(dx: max(beside ? -500 : -2600, min(0, velocity.dx)), dy: 0),
+        let beside = place.edge != nil, way = corner.way, width = card.frame.width
+        item.mover.go(to: CGPoint(x: place.held(from.x + way * (width + Self.margin + 20), width), y: from.y), alpha: 0,
+                      velocity: CGVector(dx: way * min(beside ? 500 : 2600, max(0, velocity.dx * way)), dy: 0),
                       response: beside ? 0.36 : 0.5, damping: 1, fade: beside ? 18 : 13) { item.panel.close() }
         layout()
     }
@@ -282,10 +293,13 @@ final class QuickAccess: NSObject, NSWindowDelegate {
                 .foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 7)
                 .background(.black.opacity(0.75), in: Capsule())
         }.buttonStyle(.plain).accessibilityLabel("숨긴 카드 다시 보기"))
-        let p = KeyPanel.overlay(frame: CGRect(origin: base, size: button.fittingSize), level: .floating)
+        let size = button.fittingSize
+        button.sizingOptions = []   // 자리를 잡은 뒤 창 폭이 다시 바뀌면 오른쪽 끝이 어긋난다
+        let p = KeyPanel.overlay(frame: CGRect(x: 0, y: 0, width: size.width.rounded(.up), height: size.height.rounded(.up)), level: .floating)
         p.contentView = button
-        p.orderFrontRegardless()
         tab = p
+        placeTab()
+        p.orderFrontRegardless()
     }
     private func unstash() {
         stashed = false
@@ -306,7 +320,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         if items.isEmpty { clock?.invalidate(); clock = nil; return }
         follow()   // 같은 앱의 다른 창으로 옮긴 것은 알림이 오지 않는다
         // 카드가 떠 있는 동안 스테이지 매니저를 켜고 끈 경우.
-        if !items.contains(where: { $0.card.inUse }), measureSide() { tab?.setFrameOrigin(base); layout() }
+        if !items.contains(where: { $0.card.inUse }), measureSide() { placeTab(); layout() }
         var expired: [CardView] = []
         for i in items.indices where items[i].timer.advance(dt, inUse: stashed || converting.contains(items[i].card.url) || items[i].card.inUse) {
             expired.append(items[i].card)

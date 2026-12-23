@@ -26,9 +26,10 @@ final class CardView: NSView, NSDraggingSource {
     var onSwipe: (CGSize) -> Void = { _ in }
     /// 결과와 손을 뗀 순간의 속도(pt/초, 화면 좌표).
     var onSwipeEnd: (Swipe, CGVector) -> Void = { _, _ in }
-    /// 왼쪽에 다른 화면이 없을 때만 마우스로 밀어 치울 수 있다. 있으면 그쪽으로 파일을 끌 수 있어야 한다.
-    /// 왼쪽에 다른 모니터가 있으면 그 경계의 x좌표.
-    var leftScreenEdge: () -> CGFloat? = { nil }
+    /// 카드가 놓인 구석. 화면 바깥쪽으로 밀면 치운다.
+    var corner: () -> CardCorner = { .left }
+    /// 바깥쪽에 다른 모니터가 있으면 그 경계의 x좌표. 그쪽으로 파일을 끌 수도 있어야 한다.
+    var outerEdge: () -> CGFloat? = { nil }
     /// 밀리는 동안 창이 움직이므로 창 좌표 대신 화면 좌표로 잰다.
     var pointer: (NSEvent) -> CGPoint = { _ in NSEvent.mouseLocation }
     var makeMenu: () -> NSMenu? = { nil }
@@ -172,12 +173,12 @@ final class CardView: NSView, NSDraggingSource {
     }
     override func mouseDragged(with event: NSEvent) {
         guard let start = pressed else { return }
-        let p = pointer(event), dx = p.x - pressPoint.x, dy = p.y - pressPoint.y
+        let p = pointer(event), dx = p.x - pressPoint.x, dy = p.y - pressPoint.y, way = corner().way
         if let from = pushPoint {
-            // 밀다가 오른쪽이나 위아래로 끌고 나가면 파일 끌기로 바꾼다.
-            // 왼쪽 모니터 안으로 확실히 들어갔으면 닫으려는 것이 아니라 그쪽에 놓으려는 것이다.
-            let crossed = leftScreenEdge().map { p.x < $0 - 80 } ?? false
-            if dx > 16 || abs(dy) > 60 || crossed {
+            // 밀다가 안쪽이나 위아래로 끌고 나가면 파일 끌기로 바꾼다.
+            // 옆 모니터 안으로 확실히 들어갔으면 닫으려는 것이 아니라 그쪽에 놓으려는 것이다.
+            let crossed = outerEdge().map { (p.x - $0) * way > 80 } ?? false
+            if dx * way < -16 || abs(dy) > 60 || crossed {
                 pushPoint = nil; pressed = nil
                 endSwipe(at: event.timestamp, cancelled: true)
                 startDrag(start)
@@ -188,7 +189,7 @@ final class CardView: NSView, NSDraggingSource {
             return
         }
         guard hypot(dx, dy) > 4 else { return }
-        if dx < 0, -dx > 1.5 * abs(dy) {
+        if dx * way > 1.5 * abs(dy) {
             beginSwipe(at: start.timestamp)
             horizontal = true
             swipe(by: CGSize(width: dx, height: 0), at: event.timestamp)
@@ -257,7 +258,7 @@ final class CardView: NSView, NSDraggingSource {
         guard let horizontal else { return }
         // 막힌 방향은 갈수록 뻑뻑하게.
         func resist(_ v: CGFloat) -> CGFloat { (v < 0 ? -1 : 1) * 24 * (1 - exp(-abs(v) / 80)) }
-        onSwipe(horizontal ? CGSize(width: total.width < 0 ? total.width : resist(total.width), height: 0)
+        onSwipe(horizontal ? CGSize(width: total.width * corner().way > 0 ? total.width : resist(total.width), height: 0)
                            : CGSize(width: 0, height: total.height > 0 ? total.height : resist(total.height)))
         let ready = outcome(speed: .zero) != .none
         if ready != armed {   // 놓으면 치워지는 지점을 트랙패드 진동으로 알린다.
@@ -267,7 +268,8 @@ final class CardView: NSView, NSDraggingSource {
     }
     /// 천천히 밀면 거리로, 툭 튕기면 속도로 판단한다.
     private func outcome(speed v: CGVector) -> Swipe {
-        if horizontal == true, total.width < -12, total.width + v.dx * 0.15 < -70 { return .dismiss }
+        let way = corner().way, out = total.width * way
+        if horizontal == true, out > 12, out + v.dx * way * 0.15 > 70 { return .dismiss }
         if horizontal == false, total.height > 12, total.height + v.dy * 0.15 > 60 { return .stash }
         return .none
     }

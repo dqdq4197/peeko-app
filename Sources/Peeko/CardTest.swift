@@ -21,11 +21,24 @@ enum CardTest {
         q.active = { now }
         urls.forEach { q.show($0) }
         await wait(900)
-        func placed(_ s: NSScreen) -> Bool { q.frames.count == 2 && q.frames.allSatisfy { s.visibleFrame.contains($0) && abs($0.minX - s.visibleFrame.minX - q.side) < 1 } }
+        func placed(_ s: NSScreen) -> Bool { q.frames.count == 2 && q.frames.allSatisfy { s.visibleFrame.contains($0) && abs((q.corner == .left ? $0.minX - s.visibleFrame.minX : s.visibleFrame.maxX - $0.maxX) - q.side) < 1 } }
         check("카드가 마우스가 있는 화면에 나옴", placed(start), "\(q.frames)")
+        let other: CardCorner = q.corner == .left ? .right : .left, saved = UserDefaults.standard.string(forKey: Pref.cardCorner)
+        for c in [other, q.corner] {
+            UserDefaults.standard.set(c.rawValue, forKey: Pref.cardCorner)
+            q.cornerChanged(); await wait(1200)
+            check("떠 있는 카드가 \(c.title)로 옮겨 감", q.corner == c && placed(start), "\(q.frames.map(\.origin)) 띄움 \(q.side)")
+            q.cards[0].onSwipeEnd(.stash, .zero); await wait(600)
+            let t = q.tabFrame ?? .zero, v = start.visibleFrame
+            check("숨긴 카드 단추: \(c.title)", t.width > 0 && abs((c == .left ? t.minX - v.minX : v.maxX - t.maxX) - q.side) < 1, "\(t)")
+            q.show(urls[0]); await wait(900)   // 이미 있는 카드를 부르면 다시 펼친다
+            check("다시 펼치기: \(c.title)", placed(start) && q.tabFrame == nil, "")
+        }
+        if let saved { UserDefaults.standard.set(saved, forKey: Pref.cardCorner) } else { UserDefaults.standard.removeObject(forKey: Pref.cardCorner) }
         for next in NSScreen.screens.filter({ $0 != start }) + [start] {
             now = next
-            q.cards[0].setHover(true); q.follow(); let stay = q.screen != next
+            let here = q.screen == next   // 모니터가 하나면 옮길 곳이 없다
+            q.cards[0].setHover(true); q.follow(); let stay = here || q.screen != next
             q.cards[0].setHover(false); q.follow()
             var stray = 0
             for _ in 0..<60 {   // 화면 사이를 가로지르며 보이지 않는지
@@ -47,9 +60,10 @@ enum CardTest {
             }
             send(.leftMouseDown)
             var crossed = false
-            for _ in 0..<12 { at.x -= 10; send(.leftMouseDragged); await wait(16); if w.frame.midX < s.frame.minX { crossed = NSScreen.screens.contains { $0 != s && $0.frame.contains(CGPoint(x: w.frame.midX, y: w.frame.midY)) } } }
+            func past() -> Bool { q.corner == .left ? w.frame.midX < s.frame.minX : w.frame.midX > s.frame.maxX }
+            for _ in 0..<12 { at.x += q.corner.way * 10; send(.leftMouseDragged); await wait(16); if past() { crossed = NSScreen.screens.contains { $0 != s && $0.frame.contains(CGPoint(x: w.frame.midX, y: w.frame.midY)) } } }
             send(.leftMouseUp)
-            for _ in 0..<40 { await wait(16); if w.isVisible, w.frame.midX < s.frame.minX { crossed = crossed || NSScreen.screens.contains { $0 != s && $0.frame.contains(CGPoint(x: w.frame.midX, y: w.frame.midY)) } } }
+            for _ in 0..<40 { await wait(16); if w.isVisible, past() { crossed = crossed || NSScreen.screens.contains { $0 != s && $0.frame.contains(CGPoint(x: w.frame.midX, y: w.frame.midY)) } } }
             check("밀어서 닫기: \(s.localizedName)", !dragged && q.cards.count == 1 && !crossed, "파일 끌기 \(dragged), 옆 화면에 보임 \(crossed)")
         }
         // 실제 창을 화면마다 앞에 띄워, 정해 준 값이 아니라 진짜 활성 화면을 따라가는지 본다.
@@ -196,12 +210,27 @@ enum CardTest {
         }
         push([CGPoint(x: 90, y: 73), CGPoint(x: 50, y: 74), CGPoint(x: 10, y: 74)])
         push([CGPoint(x: 90, y: 73), CGPoint(x: 100, y: 150)])
-        card.leftScreenEdge = { 0 }
+        card.outerEdge = { 0 }
         push([CGPoint(x: 90, y: 73), CGPoint(x: 10, y: 74)])
         push([CGPoint(x: 90, y: 73), CGPoint(x: -100, y: 74)])
-        card.leftScreenEdge = { nil }
+        card.outerEdge = { nil }
         let pushes = take()
         check("마우스로 밀어 치우기", pushes == ["dismiss", "none", "drag", "dismiss", "none", "drag"], "\(pushes)")
+
+        // 오른쪽 구석에서는 모든 방향이 거울처럼 바뀐다.
+        card.corner = { .right }
+        swipe(30, 0, every: 0.1); swipe(12, 0); swipe(-30, 0); swipe(0, 30)
+        let mirrored = take()
+        push([CGPoint(x: 130, y: 73), CGPoint(x: 170, y: 74), CGPoint(x: 210, y: 74)])
+        push([CGPoint(x: 90, y: 73), CGPoint(x: 50, y: 73)])
+        push([CGPoint(x: 130, y: 73), CGPoint(x: 90, y: 73)])
+        card.outerEdge = { 220 }
+        push([CGPoint(x: 130, y: 73), CGPoint(x: 210, y: 74)])
+        push([CGPoint(x: 130, y: 73), CGPoint(x: 320, y: 74)])
+        card.outerEdge = { nil }; card.corner = { .left }
+        let right = take()
+        check("오른쪽 카드는 오른쪽으로 밀어 치우기", mirrored == ["dismiss", "dismiss", "none", "stash"]
+              && right == ["dismiss", "drag", "none", "drag", "dismiss", "none", "drag"], "\(mirrored) \(right)")
 
         // 스프링: 지나침이 작고, 도중에 목표가 바뀌어도 속도가 이어진다.
         var spring = Spring(value: 0, target: 100), peak: CGFloat = 0, frames = 0
