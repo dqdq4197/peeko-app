@@ -28,6 +28,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private var arranging: Bool { editor.tool == .select || editor.tool != .crop && (moving != nil || grabbed != nil) }
     /// 끌기 시작할 때 꼬리 손잡이가 있던 자리.
     private var pulling = CGPoint.zero
+    /// 몸통만 옮길 때 그대로 둘 꼬리 끝. 꼬리를 잡았으면 비어 있고 통째로 옮긴다.
+    private var pinned: CGPoint?
     /// 클릭만 했는데 손떨림으로 옆 표시에 끌려가지 않게, 조금 끌어야 옮기기 시작한다.
     private var pulled = false
     private(set) var guides = Snap.Guides()
@@ -548,7 +550,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         let p = point(event)
         lastPoint = p
         pulled = false
-        grabbed = nil; moving = nil; sizing = nil
+        grabbed = nil; moving = nil; sizing = nil; pinned = nil
         endGroup()
         if beginGroup(at: p, event) { needsDisplay = true; return }
         switch editor.tool {
@@ -584,6 +586,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             moving = editor.selectedMark
             if moving?.tool == .image { holdImage() }
             cloning = event.modifierFlags.contains(.option)
+            pinned = moving.flatMap { !cloning && $0.hasTail && $0.body.insetBy(dx: -2, dy: -2).contains(p) ? $0.tip : nil }
             editor.checkpoint()
             if moving != nil { NSCursor.closedHand.set() }
         case .crop:
@@ -728,6 +731,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
                 let b = editor.reach(for: m), r = m.rect
                 m.offset(min(max(r.minX, b.minX), b.maxX - r.width).rounded() - r.minX, min(max(r.minY, b.minY), b.maxY - r.height).rounded() - r.minY)
             }
+            if let pinned { m.tail = CGPoint(x: pinned.x - m.start.x, y: pinned.y - m.start.y) }
             update(m.id) { $0 = m }
             editor.quiet = true
         } else if let d = draft {
@@ -787,8 +791,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
         cropGrab = nil
         if band != nil || !hauled.isEmpty { endGroup(); lastPoint = nil; return }
         if arranging, moving != nil || grabbed != nil || lastPoint != nil {
+            // 끝을 덮을 만큼 가까이 놓았으면 꼬리를 없앤다. 놓기 전에는 다시 멀어지면 이어진다.
+            if pinned != nil, let m = editor.selectedMark, !m.hasTail { update(m.id) { $0.tail = .zero } }
             editor.dropCheckpointIfUnchanged()
-            grabbed = nil; moving = nil; sizing = nil; cloning = false
+            grabbed = nil; moving = nil; sizing = nil; cloning = false; pinned = nil
         }
         lastPoint = nil
         guard var m = draft else { return }

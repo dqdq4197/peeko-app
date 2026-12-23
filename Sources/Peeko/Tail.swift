@@ -70,45 +70,82 @@ extension Mark {
         return path
     }
 
-    /// 꼬리가 나오는 변과 그 자리. out은 바깥쪽, side는 변을 따라가는 방향이고 root는 변 위에서 가운데로부터의 거리다.
-    private func boxRoot(_ b: CGRect, _ corner: CGFloat) -> (out: CGPoint, side: CGPoint, half: CGFloat, reach: CGFloat, base: CGFloat, root: CGFloat) {
-        let dx = tip.x - b.midX, dy = tip.y - b.midY, over = max(0, abs(dx) - b.width / 2), up = max(0, abs(dy) - b.height / 2)
-        let flat = up >= over * 0.7
-        let out = flat ? CGPoint(x: 0, y: dy < 0 ? -1 : 1) : CGPoint(x: dx < 0 ? -1 : 1, y: 0), side = CGPoint(x: abs(out.y), y: abs(out.x))
-        let half = (flat ? b.width : b.height) / 2, base = min(fontSize * 0.72, half - corner), limit = max(0, half - corner - base)
-        return (out, side, half, (flat ? b.height : b.width) / 2, base, max(-limit, min(limit, flat ? dx : dy)))
+    private func boxCorner(_ b: CGRect) -> CGFloat { min(fontSize * 0.28, b.height / 2, b.width / 2) }
+    /// 꼬리가 나오는 자리를 둘레를 따라 잰 거리와, 그 양옆으로 벌어지는 폭.
+    private func boxRoot(_ e: Edge) -> (at: CGFloat, base: CGFloat) {
+        let b = e.rect, c = e.corner, dx = tip.x - b.midX, dy = tip.y - b.midY, w = b.width / 2 - c, h = b.height / 2 - c
+        func spread(_ half: CGFloat) -> CGFloat { min(fontSize * 0.72, half) }
+        func held(_ v: CGFloat, _ half: CGFloat) -> CGFloat { let l = max(0, half - spread(half)); return max(-l, min(l, v)) }
+        let flat = e.on(x: held(dx, w), top: dy > 0), side = e.on(y: held(dy, h), right: dx > 0)
+        // 대각선 쪽에서는 한 변에서 다른 변으로 모서리를 돌아 이어서 옮겨 간다.
+        let over = max(0, abs(dx) - b.width / 2), up = max(0, abs(dy) - b.height / 2)
+        let raw = max(0, min(1, (atan2(over * 0.7, up) * 180 / .pi - 30) / 30)), t = raw * raw * (3 - 2 * raw)
+        var gap = (side - flat).truncatingRemainder(dividingBy: e.length)
+        if gap > e.length / 2 { gap -= e.length } else if gap < -e.length / 2 { gap += e.length }
+        return (flat + gap * t, spread(w) + (spread(h) - spread(w)) * t)
     }
     /// 꼬리가 몸통에서 나오는 곳.
     var tailRoot: CGPoint {
         guard isBox else { return start }
-        let b = textBox, r = boxRoot(b, boxCorner(b))
-        return CGPoint(x: b.midX + r.side.x * r.root + r.out.x * r.reach, y: b.midY + r.side.y * r.root + r.out.y * r.reach)
+        let b = textBox, e = Edge(rect: b, corner: boxCorner(b))
+        return e.point(boxRoot(e).at).at
     }
-    private func boxCorner(_ b: CGRect) -> CGFloat { min(fontSize * 0.28, b.height / 2, b.width / 2) }
     /// 글 상자의 둘레. 꼬리가 있으면 가까운 변에서 매끈하게 이어진다.
     var boxPath: CGPath {
         let b = textBox, c = boxCorner(b)
         guard hasTail else { return CGPath(roundedRect: b, cornerWidth: c, cornerHeight: c, transform: nil) }
-        let s = boxRoot(b, c), h = s.half, v = s.reach
-        /// 변을 따라 a, 바깥으로 o만큼 간 점.
-        func at(_ a: CGFloat, _ o: CGFloat) -> CGPoint { CGPoint(x: b.midX + s.side.x * a + s.out.x * o, y: b.midY + s.side.y * a + s.out.y * o) }
-        let tx = (tip.x - b.midX) * s.side.x + (tip.y - b.midY) * s.side.y, ty = (tip.x - b.midX) * s.out.x + (tip.y - b.midY) * s.out.y
-        let length = max(0.001, hypot(tx - s.root, ty - v)), ux = (tx - s.root) / length, uy = (ty - v) / length
-        /// 꼬리 끝에서 k만큼 물러나 옆으로 w만큼 간 점. w가 양수면 변의 앞쪽이다.
-        func back(_ k: CGFloat, _ w: CGFloat) -> CGPoint { at(tx - ux * k + uy * w, ty - uy * k - ux * w) }
-        let q = fontSize * 0.055, lead = s.base * 0.55, slim = min(length * 0.62, fontSize * 2.2)
+        let e = Edge(rect: b, corner: c), r = boxRoot(e), root = e.point(r.at).at
+        let length = max(0.001, hypot(tip.x - root.x, tip.y - root.y)), u = CGPoint(x: (tip.x - root.x) / length, y: (tip.y - root.y) / length)
+        /// 꼬리 끝에서 k만큼 물러나 왼쪽으로 w만큼 간 점.
+        func back(_ k: CGFloat, _ w: CGFloat) -> CGPoint { CGPoint(x: tip.x - u.x * k - u.y * w, y: tip.y - u.y * k + u.x * w) }
+        let q = fontSize * 0.055, lead = r.base * 0.55, slim = min(length * 0.62, fontSize * 2.2)
+        let first = e.point(r.at + r.base), last = e.point(r.at - r.base)
         let path = CGMutablePath()
-        path.move(to: at(0, -v))
-        path.addArc(tangent1End: at(h, -v), tangent2End: at(h, v), radius: c)
-        path.addArc(tangent1End: at(h, v), tangent2End: at(-h, v), radius: c)
-        path.addLine(to: at(s.root + s.base, v))
-        path.addCurve(to: back(q, q), control1: at(s.root + s.base - lead, v), control2: back(slim, q * 3.4))
-        path.addQuadCurve(to: back(q, -q), control: back(-q, 0))
-        path.addCurve(to: at(s.root - s.base, v), control1: back(slim, -q * 3.4), control2: at(s.root - s.base + lead, v))
-        path.addArc(tangent1End: at(-h, v), tangent2End: at(-h, -v), radius: c)
-        path.addArc(tangent1End: at(-h, -v), tangent2End: at(h, -v), radius: c)
+        path.move(to: first.at)
+        for s in e.stops(from: r.at + r.base, to: r.at - r.base + e.length) { path.addLine(to: e.point(s).at) }
+        path.addLine(to: last.at)
+        path.addCurve(to: back(q, -q), control1: CGPoint(x: last.at.x + last.way.x * lead, y: last.at.y + last.way.y * lead), control2: back(slim, -q * 3.4))
+        path.addQuadCurve(to: back(q, q), control: back(-q, 0))
+        path.addCurve(to: first.at, control1: back(slim, q * 3.4), control2: CGPoint(x: first.at.x - first.way.x * lead, y: first.at.y - first.way.y * lead))
         path.closeSubpath()
         return path
+    }
+    /// 모서리가 둥근 상자의 둘레를 오른쪽 변의 아래 끝에서 시계 반대 방향으로 잰다.
+    struct Edge {
+        let rect: CGRect, corner: CGFloat
+        private var w: CGFloat { rect.width - corner * 2 }
+        private var h: CGFloat { rect.height - corner * 2 }
+        private var arc: CGFloat { corner * .pi / 2 }
+        var length: CGFloat { (w + h) * 2 + arc * 4 }
+        /// 위나 아래 변에서 가운데로부터 x만큼 간 자리.
+        func on(x: CGFloat, top: Bool) -> CGFloat { top ? h + arc + w / 2 - x : h * 2 + w + arc * 3 + w / 2 + x }
+        /// 오른쪽이나 왼쪽 변에서 가운데로부터 y만큼 간 자리.
+        func on(y: CGFloat, right: Bool) -> CGFloat { right ? h / 2 + y : h + w + arc * 2 + h / 2 - y }
+        /// 거리 s에 있는 점과 나아가는 방향.
+        func point(_ s: CGFloat) -> (at: CGPoint, way: CGPoint) {
+            var s = s.truncatingRemainder(dividingBy: length); if s < 0 { s += length }
+            // 오른쪽, 위, 왼쪽, 아래 변과 그 끝의 모서리를 차례로 지난다.
+            let sides: [(CGFloat, CGPoint, CGPoint)] = [
+                (h, CGPoint(x: rect.maxX, y: rect.minY + corner), CGPoint(x: 0, y: 1)), (w, CGPoint(x: rect.maxX - corner, y: rect.maxY), CGPoint(x: -1, y: 0)),
+                (h, CGPoint(x: rect.minX, y: rect.maxY - corner), CGPoint(x: 0, y: -1)), (w, CGPoint(x: rect.minX + corner, y: rect.minY), CGPoint(x: 1, y: 0))]
+            for (long, from, d) in sides {
+                if s <= long { return (CGPoint(x: from.x + d.x * s, y: from.y + d.y * s), d) }
+                s -= long
+                if s <= arc, corner > 0 {
+                    // 바깥 방향 n에서 d 쪽으로 도는 사분원
+                    let t = s / corner, n = CGPoint(x: d.y, y: -d.x), end = CGPoint(x: from.x + d.x * long - n.x * corner, y: from.y + d.y * long - n.y * corner)
+                    return (CGPoint(x: end.x + (n.x * cos(t) + d.x * sin(t)) * corner, y: end.y + (n.y * cos(t) + d.y * sin(t)) * corner), CGPoint(x: d.x * cos(t) - n.x * sin(t), y: d.y * cos(t) - n.y * sin(t)))
+                }
+                s -= arc
+            }
+            return (sides[0].1, sides[0].2)
+        }
+        /// 두 거리 사이에서 선이 꺾이거나 휘는 자리. 곧은 변은 양 끝만 있으면 된다.
+        func stops(from a: CGFloat, to b: CGFloat) -> [CGFloat] {
+            var all: [CGFloat] = [], s: CGFloat = 0
+            for long in [h, w, h, w] { s += long; for i in 0...16 { all.append(s + arc * CGFloat(i) / 16) }; s += arc }
+            return (-1...2).flatMap { k in all.map { $0 + length * CGFloat(k) } }.filter { $0 > a && $0 < b }
+        }
     }
     /// 꼬리까지 이은 둘레.
     var badgePath: CGPath { isBox ? boxPath : counterPath() }

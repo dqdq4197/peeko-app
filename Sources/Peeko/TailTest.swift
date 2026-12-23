@@ -46,7 +46,21 @@ enum TailTest {
         let tip = now.tip, middle = P((now.start.x + tip.x) / 2, (now.start.y + tip.y) / 2)
         check("꼬리도 눌러 고르고 빈 모서리는 안 잡힘", now.hit(middle, slack: 2) && !now.hit(P(tip.x, now.start.y), slack: 2) && !now.touches(CGRect(x: tip.x - 8, y: now.start.y - 8, width: 8, height: 8)), "")
         drag(one.start, P(340, 330), .command)
-        check("몸통을 옮기면 꼬리도 함께", near(now.start, P(340, 330)) && near(now.tip, P(tip.x + 40, tip.y + 30)), "\(now.tip)")
+        check("몸통을 끌면 끝은 그대로", near(now.start, P(340, 330)) && near(now.tip, tip), "\(now.tip)")
+        e.undo(); e.selected = one.id
+        drag(middle, P(middle.x + 40, middle.y + 30), .command)
+        check("꼬리를 끌면 통째로", near(now.start, P(340, 330)) && near(now.tip, P(tip.x + 40, tip.y + 30)), "\(now.tip)")
+        e.undo(); e.selected = one.id
+        press(one.start, P(tip.x + 3, tip.y), .command); let covered = !now.hasTail
+        c.mouseDragged(with: event(.leftMouseDragged, P(340, 330), .command)); let again = now.hasTail && near(now.tip, tip)
+        c.mouseUp(with: event(.leftMouseUp, P(340, 330), .command))
+        e.undo(); e.selected = one.id
+        drag(one.start, P(tip.x + 3, tip.y), .command); check("끝을 덮으면 꼬리가 없어지고 놓기 전에는 돌아옴", covered && again && now.tail == .zero, "\(covered) \(again)")
+        e.undo(); e.selected = one.id
+        drag(one.start, P(340, 330), [.command, .option]); let twin = e.drawing.marks.last!
+        check("⌥로 복제하면 통째로", e.drawing.marks.count == 2 && twin.tail == now.tail && near(twin.start, P(340, 330)) && near(now.tip, tip), "")
+        e.undo(); e.selected = one.id
+        key(124); check("화살표 키는 통째로", now.start.x > one.start.x && near(P(now.tail.x, now.tail.y), P(tip.x - one.start.x, tip.y - one.start.y)), "")
         e.undo(); check("옮기기 취소", near(now.start, one.start) && near(now.tip, tip), "")
         e.selected = one.id
         let wide = now.width; e.drawing.marks[0].width = 8; check("크기를 바꿔도 가리키는 곳은 그대로", near(now.tip, tip), ""); e.drawing.marks[0].width = wide

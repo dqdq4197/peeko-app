@@ -55,7 +55,7 @@ enum BoxTailTest {
         e.undo(); e.selected = one.id
         check("폭과 크기를 바꿔도 가리키는 곳은 그대로", wrapped && grown, "\(wrapped) \(grown)")
         drag(P(b.midX, b.midY), P(b.midX + 30, b.midY + 20), .command)
-        check("글을 옮기면 꼬리도 함께", near(now.tip, P(tip.x + 30, tip.y + 20)), "")
+        check("글 상자를 끌면 끝은 그대로", near(now.tip, tip) && near(now.start, P(one.start.x + 30, one.start.y + 20)), "")
         e.undo(); e.selected = one.id
         e.style = 0; let hidden = !now.hasTail && now.tail != .zero && now.bounds == now.textBox
         e.style = 2; check("글자만으로 바꾸면 숨고 상자로 바꾸면 돌아옴", hidden && now.hasTail && near(now.tip, tip), "")
@@ -84,6 +84,18 @@ enum BoxTailTest {
             if !m.hasTail || !path.contains(end) || path.contains(over) || !whole { bad.append("\(text.prefix(2))/\(i * 10)°/\(far)") }
         } } }
         check("글 상자 꼬리는 어느 방향이든 이어짐", bad.isEmpty, "\(bad.count) " + bad.prefix(5).joined(separator: " "))
+        // 끝을 상자 둘레로 한 바퀴 돌릴 때 꼬리가 나오는 자리가 건너뛰지 않는지
+        var jump: CGFloat = 0
+        for text in ["가", "여기를 누르세요", "바뀐 설정은\n바로 저장돼요"] {
+            var m = note(text, P(400, 300)), last: CGPoint?; let r = m.textBox
+            for i in 0...3600 {
+                let a = CGFloat(i) * .pi / 1800
+                m.point(to: P(r.midX + cos(a) * (r.width / 2 + 90), r.midY + sin(a) * (r.height / 2 + 90)))
+                if let l = last { jump = max(jump, hypot(m.tailRoot.x - l.x, m.tailRoot.y - l.y)) }
+                last = m.tailRoot
+            }
+        }
+        check("꼬리가 모서리를 매끄럽게 돎", jump < 2, String(format: "한 걸음에 최대 %.2f", jump))
         do {
             let hid = note("가", P(10, 10), P(50, -60), style: 0), data = try PropertyListEncoder().encode(hid)
             check("숨은 꼬리도 저장", try PropertyListDecoder().decode(Mark.self, from: data).tail == hid.tail, "")
@@ -97,6 +109,14 @@ enum BoxTailTest {
                            note("위", P(480, 180), P(14, 90)), note("왼쪽", P(720, 200), P(-120, -20), color: violet), note("대각선", P(300, 90), P(200, -40), color: violet)]
         e.selected = e.drawing.marks[2].id
         await shot("all")
+        let kept = e.drawing.marks
+        e.selected = nil
+        e.drawing.marks = (0..<8).map { i in
+            var m = note("모서리", P(110 + CGFloat(i % 4) * 230, 450 - CGFloat(i / 4) * 230)); let r = m.textBox, a = (-14 - CGFloat(i) * 9) * .pi / 180
+            m.point(to: P(r.midX + cos(a) * 130, r.midY + sin(a) * 130)); return m
+        }
+        await shot("corner")
+        e.drawing.marks = kept
         let W = 1000, H = 560, ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         ctx.setFillColor(CGColor(srgbRed: 0.15, green: 0.21, blue: 0.29, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
         var d = e.drawing; for i in d.marks.indices { d.marks[i].rim = true }
