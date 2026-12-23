@@ -1,8 +1,8 @@
 class Softshot < Formula
   desc "Menu bar screen capture, recording and annotation app"
-  homepage "https://github.com/dqdq4197/softshot"
-  url "https://github.com/dqdq4197/softshot/archive/refs/tags/v0.5.0.tar.gz"
-  sha256 "0e8a7a85de939a9cd5a427aa14d8be3114ff13ab81ad8027724ee72f301523fa"
+  homepage "https://github.com/dqdq4197/peeko"
+  url "https://github.com/dqdq4197/peeko/archive/refs/tags/v0.5.0.tar.gz"
+  sha256 "6851c619ec058079853b2e3963858adcb0ec869ec8ab93c089a6995312fc9975"
   license "MIT"
 
   depends_on macos: :sonoma
