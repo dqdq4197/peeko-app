@@ -237,6 +237,30 @@ enum ScrollTest {
         if AXIsProcessTrusted() {
             await shoot("auto") { ScrollCapture.current?.toggleAuto(); let t = CACurrentMediaTime(); while ScrollCapture.isRunning, CACurrentMediaTime() - t < 15 { try? await Task.sleep(for: .milliseconds(50)) }; note(String(format: "자동 %.1f초, 끝 %.0f/%.0f", CACurrentMediaTime() - t, scroll.contentView.bounds.minY, end)) }
         }
+        if AXIsProcessTrusted() {
+            func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+            func y() -> CGFloat { scroll.contentView.bounds.minY }
+            func ok(_ name: String, _ good: Bool, _ more: String) { note("\(good ? "PASS" : "FAIL") \(name): \(more)") }
+            let top = NSScreen.screens[0].frame.maxY
+            await shoot("auto-pause") {
+                guard let c = ScrollCapture.current else { return }
+                c.toggleAuto(); await nap(1000)
+                CGWarpMouseCursorPosition(CGPoint(x: rect.midX, y: top - rect.maxY - 60)); await nap(500)
+                let held = y(), away = c.phase; await nap(1500)
+                ok("마우스가 벗어나면 멈추고 저장하지 않음", away == .away && y() == held && ScrollCapture.isRunning, "\(away) \(held) → \(y())")
+                CGWarpMouseCursorPosition(CGPoint(x: rect.midX, y: top - rect.midY)); await nap(700)
+                ok("돌아오면 이어서 내려감", c.phase == .auto && y() > held, "\(c.phase) \(y())")
+                c.toggleAuto(); await nap(400)
+                let stopped = y(); await nap(1500)
+                ok("멈춤을 누르면 그 자리에 섬", !c.auto && y() == stopped && ScrollCapture.isRunning, "\(c.phase) \(y())")
+            }
+            at(end); await nap(250)
+            ScrollCapture.onResult = { _ in }
+            ScrollCapture.start(rect, on: screen); await nap(900)
+            let c = ScrollCapture.current; c?.toggleAuto(); await nap(2200)
+            ok("더 내려갈 곳이 없으면 저장하지 않고 알림", c?.phase == .stuck && ScrollCapture.isRunning, "\(String(describing: c?.phase))")
+            c?.finish(save: false); await nap(400)
+        }
         // 가득 찼을 때 흔들리는 모습
         ScrollCapture.most = 3000
         await shoot("full") {
