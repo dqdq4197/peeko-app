@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 
 enum Pref {
     static let historySize = "historySize"
+    static let permissionIdentity = "permissionIdentity", permissionPending = "permissionPending", permissionNoticed = "permissionNoticed"
     static let autoCopy = "autoCopy", systemAudio = "systemAudio", microphone = "microphone"
     static let urlAllowed = "urlCommandsAllowed", lastArea = "lastArea", loupe = "loupe"
     static let cardSeconds = "cardSeconds", cardSaves = "cardSaves", cardSize = "cardSize", cardFollows = "cardFollows"
@@ -273,7 +274,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let i = args.firstIndex(of: "--card-test"), i + 1 < args.count {
             Task { let dir = URL(fileURLWithPath: args[i + 1], isDirectory: true); await CardTest.look(dir: dir); await CardTest.screens(dir: dir); exit(0) }
         }
-        if !args.contains(where: { $0.hasSuffix("-test") }) { WelcomeWindow.showIfNew(); Rescue.atLaunch() }
+        if !args.contains(where: { $0.hasSuffix("-test") }) {
+            WelcomeWindow.showIfNew(); Rescue.atLaunch()
+            // 시작 안내에는 권한 단계가 따로 있다.
+            if UserDefaults.standard.bool(forKey: Pref.welcomed) { PermissionWindow.atLaunch() }
+        }
     }
 
     private func updateIcon() {

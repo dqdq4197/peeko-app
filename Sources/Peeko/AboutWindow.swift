@@ -68,7 +68,8 @@ struct AboutView: View {
                     Spacer()
                     Circle().fill(info.allowed ? .green : .orange).frame(width: 7, height: 7)
                     Text(info.allowed ? "허용됨" : "꺼짐")
-                }.frame(height: 34).accessibilityElement(children: .combine)
+                    if !info.allowed { Button("해결하기", action: PermissionWindow.show).buttonStyle(.link) }
+                }.frame(height: 34).accessibilityElement(children: .contain)
             }
             .padding(.horizontal, 14).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 11, style: .continuous)).padding(.top, 20)
             VStack(spacing: 6) {

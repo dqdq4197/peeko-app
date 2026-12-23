@@ -129,6 +129,7 @@ enum SelfTest {
         await SelectionTest.run(image: base, dir: dir, check: check)
         await SettingsTest.run(dir: dir, check: check)
         await WelcomeTest.run(dir: dir, check: check)
+        await PermissionTest.run(dir: dir, check: check)
         await PaletteTest.run(dir: dir, check: check)
         await TextTest.run(base: base, dir: dir, check: check)
         await RescueTest.run(dir: dir, check: check)

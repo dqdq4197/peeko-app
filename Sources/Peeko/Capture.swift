@@ -87,19 +87,10 @@ enum Capture {
         (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first?[kCGWindowOwnerName as String] as? String
     }
 
-    static func ensurePermission() -> Bool {
-        if CGPreflightScreenCaptureAccess() { return true }
-        if CGRequestScreenCaptureAccess() { return true }
-        let alert = NSAlert()
-        alert.messageText = "화면 기록 권한이 필요합니다"
-        alert.informativeText = "시스템 설정 > 개인정보 보호 및 보안 > 화면 기록에서 Peeko를 켠 뒤 앱을 다시 실행하세요."
-        alert.addButton(withTitle: "시스템 설정 열기")
-        alert.addButton(withTitle: "취소")
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
-            NSWorkspace.shared.open(URL(string:
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
-        }
+    /// 권한이 없으면 왜 없는지에 맞는 안내를 띄운다.
+    @MainActor static func ensurePermission() -> Bool {
+        if CGPreflightScreenCaptureAccess() { PermissionModel.remember(); return true }
+        PermissionWindow.show()
         return false
     }
 }

@@ -1,0 +1,252 @@
+import AppKit
+import Security
+import SwiftUI
+
+/// 화면 기록 권한이 왜 없는지 가리고, 다시 받는 일을 돕는다.
+/// 임시 서명한 앱은 업데이트할 때마다 다른 앱으로 여겨져, 시스템 설정에는 켜져 있는데도 막힌다.
+@MainActor
+final class PermissionModel: ObservableObject {
+    /// 업데이트로 풀림, 직접 끔, 허용한 적 없음, 알 수 없음(기록을 남기기 전 버전에서 옴)
+    enum Reason { case updated, off, never, unknown }
+    enum Step: Equatable { case explain, waiting, manual, done }
+
+    /// 밖에 영향을 주는 일. 점검에서는 가짜로 바꾼다.
+    struct System {
+        var allowed: () -> Bool = { CGPreflightScreenCaptureAccess() }
+        var request: () -> Void = { _ = CGRequestScreenCaptureAccess() }
+        var reset: () async -> Bool = { await PermissionModel.resetOwn() }
+        var settings: () -> Void = { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!) }
+        var relaunch: @MainActor () -> Void = { WelcomeWindow.relaunch() }
+        var identity: () -> String? = { PermissionModel.identity }
+    }
+
+    @Published private(set) var step: Step
+    @Published private(set) var reason: Reason
+    @Published private(set) var working = false
+    private let system: System, defaults: UserDefaults
+
+    init(system: System = System(), defaults: UserDefaults = .standard) {
+        self.system = system; self.defaults = defaults
+        reason = Self.reason(system, defaults)
+        step = system.allowed() ? .done : defaults.bool(forKey: Pref.permissionPending) ? .waiting : .explain
+        if step == .done { remember() }
+    }
+
+    static func reason(_ s: System, _ d: UserDefaults) -> Reason {
+        guard let last = d.string(forKey: Pref.permissionIdentity) else { return d.bool(forKey: Pref.welcomed) ? .unknown : .never }
+        return last == s.identity() ? .off : .updated
+    }
+    /// 허용된 때의 서명을 적어 둔다. 다음에 막히면 업데이트 때문인지 이것과 견준다.
+    static func remember(_ s: System = System(), _ d: UserDefaults = .standard) {
+        if let id = s.identity(), d.string(forKey: Pref.permissionIdentity) != id { d.set(id, forKey: Pref.permissionIdentity) }
+        for k in [Pref.permissionPending, Pref.permissionNoticed] where d.object(forKey: k) != nil { d.removeObject(forKey: k) }
+    }
+    private func remember() { Self.remember(system, defaults) }
+
+    enum Launch { case nothing, show, ask, back }
+    /// 앱을 켰을 때 할 일. 업데이트로 풀린 것이 분명하면 급히 찍으려는 때가 아니라 미리, 버전마다 한 번만 알린다.
+    static func atLaunch(_ s: System = System(), _ d: UserDefaults = .standard) -> Launch {
+        let pending = d.bool(forKey: Pref.permissionPending)
+        if s.allowed() { remember(s, d); return pending ? .back : .nothing }
+        if pending { return .ask }
+        guard reason(s, d) == .updated, let id = s.identity(), d.string(forKey: Pref.permissionNoticed) != id else { return .nothing }
+        d.set(id, forKey: Pref.permissionNoticed)
+        return .show
+    }
+
+    // MARK: 버튼
+
+    /// 예전 권한만 지우고 새로 요청한다.
+    func repair() async {
+        guard !working else { return }
+        working = true
+        let ok = await system.reset()
+        working = false
+        guard ok else { step = .manual; return }
+        wait()
+        system.request()
+    }
+    func ask() { wait(); system.request() }
+    func openSettings() { wait(); system.settings() }
+    func relaunch() { wait(); system.relaunch() }
+    func showManual() { step = .manual }
+    /// 다시 열려도 이어서 하도록 적어 둔다.
+    private func wait() {
+        defaults.set(true, forKey: Pref.permissionPending)
+        if step != .manual { step = .waiting }
+    }
+    func tick() { if step != .done, !working, system.allowed() { step = .done; remember() } }
+    /// 창을 닫으면 다음에 켤 때 다시 묻지 않는다.
+    func closed() { defaults.removeObject(forKey: Pref.permissionPending) }
+
+    // MARK: 시스템
+
+    /// macOS가 권한을 줄 때 앱을 알아보는 기준. 임시 서명이면 파일의 지문이라 업데이트마다 바뀌고, 개발자 서명이면 그대로다.
+    nonisolated static let identity: String? = {
+        var me: SecCode?, code: SecStaticCode?, need: SecRequirement?, text: CFString?
+        guard SecCodeCopySelf([], &me) == errSecSuccess, let me, SecCodeCopyStaticCode(me, [], &code) == errSecSuccess, let code,
+              SecCodeCopyDesignatedRequirement(code, [], &need) == errSecSuccess, let need,
+              SecRequirementCopyString(need, [], &text) == errSecSuccess else { return nil }
+        return text as String?
+    }()
+    /// Peeko의 화면 기록 권한만 지운다. 다른 앱과 다른 권한은 건드리지 않는다.
+    nonisolated static func resetOwn() async -> Bool {
+        guard let id = Bundle.main.bundleIdentifier else { return false }
+        return await Task.detached {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            p.arguments = ["reset", "ScreenCapture", id]
+            p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+            do { try p.run() } catch { return false }
+            p.waitUntilExit()
+            return p.terminationStatus == 0
+        }.value
+    }
+}
+
+@MainActor
+enum PermissionWindow {
+    private static var model: PermissionModel?
+    private static let single = SingleWindow(closed: { if !WelcomeWindow.quitting { model?.closed() }; model = nil }) {
+        let m = PermissionModel()
+        model = m
+        let w = NSWindow(contentRect: CGRect(origin: .zero, size: PermissionView.size), styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+        w.title = "화면 기록 권한"
+        w.titleVisibility = .hidden
+        w.titlebarAppearsTransparent = true
+        w.isMovableByWindowBackground = true
+        let host = NSHostingView(rootView: PermissionView(model: m, close: { [weak w] in w?.close() }))
+        host.sizingOptions = []
+        w.contentView = host
+        return w
+    }
+    static func show() { single.show() }
+    static func atLaunch() {
+        switch PermissionModel.atLaunch() {
+        case .nothing: break
+        case .show: show()
+        case .ask: show(); model?.ask()
+        case .back: HUD.show("화면 기록 권한이 켜졌습니다. 이제 찍을 수 있습니다")
+        }
+    }
+}
+
+struct PermissionView: View {
+    static let size = CGSize(width: 440, height: 450)
+    @ObservedObject var model: PermissionModel
+    let close: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+    private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Color.clear.frame(height: 26)
+            symbol
+            VStack(spacing: 6) {
+                Text(title).font(.system(size: 19, weight: .bold))
+                Text(detail).font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }.multilineTextAlignment(.center)
+            if model.step != .done { card.transition(.opacity) }
+            Spacer(minLength: 0)
+            if let link { Button(link.0, action: link.1).buttonStyle(.link).font(.system(size: 12)) }
+            HStack(spacing: 10) { buttons }.frame(height: 36).padding(.bottom, 20)
+        }
+        .padding(.horizontal, 36)
+        .frame(width: Self.size.width, height: Self.size.height)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .ignoresSafeArea()
+        .animation(still ? .easeOut(duration: 0.12) : .snappy(duration: 0.32), value: model.step)
+        .onReceive(clock) { _ in model.tick() }
+    }
+
+    private var symbol: some View {
+        let done = model.step == .done, color: Color = done ? .green : model.reason == .updated && model.step == .explain ? .orange : .accentColor
+        let name = done ? "checkmark" : model.step == .explain && model.reason == .updated ? "arrow.triangle.2.circlepath" : "rectangle.dashed.badge.record"
+        return ZStack {
+            Image(systemName: name).font(.system(size: 30, weight: .semibold)).foregroundStyle(color)
+                .id(name).transition(still ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
+        }
+        .frame(width: 74, height: 74).background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 21, style: .continuous)).accessibilityHidden(true)
+    }
+    private var title: String {
+        switch model.step {
+        case .done: "권한이 켜졌습니다"
+        case .waiting: "시스템 설정에서 Peeko를 켜 주세요"
+        case .manual: "목록에서 직접 바꿔 주세요"
+        case .explain:
+            switch model.reason {
+            case .updated: "업데이트로 권한이 풀렸습니다"
+            case .off: "화면 기록 권한이 꺼져 있습니다"
+            case .never, .unknown: "화면 기록 권한이 필요합니다"
+            }
+        }
+    }
+    private var detail: String {
+        switch model.step {
+        case .done: "이제 바로 찍고 녹화할 수 있습니다."
+        case .waiting: "켜고 Peeko를 다시 열면 끝납니다."
+        case .manual: "예전 권한을 자동으로 지우지 못했습니다."
+        case .explain:
+            switch model.reason {
+            case .updated: "시스템 설정에 켜져 있어도 이전 버전에 준 권한입니다.\n한 번만 다시 허용하면 이어서 쓸 수 있습니다."
+            case .unknown: "이미 켜 두었다면 이전 버전에 준 권한일 수 있습니다.\n다시 허용하면 해결됩니다."
+            case .off: "시스템 설정에서 Peeko를 켜면 다시 찍을 수 있습니다."
+            case .never: "화면을 찍고 녹화하는 데만 씁니다. 네트워크로 보내지 않습니다."
+            }
+        }
+    }
+    private var steps: [String] {
+        switch model.step {
+        case .done: []
+        case .waiting: ["화면 기록 목록에서 Peeko를 켭니다.", "macOS가 물으면 '종료하고 다시 열기'를 누릅니다.", "묻지 않으면 아래의 'Peeko 다시 열기'를 누릅니다."]
+        case .manual: ["화면 기록 목록에서 Peeko를 고르고 −로 지웁니다.", "+를 눌러 지금 쓰는 Peeko를 다시 넣고 켭니다.", "아래의 'Peeko 다시 열기'를 누릅니다."]
+        case .explain:
+            switch model.reason {
+            case .updated, .unknown: ["Peeko의 예전 화면 기록 권한만 지웁니다.", "macOS가 물으면 시스템 설정에서 Peeko를 켭니다.", "Peeko를 다시 열면 끝납니다."]
+            case .off, .never: ["아래 버튼을 누르고 화면 기록 목록을 봅니다.", "Peeko를 켭니다.", "Peeko를 다시 열면 끝납니다."]
+            }
+        }
+    }
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            ForEach(Array(steps.enumerated()), id: \.element) { i, t in
+                HStack(spacing: 9) {
+                    Text("\(i + 1)").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.accentColor).frame(width: 20, height: 20).background(Color.accentColor.opacity(0.14), in: Circle())
+                    Text(t).font(.system(size: 13))
+                }
+            }
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+    /// 짐작이 틀렸거나 그래도 안 될 때 빠져나갈 길.
+    private var link: (String, () -> Void)? {
+        switch model.step {
+        case .explain where model.reason == .off: ("이미 켜져 있나요? 다시 허용하기", { Task { await model.repair() } })
+        case .waiting: ("목록에 없거나 켜도 안 되나요?", { model.showManual() })
+        default: nil
+        }
+    }
+    @ViewBuilder private var buttons: some View {
+        switch model.step {
+        case .done: button("완료", main: true, action: close)
+        case .waiting, .manual:
+            button("시스템 설정 열기", main: false) { model.openSettings() }
+            button("Peeko 다시 열기", main: true) { model.relaunch() }
+        case .explain:
+            button("나중에", main: false, action: close)
+            switch model.reason {
+            case .updated, .unknown: button("다시 허용하기", main: true) { Task { await model.repair() } }.disabled(model.working)
+            case .off: button("시스템 설정 열기", main: true) { model.openSettings() }
+            case .never: button("권한 허용하기", main: true) { model.ask() }
+            }
+        }
+    }
+    private func button(_ title: String, main: Bool, action: @escaping () -> Void) -> some View {
+        let fill: Color = main ? .accentColor : .primary.opacity(0.07)
+        return Button(action: action) {
+            Text(title).font(.system(size: 13, weight: main ? .semibold : .medium)).foregroundStyle(main ? Color.white : .primary).frame(maxWidth: .infinity).frame(height: 36)
+                .background(fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous)).contentShape(Rectangle())
+        }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).keyboardShortcut(main ? .defaultAction : title == "나중에" ? .cancelAction : nil)
+    }
+}
