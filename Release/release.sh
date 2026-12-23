@@ -1,15 +1,18 @@
 #!/bin/bash
-# 다른 Mac에 배포할 앱을 만든다: 빌드 → Developer ID 서명 → Apple 공증 → 압축 → Homebrew 설정.
-# 결과: build/release/Peeko-<버전>.zip, build/release/peeko.rb. 아무것도 올리지 않는다.
+# 다른 Mac에 배포할 앱을 만든다: 빌드 → Developer ID 서명 → Apple 공증 → 압축.
+# 결과: build/release/Peeko-<버전>.zip. 아무것도 올리지 않는다. 올리는 것은 publish.sh가 한다.
 #
 #   Release/release.sh             배포본 만들기
 #   Release/release.sh --dry-run   임시 서명으로 만들고 공증은 건너뛰기
 #
-# 처음 한 번: xcrun notarytool store-credentials peeko
+# 공증 로그인은 둘 중 하나:
+#   이 Mac에서   xcrun notarytool store-credentials peeko 를 처음 한 번
+#   GitHub에서   NOTARY_KEY(.p8 파일 경로), NOTARY_KEY_ID, NOTARY_ISSUER
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DRY=; [ "${1:-}" = --dry-run ] && DRY=1
-PROFILE="${NOTARY_PROFILE:-peeko}"
+NOTARY=(--keychain-profile "${NOTARY_PROFILE:-peeko}")
+[ -z "${NOTARY_KEY:-}" ] || NOTARY=(--key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
 APP=build/Peeko.app OUT=build/release
 
 ID=-
@@ -17,7 +20,7 @@ if [ -z "$DRY" ]; then
     ID=$(security find-identity -v -p codesigning | awk '/"Developer ID Application/{print $2; exit}')
     [ -n "$ID" ] || { echo "Developer ID Application 인증서가 없습니다." >&2; exit 1; }
     # 오래 걸리는 빌드 전에 공증 로그인부터 확인한다.
-    xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null || { echo "공증 로그인 정보가 없습니다. xcrun notarytool store-credentials $PROFILE" >&2; exit 1; }
+    xcrun notarytool history "${NOTARY[@]}" >/dev/null || { echo "공증 로그인이 안 됩니다. 이 파일 위쪽의 설명을 보세요." >&2; exit 1; }
 fi
 
 SIGN_ID=- ./build.sh --arch arm64 --arch x86_64
@@ -31,12 +34,10 @@ ZIP="$OUT/Peeko-$VERSION.zip"
 mkdir -p "$OUT"; rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
 if [ -z "$DRY" ]; then
-    xcrun notarytool submit "$ZIP" --keychain-profile "$PROFILE" --wait
+    xcrun notarytool submit "$ZIP" "${NOTARY[@]}" --wait
     # 인터넷 없이도 열리게 공증 결과를 앱에 붙이고 다시 압축한다. 공증이 거절됐으면 여기서 멈춘다.
     xcrun stapler staple "$APP"
     spctl --assess --type execute --verbose "$APP"
     rm -f "$ZIP"; ditto -c -k --keepParent "$APP" "$ZIP"
 fi
-SHA=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)
-sed -e "s/@VERSION@/$VERSION/" -e "s/@SHA256@/$SHA/" Release/peeko.rb.in > "$OUT/peeko.rb"
 echo "완료${DRY:+ (시험용, 배포하지 마세요)}: $PWD/$ZIP"
