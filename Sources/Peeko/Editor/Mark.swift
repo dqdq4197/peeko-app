@@ -11,6 +11,8 @@ struct Mark: Identifiable, Equatable {
     var text = ""
     var number = 0
     var filled = false
+    /// 선과 테두리를 점선으로 긋는다.
+    var dash = false
     /// 펜과 자유 형광펜은 지나간 점, 글자 줄 형광펜은 줄마다 왼쪽 아래와 오른쪽 위 점.
     var points: [CGPoint] = []
     /// 도구마다의 모양. Tool.variants의 값.
@@ -32,6 +34,8 @@ struct Mark: Identifiable, Equatable {
     var insert: Insert? { didSet { insertID = insert?.id } }
     var insertID: String?
     var part = CGRect(x: 0, y: 0, width: 1, height: 1)
+    /// 넣은 이미지를 돌린 상태.
+    var turn = Turn.none
     /// 자르기로 잘려 나간 표시. 이미지 안에서만 보이고, 옮기면 풀려 여백과 배경 위에도 보인다.
     var cropped = false
     /// 돋보기의 배율.
@@ -44,6 +48,9 @@ struct Mark: Identifiable, Equatable {
     var erased: Bool { tool == .text && text.isEmpty && patch != nil }
 
     var canFill: Bool { tool.canFill }
+    /// 점선으로 그릴 수 있는 모양인지. 날렵한 화살표는 선이 아니라 한 덩어리다.
+    var canDash: Bool { tool.canDash && !(tool == .arrow && style == 3) }
+    var isDashed: Bool { dash && canDash && !(canFill && filled) }
     var isLine: Bool { tool == .line || tool == .arrow }
     var isCurved: Bool { tool == .arrow && style == 1 }
     /// 손으로 그은 선인지.
@@ -257,6 +264,8 @@ struct Drawing: Equatable {
     var cut: CGRect?
     /// 이미지를 합쳐서 생긴 빈 곳을 바탕색으로 채운다. 끄면 투명하다.
     var fillsGaps = true
+    /// 원본을 돌리고 뒤집은 상태. 표시와 자른 곳의 좌표는 돌린 뒤의 것이다.
+    var turn = Turn.none
     /// 스포트라이트 바깥을 어둡게 하는 정도.
     var dim: CGFloat = 0.6
 

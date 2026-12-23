@@ -87,6 +87,13 @@ extension CanvasView {
             parent.image = NSImage(systemSymbolName: Align.left.symbol, accessibilityDescription: nil); parent.submenu = sub
             m.addItem(.separator()); m.addItem(parent)
         }
+        if e.selectedMark?.tool == .image {
+            m.addItem(.separator())
+            m.addItem(RunItem("오른쪽으로 돌리기", "rotate.right") { e.turnSelected(.right) })
+            m.addItem(RunItem("왼쪽으로 돌리기", "rotate.left") { e.turnSelected(.left) })
+            m.addItem(RunItem("좌우 뒤집기", "arrow.left.and.right.righttriangle.left.righttriangle.right") { e.turnSelected(.across) })
+            m.addItem(RunItem("상하 뒤집기", "arrow.up.and.down.righttriangle.up.righttriangle.down") { e.turnSelected(.down) })
+        }
         m.addItem(.separator())
         m.addItem(RunItem("복제", "plus.square.on.square", key: "d", .command) { e.duplicateSelected() })
         m.addItem(RunItem("삭제", "trash", key: "\u{8}", []) { e.deleteSelected() })

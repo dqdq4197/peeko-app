@@ -9,9 +9,11 @@ struct EditorView: View {
     var saveAs: () -> Void = {}, openExport: () -> Void = {}
     var room: PanelRoom?
     @ObservedObject var bar = TitleBar()
+    var sharer: Sharer?
     @LocalState private var exporting = false
+    @LocalState private var sharing = false
 
-    enum Item: Hashable { case tool(Tool), privacy, insert, export, backdrop, undo, redo, project, pin, copy, save }
+    enum Item: Hashable { case tool(Tool), privacy, insert, export, backdrop, undo, redo, share, pin, copy, save }
     @Environment(\.accessibilityReduceMotion) private var still
     @Namespace private var mark
     @LocalState private var frames: [Item: CGRect] = [:]
@@ -77,7 +79,11 @@ struct EditorView: View {
                 }
             }
             HStack(spacing: 2) {
-                button(.project, "square.and.arrow.down.on.square", action: saveProject).keyboardShortcut("s", modifiers: [.command, .shift])
+                button(.share, "square.and.arrow.up", on: sharing) { hovered = nil; openExport(); sharing = true }
+                    .background { if let sharer { AnchorView(view: sharer.anchor) } }
+                    .popup($sharing, .bottom, editor) {
+                        if let sharer { SharePanel(exporter: editor.exporter, sharer: sharer) { sharing = false }.onDisappear { sharer.cancel(); finish() } }
+                    }
                 button(.pin, "pin", action: pin)
                 button(.copy, "doc.on.doc", action: copy).keyboardShortcut("c")
                 HStack(spacing: 0) {
@@ -94,8 +100,8 @@ struct EditorView: View {
                     .animation(still ? nil : .snappy(duration: 0.22), value: exporting)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("editor")) } action: { frames[.export] = $0 }
                     .popup($exporting, .bottom, editor) {
-                        ExportPanel(exporter: editor.exporter, save: { exporting = false; save() }, saveAs: { exporting = false; saveAs() })
-                            .onDisappear { editor.exporter.close() }
+                        ExportPanel(exporter: editor.exporter, save: { exporting = false; save() }, saveAs: { exporting = false; saveAs() }, saveProject: { exporting = false; saveProject() })
+                            .onDisappear(perform: finish)
                     }
                 }
                 .foregroundStyle(.white).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).padding(.leading, 6)
@@ -103,8 +109,12 @@ struct EditorView: View {
         }
         .padding(.leading, bar.leading).padding(.trailing, 12).frame(height: TitleBar.height)
         .background(WindowDragArea())
+        // 단추는 저장 팝업 안에 있지만 단축키는 언제나 듣는다.
+        .onAppear { canvas.saveProject = saveProject }
         .animation(still ? nil : .snappy(duration: 0.25), value: bar.leading)
     }
+    /// 저장과 공유 가운데 하나를 닫고 바로 다른 것을 열었으면 만들던 결과를 버리지 않는다.
+    private func finish() { if !exporting, !sharing { editor.exporter.close() } }
     private func cluster(@ViewBuilder _ content: () -> some View) -> some View {
         HStack(spacing: 1, content: content).padding(2).background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
     }
@@ -149,7 +159,7 @@ struct EditorView: View {
         case .backdrop: ("배경", "B")
         case .undo: ("실행 취소", "⌘Z")
         case .redo: ("다시 실행", "⇧⌘Z")
-        case .project: ("다시 편집할 수 있게 저장", "⇧⌘S")
+        case .share: ("공유", "")
         case .pin: ("화면에 고정", "")
         case .copy: ("복사", "⌘C")
         case .save: ("데스크탑에 저장", "⌘S")

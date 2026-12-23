@@ -69,5 +69,6 @@ enum Tool: String, CaseIterable, Codable {
     var hasShadow: Bool { [.arrow, .line, .pen, .rect, .ellipse, .text, .counter].contains(self) }
     var hasColor: Bool { ![.select, .pixelate, .spotlight, .crop, .image].contains(self) }
     var hasWidth: Bool { hasColor && self != .highlight }
+    var canDash: Bool { [.arrow, .line, .rect, .ellipse].contains(self) }
     var canFill: Bool { self == .rect || self == .ellipse }
 }

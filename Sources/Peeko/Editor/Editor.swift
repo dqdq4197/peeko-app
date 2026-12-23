@@ -20,6 +20,8 @@ final class Editor: ObservableObject {
         /// 나중에 더한 값은 비어 있을 수 있게 해서, 전에 저장한 모양을 잃지 않고 읽는다.
         var rim: Bool?
         var zoom: CGFloat?
+        /// 점선으로 긋는 도구들.
+        var dashes: Set<String>?
     }
     private static let memoryKey = "editorStyle"
     private let defaults: UserDefaults?
@@ -34,6 +36,10 @@ final class Editor: ObservableObject {
     @Published var color = Color.red { didSet { restyle { if $0.tool.hasColor { $0.color = markColor } } } }
     @Published var thickness: CGFloat = 4 { didSet { let mixed = !group.isEmpty && styledTool == .select; restyle { if !mixed || Self.strokes.contains($0.tool) { $0.width = markWidth } } } }
     @Published var filled = false { didSet { restyle { if $0.canFill { $0.filled = filled } } } }
+    /// 점선. 도구마다 따로 기억한다.
+    @Published var dash = false { didSet { restyle { if $0.canDash { $0.dash = dash } } } }
+    /// 점선으로 바꿀 수 있는 것을 다루는 중인지.
+    var canDash: Bool { group.isEmpty ? styledTool.canDash && !(styledTool == .arrow && style == 3) : pickedMarks.allSatisfy(\.canDash) }
     /// 도구마다의 모양. Tool.variants의 값.
     @Published var style = 0 { didSet { restyle { m in
         guard m.tool.variants.contains(where: { $0.value == style }) else { return }
@@ -134,6 +140,7 @@ final class Editor: ObservableObject {
         var m = Mark(tool: tool, start: p, end: p, color: markColor, width: markWidth, filled: filled && tool.canFill)
         m.style = tool.variants.contains { $0.value == style } ? style : 0
         if tool == .text { m.font = font }
+        m.dash = dash && tool.canDash
         m.shadow = shadow && tool.hasShadow
         if tool == .pixelate { m.strength = strength }
         m.zoom = power
@@ -154,6 +161,7 @@ final class Editor: ObservableObject {
             if let m = all.last(where: { $0.tool.hasColor }) { color = Color(cgColor: m.color) }
             if let m = all.last(where: { Self.strokes.contains($0.tool) }) ?? all.last { thickness = m.width / scale }
             if let m = all.last(where: \.canFill) { filled = m.filled }
+            if let m = all.last(where: \.canDash) { dash = m.dash }
             if let m = all.last(where: { $0.tool.hasShadow }) { shadow = m.shadow }
             if let m = all.last(where: { Self.rims.contains($0.tool) }) { rim = m.rim }
             if styledTool != .select, let m = all.last { style = m.style; font = m.font; strength = m.strength; if m.isLens { power = m.zoom } }
@@ -162,6 +170,7 @@ final class Editor: ObservableObject {
             thickness = m.width / scale
             if m.canFill { filled = m.filled }
             style = m.style
+            if m.tool.canDash { dash = m.dash }
             if m.tool == .text { font = m.font }
             if m.tool.hasShadow { shadow = m.shadow }
             if m.tool == .pixelate { strength = m.strength }
@@ -174,6 +183,7 @@ final class Editor: ObservableObject {
             thickness = min(limits.upperBound, max(limits.lowerBound, memory.widths[widthGroup(tool)] ?? 4))
             filled = memory.filled
             style = memory.styles[tool.rawValue] ?? 0
+            dash = memory.dashes?.contains(tool.rawValue) ?? false
             font = memory.font
             shadow = memory.shadow
             strength = memory.strength
@@ -188,6 +198,7 @@ final class Editor: ObservableObject {
         if t.hasColor, let c = markColor.components, c.count >= 3 { if t == .highlight { m.highlight = Array(c[0..<3]) } else { m.color = Array(c[0..<3]) } }
         if usesWidth { m.widths[widthGroup(t)] = thickness }
         if t.canFill { m.filled = filled }
+        if t.canDash { var all = m.dashes ?? []; if dash { all.insert(t.rawValue) } else { all.remove(t.rawValue) }; if all != m.dashes ?? [] { m.dashes = all } }
         if t.variants.contains(where: { $0.value == style }) { m.styles[t.rawValue] = style }
         if t == .text { m.font = font }
         if t.hasShadow { m.shadow = shadow }
@@ -202,6 +213,7 @@ final class Editor: ObservableObject {
         if old == .crop { applyCrop() }
         if tool == .crop {
             selected = nil
+            cropFrom = undoStack.count
             cropDraft = drawing.crop == nil ? paper : renderer.contentRect(drawing)
         } else if tool != .select { selected = nil; memory.tool = tool }
         // 배경 패널과 그리기 도구는 한 번에 하나만 쓴다.
@@ -326,11 +338,11 @@ final class Editor: ObservableObject {
 
     func checkpoint() { stopPrivacy(); undoStack.append(drawing); redoStack = []; lastTouch = nil }
     func dropCheckpointIfUnchanged() { if undoStack.last == drawing { undoStack.removeLast() } }
-    func undo() { if let d = undoStack.popLast() { redoStack.append(drawing); restore(d) } }
+    func undo() { if let d = undoStack.popLast() { cropFrom = min(cropFrom, undoStack.count); redoStack.append(drawing); restore(d) } }
     func redo() { if let d = redoStack.popLast() { undoStack.append(drawing); restore(d) } }
     private func restore(_ d: Drawing) {
         stopPrivacy()
-        let old = Set(drawing.marks.map(\.id)), chosen = picked
+        let old = Set(drawing.marks.map(\.id)), chosen = picked, turn = drawing.turn, frame = cropDraft
         drawing = d
         // 고른 표시는 그대로 두고, 되살아난 표시가 있으면 그것을 고른다. 펜처럼 그린 뒤 고르지 않는 것은 뺀다.
         let seen = reachable, back = seen.filter { !old.contains($0.id) && (tool == .select || !$0.isStroke) }
@@ -338,7 +350,7 @@ final class Editor: ObservableObject {
         barChanged(from: chosen)
         syncStyle()
         lastTouch = nil
-        if tool == .crop { cropDraft = d.crop ?? paper }
+        if tool == .crop { if d.turn != turn, let frame { followCrop(frame, turn) } else { cropDraft = d.crop ?? paper } }
         findText()
     }
     func deleteSelected() {
@@ -403,7 +415,23 @@ final class Editor: ObservableObject {
         cropDraft = AreaMath.sized(r, width: width.map { CGFloat($0) }, height: height.map { CGFloat($0) }, ratio: cropRatio, in: paper)
     }
     func resetCrop() { cropRatioIndex = 0; cropTurned = false; cropDraft = paper }
-    func cancelCrop() { cropDraft = nil; tool = .select }
+    /// 자르기를 시작할 때까지 쌓인 실행 취소의 수.
+    private var cropFrom = 0
+    /// 그만둔다. 자르는 동안 돌리거나 뒤집은 것도 처음으로 돌아간다.
+    func cancelCrop() {
+        if undoStack.count > cropFrom {
+            let first = undoStack[cropFrom]
+            undoStack.removeLast(undoStack.count - cropFrom)
+            restore(first)
+        }
+        cropDraft = nil; tool = .select
+    }
+    /// 이미지를 돌린 뒤 틀이 같은 곳을 두르게 한다. from은 돌리기 전의 상태.
+    func followCrop(_ frame: CGRect, _ from: Turn) {
+        let by = from.toward(drawing.turn)
+        cropDraft = frame.applying(by.transform(from.size(renderer.full.size)))
+        if by.swaps, cropRatioIndex > 2 { cropTurned.toggle() }
+    }
     /// 자르는 중이면 지금 틀로 마친다.
     func settleCrop() { if tool == .crop { tool = .select } }
     private func applyCrop() {

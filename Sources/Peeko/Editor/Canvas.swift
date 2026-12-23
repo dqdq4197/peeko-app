@@ -43,6 +43,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private var cropGrab: (handle: AreaMath.Handle?, rect: CGRect, from: CGPoint)?
     private var spaceHeld = false
     let dropHint = DropHint()
+    /// ⇧⌘S
+    var saveProject: () -> Void = {}
     /// 이미지를 옮기는 동안의 위치. 종이가 넓어져도 화면이 따라 움직이지 않게 하고, 놓으면 새 종이에 맞춘다.
     private var heldCamera: Camera?
     private var panFrom: CGPoint?
@@ -90,6 +92,23 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private var restPlace: Layout?, restContent = CGRect.zero, restStage = Stage()
     /// 겹치며 사라지는 이전 배경과 남은 정도.
     private var fading: (stage: Stage, left: CGFloat)?
+    /// 돌리고 뒤집는 움직임과, 그 바로 전에 보이던 그림.
+    private(set) var spin: Spin?
+    private var restDrawing: Drawing?, restCrop: CGRect?
+    /// 이 그림을 이 위치에서 본 화면 한 장. 바탕은 비워 둔다.
+    private func shot(_ d: Drawing, _ c: Camera, crop: CGRect?) -> CGImage? {
+        let s = window?.backingScaleFactor ?? 2, t = transform(c)
+        guard let ctx = Renderer.bitmap(Int(bounds.width * s), Int(bounds.height * s)) else { return nil }
+        ctx.scaleBy(x: s, y: s)
+        ctx.interpolationQuality = .high
+        ctx.saveGState()
+        ctx.concatenate(t)
+        editor.renderer.draw(d, in: ctx)
+        if crop == nil { Renderer.paintOutside(d.marks, of: editor.renderer.outputRect(d), in: ctx) }
+        ctx.restoreGState()
+        if let crop { drawCrop(crop.applying(t), whole: editor.renderer.paper(d).applying(t), in: ctx) }
+        return ctx.makeImage()
+    }
     /// 이미지를 놓는 자리. 아래쪽은 떠 있는 막대에 가리지 않게 비운다.
     private var area: CGRect {
         CGRect(x: 24, y: 74, width: max(1, bounds.width - 48), height: max(1, bounds.height - 98))
@@ -103,6 +122,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private var goal: Camera { heldCamera ?? chosen.map(clamped) ?? fit }
     /// 이미지 좌표 → 뷰 좌표
     var transform: CGAffineTransform { transform(shown ?? goal) }
+    /// 이미지가 화면에서 차지하는 자리.
+    var screenFrame: CGRect { window.map { $0.convertToScreen(convert(out.applying(transform).intersection(bounds), to: nil)) } ?? .zero }
     private func transform(_ c: Camera) -> CGAffineTransform {
         CGAffineTransform(translationX: area.midX - c.center.x * c.k, y: area.midY - c.center.y * c.k).scaledBy(x: c.k, y: c.k)
     }
@@ -117,7 +138,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     var isFitted: Bool { chosen == nil }
-    var isMoving: Bool { shown != nil || place != nil || fading != nil }
+    var isMoving: Bool { spin != nil || shown != nil || place != nil || fading != nil }
     /// 100%는 캡처한 화면과 같은 크기다. at은 제자리에 머물 뷰 좌표.
     func zoom(to percent: CGFloat, at p: CGPoint? = nil, animated: Bool = true) {
         let f = fit, low = min(f.k, 1 / editor.scale), high = max(f.k, 8 / editor.scale)
@@ -150,6 +171,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         let before = transform, tall = bounds.height, had = bounds.width > 1 && window?.isVisible == true && !inLiveResize
         super.setFrameSize(size)
         guard had else { return }
+        spin = nil
         // 창은 위쪽을 고정한 채 늘고 준다. 이미지도 위쪽에서 잰 자리를 지킨다.
         let kept = before.concatenating(CGAffineTransform(translationX: 0, y: size.height - tall))
         shown = Camera(k: before.a, center: CGPoint(x: area.midX, y: area.midY).applying(kept.inverted()))
@@ -158,7 +180,12 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private func sync(animated: Bool) {
         let smooth = animated && window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let d = visibleDrawing, target = held ?? editor.renderer.layout(d), content = editor.renderer.contentRect(d)
-        if smooth, let old = restPlace {
+        let turned = restDrawing.flatMap { $0.turn == d.turn ? nil : $0 }
+        if let turned {   // 확대해서 보던 곳도 이미지를 따라 돈다.
+            let t = turned.turn.toward(d.turn).transform(editor.renderer.full(turned).size)
+            if var c = chosen { c.center = c.center.applying(t); chosen = c }
+            place = nil; fading = nil; shown = nil; spin = nil
+        } else if smooth, let old = restPlace {
             // 같은 이미지에서 배경만 바뀌면 판과 배경이 함께 움직이고, 자르기처럼 보는 범위가 바뀌면 화면이 다가간다.
             if target != old { place = content == restContent ? place ?? old : nil }
             if !d.stage.sameFill(restStage), content == restContent || d.backdrop != nil { fading = (restStage, 1) }
@@ -167,11 +194,17 @@ final class CanvasView: NSView, NSTextViewDelegate {
 
         let before = rest
         rest = goal
-        if !smooth { shown = nil } else if rest != before, place == nil { shown = shown ?? before }
+        if let turned {
+            let by = turned.turn.toward(d.turn), same = turned.stage == d.stage && editor.renderer.contentRect(turned).applying(by.transform(editor.renderer.full(turned).size)) == content
+            if smooth, same, !by.mirrored || !by.swaps, let a = shot(turned, before, crop: restCrop), let b = shot(d, rest, crop: editor.cropDraft) {
+                spin = Spin(old: a, new: b, by: by, zoom: rest.k / before.k)
+            }
+        } else if !smooth { shown = nil } else if rest != before, place == nil { shown = shown ?? before }
         if !isMoving { stop() } else if link == nil {
             link = displayLink(target: self, selector: #selector(tick))
             link?.add(to: .main, forMode: .common)
         }
+        restDrawing = d; restCrop = editor.cropDraft
         if rest != before || isMoving { placeField(); needsDisplay = true }
         report()
         prepareScreen()
@@ -194,6 +227,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             rest = goal
             report()
         }
+        if spin != nil { spin!.time += CGFloat(min(0.05, max(0.004, l.targetTimestamp - l.timestamp))); if spin!.done { spin = nil } }
         if let old = fading { fading = old.left < 0.02 ? nil : (old.stage, old.left * (1 - f)) }
         if var c = shown {
             c.k *= pow(rest.k / c.k, f)
@@ -208,7 +242,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
-        if newWindow == nil { stop(); shown = nil; place = nil; fading = nil }
+        if newWindow == nil { stop(); spin = nil; shown = nil; place = nil; fading = nil }
     }
 
     override func magnify(with event: NSEvent) {
@@ -246,6 +280,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         drawn += 1
         NSColor.underPageBackgroundColor.setFill()
         bounds.fill()
+        if let spin { spin.draw(in: ctx, bounds, around: CGPoint(x: area.midX, y: area.midY)); return }
         let t = transform, k = t.a
         ctx.saveGState()
         ctx.concatenate(t)
@@ -909,6 +944,9 @@ final class CanvasView: NSView, NSTextViewDelegate {
         case 27, 78: zoomStep(-1)
         case 29, 82: zoomToFit()
         case 18, 83: zoom(to: 100)
+        case 1 where event.modifierFlags.contains(.shift): saveProject()
+        case 15 where field == nil: editor.turn(.right)
+        case 37 where field == nil: editor.turn(.left)
         case 9 where field == nil && Self.holdsImage(.general): take(.general, side: nil, at: nil)
         case 2 where field == nil && !editor.picked.isEmpty: editor.duplicateSelected()
         default: return super.performKeyEquivalent(with: event)

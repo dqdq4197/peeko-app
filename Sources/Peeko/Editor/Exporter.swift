@@ -92,14 +92,24 @@ final class Exporter: ObservableObject {
             working = false
         }
     }
-    /// 미리보기를 다른 앱으로 끌 때 건넬 파일.
-    func dragItem() -> NSItemProvider {
+    /// 다른 앱에 건넬 파일. 아직 만드는 중이면 없다.
+    private func write() -> URL? {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Peeko-export", isDirectory: true)
         let url = folder.appendingPathComponent(name).appendingPathExtension(options.format.ext)
         guard !working, let data = result?.data, (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
-              (try? data.write(to: url, options: .atomic)) != nil else { return NSItemProvider() }
-        return NSItemProvider(contentsOf: url) ?? NSItemProvider()
+              (try? data.write(to: url, options: .atomic)) != nil else { return nil }
+        shot = result?.preview
+        return url
     }
+    /// 마지막으로 건넨 파일의 작은 그림. 팝업을 닫은 뒤에도 남는다.
+    private(set) var shot: CGImage?
+    /// 만드는 중이면 기다렸다가 건넨다.
+    func file() async -> URL? {
+        while working { try? await Task.sleep(for: .milliseconds(15)); if Task.isCancelled { return nil } }
+        return write()
+    }
+    /// 미리보기를 다른 앱으로 끌 때 건넬 파일.
+    func dragItem() -> NSItemProvider { write().flatMap { NSItemProvider(contentsOf: $0) } ?? NSItemProvider() }
     static func bytes(_ n: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file) }
 }
 
@@ -107,13 +117,44 @@ final class Exporter: ObservableObject {
 struct ExportPanel: View {
     @ObservedObject var exporter: Exporter
     let save: () -> Void, saveAs: () -> Void
+    var saveProject: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var still
-    private static let percents = [100, 75, 50, 25]
+    var body: some View {
+        let o = exporter.options
+        VStack(alignment: .leading, spacing: 12) {
+            ExportPreview(exporter: exporter)
+            ExportControls(exporter: exporter)
+            HStack(spacing: 8) {
+                Button(action: saveAs) { Text("다른 곳에…").frame(maxWidth: .infinity).frame(height: 30).contentShape(Rectangle()) }
+                    .buttonStyle(BarButtonStyle(fill: 0.08, tint: .primary))
+                Button(action: save) {
+                    Text("데스크탑에 저장").fontWeight(.semibold).foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 30)
+                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
+                }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary))
+            }
+            Divider()
+            Button(action: saveProject) {
+                HStack(spacing: 8) {
+                    Image(systemName: "square.and.arrow.down.on.square").font(.system(size: 13, weight: .medium)).frame(width: 18)
+                    Text("다시 편집할 수 있게 저장…")
+                    Spacer(minLength: 0)
+                    Text("⇧⌘S").foregroundStyle(.secondary)
+                }.padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
+            }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("표시를 나중에 고칠 수 있는 Peeko 파일로 저장합니다").padding(.vertical, -4)
+        }
+        .font(.system(size: 12)).padding(14).frame(width: 288)
+        .animation(still ? nil : .snappy(duration: 0.22), value: o)
+        .animation(still ? nil : .snappy(duration: 0.22), value: exporter.width)
+    }
+}
 
+/// 형식, 품질, 크기. 저장과 공유가 함께 쓴다.
+struct ExportControls: View {
+    @ObservedObject var exporter: Exporter
+    private static let percents = [100, 75, 50, 25]
     var body: some View {
         let o = exporter.options, lossy = o.format != .png
         VStack(alignment: .leading, spacing: 12) {
-            preview
             VStack(alignment: .leading, spacing: 6) {
                 Segments(count: ExportOptions.Format.allCases.count, selected: ExportOptions.Format.allCases.firstIndex(of: o.format), tint: .primary, cell: nil,
                          name: { ExportOptions.Format.allCases[$0].name }, pick: { exporter.options.format = ExportOptions.Format.allCases[$0] }) {
@@ -141,20 +182,15 @@ struct ExportPanel: View {
                     Text("× \(String(now.h)) px").monospacedDigit().foregroundStyle(.secondary)
                 }
             }
-            HStack(spacing: 8) {
-                Button(action: saveAs) { Text("다른 곳에…").frame(maxWidth: .infinity).frame(height: 30).contentShape(Rectangle()) }
-                    .buttonStyle(BarButtonStyle(fill: 0.08, tint: .primary))
-                Button(action: save) {
-                    Text("데스크탑에 저장").fontWeight(.semibold).foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 30)
-                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
-                }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary))
-            }
         }
-        .font(.system(size: 12)).padding(14).frame(width: 288)
-        .animation(still ? nil : .snappy(duration: 0.22), value: o)
-        .animation(still ? nil : .snappy(duration: 0.22), value: exporter.width)
     }
-    private var preview: some View {
+}
+
+/// 만들어질 파일의 모습과 용량. 다른 앱으로 끌어다 놓을 수도 있다.
+struct ExportPreview: View {
+    @ObservedObject var exporter: Exporter
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
         ZStack(alignment: .bottomTrailing) {
             RoundedRectangle(cornerRadius: 9).fill(.primary.opacity(0.05))
             if let r = exporter.result {

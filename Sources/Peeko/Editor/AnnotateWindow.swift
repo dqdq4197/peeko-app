@@ -6,7 +6,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     private static var open: Set<AnnotateWindow> = []
     private let window: NSWindow
     private let editor: Editor
-    private let canvas: CanvasView
+    private let canvas: CanvasView, sharer: Sharer
     private let room = PanelRoom(), bar = TitleBar()
     private var saved: Drawing
     private lazy var original = Project.png(editor.renderer.base)
@@ -38,6 +38,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         saved = editor.drawing
         if !drawing.marks.isEmpty { editor.tool = .select }
         canvas = CanvasView(editor: editor)
+        sharer = Sharer(exporter: editor.exporter)
         let visible = NSScreen.main!.visibleFrame
         let w = min(visible.width * 0.85, max(1040, CGFloat(image.width) / scale + 60))
         let h = min(visible.height * 0.85, max(520, CGFloat(image.height) / scale + 160))
@@ -52,7 +53,11 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
             editor: editor, canvas: canvas,
             copy: { [weak self] in self?.copy() }, save: { [weak self] in self?.save() },
             pin: { [weak self] in self?.pin() }, saveProject: { [weak self] in self?.saveProject() },
-            saveAs: { [weak self] in self?.saveAs() }, openExport: { [weak self] in self?.openExport() }, room: room, bar: bar))
+            saveAs: { [weak self] in self?.saveAs() }, openExport: { [weak self] in self?.openExport() }, room: room, bar: bar, sharer: sharer))
+        sharer.window = window
+        sharer.frame = { [weak self] in self?.canvas.screenFrame ?? .zero }
+        // 보낸 것은 복사하거나 저장한 것처럼 캡처 기록에 남는다.
+        sharer.shared = { [weak self] in _ = self?.export() }
         room.window = window
         room.canvas = canvas
         window.center()

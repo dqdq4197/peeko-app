@@ -11,20 +11,20 @@ struct OptionBar: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     /// 같은 값이면 막대를 다시 만들지 않는다.
-    private struct Shape: Hashable { var crop = false, privacy = false, color = false, width = false, fill = false, selected = false, shadow = false, dim = false, strength = false, image = false, many = false, rim = false, lens = false, styles: Tool? }
+    private struct Shape: Hashable { var crop = false, privacy = false, color = false, width = false, fill = false, dash = false, selected = false, shadow = false, dim = false, strength = false, image = false, many = false, rim = false, lens = false, styles: Tool? }
     private var shape: Shape? {
         if editor.privacy != nil { return Shape(privacy: true) }
         if editor.tool == .crop { return Shape(crop: true) }
         let t = editor.styledTool, many = !editor.group.isEmpty
         if many, t == .select {   // 섞여 있으면 함께 바꿀 수 있는 것만 보인다.
             let kinds = editor.pickedMarks.map(\.tool)
-            return Shape(color: kinds.contains(where: \.hasColor), width: kinds.contains(where: Editor.strokes.contains), fill: kinds.allSatisfy(\.canFill),
+            return Shape(color: kinds.contains(where: \.hasColor), width: kinds.contains(where: Editor.strokes.contains), fill: kinds.allSatisfy(\.canFill), dash: editor.canDash,
                          selected: true, shadow: kinds.allSatisfy(\.hasShadow), many: true)
         }
         guard t != .select else { return nil }
         // 이미 칠한 형광펜은 상자와 줄이 서로 바뀔 수 없어 모양을 고르지 않는다.
         let picks = !t.variants.isEmpty && !(t == .highlight && !editor.picked.isEmpty)
-        return Shape(color: t.hasColor, width: editor.usesWidth && t != .text, fill: t.canFill, selected: !editor.picked.isEmpty, shadow: t.hasShadow,
+        return Shape(color: t.hasColor, width: editor.usesWidth && t != .text, fill: t.canFill, dash: editor.canDash, selected: !editor.picked.isEmpty, shadow: t.hasShadow,
                      dim: t == .spotlight && editor.style != Lens.style, strength: t == .pixelate && editor.style != 2, image: t == .image && !many, many: many, rim: t == .counter || t == .text && editor.style == 2, lens: t == .spotlight && editor.style == Lens.style, styles: picks ? t : nil)
     }
     private static let palette: [(String, Color)] = [
@@ -51,7 +51,7 @@ struct OptionBar: View {
 
     /// 어느 도구든 모양, 색, 효과, 다루기의 차례로 놓는다. 막대가 길어지지 않게 새 기능은 그 칸의 팝업에 넣는다.
     private func style(_ s: Shape) -> some View {
-        let form = s.styles != nil || s.fill || s.width || s.strength || s.dim || s.lens || s.image
+        let form = s.styles != nil || s.fill || s.dash || s.width || s.strength || s.dim || s.lens || s.image
         return HStack(spacing: 9) {
             if s.many {
                 Text("\(editor.group.count)개").monospacedDigit().contentTransition(still ? .identity : .numericText()).padding(.leading, 6).accessibilityLabel("\(editor.group.count)개 선택")
@@ -85,7 +85,7 @@ struct OptionBar: View {
             if t == .counter, !s.many { NumberStepper(editor: editor, focus: focus).transition(Self.swap) }
         }
         if s.fill { fill.transition(Self.swap) }
-        if s.width { width.transition(Self.swap) }
+        if s.width { width(line: s.dash && !s.fill).transition(Self.swap) }
         if s.strength { strength.transition(Self.swap) }
         if s.dim { dim.transition(Self.swap) }
         if s.lens { power.transition(Self.swap) }
@@ -140,19 +140,39 @@ struct OptionBar: View {
                 .animation(still ? nil : .snappy(duration: 0.2), value: on)
         }.buttonStyle(BarButtonStyle(fill: 0)).help(name).accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
     }
-    private var width: some View {
-        HStack(spacing: 6) {
+    private func width(line: Bool) -> some View {
+        HStack(spacing: line ? 3 : 6) {
             // 실제 굵기를 눈으로 가늠할 수 있게 점 크기로 보여 준다.
-            Circle().fill(.white).frame(width: editor.thickness + 2, height: editor.thickness + 2).frame(width: 16, height: 20)
-            Slider(value: $editor.thickness, in: 2...12).frame(width: 66).controlSize(.small).tint(.white.opacity(0.8))
+            if line { dash } else { Circle().fill(.white).frame(width: editor.thickness + 2, height: editor.thickness + 2).frame(width: 16, height: 20) }
+            Slider(value: $editor.thickness, in: 2...12).frame(width: line ? 56 : 66).controlSize(.small).tint(.white.opacity(0.8))
                 .accessibilityLabel(editor.styledTool == .counter ? "크기" : "굵기")
         }.help(editor.styledTool == .counter ? "크기  [  ]" : "굵기  [  ]")
     }
     private var fill: some View {
         HStack(spacing: 2) {
-            small("rectangle", "테두리만", on: !editor.filled) { editor.filled = false }
-            small("rectangle.fill", "안쪽 채우기", on: editor.filled) { editor.filled = true }
-        }.animation(.easeOut(duration: 0.15), value: editor.filled)
+            // 채운 모양에는 테두리가 없어서 셋 가운데 하나를 고른다.
+            Segments(count: 3, selected: editor.filled ? 2 : editor.dash ? 1 : 0, name: { ["테두리만", "점선 테두리", "안쪽 채우기"][$0] }, pick: { i in
+                // 두 값을 함께 바꿔도 실행 취소는 한 번이다.
+                if i < 2 { editor.dash = i == 1 }
+                editor.filled = i == 2
+            }) { Image(systemName: ["rectangle", "rectangle.dashed", "rectangle.fill"][$0]).font(.system(size: 13, weight: .medium)) }
+        }
+    }
+    /// 굵기 앞에서 지금 선을 보여 주는 단추. 누르면 이은 선과 점선이 바뀐다.
+    private var dash: some View {
+        Button { editor.dash.toggle() } label: {
+            MarkIcon(mark: Self.stroke(editor.dash, editor.thickness), width: 30).frame(height: 30).contentShape(Rectangle())
+                .id(editor.dash).transition(.opacity)
+        }
+        .buttonStyle(BarButtonStyle(fill: editor.dash ? 0.2 : 0.09)).help(editor.dash ? "이은 선으로 바꾸기" : "점선으로 바꾸기")
+        .accessibilityLabel("점선").accessibilityAddTraits(editor.dash ? .isSelected : [])
+        .animation(still ? nil : .easeOut(duration: 0.15), value: editor.dash)
+    }
+    static func stroke(_ dash: Bool, _ thickness: CGFloat) -> Mark {
+        let w = 1.4 + thickness * 0.2   // 굵기를 따라가되 점선의 사이가 보일 만큼만
+        var m = Mark(tool: .line, start: CGPoint(x: 4 + w / 2, y: 14), end: CGPoint(x: 26 - w / 2, y: 14), color: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1), width: w)
+        m.dash = dash
+        return m
     }
     private func small(_ symbol: String, _ name: String, on: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.system(size: 13, weight: .medium)).frame(width: 30, height: 30).contentShape(Rectangle()) }
@@ -211,13 +231,14 @@ private struct VariantPicker: View {
 /// 실제로 그려질 모양을 작게 보여 준다.
 private struct MarkIcon: View {
     let mark: Mark
+    var width: CGFloat = 32
     var body: some View {
         Canvas { context, size in
             context.withCGContext { ctx in
                 ctx.translateBy(x: 0, y: size.height); ctx.scaleBy(x: 1, y: -1)
                 Renderer.paint(mark, in: ctx)
             }
-        }.frame(width: 32, height: 28)
+        }.frame(width: width, height: 28)
     }
 }
 

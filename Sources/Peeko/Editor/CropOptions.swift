@@ -26,8 +26,14 @@ struct CropOptions: View {
             .padding(2).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
             .animation(.easeOut(duration: 0.15), value: editor.cropRatioIndex)
             HStack(spacing: 1) {
-                icon("rectangle.portrait.rotate", "가로세로 바꾸기") { editor.turnCrop() }.disabled(editor.cropRatioIndex == 2)
+                icon("aspectratio", "틀의 가로세로 바꾸기") { editor.turnCrop() }.disabled(editor.cropRatioIndex == 2)
                 icon("arrow.counterclockwise", "자르기 전으로") { editor.resetCrop() }.disabled(!changed)
+            }
+            Capsule().fill(.white.opacity(0.14)).frame(width: 1, height: 20)
+            HStack(spacing: 1) {
+                icon("rotate.right", "오른쪽으로 돌리기  ⌘R\n⌥를 누르면 왼쪽  ⌘L") { editor.turn(NSEvent.modifierFlags.contains(.option) ? .left : .right) }
+                icon("arrow.left.and.right.righttriangle.left.righttriangle.right", "좌우 뒤집기") { editor.turn(.across) }
+                icon("arrow.up.and.down.righttriangle.up.righttriangle.down", "상하 뒤집기") { editor.turn(.down) }
             }
             HStack(spacing: 4) {
                 Button { editor.cancelCrop(); focus() } label: { Text("취소").padding(.horizontal, 9).frame(height: 30).contentShape(Rectangle()) }

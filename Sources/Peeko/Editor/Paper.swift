@@ -9,6 +9,14 @@ final class Insert: Equatable {
     private(set) lazy var png = Project.png(image)
     init(id: String = UUID().uuidString, image: CGImage, scale: CGFloat) { self.id = id; self.image = image; self.scale = scale }
     static func == (a: Insert, b: Insert) -> Bool { a.id == b.id }
+    private var turns: [Turn: CGImage] = [:]
+    func turned(_ t: Turn) -> CGImage {
+        if t == .none { return image }
+        if let made = turns[t] { return made }
+        let made = t.apply(image)
+        turns[t] = made
+        return made
+    }
 
     static let maxSide = 16384
     /// 사진에 적힌 방향까지 맞춰 읽는다.
@@ -32,6 +40,7 @@ extension Renderer {
     static let maxInserts = 30
     /// 원본에서 쓰는 부분.
     func baseRect(_ d: Drawing) -> CGRect {
+        let full = full(d)
         guard let c = d.cut?.intersection(full), !c.isNull, c.width >= 1, c.height >= 1 else { return full }
         return c
     }
@@ -42,18 +51,18 @@ extension Renderer {
     /// 종이의 모양이 같으면 같은 글자. 계산해 둔 결과를 다시 쓰는 데 쓴다.
     func paperKey(_ d: Drawing) -> String {
         let inserts = d.marks.filter { $0.tool == .image }
-        return inserts.isEmpty && d.cut == nil ? "" : "\(d.cut?.debugDescription ?? "") \(d.fillsGaps) " + inserts.map { "\($0.insert?.id ?? "") \($0.rect) \($0.part)" }.joined(separator: "|")
+        return inserts.isEmpty && d.cut == nil && d.turn == .none ? "" : "\(d.turn.rawValue) \(d.cut?.debugDescription ?? "") \(d.fillsGaps) " + inserts.map { "\($0.insert?.id ?? "") \($0.turn.rawValue) \($0.rect) \($0.part)" }.joined(separator: "|")
     }
     /// 종이를 그린다. 넣은 이미지끼리는 나중에 넣은 것이 위에 온다.
     func paintPaper(_ d: Drawing, in ctx: CGContext, small: Bool = false) {
-        let inserts = d.marks.filter { $0.tool == .image }, own = baseRect(d)
+        let inserts = d.marks.filter { $0.tool == .image }, own = baseRect(d), base = base(d), full = full(d)
         if !inserts.isEmpty, d.fillsGaps { ctx.setFillColor(gapColor); ctx.fill(paper(d)) }
         ctx.saveGState()
         if own != full { ctx.clip(to: own) }
         ctx.draw(small ? mini(base) : shown(base, width: full.width, in: ctx), in: full)
         ctx.restoreGState()
         for m in inserts {
-            guard let image = m.insert?.image, m.part.width > 0, m.part.height > 0 else { continue }
+            guard let image = m.picture, m.part.width > 0, m.part.height > 0 else { continue }
             let r = m.rect, w = r.width / m.part.width, h = r.height / m.part.height
             ctx.saveGState()
             ctx.clip(to: r)
@@ -109,7 +118,10 @@ extension Mark {
         return m
     }
     /// 보이는 부분의 원래 화소 크기.
-    var pixels: CGSize { CGSize(width: CGFloat(insert?.image.width ?? 1) * part.width, height: CGFloat(insert?.image.height ?? 1) * part.height) }
+    var pixels: CGSize {
+        let s = turn.size(CGSize(width: insert?.image.width ?? 1, height: insert?.image.height ?? 1))
+        return CGSize(width: s.width * part.width, height: s.height * part.height)
+    }
     var place: CGRect { get { rect } set { start = newValue.origin; end = CGPoint(x: newValue.maxX, y: newValue.maxY) } }
 }
 

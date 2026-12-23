@@ -22,6 +22,18 @@ final class Renderer {
     var liveKey: String { live ? "live " : "" }
     private var minis: [ObjectIdentifier: CGImage] = [:]
     static let miniSide = 600
+    /// 돌린 원본. 되돌리기를 오갈 때 다시 만들지 않게 최근 둘만 둔다.
+    private var turns: [(turn: Turn, image: CGImage)] = []
+    func turned(_ t: Turn) -> CGImage {
+        if let made = turns.first(where: { $0.turn == t }) { return made.image }
+        let made = t.apply(base)
+        turns.append((t, made))
+        if turns.count > 2 {   // 버린 이미지에 딸린 사본이 다른 이미지의 것으로 잘못 쓰이지 않게 함께 버린다.
+            let id = ObjectIdentifier(turns.removeFirst().image)
+            minis[id] = nil; screens[id] = nil; making[id] = nil
+        }
+        return made
+    }
     func mini(_ image: CGImage) -> CGImage {
         if max(image.width, image.height) <= Self.miniSide { return image }
         if let made = minis[ObjectIdentifier(image)] { return made }
@@ -35,8 +47,8 @@ final class Renderer {
     func prepareScreen(_ d: Drawing, scale: CGFloat, space: CGColorSpace?) {
         let inserts = d.marks.filter { $0.tool == .image && $0.insert != nil && $0.part.width > 0 }
         guard !live, !inserts.isEmpty else { return }
-        var wanted: [(CGImage, CGFloat)] = [(base, full.width * scale)]
-        for m in inserts { wanted.append((m.insert!.image, m.rect.width / m.part.width * scale)) }
+        var wanted: [(CGImage, CGFloat)] = [(base(d), full(d).width * scale)]
+        for m in inserts { wanted.append((m.picture!, m.rect.width / m.part.width * scale)) }
         let ids = Set(wanted.map { ObjectIdentifier($0.0) })
         screens = screens.filter { ids.contains($0.key) }; making = making.filter { ids.contains($0.key) }
         let space = space.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
@@ -64,9 +76,9 @@ final class Renderer {
 
     /// 처음 끌 때 멈칫하지 않게, 필요한 것을 미리 만들어 둔다.
     func warm(_ d: Drawing) {
-        let inserts = d.marks.compactMap { $0.insert?.image }
+        let inserts = d.marks.compactMap(\.picture)
         guard !inserts.isEmpty else { return }
-        for i in [base] + inserts { _ = mini(i) }
+        for i in [base(d)] + inserts { _ = mini(i) }
         _ = gapColor
     }
 
@@ -185,11 +197,11 @@ final class Renderer {
         }
         defer { if m.shadow, m.tool.hasShadow { ctx.endTransparencyLayer() } }
         switch m.tool {
-        case .line: ctx.addPath(m.shaft()); ctx.strokePath()
+        case .line: ctx.addPath(m.strokes()); ctx.strokePath()
         case .arrow: arrow(m, in: ctx)
         case .pen: ctx.addPath(m.penPath); ctx.strokePath()
-        case .rect: if m.filled { ctx.fill(m.rect) } else { ctx.stroke(m.rect) }
-        case .ellipse: if m.filled { ctx.fillEllipse(in: m.rect) } else { ctx.strokeEllipse(in: m.rect) }
+        case .rect: if m.filled { ctx.fill(m.rect) } else if m.isDashed { ctx.addPath(Dash.rect(m.rect, width: m.width)); ctx.strokePath() } else { ctx.stroke(m.rect) }
+        case .ellipse: if m.filled { ctx.fillEllipse(in: m.rect) } else if m.isDashed { ctx.addPath(Dash.ellipse(m.rect, width: m.width)); ctx.strokePath() } else { ctx.strokeEllipse(in: m.rect) }
         case .highlight:
             ctx.setBlendMode(.multiply); ctx.setAlpha(0.45)
             if m.isStroke { ctx.setLineWidth(m.strokeWidth); ctx.addPath(m.penPath); ctx.strokePath() } else if m.bands.isEmpty { ctx.fill(m.rect) } else {
@@ -232,7 +244,7 @@ final class Renderer {
             ctx.closePath(); ctx.fillPath()
         }
         let last = neck(1), first = m.style == 2 ? neck(0) : 0
-        ctx.addPath(m.shaft(first, last)); ctx.strokePath()
+        ctx.addPath(m.strokes(first, last)); ctx.strokePath()
         tip(1, last)
         if m.style == 2 { tip(0, first) }
     }

@@ -637,6 +637,7 @@ enum EditorTest {
         for i in 0..<4 { try? await Task.sleep(for: .milliseconds(70)); snapshot(host, dir.appendingPathComponent("live-bar\(i).png")) }
         window.orderOut(nil)
         await RewriteTest.live(dir: dir, check: check)
+        await TurnTest.live(dir: dir, check: check)
         try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("editor.txt"), atomically: true, encoding: .utf8)
         window.close()
     }
