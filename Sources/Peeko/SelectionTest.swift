@@ -40,9 +40,11 @@ enum SelectionTest {
         check("돋보기 색과 위치", colors == ["#FF0000", "#00FF00", "#0000FF", "#FFFF00"], "\(colors)")
 
         guard let screen = NSScreen.main else { return }
+        // 아래 자리들은 큰 화면을 전제한다. GitHub의 Mac처럼 작은 화면에서도 같은 크기로 본다.
+        let place = CGRect(origin: screen.frame.origin, size: CGSize(width: max(1440, screen.frame.width), height: max(920, screen.frame.height)))
         func make(_ mode: SelectionOverlay.Mode, _ windows: [(id: CGWindowID, frame: CGRect)] = []) -> (KeyPanel, SelectionView, () -> SelectionResult?) {
-            let v = SelectionView(screen: screen, image: image, mode: mode, windows: windows, hint: "점검")
-            let p = KeyPanel.overlay(frame: CGRect(origin: CGPoint(x: -20000, y: -20000), size: screen.frame.size), level: .normal)
+            let v = SelectionView(screen: screen, image: image, mode: mode, windows: windows, hint: "점검", place: place)
+            let p = KeyPanel.overlay(frame: CGRect(origin: CGPoint(x: -20000, y: -20000), size: place.size), level: .normal)
             p.contentView = v
             p.orderFrontRegardless()
             var result: SelectionResult?
@@ -68,7 +70,7 @@ enum SelectionTest {
         check("Shift 정사각형 선택", v1.selection == CGRect(x: 250, y: 220, width: 120, height: 120), "\(v1.selection)")
         send(p1, .leftMouseUp, 370, 300)
         if case let .area(rect, _, shot)? = r1() {
-            let sx = CGFloat(image.width) / screen.frame.width
+            let sx = CGFloat(image.width) / place.width
             check("놓으면 바로 캡처", rect.size == CGSize(width: 120, height: 120) && abs(CGFloat(shot.width) - 120 * sx) <= 2, "\(shot.width)px")
         } else { check("놓으면 바로 캡처", false, "") }
         p1.close()
