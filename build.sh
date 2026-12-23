@@ -42,8 +42,11 @@ cat > "$APP/Contents/Info.plist" <<'P'
 </dict></array>
 </dict></plist>
 P
-# 유효한 Apple Development 인증서가 있으면 그것으로 서명해 다시 빌드해도 화면 기록 권한이 유지되게 한다.
+# 인증서로 서명해 다시 빌드해도 화면 기록 권한이 유지되게 한다. 배포한 Peeko와 같은 Developer ID가 있으면 그것을 먼저 써서
+# 설치된 앱과 권한을 함께 쓴다. 서명이 다르면 macOS가 다른 앱으로 보아, 번갈아 켤 때마다 권한이 풀린다.
 # 다른 인증서는 SIGN_ID로 지정한다. 인증서가 없으면 임시 서명하며, 이때는 빌드마다 권한을 다시 켜야 한다.
-SIGN_ID="${SIGN_ID:-$(security find-identity -v -p codesigning | awk '/"Apple Development/{print $2; exit}')}"
-codesign --force --sign "${SIGN_ID:--}" "$APP"
+IDS=$(security find-identity -v -p codesigning)
+SIGN_ID="${SIGN_ID:-$(awk '/"Developer ID Application/{print $2; exit}' <<< "$IDS")}"
+SIGN_ID="${SIGN_ID:-$(awk '/"Apple Development/{print $2; exit}' <<< "$IDS")}"
+codesign --force --timestamp=none --sign "${SIGN_ID:--}" "$APP"
 echo "완료: $PWD/$APP"

@@ -117,7 +117,7 @@ enum SurfaceTest {
 
     /// 유리는 뷰 그림에 담기지 않아 화면에서 직접 찍는다. 이 앱의 창만 담는다.
     private static func shot(_ rect: CGRect, _ window: NSWindow, _ url: URL) async {
-        guard let screen = window.screen, let all = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+        guard let screen = window.screen, let all = try? await Capture.content(),
               let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
               let display = all.displays.first(where: { $0.displayID == id }) else { return }
         let c = SCStreamConfiguration()

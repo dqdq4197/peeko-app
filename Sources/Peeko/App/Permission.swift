@@ -6,8 +6,8 @@ import SwiftUI
 /// 임시 서명한 앱은 업데이트할 때마다 다른 앱으로 여겨져, 시스템 설정에는 켜져 있는데도 막힌다.
 @MainActor
 final class PermissionModel: ObservableObject {
-    /// 업데이트로 풀림, 직접 끔, 허용한 적 없음, 알 수 없음(기록을 남기기 전 버전에서 옴)
-    enum Reason { case updated, off, never, unknown }
+    /// 업데이트로 풀림, 직접 끔, 허용한 적 없음, 알 수 없음(기록을 남기기 전 버전에서 옴), 요청하고 다시 열었는데도 막힘
+    enum Reason { case updated, off, never, unknown, stuck }
     enum Step: Equatable { case explain, waiting, manual, done }
 
     /// 밖에 영향을 주는 일. 점검에서는 가짜로 바꾼다.
@@ -27,8 +27,9 @@ final class PermissionModel: ObservableObject {
 
     init(system: System = System(), defaults: UserDefaults = .standard) {
         self.system = system; self.defaults = defaults
-        reason = Self.reason(system, defaults)
-        step = system.allowed() ? .done : defaults.bool(forKey: Pref.permissionPending) ? .waiting : .explain
+        // 요청하고 다시 열었는데도 막혀 있으면, 목록에 켜진 것이 다른 서명의 Peeko에 준 권한이기 쉽다. 또 요청해도 풀리지 않는다.
+        reason = defaults.bool(forKey: Pref.permissionPending) ? .stuck : Self.reason(system, defaults)
+        step = system.allowed() ? .done : .explain
         if step == .done { remember() }
     }
 
@@ -43,12 +44,13 @@ final class PermissionModel: ObservableObject {
     }
     private func remember() { Self.remember(system, defaults) }
 
-    enum Launch { case nothing, show, ask, back }
+    enum Launch { case nothing, show, back }
     /// 앱을 켰을 때 할 일. 업데이트로 풀린 것이 분명하면 급히 찍으려는 때가 아니라 미리, 버전마다 한 번만 알린다.
     static func atLaunch(_ s: System = System(), _ d: UserDefaults = .standard) -> Launch {
         let pending = d.bool(forKey: Pref.permissionPending)
         if s.allowed() { remember(s, d); return pending ? .back : .nothing }
-        if pending { return .ask }
+        // 창만 보여 준다. 켤 때마다 macOS에 다시 요청하면 권한을 켜 두었어도 확인 창이 끝없이 뜬다.
+        if pending { return .show }
         guard reason(s, d) == .updated, let id = s.identity(), d.string(forKey: Pref.permissionNoticed) != id else { return .nothing }
         d.set(id, forKey: Pref.permissionNoticed)
         return .show
@@ -125,7 +127,6 @@ enum PermissionWindow {
         switch PermissionModel.atLaunch() {
         case .nothing: break
         case .show: show()
-        case .ask: show(); model?.ask()
         case .back: HUD.show("화면 기록 권한이 켜졌습니다. 이제 찍을 수 있습니다")
         }
     }
@@ -160,8 +161,8 @@ struct PermissionView: View {
     }
 
     private var symbol: some View {
-        let done = model.step == .done, color: Color = done ? .green : model.reason == .updated && model.step == .explain ? .orange : .accentColor
-        let name = done ? "checkmark" : model.step == .explain && model.reason == .updated ? "arrow.triangle.2.circlepath" : "rectangle.dashed.badge.record"
+        let done = model.step == .done, color: Color = done ? .green : [.updated, .stuck].contains(model.reason) && model.step == .explain ? .orange : .accentColor
+        let name = done ? "checkmark" : model.step == .explain && [.updated, .stuck].contains(model.reason) ? "arrow.triangle.2.circlepath" : "rectangle.dashed.badge.record"
         return ZStack {
             Image(systemName: name).font(.system(size: 30, weight: .semibold)).foregroundStyle(color)
                 .id(name).transition(still ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
@@ -176,6 +177,7 @@ struct PermissionView: View {
         case .explain:
             switch model.reason {
             case .updated: "업데이트로 권한이 풀렸습니다"
+            case .stuck: "아직 권한이 막혀 있습니다"
             case .off: "화면 기록 권한이 꺼져 있습니다"
             case .never, .unknown: "화면 기록 권한이 필요합니다"
             }
@@ -189,6 +191,7 @@ struct PermissionView: View {
         case .explain:
             switch model.reason {
             case .updated: "시스템 설정에 켜져 있어도 이전 버전에 준 권한입니다.\n한 번만 다시 허용하면 이어서 쓸 수 있습니다."
+            case .stuck: "켜 두었는데도 막혔다면 예전 Peeko에 준 권한입니다.\n지우고 다시 허용하면 해결됩니다."
             case .unknown: "이미 켜 두었다면 이전 버전에 준 권한일 수 있습니다.\n다시 허용하면 해결됩니다."
             case .off: "시스템 설정에서 Peeko를 켜면 다시 찍을 수 있습니다."
             case .never: "화면을 찍고 녹화하는 데만 씁니다. 네트워크로 보내지 않습니다."
@@ -202,7 +205,7 @@ struct PermissionView: View {
         case .manual: ["화면 기록 목록에서 Peeko를 고르고 −로 지웁니다.", "+를 눌러 지금 쓰는 Peeko를 다시 넣고 켭니다.", "아래의 'Peeko 다시 열기'를 누릅니다."]
         case .explain:
             switch model.reason {
-            case .updated, .unknown: ["Peeko의 예전 화면 기록 권한만 지웁니다.", "macOS가 물으면 시스템 설정에서 Peeko를 켭니다.", "Peeko를 다시 열면 끝납니다."]
+            case .updated, .unknown, .stuck: ["Peeko의 예전 화면 기록 권한만 지웁니다.", "macOS가 물으면 시스템 설정에서 Peeko를 켭니다.", "Peeko를 다시 열면 끝납니다."]
             case .off, .never: ["아래 버튼을 누르고 화면 기록 목록을 봅니다.", "Peeko를 켭니다.", "Peeko를 다시 열면 끝납니다."]
             }
         }
@@ -223,6 +226,7 @@ struct PermissionView: View {
     private var link: (String, () -> Void)? {
         switch model.step {
         case .explain where model.reason == .off: ("이미 켜져 있나요? 다시 허용하기", { Task { await model.repair() } })
+        case .explain where model.reason == .stuck: ("다시 허용해도 안 되나요?", { model.showManual() })
         case .waiting: ("목록에 없거나 켜도 안 되나요?", { model.showManual() })
         default: nil
         }
@@ -236,7 +240,7 @@ struct PermissionView: View {
         case .explain:
             button("나중에", main: false, action: close)
             switch model.reason {
-            case .updated, .unknown: button("다시 허용하기", main: true) { Task { await model.repair() } }.disabled(model.working)
+            case .updated, .unknown, .stuck: button("다시 허용하기", main: true) { Task { await model.repair() } }.disabled(model.working)
             case .off: button("시스템 설정 열기", main: true) { model.openSettings() }
             case .never: button("권한 허용하기", main: true) { model.ask() }
             }

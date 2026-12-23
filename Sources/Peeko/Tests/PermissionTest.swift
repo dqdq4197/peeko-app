@@ -26,10 +26,14 @@ enum PermissionTest {
         var m = model()
         await m.repair()
         let first = log == ["지움", "요청"] && m.step == .waiting
-        m = model(); let resumed = m.step == .waiting && PermissionModel.atLaunch(s, d) == .ask
+        // 몇 번을 다시 열어도 macOS에 또 요청하지 않고, 지우고 다시 허용하는 길을 보여 준다.
+        let opens = (0..<3).map { _ in PermissionModel.atLaunch(s, d) }
+        m = model(); let resumed = m.step == .explain && m.reason == .stuck && opens == [.show, .show, .show] && log == ["지움", "요청"]
+        check("다시 열 때마다 묻지 않기", resumed, "\(opens) \(log)")
+        await m.repair(); let again = log == ["지움", "요청", "지움", "요청"] && m.step == .waiting
         m.tick(); let still = m.step == .waiting
         allowed = true; m.tick()
-        check("다시 허용하고 이어서 하기", first && resumed && still && m.step == .done && d.string(forKey: Pref.permissionIdentity) == "v2" && !d.bool(forKey: Pref.permissionPending), "\(log)")
+        check("다시 허용하고 이어서 하기", first && again && still && m.step == .done && d.string(forKey: Pref.permissionIdentity) == "v2" && !d.bool(forKey: Pref.permissionPending), "\(log)")
         allowed = false; d.set(true, forKey: Pref.permissionPending); allowed = true
         check("다시 열렸을 때 켜져 있으면 알리기", PermissionModel.atLaunch(s, d) == .back && PermissionModel.atLaunch(s, d) == .nothing, "")
 
@@ -59,6 +63,7 @@ enum PermissionTest {
         id = "v2"; await shot("off") { model() }
         d.removeObject(forKey: Pref.permissionIdentity); await shot("unknown") { model() }
         await shot("waiting") { let m = model(); m.ask(); return m }
+        await shot("stuck") { d.set(true, forKey: Pref.permissionPending); return model() }
         await shot("manual") { let m = model(); m.showManual(); return m }
         allowed = true; await shot("done") { model() }
     }

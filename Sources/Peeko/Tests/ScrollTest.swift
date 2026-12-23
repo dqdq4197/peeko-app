@@ -296,7 +296,7 @@ enum ScrollTest {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var log = ""
         func note(_ s: String) { log += s + "\n"; try? log.write(to: dir.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8) }
-        guard CGPreflightScreenCaptureAccess() else { note("화면 기록 권한 없음"); CGRequestScreenCaptureAccess(); return }
+        guard CGPreflightScreenCaptureAccess() else { note("화면 기록 권한 없음"); return }
         note("손쉬운 사용 권한 \(AXIsProcessTrusted())")
         let screen = NSScreen.main!, k = screen.backingScaleFactor, p = page(), size = CGSize(width: CGFloat(w) / k, height: CGFloat(h) / k)
         final class Doc: NSView { override var isFlipped: Bool { true } }

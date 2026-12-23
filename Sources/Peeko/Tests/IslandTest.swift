@@ -15,7 +15,7 @@ enum IslandTest {
             let who = Island.notch(of: screen) == nil ? "알약" : "노치", island = Island.on(screen), f = screen.frame
             /// 우리 창만 담는다. 뒤는 비어 있어 모양이 그대로 보인다.
             @discardableResult func shot(_ name: String) async -> (CGFloat, CGFloat)? {
-                guard let p = island.panel, let all = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+                guard let p = island.panel, let all = try? await Capture.content(),
                       let d = all.displays.first(where: { $0.displayID == screen.displayID }), let w = all.windows.first(where: { $0.windowID == CGWindowID(p.windowNumber) }) else { return nil }
                 let r = CGRect(x: f.midX - 240, y: f.maxY - 150, width: 480, height: 150), c = SCStreamConfiguration()
                 c.sourceRect = Capture.sourceRect(r, inScreenFrame: f); c.width = 960; c.height = 300; c.showsCursor = false
