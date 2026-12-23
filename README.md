@@ -1,16 +1,18 @@
-# Softshot
+# Peeko
 
 macOS 14 이상에서 동작하는 메뉴 막대 화면 캡처 앱입니다. 네트워크를 쓰지 않습니다.
+
+예전 이름은 Softshot입니다. Peeko를 처음 열면 Softshot을 종료하고 캡처 기록과 설정을 옮겨 옵니다. 화면 기록 권한은 한 번 다시 켜야 합니다.
 
 ## Homebrew로 설치
 
 macOS 14 이상과 Xcode 또는 Command Line Tools가 필요합니다. 설치하는 Mac에서 소스를 직접 빌드합니다.
 
 ```bash
-brew tap dqdq4197/softshot https://github.com/dqdq4197/softshot
-brew trust --formula dqdq4197/softshot/softshot
-brew install dqdq4197/softshot/softshot
-softshot
+brew tap dqdq4197/peeko https://github.com/dqdq4197/peeko
+brew trust --formula dqdq4197/peeko/peeko
+brew install dqdq4197/peeko/peeko
+peeko
 ```
 
 `brew trust`는 공식 저장소가 아닌 곳의 앱을 읽도록 허용하는 명령으로, 한 번만 하면 됩니다. `brew trust`가 없는 이전 버전의 Homebrew에서는 이 줄을 건너뜁니다.
@@ -19,12 +21,12 @@ softshot
 
 ```bash
 brew update
-brew upgrade softshot
+brew upgrade peeko
 ```
 
 업데이트 목록에 나오지 않거나 `untrusted tap` 오류가 나면 위의 `brew trust` 줄을 먼저 실행하세요.
 
-`softshot`은 앱을 여는 명령입니다. 임시 서명으로 빌드되므로 업데이트한 뒤에는 화면 기록 권한을 다시 켜야 할 수 있습니다.
+`peeko`는 앱을 여는 명령입니다. 임시 서명으로 빌드되므로 업데이트한 뒤에는 화면 기록 권한을 다시 켜야 할 수 있습니다.
 
 ## 직접 빌드
 
@@ -32,29 +34,29 @@ brew upgrade softshot
 ./build.sh
 ```
 
-`build/Softshot.app`이 만들어집니다. 처음 캡처할 때 화면 기록 권한을 켜고 앱을 다시 실행하세요.
+`build/Peeko.app`이 만들어집니다. 처음 캡처할 때 화면 기록 권한을 켜고 앱을 다시 실행하세요.
 유효한 Apple Development 인증서가 있으면 자동으로 그것으로 서명하므로 다시 빌드해도 권한이 유지됩니다. 인증서가 없으면 임시 서명하며, 빌드할 때마다 권한을 다시 켜야 합니다. 다른 인증서는 `SIGN_ID="..." ./build.sh`로 지정하세요.
 
 | 단축키 | 기능 | URL |
 |---|---|---|
-| ⌃⇧4 | 영역 캡처 | `softshot://capture-area` |
-| ⌃⇧E | 영역 캡처하고 편집 | `softshot://capture-area-edit` |
-| ⌃⇧P | 영역 캡처하고 화면에 고정 | `softshot://capture-area-pin` |
-| ⌃⇧S | 영역 캡처하고 데스크탑에 저장 | `softshot://capture-area-save` |
-| ⌃⇧1 | 영역 조절해서 캡처(비율, 타이머, 녹화·스크롤·텍스트 선택) | `softshot://capture-adjust` |
-| ⌃⇧8 | 이전 영역 다시 캡처 | `softshot://capture-previous-area` |
-| ⌃⇧7 | 창 캡처 | `softshot://capture-window` |
-| ⌃⇧3 | 전체 화면 캡처 | `softshot://capture-fullscreen` |
-| ⌃⇧6 | 스크롤 캡처 | `softshot://scrolling-capture` |
-| ⌃⇧2 | 텍스트/QR 복사 | `softshot://capture-text` |
-| ⌃⇧T | 줄바꿈 없이 텍스트/QR 복사 | `softshot://capture-text-line` |
-| ⌃⇧5 | 영역 녹화 시작/중지 | `softshot://record-area` |
-| 없음 | 전체 화면 녹화 | `softshot://record-screen` |
-| ⌃⇧9 | 데스크탑 아이콘 숨기기 | `softshot://toggle-desktop-icons` |
-| ⌃⇧H | 고정 이미지 모두 숨기기/보이기 | `softshot://toggle-pins` |
-| ⌃⇧0 | 마지막 카드 다시 보기 | `softshot://restore-last-capture` |
-| 없음 | 캡처 기록 보기 | `softshot://open-history` |
-| ⌃⇧V | 클립보드 이미지 편집 | `softshot://edit-clipboard` |
+| ⌃⇧4 | 영역 캡처 | `peeko://capture-area` |
+| ⌃⇧E | 영역 캡처하고 편집 | `peeko://capture-area-edit` |
+| ⌃⇧P | 영역 캡처하고 화면에 고정 | `peeko://capture-area-pin` |
+| ⌃⇧S | 영역 캡처하고 데스크탑에 저장 | `peeko://capture-area-save` |
+| ⌃⇧1 | 영역 조절해서 캡처(비율, 타이머, 녹화·스크롤·텍스트 선택) | `peeko://capture-adjust` |
+| ⌃⇧8 | 이전 영역 다시 캡처 | `peeko://capture-previous-area` |
+| ⌃⇧7 | 창 캡처 | `peeko://capture-window` |
+| ⌃⇧3 | 전체 화면 캡처 | `peeko://capture-fullscreen` |
+| ⌃⇧6 | 스크롤 캡처 | `peeko://scrolling-capture` |
+| ⌃⇧2 | 텍스트/QR 복사 | `peeko://capture-text` |
+| ⌃⇧T | 줄바꿈 없이 텍스트/QR 복사 | `peeko://capture-text-line` |
+| ⌃⇧5 | 영역 녹화 시작/중지 | `peeko://record-area` |
+| 없음 | 전체 화면 녹화 | `peeko://record-screen` |
+| ⌃⇧9 | 데스크탑 아이콘 숨기기 | `peeko://toggle-desktop-icons` |
+| ⌃⇧H | 고정 이미지 모두 숨기기/보이기 | `peeko://toggle-pins` |
+| ⌃⇧0 | 마지막 카드 다시 보기 | `peeko://restore-last-capture` |
+| 없음 | 캡처 기록 보기 | `peeko://open-history` |
+| ⌃⇧V | 클립보드 이미지 편집 | `peeko://edit-clipboard` |
 
 단축키는 메뉴의 **설정… > 단축키**에서 바꾸거나 없앨 수 있습니다. 위 표는 기본값입니다.
 
@@ -62,7 +64,7 @@ brew upgrade softshot
 
 - 안내 창이 화면 기록 권한, 첫 캡처, 단축키, 로그인할 때 열기를 차례로 도와줍니다. 단계마다 건너뛸 수 있고, **설정… > 일반 > 시작 안내**에서 다시 볼 수 있습니다.
 - '기본 도구로 쓰기'를 누르면 macOS의 ⇧⌘3, ⇧⌘4, ⇧⌘5를 끄고 각각 전체 화면 캡처, 영역 캡처, 영역 조절에 지정합니다. 묻지 않고 끄는 일은 없습니다. 자동으로 꺼지지 않으면 직접 끄는 방법을 보여 주고, 끄면 이어서 지정합니다.
-- **설정… > 단축키 > 원래대로**를 누르면 Softshot이 끈 macOS 단축키만 다시 켜고 이전 단축키로 돌아갑니다. 앱을 지워도 macOS 단축키는 저절로 켜지지 않으니, 지우기 전에 눌러 두세요.
+- **설정… > 단축키 > 원래대로**를 누르면 Peeko가 끈 macOS 단축키만 다시 켜고 이전 단축키로 돌아갑니다. 앱을 지워도 macOS 단축키는 저절로 켜지지 않으니, 지우기 전에 눌러 두세요.
 - 다른 캡처 앱이 같은 단축키를 쓰면 함께 실행될 수 있습니다. 알려진 앱이 켜져 있으면 안내합니다.
 
 ## 영역 선택
@@ -99,7 +101,7 @@ brew upgrade softshot
 
 **설정… > 파일**에서 정하고, 새로 찍는 파일부터 적용됩니다.
 
-- 이름은 앞에 붙일 글자, 찍은 앱 이름, 날짜와 시간(또는 001 같은 번호)으로 만듭니다. '빈칸 없이'를 고르면 `Softshot_20261223_140509.png`처럼 됩니다.
+- 이름은 앞에 붙일 글자, 찍은 앱 이름, 날짜와 시간(또는 001 같은 번호)으로 만듭니다. '빈칸 없이'를 고르면 `Peeko_20261223_140509.png`처럼 됩니다.
 - '1배로 줄이기'를 고르면 레티나 화면도 화면에서 본 크기로 저장합니다. 원래 크기는 남지 않습니다. 녹화와 찍어서 바로 고정하는 이미지(⌃⇧P)에는 적용되지 않습니다.
 
 ### 텍스트와 QR 복사
@@ -124,15 +126,15 @@ brew upgrade softshot
 - 누른 키 표시는 기본으로 꺼져 있고 손쉬운 사용 권한이 필요합니다. '모든 키'는 입력한 글자가 영상에 그대로 남습니다.
 - 노치가 있는 화면에서는 녹화 중에 노치 양옆에 상태와 시간이 보이고, 마우스를 올리면 일시정지, 정지, 다시 녹화, 버리기 버튼이 펼쳐집니다. 일반 모니터에서는 녹화 영역 아래에 끌어서 옮길 수 있는 막대가 나옵니다. 영상에는 찍히지 않습니다.
 - **설정… > 녹화 > 녹화 상태와 알림**에서 자동, 아일랜드, 막대 중에 고릅니다. 알림도 같은 설정을 따릅니다.
-- 녹화 중에 앱이나 Mac이 갑자기 꺼지면, 다음에 Softshot을 열 때 그때까지의 영상을 되살려 카드로 보여 줍니다. 마지막 몇 초는 빠질 수 있습니다.
+- 녹화 중에 앱이나 Mac이 갑자기 꺼지면, 다음에 Peeko를 열 때 그때까지의 영상을 되살려 카드로 보여 줍니다. 마지막 몇 초는 빠질 수 있습니다.
 - 저장 공간이 2GB보다 적으면 알려 주고, 300MB보다 적어지면 녹화를 끝내고 저장합니다.
 - 녹화 중에 다시 녹화하거나 버리면 그때까지의 영상은 휴지통으로 갑니다.
-- 실제 녹화 점검: `open build/Softshot.app --args --record-test <폴더>`
-- 노치와 알약 점검: `open build/Softshot.app --args --notch-test <폴더>`
+- 실제 녹화 점검: `open build/Peeko.app --args --record-test <폴더>`
+- 노치와 알약 점검: `open build/Peeko.app --args --notch-test <폴더>`
 
 ### 버전과 앱 정보
 
-- 메뉴 막대의 **Softshot 정보**에서 버전, 설치 방식, macOS 버전, 화면 기록 권한을 봅니다. '새 버전 확인'은 브라우저로 GitHub를 엽니다. 앱이 직접 인터넷에 연결하지는 않습니다.
+- 메뉴 막대의 **Peeko 정보**에서 버전, 설치 방식, macOS 버전, 화면 기록 권한을 봅니다. '새 버전 확인'은 브라우저로 GitHub를 엽니다. 앱이 직접 인터넷에 연결하지는 않습니다.
 - '정보 복사'로 문제를 알릴 때 필요한 내용을 한 번에 복사합니다.
 
 ### 동영상 편집
@@ -169,23 +171,23 @@ brew upgrade softshot
 - 선택 도구로 표시를 고르면 옮기고, 손잡이로 크기를 바꾸고, 색과 굵기를 다시 정할 수 있습니다. 텍스트는 더블클릭해서 고칩니다.
 - 옮기거나 그릴 때 다른 표시와 이미지의 가장자리, 가운데에 붙습니다. ⌘를 누르고 있으면 붙지 않습니다.
 - Shift는 선을 45도 단위로, 상자를 정사각형으로 맞춥니다. 화살표 키는 1포인트, Shift와 함께 누르면 10포인트씩 옮깁니다.
-- 편집해서 저장한 이미지를 캡처 기록이나 카드에서 다시 열면 표시를 이어서 고칠 수 있습니다. ⌘⇧S로 `.softshot` 프로젝트 파일을 따로 저장할 수도 있습니다.
-- 프로젝트 파일과 `~/Library/Application Support/Softshot/projects`에는 모자이크로 가리기 전의 원본이 들어 있습니다. 다른 사람에게는 PNG를 보내세요.
+- 편집해서 저장한 이미지를 캡처 기록이나 카드에서 다시 열면 표시를 이어서 고칠 수 있습니다. ⌘⇧S로 `.peeko` 프로젝트 파일을 따로 저장할 수도 있습니다.
+- 프로젝트 파일과 `~/Library/Application Support/Peeko/projects`에는 모자이크로 가리기 전의 원본이 들어 있습니다. 다른 사람에게는 PNG를 보내세요.
 
-실제 창에서 움직임 점검: `open build/Softshot.app --args --editor-test <폴더>`
+실제 창에서 움직임 점검: `open build/Peeko.app --args --editor-test <폴더>`
 
-캡처 결과는 `~/Library/Application Support/Softshot/media`에 저장됩니다.
+캡처 결과는 `~/Library/Application Support/Peeko/media`에 저장됩니다.
 
 화면 권한 없이 핵심 로직 점검:
 
 ```bash
-./build/Softshot.app/Contents/MacOS/Softshot --self-test
+./build/Peeko.app/Contents/MacOS/Peeko --self-test
 ```
 
 아이콘을 고치려면 `Icon/make-icon.swift`를 수정한 뒤:
 
 ```bash
-swift Icon/make-icon.swift /tmp/Softshot.iconset && iconutil -c icns /tmp/Softshot.iconset -o Icon/AppIcon.icns
+swift Icon/make-icon.swift /tmp/Peeko.iconset && iconutil -c icns /tmp/Peeko.iconset -o Icon/AppIcon.icns
 ```
 
 ## 라이선스

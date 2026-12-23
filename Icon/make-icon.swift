@@ -1,4 +1,4 @@
-// Softshot 아이콘을 그린다: swift Icon/make-icon.swift <출력.iconset>
+// Peeko 아이콘을 그린다: swift Icon/make-icon.swift <출력.iconset>
 import AppKit
 
 let out = URL(fileURLWithPath: CommandLine.arguments[1])

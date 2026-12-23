@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "Softshot",
+    name: "Peeko",
     platforms: [.macOS(.v14)],
-    targets: [.executableTarget(name: "Softshot", path: "Sources/Softshot")]
+    targets: [.executableTarget(name: "Peeko", path: "Sources/Peeko")]
 )
