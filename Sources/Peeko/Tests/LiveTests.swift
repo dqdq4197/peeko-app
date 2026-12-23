@@ -33,6 +33,9 @@ extension AppDelegate {
         if let i = args.firstIndex(of: "--notch-test"), i + 1 < args.count {
             Task { await IslandTest.run(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
+        if let i = args.firstIndex(of: "--try-test"), i + 2 < args.count {
+            Task { await TryTest.run(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true), tool: args[i + 2]); exit(0) }
+        }
         if let i = args.firstIndex(of: "--editor-test"), i + 1 < args.count {
             Task { await EditorTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }

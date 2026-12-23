@@ -11,12 +11,12 @@ final class MarkClip {
     /// 함께 넣은 이미지의 클립보드 번호. 그 뒤에 다른 것을 복사했으면 쓰지 않는다.
     private let board: NSPasteboard.Name, change: Int
     /// 창마다 붙여넣은 횟수. 같은 자리에 겹쳐 숨지 않게 조금씩 비켜 놓는다.
-    private var pasted: [ObjectIdentifier: Int] = [:]
+    private var pasted: [UUID: Int] = [:]
 
     private init(_ e: Editor, _ marks: [Mark], _ pb: NSPasteboard) {
         self.marks = marks; view = e.renderer.contentRect(e.drawing); scale = e.scale
         board = pb.name; change = pb.changeCount
-        pasted[ObjectIdentifier(e)] = 1
+        pasted[e.tag] = 1
     }
     /// 이미지를 클립보드에 넣은 바로 뒤에 부른다. 담은 표시의 수를 돌려준다.
     @discardableResult static func put(_ marks: [Mark], from e: Editor, on pb: NSPasteboard) -> Int {
@@ -26,7 +26,7 @@ final class MarkClip {
     }
     static func ready(on pb: NSPasteboard) -> MarkClip? { current.flatMap { $0.board == pb.name && $0.change == pb.changeCount ? $0 : nil } }
 
-    func turn(for e: Editor) -> Int { let n = pasted[ObjectIdentifier(e)] ?? 0; pasted[ObjectIdentifier(e)] = n + 1; return n }
+    func turn(for e: Editor) -> Int { let n = pasted[e.tag] ?? 0; pasted[e.tag] = n + 1; return n }
 }
 
 extension CGRect {
@@ -66,14 +66,22 @@ extension Editor {
         let k = scale / clip.scale, f = k * min(1, view.width / (was.width * k), view.height / (was.height * k))
         new = new.map { $0.scaled(f) }
         var move = CGPoint(x: view.minX - clip.view.minX * f, y: view.maxY - clip.view.maxY * f)
-        let step = CGFloat(clip.turn(for: self)) * 14 * scale
-        move.x += step; move.y -= step
         // 여백에 놓았던 표시는 여백에 두되, 아예 안 보이는 곳이면 안으로 들인다.
         let at = box(new).offsetBy(dx: move.x, dy: move.y)
         if clip.view.contains(was) || !at.intersects(renderer.outputRect(d)) {
             let n = at.nudge(into: view)
             move.x += n.x; move.y += n.y
         }
+        // 거듭 붙여넣으면 자리를 잡은 다음에 비켜 놓는다. 여덟 번마다 반 칸 옆에서 다시 시작한다.
+        // 넘칠 것 같으면 반대쪽으로 가고, 양쪽 다 모자라면 조금씩만 비켜 이미지 밖으로 사라지지 않게 한다.
+        let turn = clip.turn(for: self), here = box(new).offsetBy(dx: move.x, dy: move.y), small = min(14 * scale, min(view.width, view.height) / 48)
+        func aside(_ n: CGFloat, _ ahead: CGFloat, _ behind: CGFloat) -> CGFloat {
+            let far = n * 14 * scale
+            return far <= ahead ? far : far <= behind ? -far : n * small
+        }
+        let round = CGFloat(turn % 8), extra = CGFloat(turn / 8 % 8) / 2
+        move.x += aside(round + extra, view.maxX - here.maxX, here.minX - view.minX)
+        move.y -= aside(round, here.minY - view.minY, view.maxY - here.maxY)
         for i in new.indices {
             new[i].offset(move.x, move.y)
             if new[i].tool == .image { new[i].place = new[i].rect.integral }

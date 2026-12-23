@@ -5,6 +5,8 @@ import SwiftUI
 @MainActor
 final class Editor: ObservableObject {
     let popup = PopupState()
+    /// 편집기마다 다른 이름표. 메모리 주소는 닫은 창의 것을 새 창이 물려받을 수 있다.
+    let tag = UUID()
     /// 다음에 열 때도 이어지는 도구와 모양. 형광펜은 색을, 글자와 번호는 크기를 따로 기억한다.
     private struct Memory: Codable {
         var tool = Tool.arrow

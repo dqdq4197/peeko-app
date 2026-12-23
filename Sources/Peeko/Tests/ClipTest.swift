@@ -36,6 +36,16 @@ enum ClipTest {
         a.paste(clip)
         check("복사한 창에 붙여넣어도 비켜 놓음", near(a.pickedMarks[0].bounds, set()[0].bounds.offsetBy(dx: 14, dy: -14)), "\(a.pickedMarks[0].rect)")
 
+        // 거듭 붙여넣어도 겹쳐 숨지 않고, 닫은 창의 횟수를 새 창이 물려받지 않는다.
+        for (w, h) in [(300, 200), (600, 400), (2000, 1400)] {
+            let e = editor(w, h); var spots = Set<String>(), seen = true
+            for _ in 0..<30 { e.paste(clip); let x = e.pickedMarks[0].bounds; spots.insert("\(Int(x.minX * 10)),\(Int(x.minY * 10))"); seen = seen && e.pickedMarks.allSatisfy { $0.bounds.intersects(e.renderer.contentRect(e.drawing)) } }
+            check("30번 붙여넣어도 모두 다른 자리 \(w)×\(h)", spots.count == 30 && seen, "\(spots.count)곳")
+        }
+        var starts = Set<String>()
+        for _ in 0..<20 { autoreleasepool { let e = editor(600, 400); e.paste(clip); starts.insert("\(e.pickedMarks[0].rect)") } }
+        check("새로 연 창에는 늘 처음 자리", starts == ["\(set()[0].rect)"], "\(starts.count)가지")
+
         // 배율이 다른 화면: 보던 크기와 왼쪽 위에서 잰 자리를 지킨다.
         let c = editor(2000, 1400, 2); c.paste(clip)
         let r = c.pickedMarks[0]
