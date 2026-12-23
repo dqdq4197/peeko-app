@@ -2,29 +2,35 @@
 
 macOS 14 이상에서 동작하는 메뉴 막대 화면 캡처 앱입니다. 네트워크를 쓰지 않습니다.
 
-## Homebrew로 설치
+## 설치
 
-macOS 14 이상과 Xcode 또는 Command Line Tools가 필요합니다. 설치하는 Mac에서 소스를 직접 빌드합니다.
+macOS 14 이상이 필요합니다. Apple 공증을 받은 앱이라 빌드 없이 바로 설치됩니다.
 
 ```bash
-brew tap dqdq4197/peeko https://github.com/dqdq4197/peeko
-brew trust --formula dqdq4197/peeko/peeko
-brew install dqdq4197/peeko/peeko
-peeko
+brew install --cask dqdq4197/tap/peeko
 ```
 
-`brew trust`는 공식 저장소가 아닌 곳의 앱을 읽도록 허용하는 명령으로, 한 번만 하면 됩니다. `brew trust`가 없는 이전 버전의 Homebrew에서는 이 줄을 건너뜁니다.
+`untrusted` 오류가 나면 `brew trust --cask dqdq4197/tap/peeko`를 한 번 실행한 뒤 다시 설치하세요. 공식 저장소가 아닌 곳의 앱을 허용하는 명령입니다.
 
-이미 Peeko를 설치했다면 다음으로 업데이트합니다.
+Homebrew를 쓰지 않는다면 [배포 페이지](https://github.com/dqdq4197/homebrew-tap/releases)에서 zip을 받아 압축을 풀고, Peeko를 응용 프로그램 폴더로 옮기세요.
+
+업데이트는 이렇게 합니다.
 
 ```bash
 brew update
-brew upgrade peeko
+brew upgrade --cask peeko
 ```
 
-업데이트 목록에 나오지 않거나 `untrusted tap` 오류가 나면 위의 `brew trust` 줄을 먼저 실행하세요.
+### 예전에 `brew install dqdq4197/peeko/peeko`로 설치했다면
 
-`peeko`는 앱을 여는 명령입니다. 임시 서명으로 빌드되므로 업데이트하면 화면 기록 권한이 풀립니다. 시스템 설정에는 켜진 것처럼 보이지만 이전 버전에 준 권한입니다. Peeko가 이를 알아차려 안내하고, **다시 허용하기**를 누르면 Peeko의 예전 화면 기록 권한만 지운 뒤 새로 요청합니다.
+설치하는 Mac에서 직접 빌드하던 방식으로, 0.16.0이 마지막입니다. Peeko를 종료하고 한 번만 갈아타면 됩니다. 캡처 기록과 설정은 그대로 남습니다.
+
+```bash
+brew uninstall --formula peeko
+brew install --cask dqdq4197/tap/peeko
+```
+
+앱 서명이 바뀌어 화면 기록 권한은 한 번 더 켜야 합니다. Peeko가 알아차려 안내하면 **다시 허용하기**를 누르세요.
 
 ## 직접 빌드
 
