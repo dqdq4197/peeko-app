@@ -26,6 +26,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private var sizing: Mark?
     /// 표시를 옮기거나 크기를 바꾸는 중인지. 텍스트 도구에서도 쓴 글은 바로 잡힌다.
     private var arranging: Bool { editor.tool == .select || editor.tool != .crop && (moving != nil || grabbed != nil) }
+    /// 끌기 시작할 때 꼬리 손잡이가 있던 자리.
+    private var pulling = CGPoint.zero
     /// 클릭만 했는데 손떨림으로 옆 표시에 끌려가지 않게, 조금 끌어야 옮기기 시작한다.
     private var pulled = false
     private(set) var guides = Snap.Guides()
@@ -319,7 +321,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             for b in m.bands { ctx.stroke(b) }
         } else {
             // 상자 모양은 테두리가 손잡이를 지나게 한다. 손잡이가 없을 때는 표시의 선에 묻히지 않게 띄운다.
-            let r = apart || m.handles.isEmpty || m.tool == .text ? m.bounds.insetBy(dx: -4 / k, dy: -4 / k) : m.rect, c = min(3 / k, r.width / 2, r.height / 2)
+            let r = apart || m.handles.isEmpty || m.tool == .text || m.tool == .counter ? m.bounds.insetBy(dx: -4 / k, dy: -4 / k) : m.rect, c = min(3 / k, r.width / 2, r.height / 2)
             ctx.addPath(CGPath(roundedRect: r, cornerWidth: c, cornerHeight: c, transform: nil)); ctx.strokePath()
         }
     }
@@ -357,6 +359,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         let reach = 9 / transform.a
         // 작은 글도 안쪽을 잡으면 옮겨지게 한다.
         if m.tool == .text, m.textBox.insetBy(dx: 2 / transform.a, dy: 2 / transform.a).contains(p) { return nil }
+        if m.tool == .counter, !m.hasTail, hypot(p.x - m.start.x, p.y - m.start.y) < m.counterRadius { return nil }
         func far(_ q: CGPoint) -> CGFloat { hypot(q.x - p.x, q.y - p.y) }
         guard let near = grips(m).enumerated().min(by: { far($0.element) < far($1.element) }), far(near.element) < reach else { return nil }
         return near.offset
@@ -443,6 +446,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
 
     /// 손잡이가 보이는 자리. 글은 글자를 가리지 않게 테두리 위에 놓는다.
     private func grips(_ m: Mark) -> [CGPoint] {
+        // 꼬리를 꺼내는 손잡이는 고른 테두리의 모서리에 놓는다.
+        if m.tool == .counter, !m.hasTail { let o = 4 / transform.a; return m.handles.map { CGPoint(x: $0.x + o, y: $0.y - o) } }
         guard m.tool == .text else { return m.handles }
         let b = m.textBox, o = 4 / transform.a
         return m.handles.map { CGPoint(x: $0.x + ($0.x > b.midX ? o : -o), y: $0.y + (abs($0.y - b.midY) < 0.01 ? 0 : $0.y > b.midY ? o : -o)) }
@@ -497,7 +502,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         switch editor.tool {
         case .select, .text, _ where draws && (grip(at: p) != nil || holds(p)):
             if let i = grip(at: p), let m = editor.selectedMark {
-                if m.isLine { return .crosshair }
+                if m.isLine || m.tool == .counter { return .crosshair }
                 if m.tool == .text, i < 2 { return .resizeLeftRight }
                 return [AreaMath.Handle(x: -1, y: -1), .init(x: 1, y: -1), .init(x: 1, y: 1), .init(x: -1, y: 1)][m.tool == .text ? i - 2 : i].cursor
             }
@@ -538,6 +543,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
             if let i = grabbed, let m = editor.selectedMark {
                 editor.checkpoint()
                 if m.tool == .image { holdImage() }
+                if m.tool == .counter {
+                    pulling = grips(m)[i]
+                    if event.clickCount == 2, m.hasTail { update(m.id) { $0.tail = .zero }; grabbed = nil; needsDisplay = true }   // 더블클릭하면 다시 반듯하게
+                    return
+                }
                 if m.tool == .text {
                     if i < 2, event.clickCount == 2 { update(m.id) { $0.wrap = 0 }; needsDisplay = true }   // 더블클릭하면 글에 맞는 폭으로
                     sizing = editor.selectedMark
@@ -654,6 +664,13 @@ final class CanvasView: NSView, NSTextViewDelegate {
                     update(m.id) { $0 = old.resized(fontSize: size, corner: i) }
                     editor.syncStyle()
                 }
+                needsDisplay = true
+                return
+            }
+            if m.tool == .counter {   // 손잡이를 잡은 자리만큼 어긋난 채로 따라가서 처음에 튀지 않는다.
+                guard let from = lastPoint else { return }
+                let q = CGPoint(x: pulling.x + p.x - from.x, y: pulling.y + p.y - from.y)
+                update(m.id) { $0.point(to: shift ? constrain(q, from: m.start, line: true) : q) }
                 needsDisplay = true
                 return
             }

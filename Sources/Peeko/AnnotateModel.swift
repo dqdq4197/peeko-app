@@ -95,6 +95,8 @@ struct Mark: Identifiable, Equatable {
     var strength: CGFloat = 0
     /// 곡선 화살표가 가운데에서 휜 정도. 길이에 대한 비율이라 끝을 옮겨도 휜 모양이 유지된다.
     var bend = CGPoint.zero
+    /// 번호의 가운데에서 꼬리 끝까지. 0이면 꼬리가 없다.
+    var tail = CGPoint.zero { didSet { if tail != oldValue { cropped = false } } }
     /// 글이 접히는 폭. 0이면 접지 않는다.
     var wrap: CGFloat = 0
     /// 넣은 이미지와 그중 보이는 부분(0~1, 왼쪽 아래 원점).
@@ -148,7 +150,7 @@ struct Mark: Identifiable, Equatable {
     }
 
     /// 맞춤에 쓰는 테두리. 선 굵기는 빼고 모양만 본다.
-    var snapRect: CGRect { [.text, .counter, .pen].contains(tool) || isStroke || isCurved ? bounds : rect }
+    var snapRect: CGRect { tool == .counter ? disc : [.text, .pen].contains(tool) || isStroke || isCurved ? bounds : rect }
 
     /// 크기를 바꾸는 손잡이. 선은 양 끝(곡선은 가운데도), 상자 모양은 네 모서리, 글은 양옆(폭)과 네 모서리(글자 크기).
     var handles: [CGPoint] {
@@ -159,6 +161,8 @@ struct Mark: Identifiable, Equatable {
         }
         if !points.isEmpty { return [] }
         switch tool {
+        // 꼬리가 없으면 오른쪽 아래 모서리에서 꺼낸다.
+        case .counter: return [hasTail ? tip : CGPoint(x: disc.maxX, y: disc.minY)]
         case .rect, .ellipse, .highlight, .pixelate, .spotlight, .image:
             let r = rect
             return [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
@@ -262,8 +266,7 @@ struct Mark: Identifiable, Equatable {
         case .text:
             return textBox
         case .counter:
-            return CGRect(x: start.x - counterRadius, y: start.y - counterRadius,
-                          width: counterRadius * 2, height: counterRadius * 2)
+            return hasTail ? disc.union(counterPath().boundingBoxOfPath) : disc
         case _ where isStroke:
             return penPath.boundingBoxOfPath.insetBy(dx: -strokeWidth / 2, dy: -strokeWidth / 2)
         case .arrow where isCurved:
@@ -286,6 +289,7 @@ struct Mark: Identifiable, Equatable {
         if isLine { return near(start, end, width * 2 + slack) }
         if isStroke { return zip(points, points.dropFirst()).contains { near($0, $1, strokeWidth / 2 + width / 2 + slack) } }
         if !bands.isEmpty { return bands.contains { $0.contains(p) } }
+        if hasTail { return disc.insetBy(dx: -slack, dy: -slack).contains(p) || near(start, tip, counterRadius * 0.2 + slack) || counterPath().contains(p) }
         if isHollow, !inside {
             let d = width / 2 + slack, r = rect, outer = r.insetBy(dx: -d, dy: -d), inner = r.width > d * 2 && r.height > d * 2 ? r.insetBy(dx: d, dy: d) : .null
             if tool == .rect { return outer.contains(p) && !(!inner.isNull && inner.contains(p)) }
@@ -595,16 +599,15 @@ final class Renderer {
     }
 
     private static func counter(_ m: Mark, in ctx: CGContext) {
-        let b = m.bounds, edge = m.width * 0.8
+        let edge = m.width * 0.8
         var ink = Mark.contrast(m.color)
         switch m.style {
         case 1:   // 안쪽은 읽기 쉬운 바탕색으로 채운다
-            ctx.setFillColor(ink); ctx.fillEllipse(in: b.insetBy(dx: edge / 2, dy: edge / 2))
-            ctx.setLineWidth(edge); ctx.strokeEllipse(in: b.insetBy(dx: edge / 2, dy: edge / 2))
+            let path = m.counterPath(inset: edge / 2)
+            ctx.setFillColor(ink); ctx.addPath(path); ctx.fillPath()
+            ctx.setLineWidth(edge); ctx.addPath(path); ctx.strokePath()
             ink = m.color
-        case 2:
-            ctx.addPath(CGPath(roundedRect: b, cornerWidth: b.width * 0.26, cornerHeight: b.width * 0.26, transform: nil)); ctx.fillPath()
-        default: ctx.fillEllipse(in: b)
+        default: ctx.addPath(m.counterPath()); ctx.fillPath()
         }
         let number = "\(m.number)", size = m.width * (number.count > 2 ? 3.4 : 4.8) * (m.style == 1 ? 0.92 : 1)
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: number, attributes: [.font: Mark.font(0, size), Mark.inkFromContext: true]))
