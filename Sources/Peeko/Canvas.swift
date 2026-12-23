@@ -240,7 +240,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
         ctx.interpolationQuality = pixels >= 3 ? .none : isMoving || pinching ? .low : .high
         var d = visibleDrawing
         if let draft { d.marks.append(draft) }
-        if let editing { d.marks.removeAll { $0.id == editing } }
+        if field != nil {   // 쓰는 동안에도 꼬리와 테두리는 보인다. 상자와 글자는 입력 칸이 그 위에 덮어 그린다.
+            let w = writing, shown = w.isBox && (w.hasTail || w.rim) && !w.text.isEmpty
+            if let i = d.marks.firstIndex(where: { $0.id == editing }) { if shown { d.marks[i] = w } else { d.marks.remove(at: i) } } else if shown { d.marks.append(w) }
+        }
         editor.renderer.draw(d, in: ctx, at: place ?? held, from: fading)
         if editor.tool != .crop { Renderer.paintOutside(d.marks, of: out, in: ctx) }
         if guides != Snap.Guides() {
@@ -259,6 +262,16 @@ final class CanvasView: NSView, NSTextViewDelegate {
             outline(m, in: ctx, k: k, alpha: 1)
             ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.setLineWidth(1.5 / k)
             for (i, h) in grips(m).enumerated() {
+                if m.tool == .text, m.isTail(i) {   // 폭과 크기를 바꾸는 흰 손잡이와 헷갈리지 않게 속을 채운다.
+                    if !m.hasTail {
+                        let b = m.textBox, y = h.y < b.midY ? b.minY - 4 / k : b.maxY + 4 / k
+                        ctx.move(to: CGPoint(x: h.x, y: y)); ctx.addLine(to: h); ctx.strokePath()
+                    }
+                    let dot = CGRect(x: h.x - 5 / k, y: h.y - 5 / k, width: 10 / k, height: 10 / k)
+                    ctx.setFillColor(NSColor.controlAccentColor.cgColor); ctx.fillEllipse(in: dot)
+                    ctx.setStrokeColor(CGColor(gray: 1, alpha: 1)); ctx.strokeEllipse(in: dot)
+                    continue
+                }
                 if m.tool == .text, i < 2 {   // 폭을 바꾸는 양옆은 세로로 긴 모양. 작은 글에서는 모서리와 겹치지 않게 짧아진다.
                     let tall = min(16, max(6, (m.textBox.height * k - 1) * 0.5)) / k
                     let bar = CGPath(roundedRect: CGRect(x: h.x - 2.75 / k, y: h.y - tall / 2, width: 5.5 / k, height: tall), cornerWidth: 2.75 / k, cornerHeight: 2.75 / k, transform: nil)
@@ -321,7 +334,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             for b in m.bands { ctx.stroke(b) }
         } else {
             // 상자 모양은 테두리가 손잡이를 지나게 한다. 손잡이가 없을 때는 표시의 선에 묻히지 않게 띄운다.
-            let r = apart || m.handles.isEmpty || m.tool == .text || m.tool == .counter ? m.bounds.insetBy(dx: -4 / k, dy: -4 / k) : m.rect, c = min(3 / k, r.width / 2, r.height / 2)
+            let r = m.tool == .text ? m.textBox.insetBy(dx: -4 / k, dy: -4 / k) : apart || m.handles.isEmpty || m.tool == .counter ? m.bounds.insetBy(dx: -4 / k, dy: -4 / k) : m.rect, c = min(3 / k, r.width / 2, r.height / 2)
             ctx.addPath(CGPath(roundedRect: r, cornerWidth: c, cornerHeight: c, transform: nil)); ctx.strokePath()
         }
     }
@@ -450,7 +463,13 @@ final class CanvasView: NSView, NSTextViewDelegate {
         if m.tool == .counter, !m.hasTail { let o = 4 / transform.a; return m.handles.map { CGPoint(x: $0.x + o, y: $0.y - o) } }
         guard m.tool == .text else { return m.handles }
         let b = m.textBox, o = 4 / transform.a
-        return m.handles.map { CGPoint(x: $0.x + ($0.x > b.midX ? o : -o), y: $0.y + (abs($0.y - b.midY) < 0.01 ? 0 : $0.y > b.midY ? o : -o)) }
+        return m.handles.enumerated().map { i, p in
+            guard m.isTail(i) else { return CGPoint(x: p.x + (p.x > b.midX ? o : -o), y: p.y + (abs(p.y - b.midY) < 0.01 ? 0 : p.y > b.midY ? o : -o)) }
+            if m.hasTail { return p }
+            // 아래 가운데에서 조금 떨어뜨린다. 아래 막대에 가리는 자리면 위쪽에 둔다.
+            let gap = 18 / transform.a
+            return CGPoint(x: p.x, y: (b.minY - gap) * transform.a + transform.ty < 76 ? b.maxY + gap : b.minY - gap)
+        }
     }
     /// 지금 도구로 잡을 수 있는 표시. 텍스트 도구는 글만 잡아서 다른 표시 위에도 새로 쓸 수 있다.
     private func target(at p: CGPoint) -> Mark? {
@@ -502,7 +521,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         switch editor.tool {
         case .select, .text, _ where draws && (grip(at: p) != nil || holds(p)):
             if let i = grip(at: p), let m = editor.selectedMark {
-                if m.isLine || m.tool == .counter { return .crosshair }
+                if m.isLine || m.isTail(i) { return .crosshair }
                 if m.tool == .text, i < 2 { return .resizeLeftRight }
                 return [AreaMath.Handle(x: -1, y: -1), .init(x: 1, y: -1), .init(x: 1, y: 1), .init(x: -1, y: 1)][m.tool == .text ? i - 2 : i].cursor
             }
@@ -543,7 +562,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             if let i = grabbed, let m = editor.selectedMark {
                 editor.checkpoint()
                 if m.tool == .image { holdImage() }
-                if m.tool == .counter {
+                if m.isTail(i) {
                     pulling = grips(m)[i]
                     if event.clickCount == 2, m.hasTail { update(m.id) { $0.tail = .zero }; grabbed = nil; needsDisplay = true }   // 더블클릭하면 다시 반듯하게
                     return
@@ -667,10 +686,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
                 needsDisplay = true
                 return
             }
-            if m.tool == .counter {   // 손잡이를 잡은 자리만큼 어긋난 채로 따라가서 처음에 튀지 않는다.
+            if m.isTail(i) {   // 손잡이를 잡은 자리만큼 어긋난 채로 따라가서 처음에 튀지 않는다.
                 guard let from = lastPoint else { return }
                 let q = CGPoint(x: pulling.x + p.x - from.x, y: pulling.y + p.y - from.y)
-                update(m.id) { $0.point(to: shift ? constrain(q, from: m.start, line: true) : q) }
+                update(m.id) { $0.point(to: shift ? constrain(q, from: CGPoint(x: m.body.midX, y: m.body.midY), line: true) : q) }
                 needsDisplay = true
                 return
             }
@@ -885,7 +904,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         f.box = m.style == 2 ? CGRect(x: -pad * k, y: 4 - m.fontSize * 0.14 * k, width: (f.string.isEmpty ? f.placeholderWidth : (box.width - pad * 2) * k) + pad * 2 * k, height: box.height * k) : nil
         f.needsDisplay = true
     }
-    func textDidChange(_ notification: Notification) { placeField() }
+    func textDidChange(_ notification: Notification) { placeField(); needsDisplay = true }
     func textView(_ view: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):

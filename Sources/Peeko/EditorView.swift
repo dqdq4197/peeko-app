@@ -225,7 +225,7 @@ struct OptionBar: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     /// 같은 값이면 막대를 다시 만들지 않는다.
-    private struct Shape: Hashable { var crop = false, privacy = false, color = false, width = false, fill = false, selected = false, shadow = false, dim = false, strength = false, image = false, many = false, styles: Tool? }
+    private struct Shape: Hashable { var crop = false, privacy = false, color = false, width = false, fill = false, selected = false, shadow = false, dim = false, strength = false, image = false, many = false, rim = false, styles: Tool? }
     private var shape: Shape? {
         if editor.privacy != nil { return Shape(privacy: true) }
         if editor.tool == .crop { return Shape(crop: true) }
@@ -239,7 +239,7 @@ struct OptionBar: View {
         // 이미 칠한 형광펜은 상자와 줄이 서로 바뀔 수 없어 모양을 고르지 않는다.
         let picks = !t.variants.isEmpty && !(t == .highlight && !editor.picked.isEmpty)
         return Shape(color: t.hasColor, width: editor.usesWidth && t != .text, fill: t.canFill, selected: !editor.picked.isEmpty, shadow: t.hasShadow,
-                     dim: t == .spotlight, strength: t == .pixelate && editor.style != 2, image: t == .image && !many, many: many, styles: picks ? t : nil)
+                     dim: t == .spotlight, strength: t == .pixelate && editor.style != 2, image: t == .image && !many, many: many, rim: t == .counter || t == .text && editor.style == 2, styles: picks ? t : nil)
     }
     private static let palette: [(String, Color)] = [
         ("빨강", Color(red: 0.95, green: 0.2, blue: 0.2)), ("주황", Color(red: 1, green: 0.55, blue: 0.1)), ("노랑", Color(red: 1, green: 0.84, blue: 0.1)),
@@ -284,7 +284,7 @@ struct OptionBar: View {
                 line.transition(Self.swap)
                 HStack(spacing: 2) {
                     if s.fill { fill.transition(Self.swap) }
-                    if s.styles == .counter { rim.transition(Self.swap) }
+                    if s.rim { rim.transition(Self.swap) }
                     if s.shadow { shadow }
                 }.transition(Self.swap)
             }

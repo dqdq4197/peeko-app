@@ -125,6 +125,7 @@ enum SelfTest {
         await EditorTest.run(base: base, dir: dir, check: check)
         await GroupTest.run(base: base, dir: dir, check: check)
         await TailTest.run(base: base, dir: dir, check: check)
+        await BoxTailTest.run(base: base, dir: dir, check: check)
         await StageTest.run(base: base, dir: dir, check: check)
         await CombineTest.run(base: base, dir: dir, check: check)
         await CardTest.run(image: base, dir: dir, check: check)

@@ -40,8 +40,8 @@ final class Editor: ObservableObject {
     } } }
     @Published var font = 0 { didSet { restyle { if $0.tool == .text { $0.font = font } } } }
     @Published var shadow = false { didSet { restyle { if $0.tool.hasShadow { $0.shadow = shadow } } } }
-    /// 번호의 흰 테두리.
-    @Published var rim = false { didSet { restyle { if $0.tool == .counter { $0.rim = rim } } } }
+    /// 번호와 글 상자의 흰 테두리.
+    @Published var rim = false { didSet { restyle { if Self.rims.contains($0.tool) { $0.rim = rim } } } }
     /// 모자이크와 흐림의 세기(0~1).
     @Published var strength: CGFloat = 0 { didSet { restyle { if $0.tool == .pixelate { $0.strength = strength } } } }
     /// 표시를 고르면 옵션 막대도 그 표시의 색과 굵기로 바뀐다.
@@ -120,6 +120,8 @@ final class Editor: ObservableObject {
     private func widthGroup(_ t: Tool) -> String { [.text, .counter, .highlight].contains(t) ? t.rawValue : "stroke" }
     /// 굵기를 정할 수 있는지. 형광펜은 자유롭게 그을 때만 굵기가 있다.
     var usesWidth: Bool { styledTool.hasWidth || styledTool == .highlight && style == 1 }
+    /// 흰 테두리를 함께 쓰는 도구. 번호와 글 상자를 같이 놓으면 한 세트로 보인다.
+    private static let rims: Set<Tool> = [.counter, .text]
     /// 새 표시에 지금 모양을 입힌다.
     func newMark(_ p: CGPoint) -> Mark {
         var m = Mark(tool: tool, start: p, end: p, color: markColor, width: markWidth, filled: filled && tool.canFill)
@@ -129,7 +131,8 @@ final class Editor: ObservableObject {
         if tool == .pixelate { m.strength = strength }
         if m.isCurved { m.bend = Mark.defaultBend }
         if m.isStroke { m.points = [p] }
-        if tool == .counter { m.number = nextNumber; m.rim = rim }
+        if tool == .counter { m.number = nextNumber }
+        if Self.rims.contains(tool) { m.rim = rim }
         return m
     }
 
@@ -144,7 +147,7 @@ final class Editor: ObservableObject {
             if let m = all.last(where: { Self.strokes.contains($0.tool) }) ?? all.last { thickness = m.width / scale }
             if let m = all.last(where: \.canFill) { filled = m.filled }
             if let m = all.last(where: { $0.tool.hasShadow }) { shadow = m.shadow }
-            if let m = all.last(where: { $0.tool == .counter }) { rim = m.rim }
+            if let m = all.last(where: { Self.rims.contains($0.tool) }) { rim = m.rim }
             if styledTool != .select, let m = all.last { style = m.style; font = m.font; strength = m.strength }
         } else if let m = selectedMark {
             color = Color(cgColor: m.color)
@@ -154,7 +157,7 @@ final class Editor: ObservableObject {
             if m.tool == .text { font = m.font }
             if m.tool.hasShadow { shadow = m.shadow }
             if m.tool == .pixelate { strength = m.strength }
-            if m.tool == .counter { rim = m.rim }
+            if Self.rims.contains(m.tool) { rim = m.rim }
         } else {
             let c = tool == .highlight ? memory.highlight : memory.color
             color = Color(red: c[0], green: c[1], blue: c[2])
@@ -179,7 +182,7 @@ final class Editor: ObservableObject {
         if t == .text { m.font = font }
         if t.hasShadow { m.shadow = shadow }
         if t == .pixelate { m.strength = strength }
-        if t == .counter { m.rim = rim }
+        if Self.rims.contains(t) { m.rim = rim }
         memory = m
         changeSelected(change)
     }

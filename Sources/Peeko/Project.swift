@@ -169,7 +169,7 @@ extension Mark: Codable {
         try c.encode(filled, forKey: .filled); try c.encode(points, forKey: .points)
         try c.encode(style, forKey: .style); try c.encode(font, forKey: .font); try c.encode(shadow, forKey: .shadow)
         try c.encode(strength, forKey: .strength); try c.encode(bend, forKey: .bend); try c.encode(wrap, forKey: .wrap); try c.encode(cropped, forKey: .cropped)
-        if hasTail { try c.encode(tail, forKey: .tail) }
+        if tail != .zero { try c.encode(tail, forKey: .tail) }
         if rim { try c.encode(rim, forKey: .rim) }
         if let insert {   // 배율은 이 도구에서 쓰지 않는 굵기 자리에 적는다.
             try c.encode(insert.id, forKey: .insert); try c.encode(part, forKey: .part); try c.encode(insert.scale, forKey: .width)

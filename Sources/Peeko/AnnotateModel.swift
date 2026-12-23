@@ -95,9 +95,9 @@ struct Mark: Identifiable, Equatable {
     var strength: CGFloat = 0
     /// 곡선 화살표가 가운데에서 휜 정도. 길이에 대한 비율이라 끝을 옮겨도 휜 모양이 유지된다.
     var bend = CGPoint.zero
-    /// 번호의 가운데에서 꼬리 끝까지. 0이면 꼬리가 없다.
+    /// 번호의 가운데나 글의 시작점에서 꼬리 끝까지. 0이면 꼬리가 없다.
     var tail = CGPoint.zero { didSet { if tail != oldValue { cropped = false } } }
-    /// 어떤 바탕에서도 또렷하게 번호 바깥에 흰 테두리를 두른다.
+    /// 어떤 바탕에서도 또렷하게 번호와 글 상자 바깥에 흰 테두리를 두른다.
     var rim = false
     /// 글이 접히는 폭. 0이면 접지 않는다.
     var wrap: CGFloat = 0
@@ -152,14 +152,14 @@ struct Mark: Identifiable, Equatable {
     }
 
     /// 맞춤에 쓰는 테두리. 선 굵기는 빼고 모양만 본다.
-    var snapRect: CGRect { tool == .counter ? disc : [.text, .pen].contains(tool) || isStroke || isCurved ? bounds : rect }
+    var snapRect: CGRect { [.counter, .text].contains(tool) ? body : tool == .pen || isStroke || isCurved ? bounds : rect }
 
-    /// 크기를 바꾸는 손잡이. 선은 양 끝(곡선은 가운데도), 상자 모양은 네 모서리, 글은 양옆(폭)과 네 모서리(글자 크기).
+    /// 크기를 바꾸는 손잡이. 선은 양 끝(곡선은 가운데도), 상자 모양은 네 모서리, 글은 양옆(폭)과 네 모서리(글자 크기), 글 상자는 꼬리도.
     var handles: [CGPoint] {
         if isLine { return isCurved ? [start, end, middle] : [start, end] }
         if tool == .text { let b = textBox
             return [CGPoint(x: b.maxX, y: b.midY), CGPoint(x: b.minX, y: b.midY),
-                    CGPoint(x: b.minX, y: b.minY), CGPoint(x: b.maxX, y: b.minY), CGPoint(x: b.maxX, y: b.maxY), CGPoint(x: b.minX, y: b.maxY)]
+                    CGPoint(x: b.minX, y: b.minY), CGPoint(x: b.maxX, y: b.minY), CGPoint(x: b.maxX, y: b.maxY), CGPoint(x: b.minX, y: b.maxY)] + (isBox ? [hasTail ? tip : CGPoint(x: b.midX, y: b.minY)] : [])
         }
         if !points.isEmpty { return [] }
         switch tool {
@@ -242,9 +242,11 @@ struct Mark: Identifiable, Equatable {
     /// 글이 접히는 폭을 바꾼다. 왼쪽을 끌면 오른쪽 끝이 제자리에 있다.
     func wrapped(to x: CGFloat, left: Bool) -> Mark {
         var m = self
+        let aim = tip
         let right = textBox.maxX - boxPad
         m.wrap = max(fontSize * 1.5, left ? right - x - boxPad : x - start.x - boxPad)
         if left { m.start.x = right - m.wrap }
+        m.keep(aim, from: self)
         return m
     }
     /// 글자 크기를 바꾼다. 접히는 폭도 같은 비율로 바뀌고 i번째 손잡이의 맞은편 모서리는 제자리에 있다.
@@ -255,7 +257,12 @@ struct Mark: Identifiable, Equatable {
         m.width = size / 6
         let now = m.handles[j]
         m.start = CGPoint(x: m.start.x + fixed.x - now.x, y: m.start.y + fixed.y - now.y)
+        m.keep(tip, from: self)
         return m
+    }
+    /// 글이 시작하는 자리가 바뀌어도 꼬리는 가리키던 곳에 둔다.
+    private mutating func keep(_ aim: CGPoint, from old: Mark) {
+        if old.tail != .zero { tail = CGPoint(x: aim.x - start.x, y: aim.y - start.y) }
     }
     /// 이 색 위에 놓아도 읽히는 색.
     static func contrast(_ c: CGColor) -> CGColor {
@@ -266,7 +273,7 @@ struct Mark: Identifiable, Equatable {
     var bounds: CGRect {
         switch tool {
         case .text:
-            return textBox
+            return (hasTail ? textBox.union(boxPath.boundingBoxOfPath) : textBox).insetBy(dx: -rimWidth, dy: -rimWidth)
         case .counter:
             return (hasTail ? disc.union(counterPath().boundingBoxOfPath) : disc).insetBy(dx: -rimWidth, dy: -rimWidth)
         case _ where isStroke:
@@ -291,7 +298,7 @@ struct Mark: Identifiable, Equatable {
         if isLine { return near(start, end, width * 2 + slack) }
         if isStroke { return zip(points, points.dropFirst()).contains { near($0, $1, strokeWidth / 2 + width / 2 + slack) } }
         if !bands.isEmpty { return bands.contains { $0.contains(p) } }
-        if hasTail { return disc.insetBy(dx: -slack, dy: -slack).contains(p) || near(start, tip, counterRadius * 0.2 + slack) || counterPath().contains(p) }
+        if hasTail { return body.insetBy(dx: -slack, dy: -slack).contains(p) || near(tailRoot, tip, width * 0.8 + slack) || badgePath.contains(p) }
         if isHollow, !inside {
             let d = width / 2 + slack, r = rect, outer = r.insetBy(dx: -d, dy: -d), inner = r.width > d * 2 && r.height > d * 2 ? r.insetBy(dx: d, dy: d) : .null
             if tool == .rect { return outer.contains(p) && !(!inner.isNull && inner.contains(p)) }
@@ -576,8 +583,12 @@ final class Renderer {
     private static func text(_ m: Mark, in ctx: CGContext) {
         let ink = m.style == 2 ? Mark.contrast(m.color) : m.color, lines = m.lines
         if m.style == 2 {
-            let b = m.textBox, c = min(m.fontSize * 0.28, b.height / 2, b.width / 2)
-            ctx.addPath(CGPath(roundedRect: b, cornerWidth: c, cornerHeight: c, transform: nil)); ctx.fillPath()
+            let path = m.boxPath
+            if m.rim {
+                ctx.setStrokeColor(m.rimColor); ctx.setLineWidth(m.rimWidth * 2)
+                ctx.addPath(path); ctx.strokePath()
+            }
+            ctx.addPath(path); ctx.fillPath()
         }
         ctx.textMatrix = .identity
         func outline(_ color: CGColor, _ width: CGFloat) {
