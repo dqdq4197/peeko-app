@@ -1,8 +1,8 @@
 class Peeko < Formula
   desc "Menu bar screen capture, recording and annotation app"
   homepage "https://github.com/dqdq4197/peeko"
-  url "https://github.com/dqdq4197/peeko/archive/refs/tags/v0.10.0.tar.gz"
-  sha256 "73d3ae5fb56e35b585526274dd3605bd860c64550b02a99cce9b6c368ec1cecb"
+  url "https://github.com/dqdq4197/peeko/archive/refs/tags/v0.10.1.tar.gz"
+  sha256 "f97552b7897860e6208294a6fcf03b7ad1e3e417eed3a246a4e32ed62effd413"
   license "MIT"
 
   depends_on macos: :sonoma
