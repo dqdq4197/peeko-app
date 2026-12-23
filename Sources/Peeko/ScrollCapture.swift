@@ -25,7 +25,9 @@ func makeControlPanel<V: View>(_ view: V, near rect: CGRect, on screen: NSScreen
 
 /// 화면이 바뀔 때마다 프레임을 받아 바로 이어 붙인다. 이어 붙이는 동안 밀린 프레임은 건너뛰고 가장 새것을 쓴다.
 private final class ScrollFeed: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
-    struct Report { var outcome: Stitcher.Outcome?, pixels: Int, offset: Int, upward: Bool, most: Int, preview: CGImage? }
+    struct Report { var outcome: Stitcher.Outcome?, pixels: Int, offset: Int, upward: Bool, most: Int, preview: Peek? }
+    /// from은 그림의 맨 위가 전체의 맨 위에서 떨어진 거리(pt).
+    struct Peek { var image: CGImage, from: CGFloat, above: Bool, below: Bool }
     let queue = DispatchQueue(label: "peeko.scroll", qos: .userInteractive)
     var onReport: (@MainActor (Report) -> Void)?
     var onError: (@MainActor (Error) -> Void)?
@@ -45,15 +47,20 @@ private final class ScrollFeed: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         stitcher = s
         let outcome = s.add(base.assumingMemoryBound(to: UInt8.self), rowBytes: CVPixelBufferGetBytesPerRow(b))
         // 미리보기는 눈으로 따라갈 만큼만 새로 그린다. 스크롤이 멈추면 새 프레임이 오지 않으므로 마지막 모습은 따로 챙긴다.
-        var preview: CGImage?
-        if thumb.width > 0, outcome != .moved, outcome != .noMatch, !waiting {
+        // 이미 찍은 곳을 지날 때는 그림이 그대로이므로, 보이는 자리가 밀릴 때만 그린다.
+        var preview: Peek?
+        let stale = outcome != .moved || s.slid(width: Int(thumb.width * 2), height: Int(thumb.height * 2))
+        if thumb.width > 0, stale, outcome != .noMatch, !waiting {
             if CACurrentMediaTime() - shown > 0.012 { preview = draw(s) }
             else { waiting = true; queue.asyncAfter(deadline: .now() + 0.02) { self.waiting = false; self.report(nil, s, self.draw(s)) } }
         }
         report(outcome, s, preview)
     }
-    private func draw(_ s: Stitcher) -> CGImage? { shown = CACurrentMediaTime(); return s.preview(width: Int(thumb.width * 2), height: Int(thumb.height * 2)) }
-    private func report(_ outcome: Stitcher.Outcome?, _ s: Stitcher, _ preview: CGImage?) {
+    private func draw(_ s: Stitcher) -> Peek? {
+        shown = CACurrentMediaTime()
+        return s.peek(width: Int(thumb.width * 2), height: Int(thumb.height * 2)).map { Peek(image: $0.image, from: CGFloat($0.from / 2), above: $0.above, below: $0.below) }
+    }
+    private func report(_ outcome: Stitcher.Outcome?, _ s: Stitcher, _ preview: Peek?) {
         let r = Report(outcome: outcome, pixels: s.totalHeight, offset: s.offset, upward: s.upward, most: s.maxHeight, preview: preview)
         DispatchQueue.main.async { MainActor.assumeIsolated { self.onReport?(r) } }
     }
@@ -84,6 +91,10 @@ final class ScrollCapture: ObservableObject {
     @Published private(set) var pixels = 0
     @Published private(set) var auto = false
     @Published private(set) var preview: CGImage?
+    /// 미리보기 밖으로 위아래에 더 있는지.
+    @Published private(set) var more = More()
+    struct More: Equatable { var above = false, below = false }
+    private var from: CGFloat = 0
     @Published private(set) var length = Length.fine
     /// 길다는 말은 처음 넘었을 때 잠깐만 한다.
     @Published private(set) var tellsLong = false
@@ -165,7 +176,11 @@ final class ScrollCapture: ObservableObject {
 
     private func take(_ r: ScrollFeed.Report) {
         guard Self.current === self, phase != .full else { return }
-        if let i = r.preview { preview = i }
+        if let p = r.preview {
+            preview = p.image
+            // 위로 자라는 동안 맨 위가 바뀌어도 그림의 자리는 이때 것이다.
+            from = p.from; let m = More(above: p.above, below: p.below); if m != more { more = m }
+        }
         if r.outcome == .first { first = r.pixels }
         // 이미 찍은 곳을 지나는 동안에도 움직이고 있는 것이다.
         if r.pixels != pixels || (r.outcome == .moved && abs(r.offset - offset) > 2) { grew = CACurrentMediaTime() }
@@ -196,7 +211,9 @@ final class ScrollCapture: ObservableObject {
         Task { try? await Task.sleep(for: .milliseconds(1500)); finish(save: true) }
     }
     /// 점검에서 막대의 모습만 볼 때 쓴다.
-    func pose(_ p: Phase, _ pixels: Int, _ preview: CGImage?, most: Int = 60_000, spot: ClosedRange<CGFloat>? = nil, upward: Bool = false) {
+    func pose(_ p: Phase, _ pixels: Int, _ preview: CGImage?, most: Int = 60_000, spot: ClosedRange<CGFloat>? = nil, upward: Bool = false, more: More? = nil) {
+        let full = preview.map { CGFloat($0.height) / 2 >= thumb.height - 1 } ?? false
+        self.more = more ?? More(above: full && !upward, below: full && upward)
         phase = p; auto = p == .auto || p == .away || p == .waiting; self.upward = upward; canCut = p == .back; self.pixels = pixels; self.preview = preview; self.spot = spot
         length = Self.length(pixels, most: most); tellsLong = length == .long
     }
@@ -214,23 +231,18 @@ final class ScrollCapture: ObservableObject {
             }
             length = now
         }
-        let s = Self.spot(position: r.offset, pixels: r.pixels, scale: thumb.width / max(1, rect.width * screen.backingScaleFactor), view: rect.height * screen.backingScaleFactor, tall: thumb.height, upward: r.upward, always: phase == .lost)
+        let s = Self.spot(position: r.offset, pixels: r.pixels, scale: thumb.width / max(1, rect.width * screen.backingScaleFactor), view: rect.height * screen.backingScaleFactor, from: from, tall: preview.map { CGFloat($0.height) / 2 } ?? thumb.height, upward: r.upward, always: phase == .lost)
         if s != spot { spot = s }
         let far = r.pixels > first && Self.past(position: r.offset, pixels: r.pixels, view: rect.height * screen.backingScaleFactor, upward: r.upward)
         if (far && phase == .back) != canCut { canCut = far && phase == .back }
     }
     /// 자라는 쪽 끝에서 되돌아와 있는지.
     static func past(position: Int, pixels: Int, view: CGFloat, upward: Bool) -> Bool { upward ? position > 8 : CGFloat(pixels - position) > view + 8 }
-    /// 미리보기에는 자라는 쪽 끝만 보이므로, 보이지 않는 곳을 보고 있으면 반대쪽 끝에 붙인다. 자라는 쪽 끝을 보고 있으면 없다. 놓쳤을 때(always)는 돌아올 자리이므로 늘 있다.
-    static func spot(position: Int, pixels: Int, scale: CGFloat, view: CGFloat, tall: CGFloat, upward: Bool = false, always: Bool = false) -> ClosedRange<CGFloat>? {
+    /// from부터 tall만큼 보이는 미리보기에서 지금 보는 자리. 미리보기가 따라오므로 늘 안에 있다. 자라는 쪽 끝을 보고 있으면 없다. 놓쳤을 때(always)는 돌아올 자리이므로 늘 있다.
+    static func spot(position: Int, pixels: Int, scale: CGFloat, view: CGFloat, from: CGFloat, tall: CGFloat, upward: Bool = false, always: Bool = false) -> ClosedRange<CGFloat>? {
         guard always || past(position: position, pixels: pixels, view: view, upward: upward) else { return nil }
-        let all = CGFloat(pixels) * scale
-        if upward {
-            let shown = min(all, tall), top = min(CGFloat(position) * scale, shown - 12)
-            return top...min(shown, top + max(12, view * scale))
-        }
-        let hidden = max(0, all - tall), top = CGFloat(position) * scale - hidden
-        return max(0, top)...max(12, top + view * scale)
+        let top = max(0, min(CGFloat(position) * scale - from, tall - 12))
+        return top...max(top + min(12, tall), min(tall, CGFloat(position) * scale - from + view * scale))
     }
 
     // MARK: 자동 스크롤
@@ -394,13 +406,12 @@ struct ScrollPanel: View {
     }
 }
 
-/// 이어 붙인 그림의 끝. 스크롤하는 쪽으로 자라고, 자리가 차면 반대쪽이 흐려지며 밀려난다.
+/// 이어 붙인 그림에서 지금 보는 둘레. 스크롤하는 쪽으로 자라고, 자리가 차면 지금 보는 곳을 따라 밀린다. 더 있는 쪽은 흐려진다.
 /// 그림은 제자리에 못 박아 두고 바탕과 가리개만 움직인다. 그림까지 움직이면 새 그림으로 바뀔 때마다 떨린다.
 struct ScrollPreview: View {
     @ObservedObject var model: ScrollCapture
     @Environment(\.accessibilityReduceMotion) private var still
     private var tall: CGFloat { model.preview.map { min(model.thumb.height, CGFloat($0.height) / 2) } ?? 0 }
-    private var full: Bool { tall >= model.thumb.height - 1 }
     private var end: Alignment { model.upward ? .bottom : .top }
     private var grow: Animation? { still ? nil : .easeOut(duration: 0.14) }
     private var size: CGSize { model.thumb }
@@ -425,7 +436,8 @@ struct ScrollPreview: View {
         .frame(width: size.width, height: size.height)
         .overlay(alignment: .top) { mark }
         .mask(alignment: end) {
-            LinearGradient(stops: [.init(color: .black.opacity(full ? 0.1 : 1), location: 0), .init(color: .black, location: full ? 0.14 : 0)], startPoint: end == .top ? .top : .bottom, endPoint: end == .top ? .bottom : .top)
+            LinearGradient(stops: [.init(color: .black.opacity(model.more.above ? 0.1 : 1), location: 0), .init(color: .black, location: 0.13), .init(color: .black, location: 0.87), .init(color: .black.opacity(model.more.below ? 0.1 : 1), location: 1)], startPoint: .top, endPoint: .bottom)
+                .animation(still ? nil : .easeOut(duration: 0.2), value: model.more)
                 .frame(height: tall).clipShape(RoundedRectangle(cornerRadius: 7)).animation(grow, value: tall)
         }
     }

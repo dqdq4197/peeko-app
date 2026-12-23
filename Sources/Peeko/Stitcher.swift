@@ -106,8 +106,8 @@ final class Stitcher: @unchecked Sendable {
         reserve(bottom + grown)
         for y in bottom..<bottom + grown { fillSides(y) }   // 메뉴 아래는 메뉴의 바탕색으로 채운다.
         bottom += grown; deepest = position; tail = f
-        // 위쪽에 멈춰 있는 막대는 빼고, 앞 프레임의 아래쪽 막대는 덮는다.
-        let from = max(bars.top, min(height / 4, height - bars.bottom - raw))
+        // 위쪽에 멈춰 있는 막대는 빼고, 앞 프레임의 아래쪽 막대와 그 근처에 떠 있던 단추는 덮는다.
+        let from = max(bars.top, min(height / 4, height - max(bars.bottom, height / 4) - raw))
         write(p, rowBytes, rows: from..<min(height, bottom - position), at: position, columns: across)
         return grown < raw ? .limit : .appended(grown)
     }
@@ -119,8 +119,8 @@ final class Stitcher: @unchecked Sendable {
         let old = top
         top -= grown; highest = position; head = f
         moveMenu(from: old, to: top)
-        // 아래쪽에 멈춰 있는 입력칸은 빼고, 앞 프레임의 위쪽 막대는 덮는다.
-        let to = min(height - bars.bottom, max(height * 3 / 4, bars.top + raw))
+        // 아래쪽에 멈춰 있는 입력칸은 빼고, 앞 프레임의 위쪽 막대와 그 근처에 떠 있던 단추는 덮는다.
+        let to = min(height - bars.bottom, max(height * 3 / 4, max(bars.top, height / 4) + raw))
         write(p, rowBytes, rows: (top - position)..<max(top - position, to), at: position, columns: across)
         return grown < raw ? .limit : .appended(grown)
     }
@@ -376,13 +376,37 @@ final class Stitcher: @unchecked Sendable {
         else if top < 0, top > -height / 2, position > 0, (top..<0).allSatisfy({ same($0, 0) }) { out.top = -top }
         return out
     }
-    /// 자라는 쪽 끝의 일부. 이어 붙이는 동안 미리 보여 줄 때 쓴다.
+    /// 미리보기에 보일 줄. 지금 보는 자리가 늘 들어오게 하고, 벗어나려 할 때만 그만큼 밀린다. 자라는 끝을 보고 있으면 그 끝에 붙는다.
+    private var seen: (width: Int, from: Int)?
+    func window(width small: Int, height tall: Int) -> Range<Int> {
+        let k = Double(width) / Double(small)
+        let a = Int((Double(top) / k).rounded(.up)), b = max(a, Int((Double(bottom) / k).rounded(.down)))
+        guard b - a > tall else { return a..<b }
+        let p = Int((Double(position) / k).rounded(.down)), q = Int((Double(position + height) / k).rounded(.up))
+        var from = seen?.width == small ? seen!.from : upward ? a : b - tall
+        if q - p >= tall { from = upward ? p : q - tall } else {
+            let room = min(tall * 3 / 20, (tall - (q - p)) / 2)
+            from = max(q + room - tall, min(p - room, from))
+        }
+        from = max(a, min(b - tall, from))
+        return from..<from + tall
+    }
+    /// 미리보기와, 그 그림이 전체의 맨 위에서 얼마나 내려온 곳인지(그림 화소), 위아래로 더 있는지.
+    func peek(width small: Int, height tall: Int) -> (image: CGImage, from: Double, above: Bool, below: Bool)? {
+        let w = window(width: small, height: tall)
+        guard let i = preview(width: small, height: tall) else { return nil }
+        let k = Double(width) / Double(small), t = Double(top) / k
+        return (i, Double(w.lowerBound) - t, Double(w.lowerBound) - t >= 1, Double(bottom) / k - Double(w.upperBound) >= 1)
+    }
+    /// 미리보기를 다시 그려야 할 만큼 자리가 밀렸는지.
+    func slid(width small: Int, height tall: Int) -> Bool { seen?.width != small || seen?.from != window(width: small, height: tall).lowerBound }
+    /// 지금 보는 자리 둘레의 그림. 이어 붙이는 동안 미리 보여 줄 때 쓴다.
     /// 줄 번호를 기준으로 화소를 고르므로, 그림이 어느 쪽으로 자라도 같은 줄은 늘 똑같이 그려진다. 그래야 떨리지 않는다.
     func preview(width small: Int, height tall: Int) -> CGImage? {
         guard totalHeight > 0 else { return nil }
         let k = Double(width) / Double(small)
-        var a = Int((Double(top) / k).rounded(.up)), b = Int((Double(bottom) / k).rounded(.down))
-        if b - a > tall { if upward { b = a + tall } else { a = b - tall } }
+        let shown = window(width: small, height: tall), a = shown.lowerBound, b = shown.upperBound
+        seen = (small, a)
         guard b > a, let c = CGContext(data: nil, width: small, height: b - a, bitsPerComponent: 8, bytesPerRow: small * 4, space: Self.space, bitmapInfo: Self.info) else { return nil }
         let out = c.data!.assumingMemoryBound(to: UInt8.self), n = 4
         // 한 칸을 가로세로 네 곳씩 골라 평균 낸다.

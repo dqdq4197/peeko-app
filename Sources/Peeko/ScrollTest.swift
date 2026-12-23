@@ -137,6 +137,20 @@ enum ScrollTest {
             drift.append(st.totalHeight - h - 203)
         }
         check("1px씩 기어가도 자리를 잃지 않음", drift == [0, 0, 0, 0], "\(drift)")
+        // 화면이 버벅여 한 번에 많이 건너뛰어도, 떠 있는 단추가 중간에 남지 않는다.
+        var dots: [Int] = []
+        for way in [1, -1] {
+            let float = Scene(name: "", path: [], over: { c, _ in side(c); c.setFillColor(color(1, 0, 1)); c.fill(CGRect(x: 1080, y: way > 0 ? 880 : 40, width: 80, height: 80)) })
+            for jump in [300, 520, 640, 700, 760, 800] {
+                let st = Stitcher(width: w, height: h); var y = 3000
+                for (n, d) in [0, 60, 80, 90, jump, 70, 60].enumerated() { y += d * way; _ = st.add(frame(p, y, n, float)) }
+                guard let out = st.result() else { dots.append(-1); continue }
+                let b = bytes(out); var n = 0
+                for i in stride(from: 0, to: b.count, by: 4) where b[i] > 240 && b[i + 1] < 12 && b[i + 2] > 240 { n += 1 }
+                dots.append(n - 6400)
+            }
+        }
+        check("많이 건너뛰어도 떠 있는 단추는 하나", dots.allSatisfy { abs($0) < 100 }, "\(dots)")
         // 지나쳤다가 되돌아와 여기까지
         let chat = scenes().first { $0.name.hasPrefix("채팅") }!
         let list = Stitcher(width: w, height: h)
@@ -194,8 +208,8 @@ enum ScrollTest {
         let sideways = round.result()!, sb = bytes(sideways)
         let dark = (h - 60..<sideways.height - 60).reduce(0) { n, y in n + (0..<200).filter { x in sb[(y * w + x) * 4] < 200 && !(y < h && x >= 30) }.count }
         check("둥근 모서리가 메뉴 아래에 검은 줄로 남지 않음", sideways.height == h + 1500 && dark == 0, "\(sideways.height) \(dark)")
-        let far = ScrollCapture.spot(position: 200, pixels: 9000, scale: 0.1, view: 1000, tall: 400), near = ScrollCapture.spot(position: 6000, pixels: 9000, scale: 0.1, view: 1000, tall: 400)
-        check("미리보기의 지금 자리", ScrollCapture.spot(position: 8000, pixels: 9000, scale: 0.1, view: 1000, tall: 400) == nil && ScrollCapture.spot(position: 8000, pixels: 9000, scale: 0.1, view: 1000, tall: 400, always: true) == 300...400 && far == 0...12 && near == 100...200, "\(String(describing: far)) \(String(describing: near))")
+        let far = ScrollCapture.spot(position: 200, pixels: 9000, scale: 0.1, view: 1000, from: 500, tall: 400), near = ScrollCapture.spot(position: 6000, pixels: 9000, scale: 0.1, view: 1000, from: 500, tall: 400)
+        check("미리보기의 지금 자리", ScrollCapture.spot(position: 8000, pixels: 9000, scale: 0.1, view: 1000, from: 500, tall: 400) == nil && ScrollCapture.spot(position: 8000, pixels: 9000, scale: 0.1, view: 1000, from: 500, tall: 400, always: true) == 300...400 && far == 0...12 && near == 100...200, "\(String(describing: far)) \(String(describing: near))")
         let all: [(ScrollCapture.Phase, Int)] = [(.ready, 1800), (.joining, 5240), (.back, 5240), (.lost, 5240), (.auto, 12480), (.away, 12480), (.stuck, 1800), (.permission, 1800), (.joining, 17200), (.auto, 55300), (.full, 60000), (.saving, 60000), (.auto, 8800), (.waiting, 21000), (.lost, 8800)]
         var wide: Set<CGFloat> = []
         let sheet = NSImage(size: CGSize(width: 2120, height: 340)); sheet.lockFocus(); NSColor(white: 0.62, alpha: 1).setFill(); NSRect(origin: .zero, size: sheet.size).fill()
@@ -221,13 +235,36 @@ enum ScrollTest {
             }
         }
         check("미리보기가 자라도 그려진 줄은 그대로", shaky == [0, 0], "\(shaky)")
+        // 되돌아가면 미리보기가 따라와, 상자 안의 그림이 늘 지금 보는 화면과 같아야 한다.
+        for way in [-1, 1] {
+            let st = Stitcher(width: w, height: h), small = 232, high = 840, scale = CGFloat(small) / CGFloat(w)
+            var y = way < 0 ? 6000 : 0, worst = 0, edge = CGFloat.infinity, jump = 0, last: Int?, slides = 0
+            _ = st.add(art.cropping(to: CGRect(x: 0, y: y, width: w, height: h))!)
+            for _ in 0..<50 { y += 120 * way; _ = st.add(art.cropping(to: CGRect(x: 0, y: y, width: w, height: h))!) }
+            _ = st.peek(width: small, height: high)
+            // 끝까지 되돌아갔다가 다시 자라는 쪽 끝으로 간다.
+            for n in 0..<98 {
+                y += (n < 49 ? -120 : 120) * way
+                let now = art.cropping(to: CGRect(x: 0, y: y, width: w, height: h))!
+                _ = st.add(now)
+                let p = st.peek(width: small, height: high)!, row = st.window(width: small, height: high).lowerBound
+                if let last { jump = max(jump, abs(row - last)); if row != last { slides += 1 } }; last = row
+                let t = CGFloat(st.offset) * scale - p.from, tall = CGFloat(h) * scale
+                edge = min(edge, p.above ? t : .infinity, p.below ? CGFloat(high) - t - tall : .infinity)
+                guard let part = p.image.cropping(to: CGRect(x: 0, y: t.rounded(), width: CGFloat(small), height: tall.rounded(.down))) else { worst = 255; break }
+                let one = Stitcher(width: w, height: h); _ = one.add(now)
+                let a = bytes(part), b = bytes(one.preview(width: small, height: high)!), m = min(a.count, b.count)
+                worst = max(worst, zip(a.prefix(m), b.prefix(m)).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) } / m)
+            }
+            check("되돌아가면 미리보기가 따라옴, \(way < 0 ? "위로" : "아래로") 찍은 뒤", worst < 14 && edge > 100 && slides > 20 && jump <= 25, "그림 차이 \(worst), 끝에서 \(Int(edge)), 밀림 \(slides)번 최대 \(jump)")
+        }
         let peek = up.preview(width: 240, height: 640), want = art.cropping(to: CGRect(x: 0, y: 2900, width: w, height: 3100))!
         let sm = bitmap(240, 620); sm.interpolationQuality = .low; sm.draw(want, in: CGRect(x: 0, y: 0, width: 240, height: 620))
         let pa = peek.map(bytes) ?? [], pb = bytes(sm.makeImage()!)
         let gap = pa.count == pb.count ? zip(pa, pb).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) } / max(1, pa.count) : 255
         check("위로 자란 미리보기도 바른 모습", up.upward && up.offset == 0 && gap < 9, "\(pa.count) \(pb.count) 평균 차이 \(gap)")
         if let peek { try? NSBitmapImageRep(cgImage: peek).representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("peek-up.png")) }
-        check("위로 갈 때 지금 자리", ScrollCapture.spot(position: 0, pixels: 9000, scale: 0.1, view: 1000, tall: 400, upward: true) == nil && ScrollCapture.spot(position: 500, pixels: 9000, scale: 0.1, view: 1000, tall: 400, upward: true) == 50...150 && ScrollCapture.spot(position: 8000, pixels: 9000, scale: 0.1, view: 1000, tall: 400, upward: true) == 388...400, "")
+        check("위로 갈 때 지금 자리", ScrollCapture.spot(position: 0, pixels: 9000, scale: 0.1, view: 1000, from: 0, tall: 400, upward: true) == nil && ScrollCapture.spot(position: 500, pixels: 9000, scale: 0.1, view: 1000, from: 0, tall: 400, upward: true) == 50...150 && ScrollCapture.spot(position: 8000, pixels: 9000, scale: 0.1, view: 1000, from: 0, tall: 400, upward: true) == 388...400, "")
         m.pose(.back, 5240, up.preview(width: Int(m.thumb.width * 2), height: Int(m.thumb.height * 2)), spot: 60...156, upward: true)
         let rise = NSHostingView(rootView: ScrollPreview(model: m)); rise.frame.size = rise.fittingSize; rise.layoutSubtreeIfNeeded()
         EditorTest.snapshot(rise, dir.appendingPathComponent("scroll-preview-4.png"))
@@ -375,6 +412,22 @@ enum ScrollTest {
                 for x in c.windows { Capture.visibleWindows.insert(CGWindowID(x.windowNumber)) }
                 if let f = try? await Capture.image(of: screen, rect: all) { try? Library.writePNG(f, to: dir.appendingPathComponent("here-panel.png"), scale: k) }
                 c.finish(save: true, here: true)
+            }
+            // 많이 찍고 되돌아가는 동안 미리보기가 따라오는지
+            await shoot("follow", from: end, reach: { [0, Int(end * k)] }) {
+                await glide(end, 0, 2.4); await nap(200)
+                guard let c = ScrollCapture.current, c.windows.count > 1 else { note("FAIL follow: 미리보기 없음"); return }
+                let pane = c.windows[1]; for x in c.windows { Capture.visibleWindows.insert(CGWindowID(x.windowNumber)) }
+                var stuck = 0, seen = 0, frames: [CGImage] = []
+                for n in 1...5 {
+                    await glide(end * CGFloat(n - 1) / 5, end * CGFloat(n) / 5, 0.5); await nap(300)
+                    guard let s = c.spot else { stuck += 1; continue }
+                    seen += 1
+                    if (c.more.below && s.upperBound > c.thumb.height - 20) || s.upperBound - s.lowerBound < 60 { stuck += 1 }
+                    if let f = try? await Capture.image(of: screen, rect: pane.frame) { frames.append(f) }
+                }
+                for (i, f) in frames.enumerated() { try? Library.writePNG(f, to: dir.appendingPathComponent("follow-\(i).png"), scale: k) }
+                ok("되돌아가도 상자가 걸리지 않음", stuck == 0 && seen == 5, "본 것 \(seen), 걸림 \(stuck), 끝 \(String(describing: c.spot)) \(c.more)")
             }
             doc.setFrameSize(size); at(0); await nap(250)
             ScrollCapture.onResult = { _ in }
