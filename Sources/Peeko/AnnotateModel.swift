@@ -273,17 +273,26 @@ struct Mark: Identifiable, Equatable {
         }
     }
 
-    func hit(_ p: CGPoint) -> Bool {
+    /// 속이 빈 사각형과 원인지. 안쪽에 다른 표시를 그리는 일이 많아 테두리로 잡는다.
+    var isHollow: Bool { (tool == .rect || tool == .ellipse) && !filled }
+    /// slack은 둘레에 더해 주는 여유. inside가 false면 속이 빈 표시는 테두리만 잡힌다.
+    func hit(_ p: CGPoint, slack: CGFloat = 6, inside: Bool = true) -> Bool {
         func near(_ a: CGPoint, _ b: CGPoint, _ reach: CGFloat) -> Bool {
             let dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy
             let t = len2 == 0 ? 0 : max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2))
             return hypot(p.x - a.x - t * dx, p.y - a.y - t * dy) < reach
         }
-        if isCurved { return (0..<16).contains { near(along(CGFloat($0) / 16), along(CGFloat($0 + 1) / 16), width * 2 + 6) } }
-        if isLine { return near(start, end, width * 2 + 6) }
-        if isStroke { return zip(points, points.dropFirst()).contains { near($0, $1, strokeWidth / 2 + width / 2 + 6) } }
+        if isCurved { return (0..<16).contains { near(along(CGFloat($0) / 16), along(CGFloat($0 + 1) / 16), width * 2 + slack) } }
+        if isLine { return near(start, end, width * 2 + slack) }
+        if isStroke { return zip(points, points.dropFirst()).contains { near($0, $1, strokeWidth / 2 + width / 2 + slack) } }
         if !bands.isEmpty { return bands.contains { $0.contains(p) } }
-        return bounds.insetBy(dx: -6, dy: -6).contains(p)
+        if isHollow, !inside {
+            let d = width / 2 + slack, r = rect, outer = r.insetBy(dx: -d, dy: -d), inner = r.width > d * 2 && r.height > d * 2 ? r.insetBy(dx: d, dy: d) : .null
+            if tool == .rect { return outer.contains(p) && !(!inner.isNull && inner.contains(p)) }
+            func within(_ e: CGRect) -> Bool { let x = (p.x - e.midX) / (e.width / 2), y = (p.y - e.midY) / (e.height / 2); return x * x + y * y <= 1 }
+            return within(outer) && !(!inner.isNull && within(inner))
+        }
+        return bounds.insetBy(dx: -slack, dy: -slack).contains(p)
     }
 }
 

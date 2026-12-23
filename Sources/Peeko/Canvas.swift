@@ -25,7 +25,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     /// 글의 모서리를 끌기 시작할 때의 글. 항상 여기서부터 계산해 접힌 폭이 조금씩 어긋나지 않게 한다.
     private var sizing: Mark?
     /// 표시를 옮기거나 크기를 바꾸는 중인지. 텍스트 도구에서도 쓴 글은 바로 잡힌다.
-    private var arranging: Bool { editor.tool == .select || editor.tool == .text && (moving != nil || grabbed != nil) }
+    private var arranging: Bool { editor.tool == .select || editor.tool != .crop && (moving != nil || grabbed != nil) }
     /// 클릭만 했는데 손떨림으로 옆 표시에 끌려가지 않게, 조금 끌어야 옮기기 시작한다.
     private var pulled = false
     private(set) var guides = Snap.Guides()
@@ -332,10 +332,21 @@ final class CanvasView: NSView, NSTextViewDelegate {
     /// 지금 도구로 잡을 수 있는 표시. 텍스트 도구는 글만 잡아서 다른 표시 위에도 새로 쓸 수 있다.
     private func target(at p: CGPoint) -> Mark? {
         switch editor.tool {
-        case .select: editor.drawing.top(at: p)
+        case .select: editor.drawing.top(at: p, slack: slack)
         case .text: editor.drawing.marks.last { $0.tool == .text && $0.hit(p) }
-        default: nil
+        case .counter: editor.drawing.marks.last { $0.tool == .counter && $0.hit(p, slack: slack) }
+        case .crop, .image: nil
+        default: editor.drawing.mark(at: p, slack: slack)
         }
+    }
+    /// 작게 보일 때도 화면에서 5포인트쯤은 빗나가도 잡힌다.
+    private var slack: CGFloat { max(6, 5 / transform.a) }
+    /// 그리는 도구인지. 클릭하면 표시를 고르고, 끌면 고른 표시를 옮기거나 새로 그린다.
+    private var draws: Bool { ![.select, .text, .crop, .image].contains(editor.tool) }
+    /// 그리는 도구로 여기서 끌면 고른 표시가 옮겨지는지.
+    private func holds(_ p: CGPoint) -> Bool {
+        if let m = editor.selectedMark, m.tool != .image, m.hit(p, slack: slack, inside: false) { return true }
+        return editor.tool == .counter && target(at: p) != nil
     }
     private func cropHandle(at p: CGPoint) -> AreaMath.Handle? {
         guard let r = editor.cropDraft else { return nil }
@@ -358,13 +369,13 @@ final class CanvasView: NSView, NSTextViewDelegate {
     func cursor(at p: CGPoint) -> NSCursor {
         if spaceHeld { return panFrom == nil ? .openHand : .closedHand }
         switch editor.tool {
-        case .select, .text:
+        case .select, .text, _ where draws && (grip(at: p) != nil || holds(p)):
             if let i = grip(at: p), let m = editor.selectedMark {
                 if m.isLine { return .crosshair }
                 if m.tool == .text, i < 2 { return .resizeLeftRight }
                 return [AreaMath.Handle(x: -1, y: -1), .init(x: 1, y: -1), .init(x: 1, y: 1), .init(x: -1, y: 1)][m.tool == .text ? i - 2 : i].cursor
             }
-            return hovered != nil ? .openHand : editor.tool == .text ? .iBeam : .arrow
+            return draws || hovered != nil ? .openHand : editor.tool == .text ? .iBeam : .arrow
         case .highlight where editor.style == 2 && editor.textLines?.line(at: p) != nil: return .iBeam
         case .crop: return cropHandle(at: p)?.cursor ?? .crosshair
         default: return .crosshair
@@ -388,7 +399,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             if wrote { break }
             editor.selected = nil
             beginText(at: p)
-        case .select, .text:
+        case .select, .text, _ where draws && (grip(at: p) != nil || holds(p)):
             grabbed = grip(at: p)
             if let i = grabbed, let m = editor.selectedMark {
                 editor.checkpoint()
@@ -404,7 +415,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
                 if !m.isLine { update(m.id) { $0.start = fixed; $0.end = moving } }
                 return
             }
-            editor.selected = target(at: p)?.id
+            // 그리는 도구에서는 이미 고른 것을 옮긴다. 겹친 다른 표시로 바뀌지 않는다.
+            if !draws || !(editor.selectedMark?.hit(p, slack: slack, inside: false) ?? false) { editor.selected = target(at: p)?.id }
             if event.clickCount == 2, let m = editor.selectedMark, m.tool == .text { beginText(at: m.start, editing: m); return }
             moving = editor.selectedMark
             if moving?.tool == .image { holdImage() }
@@ -418,10 +430,17 @@ final class CanvasView: NSView, NSTextViewDelegate {
             cropGrab = (h, r, p)
             if h == .move { NSCursor.closedHand.set() }
         case .counter:
+            editor.selected = nil
             editor.checkpoint()
-            editor.drawing.marks.append(editor.newMark(p))
+            let m = editor.newMark(p)
+            editor.drawing.marks.append(m)
             editor.chosenNumber = nil
+            // 놓은 채로 끌면 자리를 다듬는다.
+            editor.selected = m.id
+            moving = m
         default:
+            // 고른 표시의 색과 굵기가 아니라 이 도구의 모양으로 그린다.
+            editor.selected = nil
             draft = editor.newMark(p)
         }
         needsDisplay = true
@@ -541,6 +560,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             update(m.id) { $0 = m }
             editor.quiet = true
         } else if let d = draft {
+            hovered = nil
             if d.tool == .highlight, d.style == 2, snaps, let bands = editor.textLines?.select(from: d.start, to: p) {
                 draft?.points = bands.flatMap { [$0.origin, CGPoint(x: $0.maxX, y: $0.maxY)] }
             } else if d.isStroke {
@@ -606,9 +626,15 @@ final class CanvasView: NSView, NSTextViewDelegate {
             m.start = all.origin
             m.end = CGPoint(x: all.maxX, y: all.maxY)
         } else if m.tool == .highlight, m.style == 2 { m.style = 0 }
-        guard m.isStroke ? m.points.count > 2 : hypot(m.end.x - m.start.x, m.end.y - m.start.y) > 4 else { return }
+        // 끌지 않고 눌렀다 뗐으면 그 자리의 표시를 고른다. 손떨림은 끈 것으로 치지 않는다.
+        guard m.isStroke ? m.points.count > 2 : hypot(m.end.x - m.start.x, m.end.y - m.start.y) > max(4, 3 / transform.a) else {
+            editor.selected = target(at: m.start)?.id
+            return
+        }
         editor.checkpoint()
         editor.drawing.marks.append(m)
+        // 바로 다듬을 수 있게 골라 둔다. 이어서 긋는 펜은 방해되지 않게 그대로 둔다.
+        if !m.isStroke { editor.selected = m.id }
     }
 
     // MARK: 자판

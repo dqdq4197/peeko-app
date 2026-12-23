@@ -143,7 +143,7 @@ final class Editor: ObservableObject {
         if tool == .crop {
             selected = nil
             cropDraft = drawing.crop == nil ? paper : renderer.contentRect(drawing)
-        } else if tool != .select { memory.tool = tool }
+        } else if tool != .select { selected = nil; memory.tool = tool }
         // 배경 패널과 그리기 도구는 한 번에 하나만 쓴다.
         if tool != .select { showsBackdrop = false }
         syncStyle()

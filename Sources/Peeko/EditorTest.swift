@@ -250,6 +250,7 @@ enum EditorTest {
         check("모양 기억", kind == .rect && size3 == 3 && size9 == 9 && full && blue[2] > 0.99 && blue[0] < 0.01
               && yellow[1] > 0.8 && zip(yellow, second.markColor.components!).allSatisfy { abs($0 - $1) < 0.01 }, "\(kind) \(size3) \(size9)")
 
+        await reuse(dir: dir, check: check)
         await styles(editor, canvas, host, dir: dir, event: { event($0, $1, $2, clicks: $3) }, drag: { drag($0, $1, $2) }, check: check)
         editor.drawing = kept; editor.selected = nil; editor.chosenNumber = nil
 
@@ -291,6 +292,90 @@ enum EditorTest {
     }
 
     /// 도구마다의 모양.
+    /// 그리는 도구를 쥔 채로 고르고, 옮기고, 고치기.
+    static func reuse(dir: URL, check: (String, Bool, String) -> Void) async {
+        let paper = Renderer.bitmap(1000, 700)!
+        paper.setFillColor(CGColor(gray: 0.96, alpha: 1)); paper.fill(CGRect(x: 0, y: 0, width: 1000, height: 700))
+        let e = Editor(image: paper.makeImage()!, scale: 1), c = CanvasView(editor: e)
+        let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1040, height: 760), styleMask: [.titled], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: .aqua)
+        let host = NSHostingView(rootView: EditorView(editor: e, canvas: c, copy: {}, save: {}, pin: {}, saveProject: {}))
+        w.contentView = host; w.setContentSize(CGSize(width: 1040, height: 760))
+        host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(200))
+        func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+        func send(_ t: NSEvent.EventType, _ p: CGPoint, _ n: Int = 1) {
+            let v = NSEvent.mouseEvent(with: t, location: c.convert(p.applying(c.transform), to: nil), modifierFlags: .command, timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1)!
+            switch t { case .leftMouseDown: c.mouseDown(with: v); case .leftMouseDragged: c.mouseDragged(with: v); case .leftMouseUp: c.mouseUp(with: v); default: c.mouseMoved(with: v) }
+        }
+        func click(_ p: CGPoint, _ n: Int = 1) { send(.leftMouseDown, p, n); send(.leftMouseUp, p, n) }
+        func drag(_ a: CGPoint, _ b: CGPoint) { send(.leftMouseDown, a); for i in 1...4 { send(.leftMouseDragged, P(a.x + (b.x - a.x) * CGFloat(i) / 4, a.y + (b.y - a.y) * CGFloat(i) / 4)) }; send(.leftMouseUp, b) }
+        func near(_ a: CGPoint, _ b: CGPoint) -> Bool { hypot(a.x - b.x, a.y - b.y) < 1.5 }
+        var marks: [Mark] { e.drawing.marks }
+
+        // 그린 직후 끝점을 고치고 옮긴다.
+        e.tool = .arrow; e.style = 0; e.filled = false
+        e.color = Color(red: 0.9, green: 0.2, blue: 0.2)
+        drag(P(100, 100), P(300, 200))
+        let fresh = e.selected == marks.last?.id && e.tool == .arrow
+        drag(P(300, 200), P(320, 260)); let tip = marks.count == 1 && near(marks[0].end, P(320, 260)) && near(marks[0].start, P(100, 100))
+        drag(P(210, 180), P(230, 190)); let moved = marks.count == 1 && near(marks[0].start, P(120, 110))
+        check("그린 화살표 바로 다듬기", fresh && tip && moved, "\(fresh) \(tip) \(moved)")
+        e.undo(); let one = near(marks[0].start, P(100, 100)); e.undo(); e.undo()
+        check("다듬기를 하나씩 취소", one && marks.isEmpty, ""); e.redo(); e.redo(); e.redo()
+
+        // 상자 위에서도 새로 그려지고, 클릭하면 골라진다.
+        e.tool = .rect; drag(P(400, 300), P(700, 500)); let box = marks.last!
+        drag(P(450, 350), P(550, 450))
+        check("빈 상자 안에 그리기", marks.count == 3 && marks[1].rect == box.rect && marks[2].rect.width > 99, "\(marks.count)개")
+        e.tool = .arrow
+        drag(P(400, 400), P(480, 600))
+        check("표시 위에서 끌면 새로 그리기", marks.count == 4 && marks[1].rect == box.rect && marks[3].tool == .arrow, "")
+        click(P(700, 420)); let hit = e.selected == box.id && e.tool == .arrow && marks.count == 4 && e.styledTool == .rect
+        send(.mouseMoved, P(700, 420)); let hand = c.cursor(at: P(700, 420)) == .openHand && c.cursor(at: P(550, 550)) == .crosshair
+        drag(P(700, 420), P(730, 420)); let slid = near(marks[1].start, P(430, 300)) && marks.count == 4
+        check("다른 도구로 클릭해서 옮기기", hit && hand && slid, "\(hit) \(hand) \(slid)")
+        // 빈 상자의 안쪽과 빈 곳
+        click(P(650, 340)); let inside = e.selected == nil
+        click(P(700, 300)); let edge = e.selected == box.id; click(P(900, 650))
+        check("빈 곳을 누르면 선택 해제", inside && edge && e.selected == nil && marks.count == 4 && e.styledTool == .arrow, "\(inside) \(edge)")
+        // 고른 표시의 색이 다음 그림에 섞이지 않는다.
+        click(P(700, 300)); e.changeSelected { $0.color = CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1) }; e.syncStyle()
+        drag(P(800, 100), P(900, 200))
+        check("새로 그릴 때는 도구의 색으로", marks.last!.color.components![0] > 0.8, "\(marks.last!.color.components ?? [])")
+
+        // 글을 더블클릭해서 고치기
+        e.tool = .text; click(P(100, 550)); c.field?.string = "고칠 글"; c.commitText()
+        let word = marks.last!, on = P(word.textBox.midX, word.textBox.midY)
+        e.tool = .arrow
+        click(on); let chosen = e.selected == word.id
+        send(.leftMouseDown, on, 2); send(.leftMouseUp, on, 2)
+        let open = c.field?.string == "고칠 글"; c.field?.string = "고친 글"; click(P(900, 650))
+        check("화살표 도구에서 글 고치기", chosen && open && marks.first { $0.id == word.id }?.text == "고친 글" && e.tool == .arrow && marks.last!.id == word.id, "\(chosen) \(open)")
+
+        // 번호는 있는 번호를 잡고, 없는 곳에 놓는다.
+        e.tool = .counter
+        click(P(200, 400)); click(P(300, 400)); let two = marks.suffix(2).map(\.number), n = marks.count
+        drag(P(200, 400), P(200, 450))
+        check("번호 옮기기", two == [1, 2] && marks.count == n && near(marks[n - 2].start, P(200, 450)), "\(two)")
+        // 펜은 이어서 긋는다.
+        e.tool = .pen
+        drag(P(800, 400), P(900, 450)); let free = e.selected == nil; drag(P(850, 425), P(900, 350))
+        let strokes = marks.filter { $0.tool == .pen }.count; click(P(850, 425))
+        check("펜은 이어서 긋고 클릭하면 고르기", free && strokes == 2 && e.selectedMark?.tool == .pen, "\(strokes)")
+        // 넣은 이미지 위에서는 그대로 그린다.
+        e.insert([Insert(image: paper.makeImage()!, scale: 1)], .right)
+        let r = e.selectedMark!.rect
+        e.tool = .rect; click(P(r.midX, r.midY)); let none = e.selected == nil
+        drag(P(r.midX, r.midY), P(r.midX + 100, r.midY + 80))
+        check("넣은 이미지 위에 그리기", none && marks.last!.tool == .rect && marks.first { $0.tool == .image }!.rect == r, "")
+        e.undo(); e.undo()
+        // 화면 모습
+        e.tool = .arrow; click(P(730, 420)); send(.mouseMoved, P(200, 158))
+        host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(400))
+        snapshot(host, dir.appendingPathComponent("editor-reuse.png"))
+        w.close()
+    }
+
     private static func styles(_ editor: Editor, _ canvas: CanvasView, _ host: NSView, dir: URL,
                                event: (NSEvent.EventType, CGPoint, NSEvent.ModifierFlags, Int) -> NSEvent,
                                drag: (CGPoint, CGPoint, NSEvent.ModifierFlags) -> Void, check: (String, Bool, String) -> Void) async {
@@ -303,7 +388,7 @@ enum EditorTest {
         // 화살표
         editor.tool = .arrow
         editor.color = Color(red: 0.95, green: 0.2, blue: 0.2)
-        for (i, v) in [0, 1, 2, 3].enumerated() { editor.style = v; drag(P(520, 80 + CGFloat(i) * 60), P(700, 120 + CGFloat(i) * 60), .command) }
+        for (i, v) in [0, 1, 2, 3].enumerated() { editor.selected = nil; editor.style = v; drag(P(520, 80 + CGFloat(i) * 60), P(700, 120 + CGFloat(i) * 60), .command) }
         check("화살표 모양 4가지", editor.drawing.marks.map(\.style) == [0, 1, 2, 3] && editor.drawing.marks[1].bend == Mark.defaultBend, "")
         let curve = editor.drawing.marks[1], m = curve.middle
         editor.tool = .select
@@ -358,7 +443,7 @@ enum EditorTest {
         // 번호
         editor.selected = nil
         editor.tool = .counter
-        for (i, v) in [0, 1, 2].enumerated() { editor.style = v; if i == 1 { editor.setNumber(9) }; drag(P(540 + CGFloat(i) * 50, 360), P(540 + CGFloat(i) * 50, 360), []) }
+        for (i, v) in [0, 1, 2].enumerated() { editor.selected = nil; editor.style = v; if i == 1 { editor.setNumber(9) }; drag(P(540 + CGFloat(i) * 50, 360), P(540 + CGFloat(i) * 50, 360), []) }
         check("번호 모양과 시작 번호", editor.drawing.marks.suffix(3).map(\.number) == [1, 9, 10] && editor.drawing.marks.suffix(3).map(\.style) == [0, 1, 2] && editor.nextNumber == 11, "")
         await pause()
         snapshot(host, dir.appendingPathComponent("style-counter.png"))
@@ -366,7 +451,7 @@ enum EditorTest {
         // 가리기
         editor.tool = .pixelate
         let firstCover = editor.drawing.marks.count
-        for (i, v) in [0, 1, 2].enumerated() { editor.style = v; editor.strength = 0; drag(P(20 + CGFloat(i) * 130, 540), P(140 + CGFloat(i) * 130, 625), .command) }
+        for (i, v) in [0, 1, 2].enumerated() { editor.selected = nil; editor.style = v; editor.strength = 0; drag(P(20 + CGFloat(i) * 130, 540), P(140 + CGFloat(i) * 130, 625), .command) }
         let covered = editor.renderer.export(editor.drawing)!
         check("검게 칠하기", pixel(covered, 340, 580) == [0, 0, 0, 255], "\(pixel(covered, 340, 580))")
         // 흐린 곳에 원본의 또렷한 가장자리가 남지 않아야 한다.
@@ -413,7 +498,7 @@ enum EditorTest {
         editor.shadow = true; editor.filled = false
         drag(P(850, 60), P(960, 130), .command)
         check("그림자", editor.drawing.marks.last!.shadow, "")
-        editor.shadow = false
+        editor.selected = nil; editor.shadow = false
         editor.tool = .spotlight
         editor.style = 1
         drag(P(500, 40), P(980, 320), .command)

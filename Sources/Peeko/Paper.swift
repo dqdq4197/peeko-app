@@ -94,7 +94,12 @@ extension Drawing {
         return true
     }
     /// 겹친 표시 가운데 위에 있는 것. 넣은 이미지는 다른 표시보다 아래에 있다.
-    func top(at p: CGPoint) -> Mark? { marks.last { $0.tool != .image && $0.hit(p) } ?? marks.last { $0.tool == .image && $0.hit(p) } }
+    /// 속이 빈 표시의 안쪽은 그 안에 든 표시에 양보한다.
+    func top(at p: CGPoint, slack: CGFloat = 6) -> Mark? {
+        mark(at: p, slack: slack) ?? marks.last { $0.tool != .image && $0.hit(p, slack: slack) } ?? marks.last { $0.tool == .image && $0.hit(p) }
+    }
+    /// 그리는 도구로 클릭해서 고를 표시. 넓은 이미지와 속이 빈 표시의 안쪽은 그릴 자리로 남긴다.
+    func mark(at p: CGPoint, slack: CGFloat) -> Mark? { marks.last { $0.tool != .image && $0.hit(p, slack: slack, inside: false) } }
 }
 
 extension Mark {
