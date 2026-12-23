@@ -72,7 +72,7 @@ struct EditorView: View {
                 } }
                 cluster {
                     toolButton(.crop)
-                    button(.insert, Tool.image.symbol) { canvas.chooseImages() }
+                    button(.insert, "photo.badge.plus") { canvas.chooseImages() }
                     button(.backdrop, "photo.artframe", on: editor.showsBackdrop || editor.drawing.backdrop != nil) { canvas.commitText(); editor.toggleBackdrop() }
                 }
             }
@@ -111,7 +111,7 @@ struct EditorView: View {
     private func toolButton(_ tool: Tool) -> some View {
         let on = editor.tool == tool
         return Button { tip = nil; canvas.pick(tool) } label: {
-            Image(systemName: tool.symbol).font(.system(size: 14, weight: .medium))
+            ToolIcon(tool: tool)
                 .foregroundStyle(on ? .white : .primary.opacity(0.8))
                 .frame(width: 32, height: 28)
                 .background {
@@ -415,6 +415,21 @@ struct Segments<Content: View>: View {
         }
         .padding(2).background(tint.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
         .animation(still ? nil : .snappy(duration: 0.22), value: selected)
+    }
+}
+
+/// 도구 막대의 그림. 스포트라이트는 어두운 화면에 밝은 구멍 하나로 그려 결과가 그대로 보이게 한다.
+struct ToolIcon: View {
+    let tool: Tool
+    var body: some View {
+        if let symbol = tool.symbol { Image(systemName: symbol).font(.system(size: 14, weight: .medium)) } else { Hole().fill(style: FillStyle(eoFill: true)).frame(width: 18, height: 14) }
+    }
+    private struct Hole: Shape {
+        func path(in r: CGRect) -> Path {
+            var p = Path(roundedRect: r, cornerRadius: 3.5)
+            p.addEllipse(in: CGRect(x: r.midX - 4.25, y: r.midY - 4.25, width: 8.5, height: 8.5))
+            return p
+        }
     }
 }
 

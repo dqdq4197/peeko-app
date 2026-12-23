@@ -4,7 +4,8 @@ import CoreText
 enum Tool: String, CaseIterable, Codable {
     case select, arrow, line, pen, rect, ellipse, text, counter, highlight, pixelate, spotlight, crop, image
 
-    var symbol: String {
+    /// 없으면 ToolIcon이 직접 그린다.
+    var symbol: String? {
         switch self {
         case .select: "cursorarrow"
         case .arrow: "arrow.up.right"
@@ -16,7 +17,7 @@ enum Tool: String, CaseIterable, Codable {
         case .counter: "1.circle.fill"
         case .highlight: "highlighter"
         case .pixelate: "mosaic.fill"
-        case .spotlight: "flashlight.on.fill"
+        case .spotlight: nil
         case .crop: "crop"
         case .image: "photo.badge.plus"
         }
