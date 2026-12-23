@@ -53,13 +53,13 @@ struct SavedColors {
 struct ColorPalette: View {
     @Binding var color: Color
     var recent: RecentColors
-    @State private var now = HSB(h: 0, s: 1, b: 1)
-    @State private var sent = ""
-    @State private var started = ""
-    @State private var text = ""
-    @State private var shown: [String]
-    @State private var mine: [String]
-    @State private var held: Part?
+    @LocalState private var now = HSB(h: 0, s: 1, b: 1)
+    @LocalState private var sent = ""
+    @LocalState private var started = ""
+    @LocalState private var text = ""
+    @LocalState private var shown: [String]
+    @LocalState private var mine: [String]
+    @LocalState private var held: Part?
     @FocusState private var typing: Bool
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -70,8 +70,8 @@ struct ColorPalette: View {
     /// 최근 색을 처음부터 넣어 두어, 열리는 동안 팝업 크기가 바뀌지 않게 한다.
     init(color: Binding<Color>, recent: RecentColors = RecentColors(defaults: .standard)) {
         _color = color; self.recent = recent
-        _shown = State(initialValue: recent.all)
-        _mine = State(initialValue: SavedColors(defaults: recent.defaults).all)
+        _shown = LocalState(initialValue: recent.all)
+        _mine = LocalState(initialValue: SavedColors(defaults: recent.defaults).all)
     }
     private var saved: SavedColors { SavedColors(defaults: recent.defaults) }
     private func change(_ edit: () -> Void) { edit(); withAnimation(still ? nil : .snappy(duration: 0.25)) { mine = saved.all } }

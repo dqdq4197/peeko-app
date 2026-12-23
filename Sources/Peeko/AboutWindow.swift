@@ -50,7 +50,7 @@ struct AboutView: View {
     let info: AboutInfo
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
     var copy: (String) -> Void = { NSPasteboard.general.clearContents(); NSPasteboard.general.setString($0, forType: .string) }
-    @State private var copied: String?
+    @LocalState private var copied: String?
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {

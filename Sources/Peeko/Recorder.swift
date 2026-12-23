@@ -274,7 +274,7 @@ final class Recorder: ObservableObject {
 /// 녹화 중 조작 막대. 상태가 바뀌어도 폭이 변하지 않는다.
 struct RecorderPanel: View {
     @ObservedObject var model: Recorder
-    @State private var gripping = false
+    @LocalState private var gripping = false
     var body: some View {
         HStack(spacing: 2) {
             HStack(spacing: 7) {

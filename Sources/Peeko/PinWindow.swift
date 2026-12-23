@@ -120,7 +120,7 @@ private struct PinButton: View {
     /// 이미지를 가리지 않게 평소에는 흐리게 둔다.
     var quiet = false
     let run: () -> Void
-    @State private var over = false
+    @LocalState private var over = false
     var body: some View {
         Button(action: run) {
             Image(systemName: symbol).font(.system(size: 10.5, weight: .bold)).foregroundStyle(.white)

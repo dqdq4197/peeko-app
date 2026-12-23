@@ -212,7 +212,7 @@ struct BarButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { Look(style: self, configuration: configuration) }
     private struct Look: View {
         let style: BarButtonStyle, configuration: Configuration
-        @State private var hovering = false
+        @LocalState private var hovering = false
         @Environment(\.isEnabled) private var enabled
         var body: some View {
             configuration.label
@@ -232,7 +232,7 @@ struct RecordPopup: View {
     static let height: CGFloat = 250
     @ObservedObject var model: RecordBarModel
     @Environment(\.accessibilityReduceMotion) private var still
-    @State private var allowed = KeyAccess.allowed
+    @LocalState private var allowed = KeyAccess.allowed
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {

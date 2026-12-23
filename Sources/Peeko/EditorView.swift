@@ -9,15 +9,15 @@ struct EditorView: View {
     var saveAs: () -> Void = {}, openExport: () -> Void = {}
     var room: PanelRoom?
     @ObservedObject var bar = TitleBar()
-    @State private var exporting = false
+    @LocalState private var exporting = false
 
     enum Item: Hashable { case tool(Tool), insert, export, backdrop, undo, redo, project, pin, copy, save }
     @Environment(\.accessibilityReduceMotion) private var still
     @Namespace private var mark
-    @State private var frames: [Item: CGRect] = [:]
-    @State private var hovered: Item?
-    @State private var tip: Item?
-    @State private var tipWidth: CGFloat = 0
+    @LocalState private var frames: [Item: CGRect] = [:]
+    @LocalState private var hovered: Item?
+    @LocalState private var tip: Item?
+    @LocalState private var tipWidth: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -209,7 +209,7 @@ struct ZoomBar: View {
 struct OptionBar: View {
     @ObservedObject var editor: Editor
     let canvas: CanvasView
-    @State private var picking = false
+    @LocalState private var picking = false
     /// 막대 안은 항상 어둡지만 팝업은 창의 라이트/다크를 따른다.
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
@@ -410,7 +410,7 @@ private struct FontPicker: View {
 private struct TextSizePicker: View {
     @ObservedObject var editor: Editor
     let scheme: ColorScheme
-    @State private var open = false
+    @LocalState private var open = false
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         Button { open.toggle() } label: {
@@ -427,7 +427,7 @@ private struct TextSizePicker: View {
 struct TextSizeList: View {
     @ObservedObject var editor: Editor
     var close: () -> Void = {}
-    @State private var typed = ""
+    @LocalState private var typed = ""
     @FocusState private var typing: Bool
     var body: some View {
         VStack(spacing: 8) {

@@ -79,7 +79,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @ObservedObject var shortcuts: Shortcuts
-    @State var pane = SettingsPane.general
+    @LocalState var pane = SettingsPane.general
     var changed: (SettingsPane) -> Void = { _ in }
     static let side: CGFloat = 180, bar: CGFloat = 52
     /// 작은 화면에서는 화면에 맞춘다.
@@ -184,8 +184,8 @@ private struct RecordSettings: View {
     @AppStorage(Pref.recordKeys) private var keys = RecordOptions.Keys.off.rawValue
     @AppStorage(Pref.recordDim) private var dim = true
     @AppStorage(Pref.recordBar) private var bar = true
-    @State private var allowed = KeyAccess.allowed
-    @State private var style = IslandStyle.load(.standard)
+    @LocalState private var allowed = KeyAccess.allowed
+    @LocalState private var style = IslandStyle.load(.standard)
 
     var body: some View {
         Form {

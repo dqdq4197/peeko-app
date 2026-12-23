@@ -281,7 +281,7 @@ struct MovieEditorView: View {
 /// 썸네일 띠. 양쪽 손잡이로 자르고, 가운데를 끌면 위치를 옮긴다.
 private struct MovieTimeline: View {
     @ObservedObject var model: MovieModel
-    @State private var target: Target?
+    @LocalState private var target: Target?
     private enum Target { case start, end, head }
     private let grip: CGFloat = 12
 

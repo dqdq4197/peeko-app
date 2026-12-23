@@ -139,7 +139,7 @@ struct LinkCard: View {
 }
 private struct LinkOpen: View {
     let run: () -> Void
-    @State private var over = false
+    @LocalState private var over = false
     var body: some View {
         Button(action: run) {
             Text("브라우저로 열기").font(.system(size: 12.5, weight: .semibold)).fixedSize().foregroundStyle(.black.opacity(0.85))
@@ -150,7 +150,7 @@ private struct LinkOpen: View {
 }
 private struct LinkClose: View {
     let run: () -> Void
-    @State private var over = false
+    @LocalState private var over = false
     var body: some View {
         Button(action: run) {
             Image(systemName: "xmark").font(.system(size: 9.5, weight: .bold)).foregroundStyle(.white.opacity(over ? 1 : 0.6))

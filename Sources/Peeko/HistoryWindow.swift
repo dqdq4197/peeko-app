@@ -156,8 +156,8 @@ struct HistoryView: View {
 private struct HistoryCell: View {
     let item: HistoryItem
     let trash: (HistoryItem) -> Void
-    @State private var image: NSImage?
-    @State private var hovering = false
+    @LocalState private var image: NSImage?
+    @LocalState private var hovering = false
 
     var body: some View {
         VStack(spacing: 6) {

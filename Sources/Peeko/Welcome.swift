@@ -119,9 +119,9 @@ struct WelcomeView: View {
     @ObservedObject var setup: KeySetup
     let close: () -> Void
     @StateObject private var login = LoginItem()
-    @State private var rivals: [String] = []
+    @LocalState private var rivals: [String] = []
     /// 수락하면 체크가 위에서부터 하나씩 붙는다.
-    @State private var ticked = 0
+    @LocalState private var ticked = 0
     @Environment(\.accessibilityReduceMotion) private var still
     private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 

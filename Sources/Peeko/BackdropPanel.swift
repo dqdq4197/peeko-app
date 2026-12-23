@@ -9,8 +9,8 @@ struct BackdropPanel: View {
     var close: () -> Void = {}
     /// 스크롤하지 않고 다 보이는 데 필요한 높이를 알린다.
     var needs: (CGFloat) -> Void = { _ in }
-    @State private var dropping = false
-    @State private var picking = false
+    @LocalState private var dropping = false
+    @LocalState private var picking = false
     @Environment(\.accessibilityReduceMotion) private var still
 
     static let width: CGFloat = 272
@@ -240,7 +240,7 @@ struct BackdropPanel: View {
 private struct Removable<Content: View>: View {
     let name: String, remove: () -> Void
     @ViewBuilder let content: () -> Content
-    @State private var hovering = false
+    @LocalState private var hovering = false
     var body: some View {
         content()
             .overlay(alignment: .topTrailing) {

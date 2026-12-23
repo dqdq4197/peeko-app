@@ -1,6 +1,10 @@
 import AppKit
 import SwiftUI
 
+/// macOS 27 SDK부터 @State는 매크로이고, 그 처리기가 Xcode에만 들어 있다. 명령줄 도구만 있는 Mac에서도
+/// 빌드되도록 다른 이름으로 예전부터 있던 프로퍼티 래퍼를 직접 쓴다. 새 화면을 만들 때도 @State 대신 이것을 쓴다.
+typealias LocalState = SwiftUI.State
+
 /// 이미지나 화면 위에 떠 있는 막대의 바탕. macOS 26부터는 리퀴드 글래스, 그 전이나 투명도를 줄였을 때는 어두운 단색이다.
 struct FloatingSurface: ViewModifier {
     var radius: CGFloat = 13
@@ -16,7 +20,7 @@ struct FloatingSurface: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         #if compiler(>=6.2)
         if #available(macOS 26, *), !solid {
-            content.background(.black.opacity(Self.shade)).clipShape(shape).glassEffect(.regular, in: shape)
+            content.background(.black.opacity(Self.shade), in: shape).clipShape(shape).glassEffect(.regular, in: shape)
         } else { plain(content, shape) }
         #else
         plain(content, shape)
@@ -50,10 +54,10 @@ struct FillSlider: View {
     var shown: ((CGFloat) -> Int)?
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.isEnabled) private var enabled
-    @State private var hovering = false
-    @State private var dragging = false
-    @State private var label: CGFloat = 0
-    @State private var lastClick = Date.distantPast
+    @LocalState private var hovering = false
+    @LocalState private var dragging = false
+    @LocalState private var label: CGFloat = 0
+    @LocalState private var lastClick = Date.distantPast
 
     private func part(_ v: CGFloat) -> CGFloat { min(1, max(0, (v - range.lowerBound) / (range.upperBound - range.lowerBound))) }
     private var number: Int { shown?(value) ?? Int((value / range.upperBound * 100).rounded()) }
