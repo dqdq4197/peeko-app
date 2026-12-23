@@ -1,0 +1,73 @@
+enum Tool: String, CaseIterable, Codable {
+    case select, arrow, line, pen, rect, ellipse, text, counter, highlight, pixelate, spotlight, crop, image
+
+    /// 없으면 ToolIcon이 직접 그린다.
+    var symbol: String? {
+        switch self {
+        case .select: "cursorarrow"
+        case .arrow: "arrow.up.right"
+        case .line: "line.diagonal"
+        case .pen: "scribble.variable"
+        case .rect: "rectangle"
+        case .ellipse: "circle"
+        case .text: "textformat"
+        case .counter: "1.circle.fill"
+        case .highlight: "highlighter"
+        case .pixelate: "mosaic.fill"
+        case .spotlight: nil
+        case .crop: "crop"
+        case .image: "photo.badge.plus"
+        }
+    }
+    var title: String {
+        switch self {
+        case .select: "선택"
+        case .arrow: "화살표"
+        case .line: "선"
+        case .pen: "펜"
+        case .rect: "사각형"
+        case .ellipse: "타원"
+        case .text: "텍스트"
+        case .counter: "번호"
+        case .highlight: "형광펜"
+        case .pixelate: "모자이크"
+        case .spotlight: "스포트라이트"
+        case .crop: "자르기"
+        case .image: "이미지 넣기"
+        }
+    }
+    /// 한글 입력 상태에서도 듣도록 글자 대신 자판 위치로 받는 단축키.
+    var key: (code: UInt16, name: String) {
+        switch self {
+        case .select: (9, "V")
+        case .arrow: (0, "A")
+        case .line: (37, "L")
+        case .pen: (35, "P")
+        case .rect: (15, "R")
+        case .ellipse: (31, "O")
+        case .text: (17, "T")
+        case .counter: (45, "N")
+        case .highlight: (4, "H")
+        case .pixelate: (46, "M")
+        case .spotlight: (1, "S")
+        case .crop: (8, "C")
+        case .image: (34, "I")
+        }
+    }
+    /// 옵션 막대에 나오는 순서대로의 모양. symbol이 없으면 실제 표시를 작게 그려 보여 준다.
+    var variants: [(value: Int, name: String, symbol: String?)] {
+        switch self {
+        case .arrow: [(0, "직선", nil), (1, "곡선", nil), (2, "양쪽 화살표", nil), (3, "날렵하게", nil)]
+        case .text: [(0, "글자만", nil), (1, "외곽선", nil), (2, "상자", nil)]
+        case .counter: [(0, "원", nil), (1, "테두리", nil), (2, "사각형", nil)]
+        case .highlight: [(2, "글자 줄에 맞추기", "character.cursor.ibeam"), (1, "자유롭게 긋기", "scribble.variable"), (0, "상자", "rectangle.fill")]
+        case .pixelate: [(0, "모자이크", "mosaic.fill"), (1, "흐림", "drop.fill"), (2, "검게 칠하기", "rectangle.fill")]
+        case .spotlight: [(0, "사각형", "rectangle"), (1, "타원", "circle"), (Lens.style, "돋보기", "plus.magnifyingglass")]
+        default: []
+        }
+    }
+    var hasShadow: Bool { [.arrow, .line, .pen, .rect, .ellipse, .text, .counter].contains(self) }
+    var hasColor: Bool { ![.select, .pixelate, .spotlight, .crop, .image].contains(self) }
+    var hasWidth: Bool { hasColor && self != .highlight }
+    var canFill: Bool { self == .rect || self == .ellipse }
+}

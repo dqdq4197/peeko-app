@@ -1,6 +1,5 @@
 import AppKit
 import Combine
-import SwiftUI
 
 /// 화면 하나를 덮는 선택 화면. 배경은 한 번만 올리고 움직이는 부분은 레이어로 얹어 가볍게 갱신한다.
 @MainActor
@@ -518,7 +517,7 @@ final class SelectionView: NSView {
 }
 
 /// 글자가 들어간 어두운 이름표.
-private final class BadgeLayer: CALayer {
+final class BadgeLayer: CALayer {
     private let text = CATextLayer()
     private(set) var shown = ""
     override init() {
@@ -543,176 +542,5 @@ private final class BadgeLayer: CALayer {
     func center(_ p: CGPoint, in area: CGRect) {
         let w = bounds.width, h = bounds.height
         frame = CGRect(x: min(max(p.x - w / 2, 4), area.width - w - 4).rounded(), y: (p.y - h / 2).rounded(), width: w, height: h)
-    }
-}
-
-/// 커서 주변 화소를 확대하고 좌표와 색을 보여 준다.
-final class LoupeLayer: CALayer {
-    private(set) var color = ""
-    private let image: CGImage, picture = CALayer(), mark = CALayer(), badge = BadgeLayer()
-    private let count = 11, cell: CGFloat = 8
-    private var half: Int { count / 2 }
-    private let ctx: CGContext
-
-    init(image: CGImage) {
-        self.image = image
-        ctx = CGContext(data: nil, width: 11, height: 11, bitsPerComponent: 8, bytesPerRow: 44, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        super.init()
-        let side = CGFloat(count) * cell
-        bounds.size = CGSize(width: side, height: side + 32)
-        picture.frame = CGRect(x: 0, y: 32, width: side, height: side)
-        picture.magnificationFilter = .nearest
-        picture.cornerRadius = 12
-        picture.masksToBounds = true
-        picture.borderWidth = 1.5
-        picture.borderColor = CGColor(gray: 1, alpha: 0.95)
-        mark.frame = CGRect(x: CGFloat(half) * cell - 1, y: 32 + CGFloat(half) * cell - 1, width: cell + 2, height: cell + 2)
-        mark.borderWidth = 1.5
-        mark.borderColor = CGColor(srgbRed: 1, green: 0.25, blue: 0.4, alpha: 1)
-        shadowOpacity = 0.35; shadowRadius = 6; shadowOffset = .zero
-        [picture, mark, badge].forEach(addSublayer)
-    }
-    override init(layer: Any) { let l = layer as! LoupeLayer; image = l.image; ctx = l.ctx; super.init(layer: layer) }
-    required init?(coder: NSCoder) { fatalError() }
-
-    func look(at c: CGPoint, in area: CGRect) {
-        let px = min(image.width - 1, max(0, Int(c.x * CGFloat(image.width) / area.width)))
-        let py = min(image.height - 1, max(0, Int((area.height - c.y) * CGFloat(image.height) / area.height)))
-        let want = CGRect(x: px - half, y: py - half, width: count, height: count)
-        let piece = want.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        ctx.setFillColor(CGColor(gray: 0.2, alpha: 1))
-        ctx.fill(CGRect(x: 0, y: 0, width: count, height: count))
-        ctx.interpolationQuality = .none
-        if let part = image.cropping(to: piece) {
-            ctx.draw(part, in: CGRect(x: piece.minX - want.minX, y: want.maxY - piece.maxY, width: piece.width, height: piece.height))
-        }
-        picture.contents = ctx.makeImage()
-        let p = ctx.data!.assumingMemoryBound(to: UInt8.self) + half * count * 4 + half * 4
-        badge.contentsScale = contentsScale
-        color = String(format: "#%02X%02X%02X", p[0], p[1], p[2])
-        badge.set("\(Int(c.x)), \(Int(area.height - c.y))  \(color)")
-        badge.position = CGPoint(x: bounds.midX, y: 14)
-        // 십자 끝에 거의 붙인다. 이름표가 그림보다 넓어서 화면 끝에서는 이름표 너비로 따진다.
-        let near: CGFloat = 16, extra = max(0, (badge.bounds.width - bounds.width) / 2)
-        var o = CGPoint(x: c.x + near, y: c.y - near - bounds.height)
-        if o.x + bounds.width + extra > area.width - 8 { o.x = c.x - near - bounds.width }
-        if o.y < 8 { o.y = c.y + near }
-        o.x = max(o.x, extra + 4)
-        frame = CGRect(origin: o, size: bounds.size)
-    }
-}
-
-final class FirstMouseHost<V: View>: NSHostingView<V> {
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-}
-
-@MainActor
-final class AdjustOptions: ObservableObject {
-    @Published var ratioIndex = 0 { didSet { onRatio() } }
-    @Published var delay = 0
-    var onRatio: () -> Void = {}
-    var ratio: CGFloat? { AreaMath.ratios[ratioIndex].value }
-}
-
-/// 조절 모드에서 선택 영역 아래에 붙는 도구 막대.
-private struct AdjustBar: View {
-    @ObservedObject var options: AdjustOptions
-    let run: (AreaAction) -> Void
-    let cancel: () -> Void
-
-    var body: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 14) {
-                HStack(spacing: 3) {
-                    Image(systemName: "aspectratio").foregroundStyle(.secondary).accessibilityHidden(true)
-                    ForEach(AreaMath.ratios.indices, id: \.self) { i in
-                        chip(AreaMath.ratios[i].name, options.ratioIndex == i) { options.ratioIndex = i }
-                    }
-                }
-                HStack(spacing: 3) {
-                    Image(systemName: "timer").foregroundStyle(.secondary).accessibilityHidden(true)
-                    ForEach([0, 3, 5, 10], id: \.self) { s in
-                        chip(s == 0 ? "바로" : "\(s)초", options.delay == s) { options.delay = s }
-                    }
-                }
-            }
-            HStack(spacing: 8) {
-                button("캡처", "camera.fill", true) { run(.capture) }
-                button("녹화", "record.circle") { run(.record) }
-                button("스크롤", "arrow.up.and.down.square") { run(.scroll) }
-                button("텍스트", "text.viewfinder") { run(.text) }
-                button("취소", "xmark", action: cancel)
-            }
-        }
-        .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(.white)
-        .padding(12)
-        .fixedSize()
-        .modifier(FloatingSurface(radius: 16, shadow: false))
-    }
-    private func chip(_ title: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).padding(.horizontal, 7).padding(.vertical, 4)
-                .background(on ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6))
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
-    }
-    private func button(_ title: String, _ symbol: String, _ main: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol).padding(.horizontal, 10).padding(.vertical, 7)
-                .background(main ? Color.accentColor : .white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain)
-    }
-}
-
-/// 타이머 숫자. Esc를 누르거나, 숫자를 클릭하거나, 단축키를 다시 누르면 취소한다.
-@MainActor
-enum Countdown {
-    private static var task: Task<Bool, Never>?
-    static func cancel() -> Bool {
-        guard let task else { return false }
-        task.cancel()
-        return true
-    }
-    /// marks를 주면 끝난 뒤에도 남겨 두어 이어지는 녹화가 그대로 쓴다.
-    static func run(_ seconds: Int, over rect: CGRect, marks given: AreaMarks? = nil) async -> Bool {
-        let t = Task { @MainActor in
-            let marks = given ?? AreaMarks(rect)
-            let model = CountdownModel()
-            model.escape = HotKeys.shared.holdEscape { _ = cancel() }
-            let host = FirstMouseHost(rootView: CountdownBadge(model: model) { task?.cancel() })
-            let p = KeyPanel.overlay(frame: CGRect(x: rect.midX - 60, y: rect.midY - 80, width: 120, height: 128), level: .statusBar)
-            p.contentView = host
-            p.orderFrontRegardless()
-            defer { HotKeys.shared.releaseEscape(); if given == nil { marks.close() }; p.close() }
-            for n in stride(from: seconds, to: 0, by: -1) {
-                model.left = n
-                do { try await Task.sleep(for: .seconds(1)) } catch { return false }
-            }
-            return true
-        }
-        task = t
-        defer { task = nil }
-        return await t.value
-    }
-}
-@MainActor private final class CountdownModel: ObservableObject { @Published var left = 0; var escape = false }
-private struct CountdownBadge: View {
-    @ObservedObject var model: CountdownModel
-    let cancel: () -> Void
-    var body: some View {
-        Button(action: cancel) {
-            VStack(spacing: 8) {
-                Text("\(model.left)").font(.system(size: 44, weight: .bold, design: .rounded).monospacedDigit())
-                    .contentTransition(.numericText(countsDown: true)).animation(.snappy, value: model.left)
-                    .foregroundStyle(.white).frame(width: 96, height: 96).background(.black.opacity(0.7), in: Circle())
-                if model.escape {
-                    Text("Esc 취소").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.9))
-                        .padding(.horizontal, 9).frame(height: 22).background(.black.opacity(0.7), in: Capsule())
-                }
-            }.frame(maxHeight: .infinity, alignment: .top)
-        }.buttonStyle(.plain).accessibilityLabel("\(model.left)초 남음, 누르면 취소")
     }
 }

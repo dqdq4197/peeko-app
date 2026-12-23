@@ -1,5 +1,5 @@
-import AppKit
 import AVFoundation
+import AppKit
 import SwiftUI
 
 /// 카드 자동 닫기 시간. 만지는 동안은 멈추고, 손을 떼면 처음부터 다시 센다.
@@ -369,86 +369,4 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         return NSImage(contentsOf: url) ?? NSWorkspace.shared.icon(forFile: url.path)
     }
 }
-
 @MainActor private final class WeakCard { weak var card: CardView? }
-
-final class BlockItem: NSMenuItem {
-    private let run: () -> Void
-    init(_ title: String, _ run: @escaping () -> Void) {
-        self.run = run
-        super.init(title: title, action: #selector(fire), keyEquivalent: "")
-        target = self
-    }
-    required init(coder: NSCoder) { fatalError() }
-    @objc private func fire() { run() }
-}
-
-/// 카드에서 Space로 여는 크게 보기. 클릭, Space, Esc로 닫는다.
-@MainActor
-enum PreviewWindow {
-    private static var panel: KeyPanel?
-    static var isOpen: Bool { panel != nil }
-    /// 닫을 때 한 번 부른다.
-    static var onClose: (() -> Void)?
-    static func toggle(_ url: URL) {
-        if panel != nil { close(); return }
-        guard let (image, scale) = Library.loadImage(url),
-              let area = (NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main)?.visibleFrame else { return }
-        var size = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
-        let fit = min(1, area.width * 0.8 / size.width, area.height * 0.8 / size.height)
-        size = CGSize(width: size.width * fit, height: size.height * fit)
-        let frame = CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height)
-        let p = KeyPanel.overlay(frame: frame.insetBy(dx: size.width * 0.04, dy: size.height * 0.04), level: .floating)
-        p.hasShadow = true
-        let view = PreviewView(frame: CGRect(origin: .zero, size: frame.size))
-        view.wantsLayer = true
-        view.layer?.contents = image
-        view.layer?.cornerRadius = 8
-        view.layer?.masksToBounds = true
-        p.contentView = view
-        p.alphaValue = 0
-        p.makeKeyAndOrderFront(nil)
-        p.makeFirstResponder(view)
-        panel = p
-        Motion.move(p, to: frame, alpha: 1, seconds: 0.2, curve: Motion.smooth)
-    }
-    static func close() {
-        guard let p = panel else { return }
-        panel = nil
-        let after = onClose
-        onClose = nil
-        after?()
-        Motion.move(p, to: p.frame, alpha: 0, seconds: 0.12, curve: Motion.leave) { p.close() }
-    }
-}
-
-private final class PreviewView: NSView {
-    override var acceptsFirstResponder: Bool { true }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseUp(with event: NSEvent) { PreviewWindow.close() }
-    override func keyDown(with event: NSEvent) {
-        if [49, 53].contains(event.keyCode) { PreviewWindow.close() } else { super.keyDown(with: event) }
-    }
-}
-
-/// 잠깐 나타났다 사라지는 알림.
-@MainActor
-enum HUD {
-    private static var panel: KeyPanel?
-    static func show(_ text: String) {
-        panel?.close()
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
-        if IslandStyle.load(.standard).usesIsland(on: screen) { Island.on(screen).toast(text); return }
-        let label = NSHostingView(rootView: Text(text).font(.system(size: 14, weight: .medium)).lineLimit(3)
-            .foregroundStyle(.white).padding(.horizontal, 18).padding(.vertical, 11)
-            .background(.black.opacity(0.8), in: Capsule()))
-        let size = label.fittingSize
-        let p = KeyPanel.overlay(frame: CGRect(x: screen.frame.midX - size.width / 2, y: screen.visibleFrame.minY + 90,
-                                               width: size.width, height: size.height), level: .statusBar)
-        p.ignoresMouseEvents = true
-        p.contentView = label
-        p.orderFrontRegardless()
-        panel = p
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if panel === p { p.close(); panel = nil } }
-    }
-}

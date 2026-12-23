@@ -1,0 +1,280 @@
+import AppKit
+import CoreText
+
+struct Mark: Identifiable, Equatable {
+    private(set) var id = UUID()
+    var tool: Tool
+    var start: CGPoint { didSet { if start != oldValue { cropped = false } } }
+    var end: CGPoint { didSet { if end != oldValue { cropped = false } } }
+    var color: CGColor
+    var width: CGFloat
+    var text = ""
+    var number = 0
+    var filled = false
+    /// 펜과 자유 형광펜은 지나간 점, 글자 줄 형광펜은 줄마다 왼쪽 아래와 오른쪽 위 점.
+    var points: [CGPoint] = []
+    /// 도구마다의 모양. Tool.variants의 값.
+    var style = 0
+    /// 글꼴: 0 기본, 1 둥근, 2 고정폭.
+    var font = 0
+    var shadow = false
+    /// 모자이크와 흐림의 세기(0~1).
+    var strength: CGFloat = 0
+    /// 곡선 화살표가 가운데에서 휜 정도. 길이에 대한 비율이라 끝을 옮겨도 휜 모양이 유지된다.
+    var bend = CGPoint.zero
+    /// 번호의 가운데나 글의 시작점에서 꼬리 끝까지. 0이면 꼬리가 없다.
+    var tail = CGPoint.zero { didSet { if tail != oldValue { cropped = false } } }
+    /// 어떤 바탕에서도 또렷하게 번호와 글 상자 바깥에 흰 테두리를 두른다.
+    var rim = false
+    /// 글이 접히는 폭. 0이면 접지 않는다.
+    var wrap: CGFloat = 0
+    /// 넣은 이미지와 그중 보이는 부분(0~1, 왼쪽 아래 원점).
+    var insert: Insert? { didSet { insertID = insert?.id } }
+    var insertID: String?
+    var part = CGRect(x: 0, y: 0, width: 1, height: 1)
+    /// 자르기로 잘려 나간 표시. 이미지 안에서만 보이고, 옮기면 풀려 여백과 배경 위에도 보인다.
+    var cropped = false
+    /// 돋보기의 배율.
+    var zoom: CGFloat = 2
+
+    var canFill: Bool { tool.canFill }
+    var isLine: Bool { tool == .line || tool == .arrow }
+    var isCurved: Bool { tool == .arrow && style == 1 }
+    /// 손으로 그은 선인지.
+    var isStroke: Bool { tool == .pen || tool == .highlight && style == 1 }
+    var strokeWidth: CGFloat { tool == .highlight ? width * 5 : width }
+    /// 글자 줄 형광펜의 줄마다의 상자.
+    var bands: [CGRect] {
+        guard tool == .highlight, style == 2 else { return [] }
+        return stride(from: 0, to: points.count - 1, by: 2).map { CGRect(x: points[$0].x, y: points[$0].y, width: points[$0 + 1].x - points[$0].x, height: points[$0 + 1].y - points[$0].y) }
+    }
+    static let defaultBend = CGPoint(x: 0, y: 0.18)
+    /// 곡선의 한가운데 점.
+    var middle: CGPoint {
+        let dx = end.x - start.x, dy = end.y - start.y
+        return CGPoint(x: (start.x + end.x) / 2 + dx * bend.x - dy * bend.y, y: (start.y + end.y) / 2 + dy * bend.x + dx * bend.y)
+    }
+    mutating func bendTo(_ p: CGPoint) {
+        let dx = end.x - start.x, dy = end.y - start.y, len2 = dx * dx + dy * dy
+        guard len2 > 1 else { return }
+        let x = p.x - (start.x + end.x) / 2, y = p.y - (start.y + end.y) / 2
+        bend = CGPoint(x: min(2, max(-2, (x * dx + y * dy) / len2)), y: min(2, max(-2, (y * dx - x * dy) / len2)))
+    }
+    /// 화살표의 방향을 뒤집는다. 휜 모양은 그대로다.
+    mutating func flip() { (start, end) = (end, start); bend = CGPoint(x: -bend.x, y: -bend.y) }
+    private var control: CGPoint {
+        guard isCurved else { return CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2) }
+        let m = middle
+        return CGPoint(x: 2 * m.x - (start.x + end.x) / 2, y: 2 * m.y - (start.y + end.y) / 2)
+    }
+    /// 선을 따라 t(0~1) 위치의 점.
+    func along(_ t: CGFloat) -> CGPoint {
+        let c = control, u = 1 - t
+        return CGPoint(x: u * u * start.x + 2 * u * t * c.x + t * t * end.x, y: u * u * start.y + 2 * u * t * c.y + t * t * end.y)
+    }
+    /// 선 전체. 화살촉에 가릴 만큼은 a, b로 잘라 낸다.
+    func shaft(_ a: CGFloat = 0, _ b: CGFloat = 1) -> CGPath {
+        let p = CGMutablePath()
+        p.move(to: along(a))
+        for i in 1...(isCurved ? 32 : 1) { p.addLine(to: along(a + (b - a) * CGFloat(i) / (isCurved ? 32 : 1))) }
+        return p
+    }
+
+    /// 맞춤에 쓰는 테두리. 선 굵기는 빼고 모양만 본다.
+    var snapRect: CGRect { [.counter, .text].contains(tool) ? body : tool == .pen || isStroke || isCurved ? bounds : rect }
+
+    /// 크기를 바꾸는 손잡이. 선은 양 끝(곡선은 가운데도), 상자 모양은 네 모서리, 글은 양옆(폭)과 네 모서리(글자 크기), 글 상자는 꼬리도.
+    var handles: [CGPoint] {
+        if isLine { return isCurved ? [start, end, middle] : [start, end] }
+        if tool == .text { let b = textBox
+            return [CGPoint(x: b.maxX, y: b.midY), CGPoint(x: b.minX, y: b.midY),
+                    CGPoint(x: b.minX, y: b.minY), CGPoint(x: b.maxX, y: b.minY), CGPoint(x: b.maxX, y: b.maxY), CGPoint(x: b.minX, y: b.maxY)] + (isBox ? [hasTail ? tip : CGPoint(x: b.midX, y: b.minY)] : [])
+        }
+        if !points.isEmpty { return [] }
+        switch tool {
+        // 꼬리가 없으면 오른쪽 아래 모서리에서 꺼낸다.
+        case .counter: return [hasTail ? tip : CGPoint(x: disc.maxX + rimWidth, y: disc.minY - rimWidth)]
+        case .rect, .ellipse, .highlight, .pixelate, .spotlight, .image:
+            let r = rect
+            return [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
+        default: return []
+        }
+    }
+    /// i번째 손잡이를 끌 때 움직이지 않는 점.
+    func anchor(for i: Int) -> CGPoint { isLine ? handles[1 - i] : handles[(i + 2) % 4] }
+
+    func copy() -> Mark { var m = self; m.id = UUID(); return m }
+
+    mutating func offset(_ dx: CGFloat, _ dy: CGFloat) {
+        func moved(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x + dx, y: p.y + dy) }
+        start = moved(start); end = moved(end); points = points.map(moved)
+    }
+    /// 펜 자국을 매끄럽게 이은 곡선.
+    var penPath: CGPath {
+        let path = CGMutablePath()
+        guard let first = points.first else { return path }
+        path.move(to: first)
+        for i in points.indices.dropFirst().dropLast() {
+            let a = points[i], b = points[i + 1]
+            path.addQuadCurve(to: CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2), control: a)
+        }
+        path.addLine(to: points.last!)
+        return path
+    }
+
+    var rect: CGRect {
+        CGRect(x: min(start.x, end.x), y: min(start.y, end.y), width: abs(start.x - end.x), height: abs(start.y - end.y))
+    }
+    var fontSize: CGFloat { width * 6 }
+    var counterRadius: CGFloat { width * 4 }
+
+    // MARK: 글자
+
+    /// 한글에는 둥근 글꼴이 없어서, 조금 가는 글자의 둘레를 둥글게 덧그려 둥글고 도톰하게 만든다.
+    static func font(_ kind: Int, _ size: CGFloat) -> NSFont {
+        let base = NSFont.systemFont(ofSize: size, weight: kind == 1 ? .medium : .bold)
+        guard kind > 0, let d = base.fontDescriptor.withDesign(kind == 1 ? .rounded : .monospaced) else { return base }
+        return NSFont(descriptor: d, size: size) ?? base
+    }
+    static let roundness: CGFloat = 0.06
+    /// 입력 칸과 그림이 같은 줄 간격을 쓴다.
+    var lineHeight: CGFloat { (fontSize * 1.28).rounded(.up) }
+    static let inkFromContext = NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String)
+
+    /// 접힌 줄과 각 줄의 기준선 시작점. 첫 줄의 기준선이 start다.
+    var lines: [(line: CTLine, at: CGPoint)] {
+        let attributes: [NSAttributedString.Key: Any] = [.font: Self.font(font, fontSize), Self.inkFromContext: true]
+        var out: [(CTLine, CGPoint)] = []
+        for paragraph in text.components(separatedBy: "\n") {
+            let string = NSAttributedString(string: paragraph.isEmpty ? " " : paragraph, attributes: attributes)
+            let setter = CTTypesetterCreateWithAttributedString(string)
+            var i = 0
+            repeat {
+                let n = wrap > 0 ? max(1, CTTypesetterSuggestLineBreak(setter, i, Double(max(wrap, fontSize)))) : string.length
+                out.append((CTTypesetterCreateLine(setter, CFRange(location: i, length: n)), CGPoint(x: start.x, y: start.y - CGFloat(out.count) * lineHeight)))
+                i += n
+            } while i < string.length
+        }
+        return out
+    }
+    /// 글자가 차지하는 자리. 상자 모양이면 상자까지.
+    var textBox: CGRect {
+        let l = lines, f = Self.font(font, fontSize)
+        var w = l.map { CTLineGetTypographicBounds($0.line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth($0.line) }.max() ?? 0
+        if wrap > 0 { w = max(w, Double(wrap)) }
+        let bottom = start.y - CGFloat(l.count - 1) * lineHeight + f.descender
+        let r = CGRect(x: start.x, y: bottom, width: CGFloat(w), height: start.y + f.ascender - bottom)
+        return style == 2 ? r.insetBy(dx: -fontSize * 0.36, dy: -fontSize * 0.14) : r
+    }
+    /// 상자 모양에서 글자 옆으로 남는 자리.
+    var boxPad: CGFloat { style == 2 ? fontSize * 0.36 : 0 }
+    /// 글이 접히는 폭을 바꾼다. 왼쪽을 끌면 오른쪽 끝이 제자리에 있다.
+    func wrapped(to x: CGFloat, left: Bool) -> Mark {
+        var m = self
+        let aim = tip
+        let right = textBox.maxX - boxPad
+        m.wrap = max(fontSize * 1.5, left ? right - x - boxPad : x - start.x - boxPad)
+        if left { m.start.x = right - m.wrap }
+        m.keep(aim, from: self)
+        return m
+    }
+    /// 글자 크기를 바꾼다. 접히는 폭도 같은 비율로 바뀌고 i번째 손잡이의 맞은편 모서리는 제자리에 있다.
+    func resized(fontSize size: CGFloat, corner i: Int) -> Mark {
+        var m = self
+        let j = 2 + (i - 2 + 2) % 4, fixed = handles[j]
+        m.wrap = wrap * size / fontSize
+        m.width = size / 6
+        let now = m.handles[j]
+        m.start = CGPoint(x: m.start.x + fixed.x - now.x, y: m.start.y + fixed.y - now.y)
+        m.keep(tip, from: self)
+        return m
+    }
+    /// 글이 시작하는 자리가 바뀌어도 꼬리는 가리키던 곳에 둔다.
+    private mutating func keep(_ aim: CGPoint, from old: Mark) {
+        if old.tail != .zero { tail = CGPoint(x: aim.x - start.x, y: aim.y - start.y) }
+    }
+    /// 이 색 위에 놓아도 읽히는 색.
+    static func contrast(_ c: CGColor) -> CGColor {
+        let v = c.components ?? [0, 0, 0], l = v.count >= 3 ? 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2] : v[0]
+        return l > 0.62 ? CGColor(srgbRed: 0.1, green: 0.1, blue: 0.11, alpha: 1) : CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+    }
+
+    var bounds: CGRect {
+        switch tool {
+        case .text:
+            return (hasTail ? textBox.union(boxPath.boundingBoxOfPath) : textBox).insetBy(dx: -rimWidth, dy: -rimWidth)
+        case .counter:
+            return (hasTail ? disc.union(counterPath().boundingBoxOfPath) : disc).insetBy(dx: -rimWidth, dy: -rimWidth)
+        case _ where isStroke:
+            return penPath.boundingBoxOfPath.insetBy(dx: -strokeWidth / 2, dy: -strokeWidth / 2)
+        case .arrow where isCurved:
+            return shaft().boundingBoxOfPath.insetBy(dx: -width, dy: -width)
+        case .highlight, .pixelate, .spotlight, .image: return rect
+        default: return rect.insetBy(dx: -width, dy: -width)
+        }
+    }
+
+    /// 속이 빈 사각형과 원인지. 안쪽에 다른 표시를 그리는 일이 많아 테두리로 잡는다.
+    var isHollow: Bool { (tool == .rect || tool == .ellipse) && !filled }
+    /// slack은 둘레에 더해 주는 여유. inside가 false면 속이 빈 표시는 테두리만 잡힌다.
+    func hit(_ p: CGPoint, slack: CGFloat = 6, inside: Bool = true) -> Bool {
+        func near(_ a: CGPoint, _ b: CGPoint, _ reach: CGFloat) -> Bool {
+            let dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy
+            let t = len2 == 0 ? 0 : max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2))
+            return hypot(p.x - a.x - t * dx, p.y - a.y - t * dy) < reach
+        }
+        if isCurved { return (0..<16).contains { near(along(CGFloat($0) / 16), along(CGFloat($0 + 1) / 16), width * 2 + slack) } }
+        if isLine { return near(start, end, width * 2 + slack) }
+        if isStroke { return zip(points, points.dropFirst()).contains { near($0, $1, strokeWidth / 2 + width / 2 + slack) } }
+        if !bands.isEmpty { return bands.contains { $0.contains(p) } }
+        if hasTail { return body.insetBy(dx: -slack, dy: -slack).contains(p) || near(tailRoot, tip, width * 0.8 + slack) || badgePath.contains(p) }
+        if isHollow, !inside {
+            let d = width / 2 + slack, r = rect, outer = r.insetBy(dx: -d, dy: -d), inner = r.width > d * 2 && r.height > d * 2 ? r.insetBy(dx: d, dy: d) : .null
+            if tool == .rect { return outer.contains(p) && !(!inner.isNull && inner.contains(p)) }
+            func within(_ e: CGRect) -> Bool { let x = (p.x - e.midX) / (e.width / 2), y = (p.y - e.midY) / (e.height / 2); return x * x + y * y <= 1 }
+            return within(outer) && !(!inner.isNull && within(inner))
+        }
+        return bounds.insetBy(dx: -slack, dy: -slack).contains(p)
+    }
+}
+
+/// 이미지 픽셀 좌표(왼쪽 아래 원점)로 편집 내용을 보관한다. 화면 표시와 내보내기가 같은 draw를 쓴다.
+struct Drawing: Equatable {
+    var marks: [Mark] = []
+    var crop: CGRect?
+    var stage = Stage()
+    /// 원본에서 쓰는 부분. 자른 뒤 이미지를 붙이면 정해진다.
+    var cut: CGRect?
+    /// 이미지를 합쳐서 생긴 빈 곳을 바탕색으로 채운다. 끄면 투명하다.
+    var fillsGaps = true
+    /// 스포트라이트 바깥을 어둡게 하는 정도.
+    var dim: CGFloat = 0.6
+
+    static let solid = 100
+    static func colors(_ i: Int, solid c: [CGFloat]) -> [CGColor] {
+        if backdrops.indices.contains(i) { return pair(backdrops[i].from, backdrops[i].to) }
+        let color = CGColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1)
+        return [color, color]
+    }
+    // 배경 설정의 지름길
+    var backdrop: Int? { get { stage.backdrop } set { stage.backdrop = newValue } }
+    var solidColor: [CGFloat] { get { stage.solidColor } set { stage.solidColor = newValue } }
+    var padding: CGFloat { get { stage.padding } set { stage.padding = newValue } }
+    var corner: CGFloat { get { stage.corner } set { stage.corner = newValue } }
+    var shadow: CGFloat { get { stage.shadow } set { stage.shadow = newValue } }
+
+    private static func pair(_ a: Int, _ b: Int) -> [CGColor] { [rgb(a), rgb(b)] }
+    private static func rgb(_ v: Int) -> CGColor {
+        let r = CGFloat((v >> 16) & 255), g = CGFloat((v >> 8) & 255), b = CGFloat(v & 255)
+        return CGColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: 1)
+    }
+    /// 번호가 파일에 저장되므로 뒤에만 덧붙인다.
+    static let backdrops: [(name: String, from: Int, to: Int)] = [
+        ("바다", 0x2973F2, 0x59D9D9),
+        ("노을", 0xFA7359, 0xFAC766),
+        ("숲", 0x146659, 0x99D173),
+        ("먹", 0x1A1C24, 0x52596B),
+        ("복숭아", 0xFFB199, 0xFFE3C4), ("라벤더", 0x8E7CF0, 0xE3B8F5), ("새벽", 0x2B2E6B, 0xD86B9C), ("민트", 0x3FBFA3, 0xCFF3DC),
+        ("하늘", 0x8EC5FF, 0xE6F1FF), ("장미", 0xD9366B, 0xFF9FA8), ("모래", 0xCDB79E, 0xF3EADB), ("안개", 0xC3CBD6, 0xF1F3F7),
+    ]
+}

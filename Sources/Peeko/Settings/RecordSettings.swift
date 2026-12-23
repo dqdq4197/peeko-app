@@ -1,0 +1,57 @@
+import AppKit
+import SwiftUI
+
+struct RecordSettings: View {
+    @AppStorage(Pref.systemAudio) private var systemAudio = true
+    @AppStorage(Pref.microphone) private var microphone = false
+    @AppStorage(Pref.recordCountdown) private var countdown = 3
+    @AppStorage(Pref.recordClicks) private var clicks = true
+    @AppStorage(Pref.recordKeys) private var keys = RecordOptions.Keys.off.rawValue
+    @AppStorage(Pref.recordDim) private var dim = true
+    @AppStorage(Pref.recordBar) private var bar = true
+    @LocalState private var allowed = KeyAccess.allowed
+    @LocalState private var style = IslandStyle.load(.standard)
+
+    var body: some View {
+        Form {
+            Section("녹화 상태와 알림") {
+                IslandStylePicker(style: Binding(get: { style }, set: { style = $0; UserDefaults.standard.set($0.rawValue, forKey: Pref.islandStyle) }))
+            }
+            Section("시작") {
+                Toggle("영역을 고른 뒤 설정 막대 보이기", isOn: $bar)
+                Picker("카운트다운", selection: $countdown) {
+                    Text("안 함").tag(0)
+                    ForEach([3, 5, 10], id: \.self) { Text("\($0)초").tag($0) }
+                }
+                Toggle("녹화 영역 밖을 어둡게", isOn: $dim)
+            }
+            Section("소리") {
+                Toggle("컴퓨터 소리 포함", isOn: $systemAudio)
+                if #available(macOS 15, *) { Toggle("마이크 포함", isOn: $microphone) }
+            }
+            Section {
+                Toggle("클릭한 곳 강조", isOn: $clicks)
+                Picker("누른 키 보여 주기", selection: $keys) {
+                    Text("안 함").tag(RecordOptions.Keys.off.rawValue)
+                    Text("단축키만").tag(RecordOptions.Keys.shortcuts.rawValue)
+                    Text("모든 키").tag(RecordOptions.Keys.all.rawValue)
+                }
+                if keys != RecordOptions.Keys.off.rawValue, !allowed {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("손쉬운 사용 권한이 필요합니다.")
+                            Text(KeyAccess.hint).font(.callout)
+                        }.foregroundStyle(.secondary)
+                        Spacer()
+                        Button("권한 요청…", action: KeyAccess.request)
+                    }
+                }
+            } header: { Text("영상에 표시") } footer: {
+                Text("'모든 키'를 고르면 입력한 글자가 영상에 그대로 보입니다. 비밀번호 칸은 대부분 자동으로 빠지지만, 비밀번호를 입력할 때는 녹화를 멈추는 것이 안전합니다.")
+                    .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .formStyle(.grouped)
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in if allowed != KeyAccess.allowed { allowed.toggle() } }
+    }
+}

@@ -1,0 +1,192 @@
+import AppKit
+
+@MainActor
+enum Actions {
+    static func deliver(_ image: CGImage, scale: CGFloat, copyOnly: Bool = false, framed: Bool = false, app: String? = nil) {
+        let (image, scale) = CaptureSize.fit(image, scale: scale)
+        if copyOnly {
+            do { try Library.copyImage(image, scale: scale); HUD.show("클립보드에 복사했습니다") } catch { HUD.show(error.localizedDescription) }
+            return
+        }
+        let url = Library.newURL("png", app: app)
+        do {
+            try Library.writePNG(image, to: url, scale: scale, framed: framed)
+            if UserDefaults.standard.bool(forKey: Pref.autoCopy) { Library.copyToPasteboard(url) }
+            QuickAccess.shared.show(url)
+        } catch { HUD.show(error.localizedDescription) }
+    }
+
+    /// 긴 그림은 저장이 오래 걸리므로 뒤에서 쓰고 카드만 앞에서 띄운다.
+    static func deliverLong(_ image: CGImage, scale: CGFloat) async {
+        let url = Library.newURL("png"), single = CaptureSize.single
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                let (image, scale) = CaptureSize.fit(image, scale: scale, single: single)
+                try Library.writePNG(image, to: url, scale: scale)
+            }.value
+            if UserDefaults.standard.bool(forKey: Pref.autoCopy) { Library.copyToPasteboard(url) }
+            QuickAccess.shared.show(url)
+        } catch { HUD.show(error.localizedDescription) }
+    }
+
+    /// 찍고 나서 카드를 거치지 않고 바로 할 일. 이미지는 캡처 기록에도 남는다.
+    enum Next: String, CaseIterable {
+        case edit, pin, save
+        var hint: String {
+            switch self {
+            case .edit: "편집할 영역을 드래그하거나 창을 클릭하세요"
+            case .pin: "화면에 고정할 영역을 드래그하거나 창을 클릭하세요"
+            case .save: "데스크탑에 저장할 영역을 드래그하거나 창을 클릭하세요"
+            }
+        }
+    }
+    static func area(then next: Next) { perform { _ = try await pick(then: next) } }
+    /// 만든 파일을 돌려준다. 취소하면 비어 있다.
+    static func pick(then next: Next) async throws -> [URL] {
+        switch try await SelectionOverlay.pick(.area, hint: next.hint, takesWindow: true, copies: false, style: next == .save ? .load() : nil) {
+        case let .area(rect, screen, image):
+            AreaMemory.capture.save(rect, on: screen)
+            return try finish(image, scale: screen.backingScaleFactor, next, from: rect)
+        case let .window(id, screen):
+            let frame = Capture.windowsFrontToBack().first { $0.id == id }?.frame
+            // 편집기에는 배경 도구가 있고, 고정할 때는 창이 있던 자리에 꼭 맞아야 하므로 창만 찍는다.
+            let style = next == .save ? chosenStyle : .plain
+            return try finish(try await Capture.image(ofWindow: id, on: screen, style: style), scale: screen.backingScaleFactor, next, from: frame, framed: style != .plain, app: Capture.owner(of: id))
+        default: return []
+        }
+    }
+    private static func finish(_ image: CGImage, scale: CGFloat, _ next: Next, from rect: CGRect?, framed: Bool = false, app: String? = nil) throws -> [URL] {
+        // 고정한 이미지는 화면에 다시 보여 주는 것이라 줄이면 흐려진다.
+        let (image, scale) = CaptureSize.fit(image, scale: scale, single: next != .pin && CaptureSize.single)
+        let url = Library.newURL("png", app: app)
+        try Library.writePNG(image, to: url, scale: scale, framed: framed)
+        switch next {
+        case .edit: AnnotateWindow.open(url)
+        case .pin: PinWindow.show(url, over: rect); HUD.show("화면에 고정했습니다. 더블클릭하면 닫힙니다")
+        case .save:
+            do { let copy = try Library.saveToDesktop(url); HUD.show("데스크탑에 저장했습니다"); return [url, copy] }
+            catch { QuickAccess.shared.show(url); throw CaptureError("데스크탑에 저장하지 못해 카드로 남겼습니다.") }
+        }
+        return [url]
+    }
+
+    private static func perform(_ work: @escaping () async throws -> Void) {
+        guard Capture.ensurePermission() else { return }
+        Task { do { try await work() } catch { HUD.show("캡처 실패: \(error.localizedDescription)") } }
+    }
+
+    private static func pickArea(_ hint: String) async throws -> (CGRect, NSScreen, CGImage)? {
+        guard case let .area(rect, screen, image)? = try await SelectionOverlay.pick(.area, hint: hint) else { return nil }
+        return (rect, screen, image)
+    }
+
+    /// 방금 창을 고를 때 정해진 모양. ⇧를 누르고 있었으면 설정과 반대다.
+    private static var chosenStyle: WindowStyle { let s = WindowStyle.load(); return SelectionOverlay.swaps ? s.swapped : s }
+
+    /// 영역을 드래그하거나 창을 클릭해 찍는다. 취소하면 false.
+    private static func areaOrWindow(_ hint: String) async throws -> Bool {
+        let picked = try await SelectionOverlay.pick(.area, hint: hint, takesWindow: true, style: .load()), copy = SelectionOverlay.copies
+        switch picked {
+        case let .area(rect, screen, image):
+            AreaMemory.capture.save(rect, on: screen)
+            deliver(image, scale: screen.backingScaleFactor, copyOnly: copy)
+        case let .window(id, screen):
+            let style = chosenStyle
+            deliver(try await Capture.image(ofWindow: id, on: screen, style: style), scale: screen.backingScaleFactor, copyOnly: copy, framed: style != .plain, app: Capture.owner(of: id))
+        default: return false
+        }
+        return true
+    }
+    static func area() { perform { _ = try await areaOrWindow("드래그해서 영역을 고르거나 창을 클릭하세요") } }
+    /// 첫 실행 안내에서 한 장 찍는다. 취소하면 false.
+    static func firstArea() async -> Bool { (try? await areaOrWindow("찍고 싶은 곳을 드래그하거나 창을 클릭하세요")) ?? false }
+    /// 영역을 놓고 크기, 비율, 타이머를 맞춘 뒤 할 일을 고른다.
+    static func adjust() {
+        if Countdown.cancel() { HUD.show("타이머를 취소했습니다"); return }
+        perform {
+            let last = AreaMemory.capture.recallHere()
+            guard case let .adjusted(action, rect, screen, image, delay)? =
+                    try await SelectionOverlay.pick(.adjust, hint: "드래그하거나 창을 클릭해 영역을 고른 뒤 크기를 맞추세요", initial: last) else { return }
+            let copy = SelectionOverlay.copies
+            if action == .record || action == .recordGIF, Recorder.current != nil { HUD.show("이미 녹화 중입니다"); return }
+            if action == .scroll, ScrollCapture.isRunning { HUD.show("이미 스크롤 캡처 중입니다"); return }
+            AreaMemory.capture.save(rect, on: screen)
+            if delay > 0, !(await Countdown.run(delay, over: rect)) { return }
+            // 타이머를 쓰면 고를 때가 아니라 끝난 순간의 화면을 찍는다.
+            func shot() async throws -> CGImage { delay > 0 ? try await Capture.image(of: screen, rect: rect) : image }
+            switch action {
+            case .capture: deliver(try await shot(), scale: screen.backingScaleFactor, copyOnly: copy)
+            case .record, .recordGIF:
+                // 이미 타이머를 기다렸으면 카운트다운을 또 하지 않는다.
+                var options = RecordOptions.current
+                if delay > 0 { options.countdown = 0 }
+                await Recorder.start(rect, on: screen, options: options)
+            case .scroll: ScrollCapture.start(rect, on: screen)
+            case .text: await OCR.copyText(from: try await shot())
+            }
+        }
+    }
+    static func previousArea() {
+        guard let s = UserDefaults.standard.string(forKey: Pref.lastArea) else { area(); return }
+        let rect = NSRectFromString(s)
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(rect) }) else { area(); return }
+        perform { deliver(try await Capture.image(of: screen, rect: rect), scale: screen.backingScaleFactor) }
+    }
+    static func window() {
+        perform {
+            guard case let .window(id, screen)? = try await SelectionOverlay.pick(.window, hint: "캡처할 창을 클릭하세요", style: .load()) else { return }
+            let copy = SelectionOverlay.copies
+            let style = chosenStyle
+            deliver(try await Capture.image(ofWindow: id, on: screen, style: style), scale: screen.backingScaleFactor, copyOnly: copy, framed: style != .plain, app: Capture.owner(of: id))
+        }
+    }
+    static func fullscreen() {
+        perform {
+            let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
+            deliver(try await Capture.image(of: screen), scale: screen.backingScaleFactor)
+        }
+    }
+    static func scrolling() {
+        if ScrollCapture.isRunning { ScrollCapture.stop(); return }
+        perform {
+            guard let (rect, screen, _) = try await pickArea("스크롤되는 영역을 드래그하거나 창을 클릭하세요") else { return }
+            ScrollCapture.start(rect, on: screen)
+        }
+    }
+    static func text(breaks: Bool = true) {
+        perform {
+            guard let (_, _, image) = try await pickArea("텍스트를 읽을 영역을 드래그하거나 창을 클릭하세요") else { return }
+            await OCR.copyText(from: image, breaks: breaks)
+        }
+    }
+    static func record() {
+        if let r = Recorder.current { Task { await r.stop() }; return }
+        perform {
+            guard UserDefaults.standard.bool(forKey: Pref.recordBar) else {
+                if let (rect, screen, _) = try await pickArea("녹화할 영역을 드래그하거나 창을 클릭하세요") { await Recorder.start(rect, on: screen) }
+                return
+            }
+            try await recordPicked(initial: AreaMemory.record.recallHere()) { AreaMemory.record.save($0, on: $1) }
+        }
+    }
+    /// 영역과 설정을 고르고 녹화한다. 카운트다운에서 취소하면 고른 영역 그대로 다시 고르는 화면으로 돌아간다.
+    static func recordPicked(initial: CGRect?, options current: () -> RecordOptions = { .current }, url: URL? = nil,
+                             picked: (CGRect, NSScreen) -> Void = { _, _ in }) async throws {
+        var area = initial, resume = false
+        while case let .adjusted(action, rect, screen, _, _)? =
+                try await SelectionOverlay.pick(.record, hint: "녹화할 영역을 드래그하거나 창을 클릭하세요", initial: area, resume: resume) {
+            picked(rect, screen)
+            var options = current()
+            options.gif = action == .recordGIF
+            if await Recorder.start(rect, on: screen, options: options, url: url, returning: true) { return }
+            area = rect; resume = true
+        }
+    }
+    static func recordScreen() {
+        if let r = Recorder.current { Task { await r.stop() }; return }
+        perform {
+            let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
+            await Recorder.start(screen.frame, on: screen)
+        }
+    }
+}
