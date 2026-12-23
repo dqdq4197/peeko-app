@@ -147,6 +147,27 @@ enum RewriteTest {
         if let i = e.renderer.export(all) { try? Library.writePNG(i, to: dir.appendingPathComponent("rewrite-after.png"), scale: 1) }
         w.orderOut(nil)
 
+        // 색이 칠해진 배지와 좁은 단추 안의 글. 조각은 그대로 두고 글자만 지운다.
+        func badges(_ words: Bool) -> CGImage {
+            let c = Renderer.bitmap(900, 200)!; c.setFillColor(rgb(0.96, 0.96, 0.97)); c.fill(CGRect(x: 0, y: 0, width: 900, height: 200))
+            for (x, w, t, z) in [(60, 60, "8", 38), (220, 84, "24", 38), (400, 150, "보내기", 38), (640, 190, "Sign in", 40)] as [(CGFloat, CGFloat, String, CGFloat)] {
+                let r = CGRect(x: x, y: 70, width: w, height: 60); c.setFillColor(rgb(0.9, 0.2, 0.2)); c.addPath(CGPath(roundedRect: r, cornerWidth: 30, cornerHeight: 30, transform: nil)); c.fillPath()
+                guard words else { continue }
+                let line = CTLineCreateWithAttributedString(NSAttributedString(string: t, attributes: [.font: Mark.font(0, z, NSFont.Weight.semibold.rawValue), Mark.inkFromContext: true])), g = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+                c.setFillColor(rgb(1, 1, 1)); c.textPosition = CGPoint(x: r.midX - g.midX, y: r.midY - g.midY); CTLineDraw(line, c)
+            }
+            return c.makeImage()!
+        }
+        do {
+            let e = Editor(image: badges(true), scale: 1, defaults: store), flat = bytes(badges(false)); e.tool = .text
+            for _ in 0..<200 where e.textLines == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            var gone = Drawing(), found: [String] = []
+            for x in [90, 262, 475, 735] as [CGFloat] { if let p = e.phrase(at: P(x, 100)), var m = e.rewritten(p) { found.append(m.text); m.text = ""; gone.marks.append(m) } }
+            let image = e.renderer.export(gone)!, most = zip(bytes(image), flat).map { abs(Int($0) - Int($1)) }.max()!
+            try? Library.writePNG(image, to: dir.appendingPathComponent("rewrite-badges.png"), scale: 1)
+            check("배지와 단추 안의 글만 지움", found == ["8", "24", "보내기", "Sign in"] && most <= 2, "\(found) 가장 큰 차이 \(most)")
+        }
+
         // 실제 앱 화면처럼 작고 촘촘한 글. 모두 바꿔도 화면이 크게 달라지지 않아야 한다.
         for name in ["light", "dark"] {
             guard let image = (NSImage(contentsOf: dir.appendingPathComponent("settings-card-\(name).png"))?.representations.first as? NSBitmapImageRep)?.cgImage else { continue }
@@ -163,6 +184,8 @@ enum RewriteTest {
             // 옆 메뉴의 글은 아이콘과 붙어 있다. 아이콘 가운데와 글은 떨어져 있어야 한다.
             let side = same.marks.filter { $0.patch!.rect.maxX < 340 && $0.text.contains { $0 >= "가" && $0 <= "힣" } }.map { $0.patch!.rect.minX }
             check("옆 아이콘은 건드리지 않음: \(name)", side.count >= 5 && side.allSatisfy { $0 > 78 }, "\(side)")
+            // ⌘ 그림은 숫자로 읽히지만 고칠 수 없어야 한다.
+            check("아이콘을 글로 여기지 않음: \(name)", [140, 212, 284, 356, 428, 500].allSatisfy { e.phrase(at: P(54, CGFloat(image.height) - $0)) == nil }, "")
             check("실제 화면의 글도 고칠 수 있음: \(name)", tried > 8 && same.marks.count >= tried - 1, "\(same.marks.count)/\(tried)")
         }
     }

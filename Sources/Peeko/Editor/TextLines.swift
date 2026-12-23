@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 import Vision
 
 /// 이미지에서 찾은 글자의 자리. 형광펜이 글자 줄에 맞춰 붙는 데 쓴다.
@@ -22,7 +22,10 @@ struct TextLines {
                     guard let b = try? best.boundingBox(for: word.startIndex..<word.endIndex)?.boundingBox else { return nil }
                     return (CGRect(x: b.minX * w, y: b.minY * h, width: b.width * w, height: b.height * h), String(word))
                 }
-                return words.isEmpty ? nil : (fit(words.map(\.rect), in: image), words.map(\.text))
+                guard !words.isEmpty else { return nil }
+                let boxes = fit(words.map(\.rect), in: image)
+                // 아이콘을 글자로 잘못 읽은 것은 글을 비워 고칠 수 없게 한다.
+                return (boxes, words.count == 1 && !plausible(words[0].text, boxes[0]) ? [""] : words.map(\.text))
             }
             return TextLines(lines: read.map(\.words), texts: read.map(\.texts))
         }.value
@@ -74,8 +77,45 @@ struct TextLines {
         if let x = (0..<w).first(where: { !empty[$0] && area.minX + CGFloat($0) > words[0].minX - h * 0.5 }) { set(0, area.minX + CGFloat(x), result[0].maxX) }
         let n = words.count - 1
         if let x = (0..<w).last(where: { !empty[$0] && area.minX + CGFloat($0) < words[n].maxX + h * 0.5 }) { set(n, result[n].minX, area.minX + CGFloat(x) + 1) }
+        inside(&result, from: area, paper) { Int(data[(rows - 1 - $1) * w + $0]) }
         part(&result, from: area, low, high, empty, inked)
         return result
+    }
+
+    /// 숫자나 로마자 한두 자로 읽은 것이 정말 그 글자의 가로세로 비율인지 본다. ⌘ 같은 아이콘은 '88'로 읽히지만 두 자치고는 너무 좁다.
+    static func plausible(_ text: String, _ box: CGRect) -> Bool {
+        guard text.count <= 2, text.allSatisfy(\.isASCII), box.width > 0, box.height > 0 else { return true }
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 100, weight: .medium)]))
+        let g = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        // 'l'이나 '1'처럼 가는 글자는 서체마다 너비가 크게 달라 가리지 않는다.
+        guard g.width > g.height * 0.5 else { return true }
+        return abs(log(box.width / box.height * g.height / g.width)) < 0.4
+    }
+
+    /// 배지나 단추처럼 색이 칠해진 조각을 글자로 쟀으면, 그 안에서 글자의 자리를 다시 찾는다.
+    private static func inside(_ words: inout [CGRect], from area: CGRect, _ paper: Int, _ value: (Int, Int) -> Int) {
+        let box = words.dropFirst().reduce(words[0]) { $0.union($1) }.offsetBy(dx: -area.minX, dy: -area.minY)
+        var l = max(0, Int(box.minX)), b = max(0, Int(box.minY)), r = min(Int(area.width), Int(box.maxX)), t = min(Int(area.height), Int(box.maxY))
+        guard r - l > 8, t - b > 8 else { return }
+        var filled = 0
+        for y in b..<t { for x in l..<r where abs(value(x, y) - paper) > 40 { filled += 1 } }
+        guard filled * 100 > (r - l) * (t - b) * 62 else { return }
+        // 둥근 모서리를 피해 안쪽만 본다. 위아래로 색이 변하는 조각도 있어 바탕은 가로줄마다 양 끝에서 읽는다.
+        let rim = max(1, (t - b) * 16 / 100)
+        l += rim; r -= rim; b += rim; t -= rim
+        guard r - l > 4, t - b > 4 else { return }
+        var x0 = r, x1 = l, y0 = t, y1 = b
+        for y in b..<t {
+            let left = value(l, y), right = value(r - 1, y)
+            guard abs(left - right) < 24 else { continue }
+            for x in l..<r where abs(value(x, y) - (left + right) / 2) > 40 { x0 = min(x0, x); x1 = max(x1, x + 1); y0 = min(y0, y); y1 = max(y1, y + 1) }
+        }
+        guard x1 - x0 > 2, y1 - y0 > 4 else { return }
+        let n = words.count - 1, start = area.minX + CGFloat(x0), end = area.minX + CGFloat(x1)
+        guard words[0].maxX > start, words[n].minX < end else { return }
+        words[0].size.width = words[0].maxX - start; words[0].origin.x = start
+        words[n].size.width = end - words[n].minX
+        for i in words.indices { words[i].origin.y = area.minY + CGFloat(y0); words[i].size.height = CGFloat(y1 - y0) }
     }
 
     /// 낱말 안에는 넓은 빈틈이 없다. 있으면 옆의 아이콘이 함께 걸려든 것이라, 아이콘을 떼고 글의 위아래를 다시 잰다.
