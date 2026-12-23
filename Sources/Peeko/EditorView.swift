@@ -152,23 +152,29 @@ struct EditorView: View {
     @ViewBuilder private var tipView: some View {
         GeometryReader { area in
             if let tip, let f = frames[tip] {
-                let (plain, key) = Self.label(tip), name = tip == .save ? plain + (editor.exporter.summary.map { " · \($0)" } ?? "") : plain
-                HStack(spacing: 6) {
-                    Text(name)
-                    if !key.isEmpty { Text(key).font(.system(size: 10, weight: .bold)).padding(.horizontal, 5).frame(height: 16).background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 4)) }
-                }
-                .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white).fixedSize()
-                .padding(.horizontal, 9).frame(height: 26)
-                .background(Color(white: 0.13).opacity(0.97), in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(0.14)))
-                .shadow(color: .black.opacity(0.25), radius: 5, y: 2)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tipWidth = $0 }
-                .offset(x: min(max(8, f.midX - tipWidth / 2), area.size.width - tipWidth - 8), y: f.maxY + 13)
-                .transition(.opacity)
+                let x: CGFloat = min(max(8, f.midX - tipWidth / 2), area.size.width - tipWidth - 8)
+                tipLabel(tip)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tipWidth = $0 }
+                    .offset(x: x, y: f.maxY + 13)
+                    .transition(.opacity)
             }
         }
         .animation(still ? nil : .snappy(duration: 0.18), value: tip)
         .allowsHitTesting(false).accessibilityHidden(true)
+    }
+    private func tipLabel(_ tip: Item) -> some View {
+        let (plain, key) = Self.label(tip)
+        let detail: String = tip == .save ? editor.exporter.summary.map { " · \($0)" } ?? "" : ""
+        let shape = RoundedRectangle(cornerRadius: 7)
+        return HStack(spacing: 6) {
+            Text(plain + detail)
+            if !key.isEmpty { Text(key).font(.system(size: 10, weight: .bold)).padding(.horizontal, 5).frame(height: 16).background(.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 4)) }
+        }
+        .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white).fixedSize()
+        .padding(.horizontal, 9).frame(height: 26)
+        .background(Color(white: 0.13).opacity(0.97), in: shape)
+        .overlay(shape.strokeBorder(.white.opacity(0.14)))
+        .shadow(color: .black.opacity(0.25), radius: 5, y: 2)
     }
 }
 
