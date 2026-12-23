@@ -132,6 +132,7 @@ enum SelfTest {
         await PermissionTest.run(dir: dir, check: check)
         await PaletteTest.run(dir: dir, check: check)
         await TextTest.run(base: base, dir: dir, check: check)
+        await PrivacyTest.run(dir: dir, check: check)
         await RescueTest.run(dir: dir, check: check)
         await WindowStyleTest.run(dir: dir, check: check)
         await ClipboardTest.run(image: base, dir: dir, check: check)

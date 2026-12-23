@@ -1,0 +1,247 @@
+import SwiftUI
+import Vision
+
+/// 이미지 속 글자에서 개인정보로 보이는 곳을 찾는다. 이 Mac 안에서만 읽고 찾은 내용은 어디에도 남기지 않는다.
+enum Privacy {
+    enum Kind: Int, CaseIterable { case email, phone, card, resident, key
+        var name: String {
+            switch self {
+            case .email: "이메일"
+            case .phone: "전화번호"
+            case .card: "카드번호"
+            case .resident: "주민등록번호"
+            case .key: "비밀 키"
+            }
+        }
+    }
+    struct Finding: Identifiable, Equatable {
+        let id = UUID()
+        let kind: Kind
+        /// 이미지 좌표(왼쪽 아래 원점).
+        var rect: CGRect
+        var on = true
+    }
+    struct Hit: Equatable { let kind: Kind, range: Range<Int> }
+
+    // MARK: 규칙
+
+    /// 앞에 있을수록 먼저 본다. 겹치면 먼저 찾은 것만 남긴다.
+    private static let patterns: [(Kind, String)] = [
+        // 밑줄은 빈칸이나 붙임표로 읽힐 때가 있다.
+        (.key, #"(?<![A-Za-z0-9])(?:sk[-_][A-Za-z0-9_-]{16,}|gh[pousr][_ -][A-Za-z0-9]{20,}|github[_ -]pat[_ -][A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|xox[abeprs]-[A-Za-z0-9-]{10,}|npm_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}(?:\.[A-Za-z0-9_-]*)?)"#),
+        // @ 앞에 괄호가 끼어 읽힐 때가 있다.
+        (.email, #"(?i)[a-z0-9][a-z0-9._%+-]*[ (\[{]{0,2}@ ?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}"#),
+        (.resident, #"(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]) ?- ?[0-9](?:\d{6}|[*•●xX]{4,6})(?![\d])"#),
+        (.resident, #"(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[0-9]\d{6}(?!\d)"#),
+        (.card, #"(?<!\d)(?:\d{4}[- ]{1,3}\d{4}[- ]{1,3}\d{4}[- ]{1,3}\d{4}|3\d{3}[- ]{1,3}\d{6}[- ]{1,3}\d{5}|\d{13,19})(?!\d)"#),
+        (.phone, #"(?<![\d])(?:\+?82[-. ]{0,2}(?:\(0\))?0?|0)1[016789][-. ]{0,3}\d{3,4}[-. ]{0,3}\d{4}(?!\d)"#),
+        (.phone, #"(?<![\d])(?:\+?82[-. ]{0,2}|\(?0)(?:2|[3-6][1-5]|70|50\d)\)?[-. ]{1,3}\d{3,4}[-. ]{1,3}\d{4}(?!\d)"#),
+        (.phone, #"\+\d{1,3}(?:[-. ()]{0,2}\d){7,13}(?!\d)"#),
+        (.phone, #"(?<![\d.-])(?:\(\d{3}\) ?|\d{3}[-.])\d{3}[-.]\d{4}(?!\d)"#),
+    ]
+    private static let rules: [(Kind, NSRegularExpression)] = patterns.map { ($0.0, try! NSRegularExpression(pattern: $0.1)) }
+
+    /// 글자 수를 지키며 숫자 사이에서 잘못 읽기 쉬운 글자와 여러 붙임표를 하나로 맞춘다.
+    static func plain(_ s: String) -> [Character] {
+        var c = Array(s)
+        for i in c.indices {
+            switch c[i] {
+            case "–", "—", "‐", "‑", "−", "ー", "－", "~": c[i] = "-"
+            case "＠": c[i] = "@"
+            case "．": c[i] = "."
+            case "\u{00A0}", "\t": c[i] = " "
+            default: if let n = c[i].wholeNumberValue, (0...9).contains(n), !c[i].isASCII { c[i] = Character(String(n)) }
+            }
+        }
+        let read = c
+        func digit(_ i: Int) -> Bool { read.indices.contains(i) && read[i].isASCII && read[i].isNumber }
+        func edge(_ i: Int) -> Bool { !read.indices.contains(i) || digit(i) || "- ".contains(read[i]) }
+        for i in c.indices where digit(i - 1) && edge(i + 1) || digit(i + 1) && edge(i - 1) {
+            if "OoQ".contains(c[i]) { c[i] = "0" } else if "lI|".contains(c[i]) { c[i] = "1" }
+        }
+        return c
+    }
+
+    /// 한 줄에서 찾은 곳. range는 몇 번째 글자인지.
+    static func find(in line: String) -> [Hit] {
+        let letters = plain(line), text = String(letters), raw = String(Array(line))
+        guard text.count == letters.count, raw.count == letters.count else { return [] }
+        var out: [Hit] = []
+        for (kind, rule) in rules {
+            // 키는 O와 0이 모두 뜻이 있어 바꾸지 않은 글에서 찾는다.
+            let s = kind == .key ? raw : text
+            for m in rule.matches(in: s, range: NSRange(s.startIndex..., in: s)) {
+                guard let r = Range(m.range, in: s) else { continue }
+                let a = s.distance(from: s.startIndex, to: r.lowerBound), range = a..<a + s.distance(from: r.lowerBound, to: r.upperBound)
+                guard !out.contains(where: { $0.range.overlaps(range) }) else { continue }
+                let digits = s[r].compactMap(\.wholeNumberValue)
+                if kind == .card, !luhn(digits) { continue }
+                // 붙여 쓴 13자리는 주문 번호일 수도 있어 검증 번호까지 맞을 때만 본다.
+                if kind == .resident, digits.count == 13, !s[r].contains("-"), !resident(digits) { continue }
+                out.append(Hit(kind: kind, range: range))
+            }
+        }
+        return out.sorted { $0.range.lowerBound < $1.range.lowerBound }
+    }
+    static func luhn(_ d: [Int]) -> Bool {
+        guard d.count >= 13, let first = d.first, first != 0, Set(d).count > 1 else { return false }
+        return d.reversed().enumerated().reduce(0) { $0 + ($1.offset % 2 == 0 ? $1.element : $1.element * 2 - ($1.element > 4 ? 9 : 0)) } % 10 == 0
+    }
+    static func resident(_ d: [Int]) -> Bool {
+        d.count == 13 && (11 - zip(d, [2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5]).reduce(0) { $0 + $1.0 * $1.1 } % 11) % 10 == d[12]
+    }
+
+    // MARK: 자리
+
+    static func scan(_ image: CGImage) async -> [Finding] {
+        await Task.detached(priority: .userInitiated) {
+            var out: [Finding] = []
+            for t in TextIndex.tiles(width: image.width, height: image.height) {
+                guard let part = image.cropping(to: t) else { continue }
+                // 언어에 따라 잘못 읽는 곳이 달라, 영어로 한 번 더 읽어 놓친 것을 메운다.
+                let passes = [["ko-KR", "en-US"], ["en-US"]].map { langs in
+                    let r = VNRecognizeTextRequest()
+                    r.recognitionLevel = .accurate; r.recognitionLanguages = langs; r.usesLanguageCorrection = false
+                    return r
+                }
+                for r in passes { try? VNImageRequestHandler(cgImage: part).perform([r]) }
+                let up = CGFloat(image.height) - t.maxY
+                for (n, r) in passes.enumerated() { for line in r.results ?? [] {
+                    // 한 글자만 잘못 읽어도 규칙에서 벗어나므로 다음으로 그럴듯한 글도 본다.
+                    for seen in line.topCandidates(3) {
+                        for hit in find(in: seen.string) {
+                            guard let box = place(hit.range, of: seen, in: part)?.offsetBy(dx: 0, dy: up) else { continue }
+                            if let i = out.firstIndex(where: { TextIndex.overlap($0.rect, box) }) { if n == 0 { out[i].rect = out[i].rect.union(box) } } else { out.append(Finding(kind: hit.kind, rect: box)) }
+                        }
+                    }
+                } }
+            }
+            // 위에서 아래로, 왼쪽에서 오른쪽으로.
+            return out.sorted { abs($0.rect.midY - $1.rect.midY) > min($0.rect.height, $1.rect.height) / 2 ? $0.rect.midY > $1.rect.midY : $0.rect.minX < $1.rect.minX }
+        }.value
+    }
+    /// 글자 상자는 하나쯤 어긋나므로 실제로 칠해진 곳에 맞춘다. 덜 가리는 것보다 조금 더 가리는 쪽을 고른다.
+    private static func place(_ range: Range<Int>, of seen: VNRecognizedText, in image: CGImage) -> CGRect? {
+        let s = seen.string, w = CGFloat(image.width), h = CGFloat(image.height)
+        func box(_ r: Range<String.Index>) -> CGRect? {
+            (try? seen.boundingBox(for: r)?.boundingBox).map { CGRect(x: $0.minX * w, y: $0.minY * h, width: $0.width * w, height: $0.height * h) }
+        }
+        let a = s.index(s.startIndex, offsetBy: range.lowerBound), b = s.index(s.startIndex, offsetBy: range.upperBound)
+        guard let own = box(a..<b) else { return nil }
+        let before = s[..<a].split(separator: " ").compactMap { box($0.startIndex..<$0.endIndex) }
+        let after = s[b...].split(separator: " ").compactMap { box($0.startIndex..<$0.endIndex) }
+        var r = TextLines.fit(before + [own] + after, in: image)[before.count]
+        // 빈칸 없이 붙은 글자와는 틈이 분명하지 않아 두 상자를 모두 덮는다.
+        if a > s.startIndex, s[s.index(before: a)] != " ", own.minX < r.minX { r = CGRect(x: own.minX, y: r.minY, width: r.maxX - own.minX, height: r.height) }
+        if b < s.endIndex, s[b] != " ", own.maxX > r.maxX { r.size.width = own.maxX - r.minX }
+        return r.insetBy(dx: -max(2, r.height * 0.08), dy: -max(2, r.height * 0.14)).integral.intersection(CGRect(x: 0, y: 0, width: w, height: h))
+    }
+}
+
+/// 편집기에서 개인정보를 찾는 중이거나, 찾은 곳을 고르는 중인 상태.
+struct PrivacySearch: Equatable {
+    var looking = true
+    var items: [Privacy.Finding] = []
+    /// 이미 가려져 있어 보여 주지 않은 수.
+    var covered = 0
+    var picked: Int { items.filter(\.on).count }
+    var kinds: [Privacy.Kind] { Privacy.Kind.allCases.filter { k in items.contains { $0.kind == k } } }
+}
+
+extension Editor {
+    /// 이미지에서 찾아 보여 주기만 한다. 가릴지는 직접 고른다.
+    func findPrivacy() {
+        settleCrop()
+        if privacy != nil { return }
+        tool = .select; selected = nil; showsBackdrop = false
+        let d = drawing, own = paper
+        guard let image = renderer.paperKey(d).isEmpty ? renderer.base : renderer.paperImage(d, own, Int(own.width), Int(own.height)) else { return }
+        privacy = PrivacySearch()
+        let turn = UUID()
+        privacyTurn = turn
+        Task {
+            let found = await Privacy.scan(image)
+            // 찾는 동안 그만두었거나 그림을 바꿨으면 버린다.
+            guard privacy?.looking == true, privacyTurn == turn else { return }
+            let view = renderer.contentRect(drawing)
+            var s = PrivacySearch(looking: false)
+            for var f in found {
+                f.rect = f.rect.offsetBy(dx: own.minX, dy: own.minY)
+                guard f.rect.intersects(view) else { continue }
+                if drawing.marks.contains(where: { $0.tool == .pixelate && $0.rect.insetBy(dx: -2, dy: -2).contains(f.rect) }) { s.covered += 1 } else { s.items.append(f) }
+            }
+            privacy = s
+        }
+    }
+    func stopPrivacy() { if privacy != nil { privacy = nil } }
+    func togglePrivacy(_ id: UUID) { if let i = privacy?.items.firstIndex(where: { $0.id == id }) { privacy?.items[i].on.toggle() } }
+    /// 한 종류를 모두 넣거나 뺀다. 일부만 골라져 있으면 모두 넣는다.
+    func togglePrivacy(_ kind: Privacy.Kind) {
+        guard var s = privacy else { return }
+        let on = s.items.contains { $0.kind == kind && !$0.on }
+        for i in s.items.indices where s.items[i].kind == kind { s.items[i].on = on }
+        privacy = s
+    }
+    /// 고른 곳을 검게 덮는다. 실행 취소 한 번으로 모두 되돌아간다.
+    func hidePrivacy() {
+        guard let s = privacy, !s.looking else { return }
+        let picked = s.items.filter(\.on)
+        privacy = nil
+        guard !picked.isEmpty else { return }
+        checkpoint()
+        drawing.marks += picked.map { f in
+            var m = Mark(tool: .pixelate, start: f.rect.origin, end: CGPoint(x: f.rect.maxX, y: f.rect.maxY), color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1), width: 1)
+            m.style = 2
+            return m
+        }
+    }
+}
+
+/// 찾은 종류와 수를 보여 주고 가릴지 정하는 막대.
+struct PrivacyBar: View {
+    @ObservedObject var editor: Editor
+    let focus: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        // 막대가 사라지는 동안에도 마지막 내용을 보여 준다.
+        let s = editor.privacy ?? editor.privacyShown
+        HStack(spacing: 8) {
+            if s.looking {
+                ProgressView().controlSize(.small).colorScheme(.dark)
+                Text("개인정보를 찾는 중").padding(.trailing, 4)
+                button("취소", "취소  Esc") { editor.stopPrivacy() }
+            } else if s.items.isEmpty {
+                Image(systemName: s.covered > 0 ? "checkmark.shield" : "magnifyingglass").foregroundStyle(.white.opacity(0.7)).padding(.leading, 4)
+                Text(s.covered > 0 ? "찾은 \(s.covered)곳은 이미 가려져 있습니다. 놓친 곳이 없는지 확인해 주세요" : "찾지 못했습니다. 가릴 곳이 없는지 직접 확인해 주세요")
+                button("닫기", "닫기  Esc") { editor.stopPrivacy() }
+            } else {
+                HStack(spacing: 3) { ForEach(s.kinds, id: \.self) { chip($0, s) } }
+                Capsule().fill(.white.opacity(0.14)).frame(width: 1, height: 20)
+                button("취소", "취소  Esc") { editor.stopPrivacy() }
+                Button { editor.hidePrivacy(); focus() } label: {
+                    Text(s.picked == 0 ? "가리기" : "\(s.picked)곳 가리기").monospacedDigit().contentTransition(still ? .identity : .numericText())
+                        .padding(.horizontal, 11).frame(height: 30).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
+                }.buttonStyle(BarButtonStyle(fill: 0)).disabled(s.picked == 0).help("검게 덮기  ↩")
+            }
+        }
+        .animation(still ? nil : .snappy(duration: 0.2), value: s)
+    }
+    private func chip(_ k: Privacy.Kind, _ s: PrivacySearch) -> some View {
+        let all = s.items.filter { $0.kind == k }, on = all.filter(\.on).count
+        return Button { editor.togglePrivacy(k); focus() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: on == 0 ? "circle" : on == all.count ? "checkmark.circle.fill" : "minus.circle.fill").font(.system(size: 12, weight: .semibold))
+                    .symbolRenderingMode(.palette).foregroundStyle(on == 0 ? Color.white.opacity(0.5) : Color.black.opacity(0.75), Color.orange)
+                Text(k.name)
+                Text(on == all.count ? "\(on)" : "\(on)/\(all.count)").monospacedDigit().foregroundStyle(.white.opacity(0.6))
+            }.opacity(on == 0 ? 0.65 : 1).padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
+        }
+        .buttonStyle(BarButtonStyle(fill: on == 0 ? 0 : 0.1)).help(on == all.count ? "\(k.name) 모두 빼기" : "\(k.name) 모두 가리기")
+        .accessibilityLabel("\(k.name) \(all.count)곳 중 \(on)곳 가리기").accessibilityAddTraits(on > 0 ? .isSelected : [])
+    }
+    private func button(_ title: String, _ help: String, action: @escaping () -> Void) -> some View {
+        Button { action(); focus() } label: { Text(title).padding(.horizontal, 9).frame(height: 30).contentShape(Rectangle()) }
+            .buttonStyle(BarButtonStyle(fill: 0.1)).help(help)
+    }
+}

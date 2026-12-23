@@ -271,6 +271,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let i = args.firstIndex(of: "--menu-test"), i + 1 < args.count {
             Task { await MenuIcon.look(menu, dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
+        if let i = args.firstIndex(of: "--privacy-test"), i + 1 < args.count {
+            let dir = URL(fileURLWithPath: args[i + 1], isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            Task { await PrivacyTest.run(dir: dir) { print("\($1 ? "PASS" : "FAIL")  \($0)  \($2)") }; exit(0) }
+        }
         if let i = args.firstIndex(of: "--card-test"), i + 1 < args.count {
             Task { let dir = URL(fileURLWithPath: args[i + 1], isDirectory: true); await CardTest.look(dir: dir); await CardTest.screens(dir: dir); exit(0) }
         }

@@ -266,7 +266,39 @@ final class CanvasView: NSView, NSTextViewDelegate {
             }
         }
         ctx.restoreGState()
+        if let s = editor.privacy { drawPrivacy(s, t, in: ctx) }
         if let crop = editor.cropDraft { drawCrop(crop.applying(t), whole: editor.paper.applying(t), in: ctx) }
+    }
+    /// 찾은 곳의 점선 테두리. 가릴 곳은 주황, 뺀 곳은 옅은 회색이다. 확대해도 두께가 같도록 뷰 좌표에서 그린다.
+    private func drawPrivacy(_ s: PrivacySearch, _ t: CGAffineTransform, in ctx: CGContext) {
+        ctx.saveGState()
+        for f in s.items {
+            let r = f.rect.applying(t).insetBy(dx: -1.5, dy: -1.5), c = min(4, r.width / 2, r.height / 2), over = spotted == f.id
+            let path = CGPath(roundedRect: r, cornerWidth: c, cornerHeight: c, transform: nil)
+            let tint = f.on ? NSColor.systemOrange : NSColor.systemGray
+            ctx.addPath(path); ctx.setFillColor(tint.withAlphaComponent((f.on ? 0.28 : 0.06) + (over ? 0.16 : 0)).cgColor); ctx.fillPath()
+            // 어떤 바탕에서도 보이게 흰 선 위에 점선을 얹는다.
+            ctx.setLineDash(phase: 0, lengths: [])
+            ctx.addPath(path); ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.85)); ctx.setLineWidth(over ? 3.5 : 3); ctx.strokePath()
+            ctx.setLineDash(phase: 0, lengths: [5, 3])
+            ctx.addPath(path); ctx.setStrokeColor(tint.cgColor); ctx.setLineWidth(over ? 2.25 : 1.75); ctx.strokePath()
+        }
+        ctx.restoreGState()
+    }
+    private var spotted: UUID?
+    /// 작게 보여도 누를 수 있게 둘레에 여유를 준다. 겹치면 가운데가 가까운 쪽이다.
+    private func finding(at p: CGPoint) -> UUID? {
+        editor.privacy?.items.filter { $0.rect.insetBy(dx: -slack, dy: -slack).contains(p) }
+            .min { hypot($0.rect.midX - p.x, $0.rect.midY - p.y) < hypot($1.rect.midX - p.x, $1.rect.midY - p.y) }?.id
+    }
+    func togglePrivacy() {
+        commitText()
+        if editor.privacy != nil { editor.stopPrivacy() } else {
+            spotted = nil
+            editor.findPrivacy()
+            zoomToFit()   // 확대한 채로는 화면 밖에서 찾은 곳을 놓치기 쉽다.
+        }
+        window?.makeFirstResponder(self)
     }
     private func outline(_ m: Mark, in ctx: CGContext, k: CGFloat, alpha: CGFloat) {
         ctx.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(alpha).cgColor)
@@ -362,12 +394,20 @@ final class CanvasView: NSView, NSTextViewDelegate {
         // 위에 뜬 막대에 올렸으면 캔버스가 아니다.
         let top = window?.contentView.flatMap { $0.hitTest($0.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow) }
         let mine = top === self
-        let p = point(event), now = mine ? target(at: p)?.id : nil
+        let p = point(event)
+        if editor.privacy != nil {
+            let now = mine ? finding(at: p) : nil
+            if now != spotted || hovered != nil { spotted = now; hovered = nil; needsDisplay = true }
+            if mine { cursor(at: p).set() } else if top == nil || top?.isDescendant(of: self) == false { NSCursor.arrow.set() }
+            return
+        }
+        let now = mine ? target(at: p)?.id : nil
         if now != hovered { hovered = now; needsDisplay = true }
         if mine { cursor(at: p).set() } else if top == nil || top?.isDescendant(of: self) == false { NSCursor.arrow.set() }
     }
     func cursor(at p: CGPoint) -> NSCursor {
         if spaceHeld { return panFrom == nil ? .openHand : .closedHand }
+        if editor.privacy != nil { return finding(at: p) == nil ? .arrow : .pointingHand }
         switch editor.tool {
         case .select, .text, _ where draws && (grip(at: p) != nil || holds(p)):
             if let i = grip(at: p), let m = editor.selectedMark {
@@ -387,6 +427,12 @@ final class CanvasView: NSView, NSTextViewDelegate {
         held = editor.drawing.stage.balance && editor.tool != .crop ? editor.renderer.layout(visibleDrawing) : nil
         window?.makeFirstResponder(self)
         if spaceHeld { panFrom = convert(event.locationInWindow, from: nil); NSCursor.closedHand.set(); return }
+        if editor.privacy != nil {   // 고르는 동안에는 찾은 곳만 넣고 뺀다. 실수로 다른 표시를 옮기지 않는다.
+            lastPoint = nil; moving = nil; grabbed = nil
+            if let id = finding(at: point(event)) { editor.togglePrivacy(id) }
+            needsDisplay = true
+            return
+        }
         let wrote = field.map { !$0.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
         commitText(select: editor.tool == .text)
         let p = point(event)
@@ -642,7 +688,12 @@ final class CanvasView: NSView, NSTextViewDelegate {
     override func keyDown(with event: NSEvent) {
         let code = event.keyCode, flags = event.modifierFlags
         let plain = flags.intersection([.command, .control, .option]).isEmpty
+        if let s = editor.privacy, [53, 36, 76, 51, 117].contains(code) {
+            if code == 53 { editor.stopPrivacy() } else if code == 36 || code == 76, !event.isARepeat { if s.items.isEmpty, !s.looking { editor.stopPrivacy() } else if s.picked > 0 { editor.hidePrivacy() } }
+            return
+        }
         switch code {
+        case 46 where plain && flags.contains(.shift): togglePrivacy()
         case 49:
             if !spaceHeld { spaceHeld = true; NSCursor.openHand.set() }
         case 51, 117: editor.deleteSelected()
@@ -670,6 +721,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     func pick(_ tool: Tool) {
         if tool == .image { chooseImages(); return }
         commitText()
+        editor.stopPrivacy()
         editor.selected = nil
         editor.tool = tool
         window?.makeFirstResponder(self)

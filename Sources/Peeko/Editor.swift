@@ -43,6 +43,10 @@ final class Editor: ObservableObject {
     /// 표시를 고르면 옵션 막대도 그 표시의 색과 굵기로 바뀐다.
     @Published var selected: UUID? { didSet { if selected != oldValue { syncStyle() } } }
     @Published var showsBackdrop = false
+    /// 개인정보 찾기. 찾는 중이거나 가릴 곳을 고르는 동안만 있다.
+    @Published var privacy: PrivacySearch? { didSet { if let s = privacy { privacyShown = s } } }
+    private(set) var privacyShown = PrivacySearch()
+    var privacyTurn = UUID()
     let presets: PresetStore
     let exporter: Exporter
     /// 화면에 보이는 배율(%). 캔버스가 알려 준다.
@@ -139,6 +143,7 @@ final class Editor: ObservableObject {
         changeSelected(change)
     }
     private func switched(from old: Tool) {
+        stopPrivacy()
         if old == .crop { applyCrop() }
         if tool == .crop {
             selected = nil
@@ -198,6 +203,7 @@ final class Editor: ObservableObject {
     }
     /// 배경 패널을 여닫는다. 열 때는 그리던 도구를 내려놓는다.
     func toggleBackdrop() {
+        stopPrivacy()
         settleCrop()
         if !showsBackdrop { tool = .select; selected = nil }
         showsBackdrop.toggle()
@@ -261,11 +267,12 @@ final class Editor: ObservableObject {
     }
     var shownNumber: Int { selectedMark.flatMap { $0.tool == .counter ? $0.number : nil } ?? nextNumber }
 
-    func checkpoint() { undoStack.append(drawing); redoStack = []; lastTouch = nil }
+    func checkpoint() { stopPrivacy(); undoStack.append(drawing); redoStack = []; lastTouch = nil }
     func dropCheckpointIfUnchanged() { if undoStack.last == drawing { undoStack.removeLast() } }
     func undo() { if let d = undoStack.popLast() { redoStack.append(drawing); restore(d) } }
     func redo() { if let d = redoStack.popLast() { undoStack.append(drawing); restore(d) } }
     private func restore(_ d: Drawing) {
+        stopPrivacy()
         drawing = d
         selected = nil
         lastTouch = nil

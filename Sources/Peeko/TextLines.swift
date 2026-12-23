@@ -26,7 +26,7 @@ struct TextLines {
     }
 
     /// 인식 결과의 낱말 상자는 글자 하나쯤 어긋난다. 실제로 칠해진 화소를 보고 낱말 사이의 빈틈과 줄의 위아래에 맞춘다.
-    private static func fit(_ words: [CGRect], in image: CGImage) -> [CGRect] {
+    static func fit(_ words: [CGRect], in image: CGImage) -> [CGRect] {
         let whole = words.dropFirst().reduce(words[0]) { $0.union($1) }, h = whole.height
         let area = whole.insetBy(dx: -h * 0.8, dy: -h * 0.4).integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
         let w = Int(area.width), rows = Int(area.height)

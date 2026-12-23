@@ -11,7 +11,7 @@ struct EditorView: View {
     @ObservedObject var bar = TitleBar()
     @LocalState private var exporting = false
 
-    enum Item: Hashable { case tool(Tool), insert, export, backdrop, undo, redo, project, pin, copy, save }
+    enum Item: Hashable { case tool(Tool), privacy, insert, export, backdrop, undo, redo, project, pin, copy, save }
     @Environment(\.accessibilityReduceMotion) private var still
     @Namespace private var mark
     @LocalState private var frames: [Item: CGRect] = [:]
@@ -66,7 +66,10 @@ struct EditorView: View {
                 button(.redo, "arrow.uturn.forward") { editor.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!editor.canRedo)
             }.frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
-                ForEach(Self.groups, id: \.self) { group in cluster { ForEach(group, id: \.self, content: toolButton) } }
+                ForEach(Self.groups, id: \.self) { group in cluster {
+                    ForEach(group, id: \.self, content: toolButton)
+                    if group.contains(.pixelate) { button(.privacy, "eye.slash", on: editor.privacy != nil) { canvas.togglePrivacy() } }
+                } }
                 cluster {
                     toolButton(.crop)
                     button(.insert, Tool.image.symbol) { canvas.chooseImages() }
@@ -138,6 +141,7 @@ struct EditorView: View {
     static func label(_ i: Item) -> (name: String, key: String) {
         switch i {
         case .tool(let t): (t.title, t.key.name)
+        case .privacy: ("개인정보 찾기", "⇧M")
         case .insert: (Tool.image.title, Tool.image.key.name)
         case .export: ("형식과 크기", "")
         case .backdrop: ("배경", "B")
@@ -221,8 +225,9 @@ struct OptionBar: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     /// 같은 값이면 막대를 다시 만들지 않는다.
-    private struct Shape: Hashable { var crop = false, color = false, width = false, fill = false, selected = false, shadow = false, dim = false, strength = false, image = false, styles: Tool? }
+    private struct Shape: Hashable { var crop = false, privacy = false, color = false, width = false, fill = false, selected = false, shadow = false, dim = false, strength = false, image = false, styles: Tool? }
     private var shape: Shape? {
+        if editor.privacy != nil { return Shape(privacy: true) }
         if editor.tool == .crop { return Shape(crop: true) }
         let t = editor.styledTool
         guard t != .select else { return nil }
@@ -240,7 +245,7 @@ struct OptionBar: View {
         ZStack {
             if let s = shape {
                 ZStack {
-                    if s.crop { CropOptions(editor: editor, done: { editor.settleCrop(); focus() }, focus: focus).transition(Self.swap) } else { style(s).transition(Self.swap) }
+                    if s.privacy { PrivacyBar(editor: editor, focus: focus).transition(Self.swap) } else if s.crop { CropOptions(editor: editor, done: { editor.settleCrop(); focus() }, focus: focus).transition(Self.swap) } else { style(s).transition(Self.swap) }
                 }
                 .padding(.horizontal, 8).frame(height: 44).fixedSize()
                 .modifier(FloatingBar())
