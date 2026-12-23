@@ -29,7 +29,7 @@ struct EditorView: View {
                     GlassGroup { ZStack(alignment: .bottom) {
                     OptionBar(editor: editor, canvas: canvas).padding(.bottom, 16)
                     // 패널이 열려 좁을 때 표시를 고르면 옵션 막대에 자리를 내준다.
-                    if !(editor.showsBackdrop && editor.selected != nil) {
+                    if !(editor.showsBackdrop && !editor.picked.isEmpty) {
                         ZoomBar(editor: editor, canvas: canvas).padding(.horizontal, 16).padding(.bottom, 20).frame(maxWidth: .infinity, alignment: .trailing).transition(.opacity)
                     }
                     } }
@@ -42,7 +42,7 @@ struct EditorView: View {
             }
             .clipped()
             .animation(still ? .easeOut(duration: 0.12) : .snappy(duration: 0.3), value: editor.showsBackdrop)
-            .animation(.easeOut(duration: 0.15), value: editor.selected == nil)
+            .animation(.easeOut(duration: 0.15), value: editor.picked.isEmpty)
             .onChange(of: editor.showsBackdrop) { _, on in if !on { room?.restore() } }
         }
         .background(Color(nsColor: .windowBackgroundColor))
@@ -225,16 +225,21 @@ struct OptionBar: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     /// 같은 값이면 막대를 다시 만들지 않는다.
-    private struct Shape: Hashable { var crop = false, privacy = false, color = false, width = false, fill = false, selected = false, shadow = false, dim = false, strength = false, image = false, styles: Tool? }
+    private struct Shape: Hashable { var crop = false, privacy = false, color = false, width = false, fill = false, selected = false, shadow = false, dim = false, strength = false, image = false, many = false, styles: Tool? }
     private var shape: Shape? {
         if editor.privacy != nil { return Shape(privacy: true) }
         if editor.tool == .crop { return Shape(crop: true) }
-        let t = editor.styledTool
+        let t = editor.styledTool, many = !editor.group.isEmpty
+        if many, t == .select {   // 섞여 있으면 함께 바꿀 수 있는 것만 보인다.
+            let kinds = editor.pickedMarks.map(\.tool)
+            return Shape(color: kinds.contains(where: \.hasColor), width: kinds.contains(where: Editor.strokes.contains), fill: kinds.allSatisfy(\.canFill),
+                         selected: true, shadow: kinds.allSatisfy(\.hasShadow), many: true)
+        }
         guard t != .select else { return nil }
         // 이미 칠한 형광펜은 상자와 줄이 서로 바뀔 수 없어 모양을 고르지 않는다.
-        let picks = !t.variants.isEmpty && !(t == .highlight && editor.selectedMark != nil)
-        return Shape(color: t.hasColor, width: editor.usesWidth && t != .text, fill: t.canFill, selected: editor.selectedMark != nil, shadow: t.hasShadow,
-                     dim: t == .spotlight, strength: t == .pixelate && editor.style != 2, image: t == .image, styles: picks ? t : nil)
+        let picks = !t.variants.isEmpty && !(t == .highlight && !editor.picked.isEmpty)
+        return Shape(color: t.hasColor, width: editor.usesWidth && t != .text, fill: t.canFill, selected: !editor.picked.isEmpty, shadow: t.hasShadow,
+                     dim: t == .spotlight, strength: t == .pixelate && editor.style != 2, image: t == .image && !many, many: many, styles: picks ? t : nil)
     }
     private static let palette: [(String, Color)] = [
         ("빨강", Color(red: 0.95, green: 0.2, blue: 0.2)), ("주황", Color(red: 1, green: 0.55, blue: 0.1)), ("노랑", Color(red: 1, green: 0.84, blue: 0.1)),
@@ -260,10 +265,15 @@ struct OptionBar: View {
 
     private func style(_ s: Shape) -> some View {
         HStack(spacing: 9) {
+            if s.many {
+                Text("\(editor.group.count)개 선택").monospacedDigit().contentTransition(still ? .identity : .numericText()).padding(.leading, 6)
+                    .animation(still ? nil : .snappy(duration: 0.2), value: editor.group.count).transition(Self.swap)
+                if s.styles != nil || s.color || s.strength || s.dim { line.transition(Self.swap) }
+            }
             if let t = s.styles {
                 VariantPicker(editor: editor, tool: t).id(t).transition(Self.swap)
                 if t == .text { FontPicker(editor: editor).transition(Self.swap); TextSizePicker(editor: editor, scheme: scheme).transition(Self.swap) }
-                if t == .counter { NumberStepper(editor: editor, focus: focus).transition(Self.swap) }
+                if t == .counter, !s.many { NumberStepper(editor: editor, focus: focus).transition(Self.swap) }
                 if s.color || s.strength || s.dim { line.transition(Self.swap) }
             }
             if s.color { colors.transition(Self.swap) }

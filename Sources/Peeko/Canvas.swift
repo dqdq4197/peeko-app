@@ -248,9 +248,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
             if let y = guides.y { ctx.move(to: CGPoint(x: o.minX, y: y)); ctx.addLine(to: CGPoint(x: o.maxX, y: y)) }
             ctx.strokePath()
         }
-        if let hovered, hovered != editor.selected, hovered != editing, let m = editor.drawing.marks.first(where: { $0.id == hovered }) {
+        if let hovered, !editor.picked.contains(hovered), hovered != editing, let m = editor.drawing.marks.first(where: { $0.id == hovered }) {
             outline(m, in: ctx, k: k, alpha: 0.5)
         }
+        // 여럿을 골랐을 때는 손잡이 없이 테두리만 보인다.
+        for m in editor.group.isEmpty ? [] : editor.pickedMarks { outline(m, in: ctx, k: k, alpha: 0.95, apart: true) }
         if let m = editor.selectedMark, editing != m.id {
             outline(m, in: ctx, k: k, alpha: 1)
             ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.setLineWidth(1.5 / k)
@@ -266,6 +268,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
             }
         }
         ctx.restoreGState()
+        if let r = band?.rect.applying(t) {
+            ctx.setFillColor(NSColor.controlAccentColor.withAlphaComponent(0.12).cgColor); ctx.fill(r)
+            ctx.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(0.8).cgColor); ctx.setLineWidth(1); ctx.stroke(r.insetBy(dx: 0.5, dy: 0.5))
+        }
         if let s = editor.privacy { drawPrivacy(s, t, in: ctx) }
         if let crop = editor.cropDraft { drawCrop(crop.applying(t), whole: editor.paper.applying(t), in: ctx) }
     }
@@ -300,7 +306,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         }
         window?.makeFirstResponder(self)
     }
-    private func outline(_ m: Mark, in ctx: CGContext, k: CGFloat, alpha: CGFloat) {
+    private func outline(_ m: Mark, in ctx: CGContext, k: CGFloat, alpha: CGFloat, apart: Bool = false) {
         ctx.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(alpha).cgColor)
         ctx.setLineWidth(1.5 / k)
         if m.isLine {
@@ -312,8 +318,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
         } else if !m.bands.isEmpty {
             for b in m.bands { ctx.stroke(b) }
         } else {
-            // 상자 모양은 테두리가 손잡이를 지나게 한다.
-            let r = m.handles.isEmpty || m.tool == .text ? m.bounds.insetBy(dx: -4 / k, dy: -4 / k) : m.rect, c = min(3 / k, r.width / 2, r.height / 2)
+            // 상자 모양은 테두리가 손잡이를 지나게 한다. 손잡이가 없을 때는 표시의 선에 묻히지 않게 띄운다.
+            let r = apart || m.handles.isEmpty || m.tool == .text ? m.bounds.insetBy(dx: -4 / k, dy: -4 / k) : m.rect, c = min(3 / k, r.width / 2, r.height / 2)
             ctx.addPath(CGPath(roundedRect: r, cornerWidth: c, cornerHeight: c, transform: nil)); ctx.strokePath()
         }
     }
@@ -355,6 +361,86 @@ final class CanvasView: NSView, NSTextViewDelegate {
         guard let near = grips(m).enumerated().min(by: { far($0.element) < far($1.element) }), far(near.element) < reach else { return nil }
         return near.offset
     }
+    // MARK: 여러 표시
+
+    /// 빈 곳을 끌어 그리는 고르기 상자. base는 ⇧를 누르고 시작했을 때 이미 고른 것.
+    private var band: (from: CGPoint, rect: CGRect, base: Set<UUID>)?
+    /// 함께 옮기는 표시들의 처음 자리.
+    private var hauled: [Mark] = []
+    /// 끌지 않고 놓으면 이 표시 하나만 고른다.
+    private var alone: UUID?
+
+    /// 선택 도구로 눌렀을 때 여러 표시를 다루는 경우면 true.
+    private func beginGroup(at p: CGPoint, _ event: NSEvent) -> Bool {
+        guard editor.tool == .select, grip(at: p) == nil else { return false }
+        let shift = event.modifierFlags.contains(.shift)
+        // 이미 고른 것 위라면 겹친 다른 표시보다 먼저다.
+        guard let m = (shift ? nil : editor.pickedMarks.last { $0.hit(p, slack: slack, inside: false) }) ?? target(at: p) else {
+            band = (p, CGRect(origin: p, size: .zero), shift ? editor.picked : [])
+            if !shift { editor.selected = nil }
+            return true
+        }
+        if shift {
+            editor.togglePick(m.id)
+            guard editor.picked.contains(m.id) else { return true }
+        } else {
+            guard editor.group.contains(m.id) else { return false }
+            alone = m.id
+        }
+        hauled = editor.pickedMarks
+        cloning = event.modifierFlags.contains(.option)
+        NSCursor.closedHand.set()
+        return true
+    }
+    private func dragGroup(to p: CGPoint, snaps: Bool) {
+        guard let from = lastPoint else { return }
+        if let b = band {
+            let r = CGRect(x: min(from.x, p.x), y: min(from.y, p.y), width: abs(p.x - from.x), height: abs(p.y - from.y))
+            band = (from, r, b.base)
+            editor.pick(b.base.union(editor.inside(r)))
+            return
+        }
+        if !started {   // 실제로 끌기 시작할 때 한 번만
+            alone = nil; started = true
+            editor.checkpoint()
+            if hauled.contains(where: { $0.tool == .image }) { holdImage() }
+            if cloning {
+                cloning = false
+                hauled = editor.copies(of: hauled)
+                editor.drawing.marks += hauled
+                editor.pick(Set(hauled.map(\.id)))
+            }
+        }
+        let ids = Set(hauled.map(\.id))
+        var d = CGPoint(x: p.x - from.x, y: p.y - from.y)
+        if snaps, let first = hauled.first {
+            let box = hauled.dropFirst().reduce(first.snapRect) { $0.union($1.snapRect) }
+            // 이미지를 함께 옮기면 종이의 끝도 바뀌므로 나머지 표시와 원래 이미지에만 맞춘다.
+            let images = hauled.contains { $0.tool == .image }
+            let base = images ? editor.renderer.baseRect(editor.drawing) : editor.renderer.contentRect(editor.drawing)
+            let s = Snap(to: [base] + editor.drawing.marks.filter { !ids.contains($0.id) }.map(\.snapRect), reach: 6 / transform.a).move(box.offsetBy(dx: d.x, dy: d.y))
+            d.x += s.dx; d.y += s.dy
+            guides = s.guides
+        }
+        d = editor.limited(d, moving: hauled)
+        let now = Dictionary(uniqueKeysWithValues: hauled.map { m in var m = m; m.offset(d.x, d.y); return (m.id, m) })
+        var all = editor.drawing.marks
+        for i in all.indices { if let m = now[all[i].id] { all[i] = m } }
+        editor.drawing.marks = all
+        editor.quiet = true
+    }
+    private var started = false
+    private func endGroup() {
+        if let id = alone { editor.selected = id }
+        if started { editor.dropCheckpointIfUnchanged() }
+        band = nil; hauled = []; alone = nil; started = false; cloning = false
+    }
+    override func selectAll(_ sender: Any?) {
+        commitText()
+        editor.pickAll()
+        needsDisplay = true
+    }
+
     /// 손잡이가 보이는 자리. 글은 글자를 가리지 않게 테두리 위에 놓는다.
     private func grips(_ m: Mark) -> [CGPoint] {
         guard m.tool == .text else { return m.handles }
@@ -439,6 +525,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
         lastPoint = p
         pulled = false
         grabbed = nil; moving = nil; sizing = nil
+        endGroup()
+        if beginGroup(at: p, event) { needsDisplay = true; return }
         switch editor.tool {
         case .text where grip(at: p) == nil && target(at: p) == nil:
             // 쓰던 글이 있으면 바깥 클릭은 마치기만 한다. 새 글은 그다음 클릭부터.
@@ -551,6 +639,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             guard hypot(p.x - from.x, p.y - from.y) * transform.a > 3 else { return }
             pulled = true
         }
+        if band != nil || !hauled.isEmpty { dragGroup(to: p, snaps: snaps); needsDisplay = true; return }
         if let g = cropGrab {
             dragCrop(g, to: p, square: shift, snaps: snaps)
         } else if arranging, let i = grabbed, let m = editor.selectedMark {
@@ -660,6 +749,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         defer { hover(event) }
         if panFrom != nil { panFrom = nil; return }
         cropGrab = nil
+        if band != nil || !hauled.isEmpty { endGroup(); lastPoint = nil; return }
         if arranging, moving != nil || grabbed != nil || lastPoint != nil {
             editor.dropCheckpointIfUnchanged()
             grabbed = nil; moving = nil; sizing = nil; cloning = false
@@ -698,7 +788,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             if !spaceHeld { spaceHeld = true; NSCursor.openHand.set() }
         case 51, 117: editor.deleteSelected()
         case 53:   // 자르기 → 선택 해제 → 배경 패널 → 선택 도구 순서로 한 단계씩 물러난다.
-            if editor.tool == .crop { editor.cancelCrop() } else if editor.showsBackdrop, editor.selected == nil { editor.showsBackdrop = false } else if editor.selected != nil { editor.selected = nil } else { editor.tool = .select }
+            if editor.tool == .crop { editor.cancelCrop() } else if editor.showsBackdrop, editor.picked.isEmpty { editor.showsBackdrop = false } else if !editor.picked.isEmpty { editor.selected = nil } else { editor.tool = .select }
         case 36, 76:
             if !event.isARepeat, let m = editor.selectedMark, m.tool == .text { beginText(at: m.start, editing: m) } else { editor.settleCrop() }
         case 33 where plain && editor.styledTool == .pixelate: editor.strength = max(0, editor.strength - 0.125)
@@ -734,7 +824,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         case 29, 82: zoomToFit()
         case 18, 83: zoom(to: 100)
         case 9 where field == nil && Self.holdsImage(.general): take(.general, side: nil, at: nil)
-        case 2 where field == nil && editor.selected != nil: editor.duplicateSelected()
+        case 2 where field == nil && !editor.picked.isEmpty: editor.duplicateSelected()
         default: return super.performKeyEquivalent(with: event)
         }
         return true

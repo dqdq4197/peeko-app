@@ -27,8 +27,8 @@ final class Editor: ObservableObject {
     /// 표시를 옮기는 동안에는 자리만 바뀌므로 막대들을 다시 그리지 않는다. 놓으면 한 번 알린다.
     var quiet = false { didSet { if oldValue, !quiet { objectWillChange.send() } } }
     @Published var tool: Tool = .arrow { didSet { if tool != oldValue { switched(from: oldValue) } } }
-    @Published var color = Color.red { didSet { restyle { $0.color = markColor } } }
-    @Published var thickness: CGFloat = 4 { didSet { restyle { $0.width = markWidth } } }
+    @Published var color = Color.red { didSet { restyle { if $0.tool.hasColor { $0.color = markColor } } } }
+    @Published var thickness: CGFloat = 4 { didSet { let mixed = !group.isEmpty && styledTool == .select; restyle { if !mixed || Self.strokes.contains($0.tool) { $0.width = markWidth } } } }
     @Published var filled = false { didSet { restyle { if $0.canFill { $0.filled = filled } } } }
     /// 도구마다의 모양. Tool.variants의 값.
     @Published var style = 0 { didSet { restyle { m in
@@ -41,7 +41,25 @@ final class Editor: ObservableObject {
     /// 모자이크와 흐림의 세기(0~1).
     @Published var strength: CGFloat = 0 { didSet { restyle { if $0.tool == .pixelate { $0.strength = strength } } } }
     /// 표시를 고르면 옵션 막대도 그 표시의 색과 굵기로 바뀐다.
-    @Published var selected: UUID? { didSet { if selected != oldValue { syncStyle() } } }
+    @Published var selected: UUID? { didSet {
+        let had = !grouping && !group.isEmpty
+        if had { group = [] }
+        if selected != oldValue || had { syncStyle() }
+    } }
+    /// 함께 고른 둘 이상의 표시. 이때 selected는 비어 있다.
+    @Published private(set) var group: Set<UUID> = []
+    private var grouping = false
+    /// 몇 개를 고르든 이것으로 고른다.
+    func pick(_ ids: Set<UUID>) {
+        guard ids != picked else { return }
+        lastTouch = nil
+        guard ids.count > 1 else { selected = ids.first; return }
+        grouping = true
+        selected = nil
+        group = ids
+        grouping = false
+        syncStyle()
+    }
     @Published var showsBackdrop = false
     /// 개인정보 찾기. 찾는 중이거나 가릴 곳을 고르는 동안만 있다.
     @Published var privacy: PrivacySearch? { didSet { if let s = privacy { privacyShown = s } } }
@@ -84,7 +102,14 @@ final class Editor: ObservableObject {
     var markColor: CGColor { NSColor(color).usingColorSpace(.sRGB)?.cgColor ?? CGColor(srgbRed: 0.95, green: 0.2, blue: 0.2, alpha: 1) }
     var selectedMark: Mark? { drawing.marks.first { $0.id == selected } }
     /// 옵션 막대가 다룰 도구. 고른 표시가 있으면 그 표시의 도구다.
-    var styledTool: Tool { selectedMark?.tool ?? tool }
+    /// 여럿을 골랐을 때는 모두 같은 도구일 때만 그 도구다.
+    var styledTool: Tool {
+        if group.isEmpty { return selectedMark?.tool ?? tool }
+        let kinds = Set(pickedMarks.map(\.tool))
+        return kinds.count == 1 ? kinds.first! : .select
+    }
+    /// 굵기를 함께 쓰는 도구. 글자와 번호는 굵기가 크기를 뜻해서 섞어 바꾸지 않는다.
+    static let strokes: Set<Tool> = [.arrow, .line, .pen, .rect, .ellipse]
 
     // MARK: 모양
 
@@ -108,7 +133,15 @@ final class Editor: ObservableObject {
     func syncStyle() {
         syncing = true
         defer { syncing = false }
-        if let m = selectedMark {
+        if !group.isEmpty {
+            // 섞여 있으면 맨 위 표시의 모양을 보여 준다.
+            let all = pickedMarks
+            if let m = all.last(where: { $0.tool.hasColor }) { color = Color(cgColor: m.color) }
+            if let m = all.last(where: { Self.strokes.contains($0.tool) }) ?? all.last { thickness = m.width / scale }
+            if let m = all.last(where: \.canFill) { filled = m.filled }
+            if let m = all.last(where: { $0.tool.hasShadow }) { shadow = m.shadow }
+            if styledTool != .select, let m = all.last { style = m.style; font = m.font; strength = m.strength }
+        } else if let m = selectedMark {
             color = Color(cgColor: m.color)
             thickness = m.width / scale
             if m.canFill { filled = m.filled }
@@ -182,15 +215,17 @@ final class Editor: ObservableObject {
     func fillGaps(_ on: Bool) { guard on != drawing.fillsGaps else { return }; checkpoint(); drawing.fillsGaps = on }
     /// 고른 표시를 바꾼다. 슬라이더처럼 이어지는 조작은 실행 취소 한 번으로 묶는다.
     func changeSelected(_ change: (inout Mark) -> Void) {
-        guard let i = drawing.marks.firstIndex(where: { $0.id == selected }) else { return }
-        var m = drawing.marks[i]
-        change(&m)
-        guard m != drawing.marks[i] else { return }
-        if lastTouch?.id != m.id || Date().timeIntervalSince(lastTouch!.time) > 0.8 { checkpoint() }
-        lastTouch = (m.id, Date())
-        drawing.marks[i] = m
+        let ids = picked
+        guard !ids.isEmpty else { return }
+        var marks = drawing.marks
+        for i in marks.indices where ids.contains(marks[i].id) { change(&marks[i]) }
+        guard marks != drawing.marks else { return }
+        let touch = selected ?? Self.groupTouch
+        if lastTouch?.id != touch || Date().timeIntervalSince(lastTouch!.time) > 0.8 { checkpoint() }
+        lastTouch = (touch, Date())
+        drawing.marks = marks
     }
-    private static let backdropTouch = UUID()
+    private static let backdropTouch = UUID(), groupTouch = UUID()
     /// 배경 설정을 바꾼다. 슬라이더를 끄는 동안의 변화는 한 번에 취소된다.
     func changeBackdrop(_ change: (inout Drawing) -> Void) {
         var d = drawing
@@ -280,20 +315,21 @@ final class Editor: ObservableObject {
         findText()
     }
     func deleteSelected() {
-        guard let id = selected else { return }
+        let ids = picked
+        guard !ids.isEmpty else { return }
         checkpoint()
-        drawing.marks.removeAll { $0.id == id }
+        drawing.marks.removeAll { ids.contains($0.id) }
         selected = nil
         refindText()
     }
     /// 고른 표시를 조금 비켜 놓아 하나 더 만든다. 번호는 다음 숫자가 된다.
     func duplicateSelected() {
-        guard var m = selectedMark?.copy() else { return }
+        var new = copies(of: pickedMarks)
+        guard !new.isEmpty else { return }
         checkpoint()
-        m.offset(14 * scale, -14 * scale)
-        if m.tool == .counter { m.number = nextNumber }
-        drawing.marks.append(m)
-        selected = m.id
+        for i in new.indices { new[i].offset(14 * scale, -14 * scale) }
+        drawing.marks += new
+        pick(Set(new.map(\.id)))
     }
 
     // MARK: 자르기
