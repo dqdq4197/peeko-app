@@ -9,8 +9,8 @@ enum HistoryWindow {
     private static let single = SingleWindow { make(folder: Library.folder) }
     static func show() { single.show() }
 
-    static func make(folder: URL) -> NSWindow {
-        let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 620),
+    static func make(folder: URL, type: NSWindow.Type = NSWindow.self) -> NSWindow {
+        let w = type.init(contentRect: CGRect(x: 0, y: 0, width: 900, height: 620),
                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         let c = HistoryController(model: HistoryModel(folder: folder))
         w.title = "캡처 기록"
@@ -47,6 +47,8 @@ final class HistoryModel: ObservableObject {
 
     @Published private(set) var items: [HistoryItem] = []
     @Published var kind = Kind.all
+    @Published var query = TextQuery("")
+    let text: TextIndex
     private let folder: URL
     private var watcher: DispatchSourceFileSystemObject?
     private var pending: Task<Void, Never>?
@@ -57,6 +59,7 @@ final class HistoryModel: ObservableObject {
 
     init(folder: URL) {
         self.folder = folder
+        text = .beside(folder)
         reload()
         // 창이 열려 있는 동안 새로 찍거나 지운 것을 바로 반영한다.
         let fd = open(folder.path, O_EVTONLY)
@@ -113,7 +116,7 @@ final class HistoryModel: ObservableObject {
 
     /// 날짜별로 묶은 목록.
     func sections(now: Date = Date(), calendar: Calendar = .current) -> [(title: String, items: [HistoryItem])] {
-        let shown = items.filter { kind == .all || (kind == .image) == $0.isImage }
+        let shown = items.filter { (kind == .all || (kind == .image) == $0.isImage) && (query.isEmpty || text.matches($0, query)) }
         let f = DateFormatter()
         f.locale = Locale(identifier: "ko_KR")
         var out: [(title: String, items: [HistoryItem])] = []

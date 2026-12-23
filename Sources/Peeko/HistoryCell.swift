@@ -12,7 +12,8 @@ final class HistoryCell: NSCollectionViewItem {
     override var highlightState: NSCollectionViewItem.HighlightState { didSet { face.lit = highlightState == .forSelection } }
     override func prepareForReuse() { super.prepareForReuse(); task?.cancel(); showing = ""; face.reset() }
 
-    func show(_ item: HistoryItem, facts: HistoryFacts, height: CGFloat, scale: CGFloat) {
+    func show(_ item: HistoryItem, facts: HistoryFacts, height: CGFloat, scale: CGFloat, marks: [CGRect] = []) {
+        face.marks = marks
         face.show(item, facts: facts)
         let aspect = facts.pixels.width / max(1, facts.pixels.height)
         let side = Thumbnails.size(for: max(height, min(height * 2.6, height * aspect)) * scale), key = "\(item.url.path)|\(item.changed)|\(side)"
@@ -45,6 +46,9 @@ final class HistoryCellView: NSView {
     /// 다른 창을 쓰는 동안에는 테두리를 회색으로 둔다.
     var active = true { didSet { if active != oldValue { needsDisplay = true } } }
     private(set) var hovering = false
+    /// 찾은 글자가 있는 줄. 그림 위에 형광펜처럼 칠한다.
+    var marks: [CGRect] = [] { didSet { if marks != oldValue { paint() } } }
+    private let ink = CALayer()
     var picture: NSImage? { didSet { needsLayout = true; thumb.layer?.contents = picture; fit() } }
     var copy: () -> Void = {}, open: () -> Void = {}, more: (NSView) -> Void = { _ in }, trash: () -> Void = {}, look: () -> Void = {}
     private var name = "", item: HistoryItem?
@@ -60,17 +64,38 @@ final class HistoryCellView: NSView {
         pill.cornerRadius = 4
         thumb.wantsLayer = true
         thumb.layer?.cornerRadius = 8; thumb.layer?.cornerCurve = .continuous; thumb.layer?.masksToBounds = true; thumb.layer?.borderWidth = 1
+        thumb.layer?.addSublayer(ink)
         label.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         badge.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold); badge.textColor = .white
         badgeBack.wantsLayer = true; badgeBack.layer?.cornerRadius = 9; badgeBack.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.62).cgColor
         badgeBack.addSubview(badge)
-        buttons.spacing = 5; buttons.alphaValue = 0; buttons.isHidden = true
+        buttons.frame.size = CGSize(width: 90, height: 24); buttons.spacing = 5; buttons.alphaValue = 0; buttons.isHidden = true
         for v in [thumb, label, badgeBack, buttons] { addSubview(v) }
         setAccessibilityElement(true); setAccessibilityRole(.button)
     }
     required init?(coder: NSCoder) { nil }
 
-    func reset() { picture = nil; hover(false, animated: false); lit = false; toolTip = nil }
+    /// 그림이 실제로 그려진 자리.
+    private var shown: CGRect {
+        let b = thumb.bounds, w = max(1, pixels.width), h = max(1, pixels.height), k = w < b.width && h < b.height ? 1 : min(b.width / w, b.height / h)
+        return CGRect(x: b.midX - w * k / 2, y: b.midY - h * k / 2, width: w * k, height: h * k)
+    }
+    private func paint() {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        ink.frame = thumb.bounds
+        ink.sublayers?.forEach { $0.removeFromSuperlayer() }
+        let r = shown, flip = thumb.layer?.contentsAreFlipped() == true
+        for m in marks {
+            let l = CALayer(), h = max(5, m.height * r.height), y = r.minY + (flip ? 1 - m.midY : m.midY) * r.height
+            l.frame = CGRect(x: r.minX + m.minX * r.width, y: y - h / 2, width: max(8, m.width * r.width), height: h).insetBy(dx: -2, dy: -1.5)
+            l.cornerRadius = 2.5; l.backgroundColor = NSColor.systemYellow.withAlphaComponent(0.42).cgColor
+            l.borderWidth = 1; l.borderColor = NSColor.systemOrange.withAlphaComponent(0.85).cgColor
+            ink.addSublayer(l)
+        }
+        CATransaction.commit()
+    }
+
+    func reset() { marks = []; picture = nil; hover(false, animated: false); lit = false; toolTip = nil }
 
     func show(_ item: HistoryItem, facts: HistoryFacts) {
         self.item = item; pixels = facts.pixels
@@ -111,6 +136,7 @@ final class HistoryCellView: NSView {
         label.setFrameOrigin(CGPoint(x: r + (selected || lit ? 4 : -2), y: thumb.frame.maxY + 8))
         pill.frame = CGRect(x: r, y: label.frame.minY - 1, width: label.frame.width + 8, height: label.frame.height + 2)
         CATransaction.commit()
+        if !marks.isEmpty { paint() }
         let b = CGSize(width: badge.frame.width + 12, height: 18)
         badgeBack.frame = CGRect(x: thumb.frame.maxX - b.width - 7, y: thumb.frame.maxY - 25, width: b.width, height: b.height)
         badge.setFrameOrigin(CGPoint(x: 6, y: (18 - badge.frame.height) / 2))
@@ -170,7 +196,8 @@ final class RoundButton: NSButton {
         wantsLayer = true; layer?.cornerRadius = 12; layer?.backgroundColor = NSColor.black.withAlphaComponent(0.62).cgColor
         setAccessibilityLabel(name)
         target = self; action = #selector(press)
-        widthAnchor.constraint(equalToConstant: 24).isActive = true; heightAnchor.constraint(equalToConstant: 24).isActive = true
+        // 자리를 잡기 전 크기 0인 묶음 안에서 부딪히지 않게 한 단계 낮춘다.
+        for c in [widthAnchor.constraint(equalToConstant: 24), heightAnchor.constraint(equalToConstant: 24)] { c.priority = .init(999); c.isActive = true }
     }
     required init?(coder: NSCoder) { nil }
     @objc private func press() { run(self) }

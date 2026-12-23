@@ -4,8 +4,9 @@ import SwiftUI
 
 /// 다른 앱의 확인 창에 가려 앞으로 나오지 못할 때, 맨 앞 창으로 여기게 한다.
 private final class FrontWindow: NSWindow {
-    override var isKeyWindow: Bool { true }
-    override var isMainWindow: Bool { true }
+    static var forced = false
+    override var isKeyWindow: Bool { Self.forced || super.isKeyWindow }
+    override var isMainWindow: Bool { Self.forced || super.isMainWindow }
 }
 
 /// 실제 보관함 대신 임시 폴더로 기록 창을 확인한다.
@@ -23,6 +24,7 @@ enum HistoryTest {
         }
         add("a.png", daysAgo: 0); add("b.png", daysAgo: 1); add("c.mov", daysAgo: 0.00001, from: "movie.mov")
         add("d.gif", daysAgo: 400, from: "movie.gif")
+        await search(dir: dir, check: check)
         try? Data("x".utf8).write(to: folder.appendingPathComponent("note.txt"))
 
         let model = HistoryModel(folder: folder)
@@ -107,6 +109,52 @@ enum HistoryTest {
         w.close()
     }
 
+    /// 글자가 적힌 예시 그림. lines의 y는 위에서부터 잰 비율.
+    static func page(_ lines: [(String, CGFloat)], size: CGSize = CGSize(width: 1200, height: 800), hue: CGFloat = 0.1) -> CGImage {
+        let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(NSColor(hue: hue, saturation: 0.06, brightness: 0.99, alpha: 1).cgColor); ctx.fill(CGRect(origin: .zero, size: size))
+        NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        for (t, y) in lines { (t as NSString).draw(at: CGPoint(x: size.width * 0.1, y: size.height * (1 - y)), withAttributes: [.font: NSFont.systemFont(ofSize: 54, weight: .medium), .foregroundColor: NSColor.black]) }
+        NSGraphicsContext.restoreGraphicsState()
+        return ctx.makeImage()!
+    }
+
+    private static func search(dir: URL, check: (String, Bool, String) -> Void) async {
+        let k = ["영수증 합계 18,500원", "Weekly Report", "오늘 회의 자료"].map(TextQuery.key)
+        func hit(_ q: String, _ typing: Bool = false) -> Bool { TextQuery(q, typing: typing).found(in: k) }
+        check("찾기 규칙", hit("영수증") && hit("합계 18,500") && hit("영수증합계") && hit("weekly") && hit("회의 영수증") && !hit("영수증 없음") && !hit("각"), "")
+        check("분해된 한글", hit("영수증".decomposedStringWithCanonicalMapping), "")
+        check("한글 치는 중", ["ㅇ", "여", "영", "영ㅅ", "영수", "영숮", "영수즈", "영수증", "회으", "회의"].allSatisfy { hit($0, true) } && !hit("영숨", true) && !hit("영숮"), "")
+        check("긴 그림 나누기", TextIndex.tiles(width: 1200, height: 2000).count == 1 && TextIndex.tiles(width: 1000, height: 9000).last?.maxY == 9000
+              && zip(TextIndex.tiles(width: 1000, height: 9000), TextIndex.tiles(width: 1000, height: 9000).dropFirst()).allSatisfy { $1.minY < $0.maxY }, "")
+
+        let root = dir.appendingPathComponent("search-\(getpid())", isDirectory: true), media = root.appendingPathComponent("media", isDirectory: true)
+        try? FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = media.appendingPathComponent("a.png"), b = media.appendingPathComponent("b.png"), long = media.appendingPathComponent("long.png")
+        try? Library.writePNG(page([("영수증", 0.2), ("합계 18,500원", 0.8)]), to: a, scale: 1)
+        try? Library.writePNG(page([("Weekly Report", 0.5)]), to: b, scale: 1)
+        try? Library.writePNG(page([("처음 문단", 0.02), ("마지막 문단", 0.98)], size: CGSize(width: 1000, height: 6000)), to: long, scale: 1)
+        let model = HistoryModel(folder: media)
+        model.text.sync(model.items)
+        for _ in 0..<150 where model.text.left > 0 { try? await Task.sleep(for: .milliseconds(100)) }
+        func find(_ q: String) -> [String] { model.query = TextQuery(q); return model.sections().flatMap(\.items).map(\.url.lastPathComponent) }
+        check("그림 속 글자로 찾기", find("영수증") == ["a.png"] && find("report") == ["b.png"] && find("마지막 문단") == ["long.png"] && find("없는말").isEmpty, "남은 것 \(model.text.left)")
+        let top = model.text.boxes(a, TextQuery("영수증")), low = model.text.boxes(long, TextQuery("마지막"))
+        check("찾은 자리", top.count == 1 && (0.75...0.9).contains(top[0].midY) && low.count == 1 && low[0].midY < 0.05, "\(top.count)·\(low.count)줄 \(top.first?.midY ?? -1) \(low.first?.midY ?? -1)")
+        model.text.stop()
+        let file = root.appendingPathComponent("text-index.plist"), again = TextIndex(file: file)
+        let mode = (try? FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions]) as? Int
+        check("읽어 둔 글자 다시 쓰기", again.matches(model.items.first { $0.url == a }!, TextQuery("영수증")) && mode == 0o600, "권한 \(String(mode ?? 0, radix: 8))")
+        // 지우거나 가린 뒤에는 예전 글자가 남지 않는다.
+        again.sync(model.items.filter { $0.url != a }, read: false)
+        let kept = (try? Data(contentsOf: file)).map { d in ["영수증", "18,500"].contains { d.range(of: $0.data(using: .utf16BigEndian)!) != nil || d.range(of: Data($0.utf8)) != nil } } ?? true
+        check("지운 캡처의 글자 지우기", !kept && again.boxes(a, TextQuery("영수증")).isEmpty, "")
+        try? await Task.sleep(for: .milliseconds(30)); try? Library.writePNG(page([("가린 그림", 0.5)]), to: a, scale: 1); model.reload()
+        model.text.sync(model.items, read: false)
+        check("다시 저장하면 새로 읽기", model.text.left == 1 && find("영수증").isEmpty, "")
+    }
+
     /// 실제 창에 마우스와 키보드 이벤트를 넣어 확인한다. 보관함 대신 예시 그림이 든 임시 폴더를 쓴다.
     static func live(dir: URL) async {
         let folder = dir.appendingPathComponent("media", isDirectory: true)
@@ -124,10 +172,11 @@ enum HistoryTest {
             ctx.setFillColor(NSColor(hue: s.2, saturation: 0.65, brightness: 0.8, alpha: 1).cgColor)
             for r in 0..<6 { ctx.fill(CGRect(x: s.0 / 10, y: s.1 * (r + 1) / 8, width: s.0 * (3 + (r * 5 + n) % 6) / 10, height: s.1 / 22)) }
             let u = folder.appendingPathComponent("\(n).png")
-            try? Library.writePNG(ctx.makeImage()!, to: u, scale: 2)
+            let words: [Int: CGImage] = [1: page([("주간 회의 자료", 0.3), ("방문자 1,240명", 0.6)], hue: 0.6), 4: page([("영수증", 0.2), ("아메리카노 4,500", 0.5), ("합계 18,500원", 0.8)]), 8: page([("영수증 보관함", 0.35), ("Settings", 0.7)], hue: 0.8)]
+            try? Library.writePNG(words[n] ?? ctx.makeImage()!, to: u, scale: 2)
             try? FileManager.default.setAttributes([.creationDate: Date().addingTimeInterval(-Double(n < 7 ? n * 60 : 86400 + n * 60))], ofItemAtPath: u.path)
         }
-        let w = HistoryWindow.make(folder: folder), c = w.contentViewController as! HistoryController, g = c.grid
+        let w = HistoryWindow.make(folder: folder, type: FrontWindow.self), c = w.contentViewController as! HistoryController, g = c.grid
         w.isReleasedWhenClosed = false; w.center(); AppWindows.present(w); await wait(900)
         func shot(_ name: String, _ window: NSWindow? = nil) async {
             // 화면 기록 권한 없이도 돌도록 창이 직접 그린 그림을 남긴다.
@@ -157,7 +206,7 @@ enum HistoryTest {
             await wait(350)
         }
         let front = w.isKeyWindow
-        if !front { object_setClass(w, FrontWindow.self) }
+        if !front { FrontWindow.forced = true }
         lines.append(front ? "창이 앞에 있음" : "SKIP  창이 앞에 나오지 못함: 크게 보기는 확인하지 않음")
         check("처음 초점", w.firstResponder === g, "\(w.frame.size)")
         await click(mid(0, 1)); check("클릭으로 고르기", names() == ["1"], "\(names())")
@@ -194,11 +243,33 @@ enum HistoryTest {
         check("⌘⌫로 버리고 다음 것 고르기", !FileManager.default.fileExists(atPath: gone.path) && names() == ["4"], "\(names())")
         await key(6, "z", .command); await wait(1200)
         check("⌘Z로 되돌리기", FileManager.default.fileExists(atPath: gone.path) && names() == ["3"], "\(names())")
+        // 찾기
+        for _ in 0..<150 where c.model.text.left > 0 { await wait(100) }
+        await key(3, "f", .command); await wait(300)
+        let field = c.search.searchField, editor = field.currentEditor() as? NSTextView
+        check("⌘F로 검색 칸", editor != nil && w.firstResponder === editor, "")
+        editor?.setMarkedText("영", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0)); await wait(150)
+        editor?.insertText("영", replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor?.setMarkedText("숮", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0)); await wait(500)
+        let half = c.model.sections().flatMap(\.items).map(\.url.lastPathComponent)
+        editor?.insertText("수증", replacementRange: NSRange(location: NSNotFound, length: 0)); await wait(500)
+        let full = c.model.sections().flatMap(\.items).map(\.url.lastPathComponent)
+        check("치는 대로 찾기", Set(half) == ["4.png", "8.png"] && full == ["4.png", "8.png"] && w.subtitle == "2개 찾음", "\(half) \(full) \(w.subtitle)")
+        w.appearance = NSAppearance(named: .aqua); await wait(300); await shot("7-search")
+        editor?.doCommand(by: #selector(NSResponder.insertNewline(_:))); await wait(300)
+        check("Return으로 결과 고르기", names() == ["4"] && w.firstResponder === g, "\(names())")
+        await key(53, "\u{1b}"); await key(53, "\u{1b}"); await wait(300)
+        check("esc로 찾기 끝내기", c.model.query.isEmpty && field.stringValue.isEmpty && g.numberOfSections == 2, "")
+        w.appearance = nil
         // 크기를 바꿔도 보던 것이 제자리에 있다.
         await click(mid(0, 5)); let y0 = mid(0, 5).y
         c.resize(to: 200); await wait(500); await shot("3-large"); check("크게 해도 보임", g.visibleRect.intersects(c.layout.layoutAttributesForItem(at: IndexPath(item: 5, section: 0))!.frame), "\(Int(y0)) → \(Int(mid(0, 5).y))")
         c.resize(to: HistoryLayout.normal); await wait(300)
         w.setContentSize(CGSize(width: 640, height: 480)); await wait(500); await shot("4-narrow")
+        let folded = w.toolbar?.items.filter { $0.view != nil && $0.menuFormRepresentation?.submenu?.items.isEmpty == false }.count ?? 0
+        c.kindMenu.performActionForItem(at: 2); await wait(200); let movies = g.numberOfSections
+        c.kindMenu.performActionForItem(at: 0); await wait(200)
+        check("좁은 창의 » 메뉴", folded == 2 && movies == 0 && g.numberOfSections == 2, "\(folded) \(movies) 보이는 것 \(w.toolbar?.visibleItems?.map(\.itemIdentifier.rawValue) ?? [])")
         w.setContentSize(CGSize(width: 900, height: 620)); await wait(300)
         (g.item(at: IndexPath(item: 0, section: 0)) as? HistoryCell)?.face.hover(true); await wait(300)
         for (n, look) in [("5-dark", NSAppearance.Name.darkAqua), ("6-light", .aqua)] { w.appearance = NSAppearance(named: look); await wait(400); await shot(n) }

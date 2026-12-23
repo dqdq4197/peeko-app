@@ -28,6 +28,7 @@ final class HistoryGrid: NSCollectionView {
     }
     override func keyDown(with e: NSEvent) { if host?.key(e) != true { super.keyDown(with: e) } }
     override func performKeyEquivalent(with e: NSEvent) -> Bool {
+        if e.type == .keyDown, host?.find(e) == true { return true }
         if window?.firstResponder === self, e.type == .keyDown, host?.command(e) == true { return true }
         return super.performKeyEquivalent(with: e)
     }
@@ -50,7 +51,7 @@ private final class RunItem: NSMenuItem {
 }
 
 @MainActor
-final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToolbarDelegate, @preconcurrency QLPreviewPanelDataSource, @preconcurrency QLPreviewPanelDelegate {
+final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToolbarDelegate, NSSearchFieldDelegate, @preconcurrency QLPreviewPanelDataSource, @preconcurrency QLPreviewPanelDelegate {
     let model: HistoryModel, grid = HistoryGrid(), layout = HistoryLayout()
     private let scroll = NSScrollView(), defaults: UserDefaults
     private var source: NSCollectionViewDiffableDataSource<String, URL>!
@@ -114,9 +115,17 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
         for n in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             NotificationCenter.default.publisher(for: n).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.refresh() }.store(in: &watch)
         }
+        model.$query.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.update() }.store(in: &watch)
+        model.$items.receive(on: DispatchQueue.main).sink { [weak self] i in if let self { self.model.text.sync(i, read: self.view.window != nil) } }.store(in: &watch)
+        // 읽는 대로 결과에 더하되, 너무 자주 다시 그리지 않는다.
+        model.text.$left.dropFirst().throttle(for: .milliseconds(400), scheduler: DispatchQueue.main, latest: true).sink { [weak self] _ in
+            guard let self, !self.model.query.isEmpty else { return }
+            self.update()
+        }.store(in: &watch)
         update()
     }
-    override func viewDidAppear() { super.viewDidAppear(); view.window?.makeFirstResponder(grid) }
+    override func viewDidAppear() { super.viewDidAppear(); view.window?.makeFirstResponder(grid); model.text.sync(model.items) }
+    override func viewWillDisappear() { super.viewWillDisappear(); model.text.stop() }
 
     // MARK: 내용
 
@@ -125,7 +134,8 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
     private func fill(_ cell: HistoryCell, _ url: URL) {
         guard let item = items[url] else { return }
         let f = cell.face
-        cell.show(item, facts: facts(url), height: layout.height, scale: view.window?.backingScaleFactor ?? 2)
+        cell.show(item, facts: facts(url), height: layout.height, scale: view.window?.backingScaleFactor ?? 2,
+                  marks: model.query.isEmpty ? [] : model.text.boxes(url, model.query))
         f.active = active
         f.copy = { [weak self] in self?.copy([url]) }
         f.open = { [weak self] in self?.open(url) }
@@ -159,8 +169,10 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
         if now.isEmpty, let n = next, order.contains(n) { now = [n] }
         if !keep.contains(where: { items[$0] != nil && !order.contains($0) }) || now.isEmpty { next = nil }
         select(now.compactMap(source.indexPath), scroll: false)
-        empty.rootView = HistoryEmpty(all: model.items.isEmpty); empty.isHidden = !order.isEmpty
-        view.window?.subtitle = ""
+        let q = model.query, reading = model.text.left > 0
+        empty.rootView = HistoryEmpty(all: model.items.isEmpty, query: q.raw, reading: reading); empty.isHidden = !order.isEmpty
+        view.window?.subtitle = q.isEmpty ? "" : "\(order.count)개 찾음" + (reading ? ", 글자 읽는 중 \(model.text.total - model.text.left)/\(model.text.total)" : "")
+        refresh()
     }
 
     // MARK: 고르기
@@ -216,7 +228,8 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
         case 49: look()
         case 36, 76: open(grid.selectionIndexPaths.sorted())
         case 51, 117: trashSelected()
-        case 53: if selected.isEmpty { return false }; select([])
+        case 53:
+            if !selected.isEmpty { select([]) } else if !model.query.isEmpty { endSearch() } else { return false }
         default: return false
         }
         return true
@@ -299,6 +312,37 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
 
     func collectionView(_ v: NSCollectionView, draggingSession: NSDraggingSession, willBeginAt: NSPoint, forItemsAt: Set<IndexPath>) { dragged = true }
 
+    // MARK: 찾기
+
+    let search = NSSearchToolbarItem(itemIdentifier: .init("search"))
+    /// ⌘F
+    func find(_ e: NSEvent) -> Bool {
+        guard e.modifierFlags.intersection([.command, .control, .option, .shift]) == .command, e.charactersIgnoringModifiers?.lowercased() == "f" || e.keyCode == 3 else { return false }
+        search.beginSearchInteraction(); return true
+    }
+    func controlTextDidChange(_ n: Notification) {
+        let f = search.searchField, typing = (f.currentEditor() as? NSTextView)?.hasMarkedText() == true
+        model.query = TextQuery(f.stringValue, typing: typing)
+    }
+    func controlTextDidEndEditing(_ n: Notification) { model.query = TextQuery(search.searchField.stringValue) }
+    func searchFieldDidEndSearching(_ f: NSSearchField) { model.query = TextQuery(f.stringValue) }
+    /// Return이나 ↓로 결과로 내려가고, esc로 찾기를 끝낸다.
+    func control(_ c: NSControl, textView: NSTextView, doCommandBy s: Selector) -> Bool {
+        switch s {
+        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.moveDown(_:)):
+            guard !order.isEmpty else { return true }
+            view.window?.makeFirstResponder(grid)
+            if selected.isEmpty { move(by: 0, false) }
+        case #selector(NSResponder.cancelOperation(_:)): endSearch()
+        default: return false
+        }
+        return true
+    }
+    func endSearch() {
+        search.searchField.stringValue = ""; model.query = TextQuery("")
+        search.endSearchInteraction(); view.window?.makeFirstResponder(grid)
+    }
+
     // MARK: 크기와 도구 막대
 
     /// 보고 있던 캡처가 제자리에 남도록 크기를 바꾼다.
@@ -317,7 +361,15 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
         refresh()
     }
     @objc private func slide() { resize(to: CGFloat(slider.doubleValue)) }
-    @objc private func pickKind() { model.kind = HistoryModel.Kind.allCases[max(0, kinds.selectedSegment)]; view.window?.makeFirstResponder(grid) }
+    @objc private func pickKind() { pick(HistoryModel.Kind.allCases[max(0, kinds.selectedSegment)]) }
+    func pick(_ k: HistoryModel.Kind) {
+        model.kind = k; kinds.selectedSegment = HistoryModel.Kind.allCases.firstIndex(of: k) ?? 0
+        for i in kindMenu.items { i.state = i.title == k.rawValue ? .on : .off }
+        view.window?.makeFirstResponder(grid)
+    }
+    /// 창이 좁아 도구 막대의 » 안으로 들어갔을 때 쓰는 메뉴.
+    let kindMenu = NSMenu()
+    private func folded(_ title: String, _ menu: NSMenu) -> NSMenuItem { let i = NSMenuItem(title: title, action: nil, keyEquivalent: ""); i.submenu = menu; return i }
 
     private static let kindID = NSToolbarItem.Identifier("kind"), sizeID = NSToolbarItem.Identifier("size")
     func makeToolbar() -> NSToolbar {
@@ -325,10 +377,21 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
         return t
     }
     func toolbarAllowedItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(t) }
-    func toolbarDefaultItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, Self.kindID, Self.sizeID] }
+    func toolbarDefaultItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, Self.kindID, Self.sizeID, search.itemIdentifier] }
     func toolbar(_ t: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar: Bool) -> NSToolbarItem? {
+        if id == search.itemIdentifier {
+            search.searchField.placeholderString = "그림 속 글자 검색"; search.searchField.delegate = self
+            search.preferredWidthForSearchField = 170; search.label = "검색"; search.resignsFirstResponderWithCancel = true
+            return search
+        }
         let i = NSToolbarItem(itemIdentifier: id)
-        if id == Self.kindID { i.label = "종류"; i.view = kinds; return i }
+        if id == Self.kindID { 
+            i.label = "종류"; i.view = kinds; i.visibilityPriority = .high
+            kindMenu.items = HistoryModel.Kind.allCases.map { k in RunItem(k.rawValue, "") { [weak self] in self?.pick(k) } }
+            kindMenu.items.first?.state = .on
+            i.menuFormRepresentation = folded("종류", kindMenu)
+            return i
+        }
         guard id == Self.sizeID else { return nil }
         func icon(_ size: CGFloat) -> NSImageView {
             let v = NSImageView(image: NSImage(systemSymbolName: "photo", accessibilityDescription: nil)!.withSymbolConfiguration(.init(pointSize: size, weight: .regular))!)
@@ -336,7 +399,11 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
         }
         slider.widthAnchor.constraint(equalToConstant: 84).isActive = true
         let s = NSStackView(views: [icon(9), slider, icon(13)]); s.spacing = 6; s.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
-        i.label = "썸네일 크기"; i.toolTip = "썸네일 크기"; i.view = s
+        i.label = "썸네일 크기"; i.toolTip = "썸네일 크기"; i.view = s; i.visibilityPriority = .low
+        let m = NSMenu()
+        m.items = [RunItem("크게", "plus.magnifyingglass") { [weak self] in if let self { self.resize(to: self.layout.height * 1.2) } },
+                   RunItem("작게", "minus.magnifyingglass") { [weak self] in if let self { self.resize(to: self.layout.height / 1.2) } }]
+        i.menuFormRepresentation = folded("썸네일 크기", m)
         return i
     }
 
@@ -407,8 +474,13 @@ struct SelectionBar: View {
 
 struct HistoryEmpty: View {
     let all: Bool
+    var query = "", reading = false
     var body: some View {
         if all { ContentUnavailableView("아직 캡처한 것이 없습니다", systemImage: "photo.on.rectangle.angled", description: Text("캡처하거나 녹화하면 여기에 모입니다")) }
+        else if !query.isEmpty {
+            ContentUnavailableView(reading ? "찾는 중입니다" : "‘\(query)’ 검색 결과 없음", systemImage: reading ? "text.viewfinder" : "magnifyingglass",
+                                   description: Text(reading ? "그림 속 글자를 읽고 있습니다. 찾으면 바로 나타납니다" : "그림 속 글자와 파일 이름에서 찾았습니다"))
+        }
         else { ContentUnavailableView("이 종류의 캡처가 없습니다", systemImage: "line.3.horizontal.decrease.circle") }
     }
 }
