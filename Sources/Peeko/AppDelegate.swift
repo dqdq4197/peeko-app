@@ -9,6 +9,7 @@ enum Pref {
     static let cardSeconds = "cardSeconds", cardSaves = "cardSaves", cardSize = "cardSize", cardFollows = "cardFollows"
     static let recordCountdown = "recordCountdown", recordClicks = "recordClicks", recordKeys = "recordKeys", recordDim = "recordDim"
     static let microphoneID = "microphoneID", recordBar = "recordBar", lastRecordArea = "lastRecordArea"
+    static let lastAreas = "lastAreas", lastRecordAreas = "lastRecordAreas"
     static let namePrefix = "namePrefix", nameApp = "nameApp", nameStamp = "nameStamp", nameNumber = "nameNumber", singleScale = "singleScale"
     static let windowStyle = "windowStyle", windowPadding = "windowPadding", islandStyle = "islandStyle", welcomed = "welcomed", welcomeStep = "welcomeStep"
 }
@@ -45,7 +46,7 @@ enum Actions {
     static func pick(then next: Next) async throws -> [URL] {
         switch try await SelectionOverlay.pick(.area, hint: next.hint, takesWindow: true, copies: false, style: next == .save ? .load() : nil) {
         case let .area(rect, screen, image):
-            UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastArea)
+            AreaMemory.capture.save(rect, on: screen)
             return try finish(image, scale: screen.backingScaleFactor, next, from: rect)
         case let .window(id, screen):
             let frame = Capture.windowsFrontToBack().first { $0.id == id }?.frame
@@ -88,7 +89,7 @@ enum Actions {
         let picked = try await SelectionOverlay.pick(.area, hint: hint, takesWindow: true, style: .load()), copy = SelectionOverlay.copies
         switch picked {
         case let .area(rect, screen, image):
-            UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastArea)
+            AreaMemory.capture.save(rect, on: screen)
             deliver(image, scale: screen.backingScaleFactor, copyOnly: copy)
         case let .window(id, screen):
             let style = chosenStyle
@@ -104,13 +105,13 @@ enum Actions {
     static func adjust() {
         if Countdown.cancel() { HUD.show("타이머를 취소했습니다"); return }
         perform {
-            let last = UserDefaults.standard.string(forKey: Pref.lastArea).map(NSRectFromString)
+            let last = AreaMemory.capture.recallHere()
             guard case let .adjusted(action, rect, screen, image, delay)? =
                     try await SelectionOverlay.pick(.adjust, hint: "드래그하거나 창을 클릭해 영역을 고른 뒤 크기를 맞추세요", initial: last) else { return }
             let copy = SelectionOverlay.copies
             if action == .record || action == .recordGIF, Recorder.current != nil { HUD.show("이미 녹화 중입니다"); return }
             if action == .scroll, ScrollCapture.isRunning { HUD.show("이미 스크롤 캡처 중입니다"); return }
-            UserDefaults.standard.set(NSStringFromRect(rect), forKey: Pref.lastArea)
+            AreaMemory.capture.save(rect, on: screen)
             if delay > 0, !(await Countdown.run(delay, over: rect)) { return }
             // 타이머를 쓰면 고를 때가 아니라 끝난 순간의 화면을 찍는다.
             func shot() async throws -> CGImage { delay > 0 ? try await Capture.image(of: screen, rect: rect) : image }
@@ -166,17 +167,16 @@ enum Actions {
                 if let (rect, screen, _) = try await pickArea("녹화할 영역을 드래그하거나 창을 클릭하세요") { await Recorder.start(rect, on: screen) }
                 return
             }
-            let last = UserDefaults.standard.string(forKey: Pref.lastRecordArea).map(NSRectFromString)
-            try await recordPicked(initial: last) { UserDefaults.standard.set(NSStringFromRect($0), forKey: Pref.lastRecordArea) }
+            try await recordPicked(initial: AreaMemory.record.recallHere()) { AreaMemory.record.save($0, on: $1) }
         }
     }
     /// 영역과 설정을 고르고 녹화한다. 카운트다운에서 취소하면 고른 영역 그대로 다시 고르는 화면으로 돌아간다.
     static func recordPicked(initial: CGRect?, options current: () -> RecordOptions = { .current }, url: URL? = nil,
-                             picked: (CGRect) -> Void = { _ in }) async throws {
+                             picked: (CGRect, NSScreen) -> Void = { _, _ in }) async throws {
         var area = initial, resume = false
         while case let .adjusted(action, rect, screen, _, _)? =
                 try await SelectionOverlay.pick(.record, hint: "녹화할 영역을 드래그하거나 창을 클릭하세요", initial: area, resume: resume) {
-            picked(rect)
+            picked(rect, screen)
             var options = current()
             options.gif = action == .recordGIF
             if await Recorder.start(rect, on: screen, options: options, url: url, returning: true) { return }

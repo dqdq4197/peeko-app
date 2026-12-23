@@ -72,6 +72,7 @@ enum SelectionTest {
             check("놓으면 바로 캡처", rect.size == CGSize(width: 120, height: 120) && abs(CGFloat(shot.width) - 120 * sx) <= 2, "\(shot.width)px")
         } else { check("놓으면 바로 캡처", false, "") }
         p1.close()
+        memory(screen: screen, check: check)
         await twoScreens(image: image, screen: screen, dir: dir, check: check)
 
         // 조절 모드
@@ -297,7 +298,7 @@ enum SelectionTest {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var lines: [String] = []
         func check(_ name: String, _ ok: Bool, _ note: String) { lines.append("\(ok ? "PASS" : "FAIL")  \(name)  \(note)") }
-        let last = UserDefaults.standard.string(forKey: Pref.lastArea), board = NSPasteboard.general.changeCount
+        let last = UserDefaults.standard.string(forKey: Pref.lastArea), areas = UserDefaults.standard.dictionary(forKey: Pref.lastAreas), board = NSPasteboard.general.changeCount
         let screen = NSScreen.main!, f = screen.frame
         for next in Actions.Next.allCases {
             let before = Set(NSApp.windows.map(\.windowNumber))
@@ -325,6 +326,7 @@ enum SelectionTest {
         }
         check("클립보드는 그대로", NSPasteboard.general.changeCount == board, "")
         if let last { UserDefaults.standard.set(last, forKey: Pref.lastArea) } else { UserDefaults.standard.removeObject(forKey: Pref.lastArea) }
+        if let areas { UserDefaults.standard.set(areas, forKey: Pref.lastAreas) } else { UserDefaults.standard.removeObject(forKey: Pref.lastAreas) }
         UserDefaults.standard.synchronize()
         try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("next.txt"), atomically: true, encoding: .utf8)
     }
@@ -342,6 +344,26 @@ enum SelectionTest {
                           space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         v.layer?.render(in: c)
         if let i = c.makeImage() { try? Library.writePNG(i, to: url, scale: 1) }
+    }
+
+    /// 모니터마다 마지막 영역을 따로 꺼내는지 본다. 실제 설정은 건드리지 않는다.
+    private static func memory(screen: NSScreen, check: (String, Bool, String) -> Void) {
+        let name = "area-test-\(getpid())", d = UserDefaults(suiteName: name)!
+        defer { d.removePersistentDomain(forName: name) }
+        let m = AreaMemory(key: "many", latest: "one", defaults: d)
+        let left = AreaMemory.Place(id: "L", frame: CGRect(x: 0, y: 0, width: 1440, height: 900)), right = AreaMemory.Place(id: "R", frame: CGRect(x: 1440, y: 200, width: 800, height: 600))
+        let a = CGRect(x: 100, y: 100, width: 320, height: 180), b = CGRect(x: 1500, y: 300, width: 400, height: 300)
+        let none = m.recall(on: left) == nil
+        d.set(NSStringFromRect(a), forKey: "one")
+        check("예전 버전의 마지막 영역 이어받기", none && m.recall(on: left) == a && m.recall(on: right) == nil, "")
+        m.save(a, on: left); let fresh = m.recall(on: right) == nil
+        m.save(b, on: right)
+        check("모니터마다 마지막 영역 따로 기억", fresh && m.recall(on: left) == a && m.recall(on: right) == b && d.string(forKey: "one") == NSStringFromRect(b), "")
+        // 배치가 바뀌면 모니터를 따라가고, 해상도가 작아지면 안으로 들어온다.
+        let moved = AreaMemory.Place(id: "R", frame: CGRect(x: -800, y: 0, width: 800, height: 600)), tiny = AreaMemory.Place(id: "R", frame: CGRect(x: 0, y: 0, width: 300, height: 200))
+        let follows = m.recall(on: moved) == CGRect(x: -740, y: 100, width: 400, height: 300), inside = m.recall(on: tiny).map { tiny.frame.contains($0) && abs($0.width / $0.height - 4.0 / 3) < 0.03 } == true
+        check("모니터 배치나 해상도가 바뀌어도 화면 안", follows && inside, "\(follows) \(inside)")
+        check("모니터 고유 이름", screen.steadyID.count == 36 && screen.steadyID == screen.steadyID, "\(screen.steadyID.count)자")
     }
 
     /// 크기가 다른 두 모니터를 나란히 놓은 것으로 치고 영역을 끌어 넘긴다. 오른쪽 모니터는 더 작고 조금 위에 있다.
