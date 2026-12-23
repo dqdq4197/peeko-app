@@ -111,7 +111,7 @@ struct EditorView: View {
     private func toolButton(_ tool: Tool) -> some View {
         let on = editor.tool == tool
         return Button { tip = nil; canvas.pick(tool) } label: {
-            ToolIcon(tool: tool)
+            ToolIcon(tool: tool, lens: tool == .spotlight && editor.drawsLens)
                 .foregroundStyle(on ? .white : .primary.opacity(0.8))
                 .frame(width: 32, height: 28)
                 .background {
@@ -122,7 +122,7 @@ struct EditorView: View {
         }
         .buttonStyle(BarButtonStyle(fill: 0, tint: .primary) { hover(.tool(tool), $0) })
         .animation(still ? nil : .snappy(duration: 0.24), value: editor.tool)
-        .accessibilityLabel(tool.title).accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityLabel(Self.label(.tool(tool)).name).accessibilityAddTraits(on ? .isSelected : [])
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("editor")) } action: { frames[.tool(tool)] = $0 }
     }
     private func button(_ item: Item, _ symbol: String, on: Bool = false, action: @escaping () -> Void) -> some View {
@@ -140,6 +140,7 @@ struct EditorView: View {
     private func hover(_ item: Item, _ on: Bool) { if on { hovered = item } else if hovered == item { hovered = nil } }
     static func label(_ i: Item) -> (name: String, key: String) {
         switch i {
+        case .tool(.spotlight): ("스포트라이트 · 돋보기", Tool.spotlight.key.name)   // 돋보기가 이 안에 있음을 알린다.
         case .tool(let t): (t.title, t.key.name)
         case .privacy: ("개인정보 찾기", "⇧M")
         case .insert: (Tool.image.title, Tool.image.key.name)
@@ -418,11 +419,16 @@ struct Segments<Content: View>: View {
     }
 }
 
-/// 도구 막대의 그림. 스포트라이트는 어두운 화면에 밝은 구멍 하나로 그려 결과가 그대로 보이게 한다.
+/// 도구 막대의 그림. 스포트라이트는 어두운 화면에 밝은 구멍 하나로, 돋보기를 골라 두었으면 돋보기로 그려 결과가 그대로 보이게 한다.
 struct ToolIcon: View {
     let tool: Tool
+    var lens = false
+    @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        if let symbol = tool.symbol { Image(systemName: symbol).font(.system(size: 14, weight: .medium)) } else { Hole().fill(style: FillStyle(eoFill: true)).frame(width: 18, height: 14) }
+        ZStack { picture.transition(.scale(scale: 0.6).combined(with: .opacity)) }.animation(still ? nil : .snappy(duration: 0.22), value: lens)
+    }
+    @ViewBuilder private var picture: some View {
+        if let symbol = lens ? "plus.magnifyingglass" : tool.symbol { Image(systemName: symbol).font(.system(size: 14, weight: .medium)) } else { Hole().fill(style: FillStyle(eoFill: true)).frame(width: 18, height: 14) }
     }
     private struct Hole: Shape {
         func path(in r: CGRect) -> Path {

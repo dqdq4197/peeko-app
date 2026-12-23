@@ -124,6 +124,8 @@ final class Editor: ObservableObject {
 
     private func widthGroup(_ t: Tool) -> String { [.text, .counter, .highlight].contains(t) ? t.rawValue : "stroke" }
     /// 굵기를 정할 수 있는지. 형광펜은 자유롭게 그을 때만 굵기가 있다.
+    /// 다음에 스포트라이트로 끌면 돋보기가 그려지는지. 도구 막대의 그림이 이것을 따른다.
+    var drawsLens: Bool { memory.styles[Tool.spotlight.rawValue] == Lens.style }
     var usesWidth: Bool { styledTool.hasWidth || styledTool == .highlight && style == 1 }
     /// 흰 테두리를 함께 쓰는 도구. 번호와 글 상자를 같이 놓으면 한 세트로 보인다.
     private static let rims: Set<Tool> = [.counter, .text]
