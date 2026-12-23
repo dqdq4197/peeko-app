@@ -26,11 +26,11 @@ struct EditorView: View {
             HStack(spacing: 0) {
                 ZStack(alignment: .bottom) {
                     CanvasHost(canvas: canvas, editor: editor)
-                    GlassGroup { ZStack(alignment: .bottom) {
+                    GlassGroup { BottomBars {
                     OptionBar(editor: editor, canvas: canvas).padding(.bottom, 16)
                     // 패널이 열려 좁을 때 표시를 고르면 옵션 막대에 자리를 내준다.
                     if !(editor.showsBackdrop && !editor.picked.isEmpty) {
-                        ZoomBar(editor: editor, canvas: canvas).padding(.horizontal, 16).padding(.bottom, 20).frame(maxWidth: .infinity, alignment: .trailing).transition(.opacity)
+                        ZoomBar(editor: editor, canvas: canvas).padding(.trailing, 16).padding(.bottom, 20).transition(.opacity)
                     }
                     } }
                 }
@@ -215,6 +215,25 @@ struct ZoomBar: View {
     }
 }
 
+/// 옵션 막대는 아래 가운데, 확대 막대는 오른쪽 끝에 둔다. 옵션 막대가 넓어 겹칠 때만 왼쪽으로 비켜 준다.
+struct BottomBars: SwiftUI.Layout {
+    static let gap: CGFloat = 10
+    static func left(_ bar: CGFloat, beside zoom: CGFloat, in width: CGFloat) -> CGFloat {
+        let middle = (width - bar) / 2
+        return zoom > 0 ? max(gap, min(middle, width - zoom - gap - bar)) : middle
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        return CGSize(width: proposal.width ?? sizes.reduce(0) { $0 + $1.width }, height: sizes.map(\.height).max() ?? 0)
+    }
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let bar = subviews.first else { return }
+        let zoom = subviews.count > 1 ? subviews[1].sizeThatFits(.unspecified).width : 0
+        bar.place(at: CGPoint(x: b.minX + Self.left(bar.sizeThatFits(.unspecified).width, beside: zoom, in: b.width), y: b.maxY), anchor: .bottomLeading, proposal: .unspecified)
+        if subviews.count > 1 { subviews[1].place(at: CGPoint(x: b.maxX, y: b.maxY), anchor: .bottomTrailing, proposal: .unspecified) }
+    }
+}
+
 /// 고른 표시나 지금 도구에 필요한 것만 보여 주는 막대. 필요한 것이 없으면 사라진다.
 struct OptionBar: View {
     @ObservedObject var editor: Editor
@@ -293,6 +312,7 @@ struct OptionBar: View {
                 line.transition(Self.swap)
                 HStack(spacing: 2) {
                     if s.styles == .arrow { small("arrow.left.arrow.right", "방향 뒤집기") { editor.changeSelected { $0.flip() } } }
+                    if s.many { AlignMenu(editor: editor, scheme: scheme) }
                     small("plus.square.on.square", "복제  ⌘D") { editor.duplicateSelected() }
                     small("trash", "삭제  ⌫") { editor.deleteSelected() }
                 }.transition(Self.swap)
