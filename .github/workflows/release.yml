@@ -1,12 +1,16 @@
-# v0.17.0 같은 태그를 올리면 빌드, 점검, 서명, 공증을 거쳐 homebrew-tap에 게시한다.
-# Actions 화면에서 직접 실행하면 빌드와 점검만 하고 아무것도 게시하지 않는다.
+# Actions 화면의 Run workflow 단추로 배포한다. 게시할 버전을 적으면 그 태그를 빌드, 점검, 서명, 공증해
+# homebrew-tap에 게시하고, 비워 두면 빌드와 점검만 한다. 단추를 누르는 것이 배포 승인이다.
+# 무료 요금제의 private 저장소에서도 되도록 환경(environment) 승인 대신 이 방식을 쓴다.
 name: 배포
-run-name: ${{ github.event_name == 'push' && format('{0} 배포', github.ref_name) || '배포 연습' }}
+run-name: ${{ inputs.version && format('{0} 게시', inputs.version) || '배포 연습' }}
 
 on:
-  push:
-    tags: ["v[0-9]*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "게시할 버전 (예: 0.17.0). 비우면 연습만 합니다"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -16,18 +20,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  check:
-    name: 빌드와 점검
+  release:
+    name: ${{ inputs.version && '점검하고 게시' || '빌드와 점검' }}
+    # 실수로 다른 브랜치에서 게시하지 않게 한다. 태그가 main에 있는지는 check.sh가 본다.
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 75
+    env:
+      VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.version && format('refs/tags/v{0}', inputs.version) || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: 태그 확인
-        if: github.event_name == 'push'
-        run: Release/check.sh "$GITHUB_REF_NAME"
+      - name: 버전 확인
+        if: inputs.version
+        run: Release/check.sh "v$VERSION"
       - name: 빌드
         run: Release/release.sh --dry-run
       - name: 자동 점검
@@ -37,20 +46,8 @@ jobs:
           echo "통과 $(grep -c '^PASS' "$RUNNER_TEMP/self-test.log" || true)개"
           grep -v '^PASS' "$RUNNER_TEMP/self-test.log" || true
           exit "$code"
-
-  publish:
-    name: 서명하고 게시
-    needs: check
-    if: github.event_name == 'push'
-    runs-on: macos-26
-    timeout-minutes: 60
-    # 승인을 받아야 시작하고, 비밀 값도 이 환경 안에만 있다.
-    environment: release
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - name: 인증서와 공증용 키 준비
+        if: inputs.version
         env:
           DEVID_P12: ${{ secrets.DEVID_P12 }}
           DEVID_PASSWORD: ${{ secrets.DEVID_PASSWORD }}
@@ -71,20 +68,22 @@ jobs:
           security list-keychains -d user -s "$K" "$HOME/Library/Keychains/login.keychain-db"
           printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
       - name: 빌드, 서명, 공증
+        if: inputs.version
         env:
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
         run: NOTARY_KEY="$RUNNER_TEMP/notary.p8" Release/release.sh
       - name: 게시
+        if: inputs.version
         env:
           GH_TOKEN: ${{ secrets.TAP_TOKEN }}
           GIT_AUTHOR_NAME: github-actions[bot]
           GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
           GIT_COMMITTER_NAME: github-actions[bot]
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
-        run: Release/publish.sh "${GITHUB_REF_NAME#v}"
+        run: Release/publish.sh "$VERSION"
       - name: 비밀 값 지우기
-        if: always()
+        if: always() && inputs.version
         run: |
           security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
           rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/devid.p12"
