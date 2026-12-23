@@ -849,6 +849,14 @@ final class CanvasView: NSView, NSTextViewDelegate {
 
     // MARK: 자판
 
+    /// 창이 처음 그려질 때 뷰가 다시 붙으면서 입력 대상이 풀린다. 열자마자 단축키가 되도록 다시 잡는다.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let w = self.window, w.firstResponder === w else { return }
+            w.makeFirstResponder(self)
+        }
+    }
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53, editor.popup.close() { return }
         let code = event.keyCode, flags = event.modifierFlags

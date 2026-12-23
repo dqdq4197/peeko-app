@@ -40,6 +40,46 @@ enum RewriteTest {
         return c.makeImage()!
     }
 
+    /// 실제로 뜬 창에 이벤트를 차례로 보내, 더블클릭부터 글을 쳐서 마치기까지 사람이 할 때와 같은 길로 본다.
+    static func live(dir: URL, check: (String, Bool, String) -> Void) async {
+        func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        let store = UserDefaults(suiteName: "rewrite-live-\(getpid())")!
+        defer { store.removePersistentDomain(forName: "rewrite-live-\(getpid())") }
+        let e = Editor(image: picture(words: true), scale: 1, defaults: store), c = CanvasView(editor: e), room = PanelRoom(), bar = TitleBar()
+        let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1100, height: 760), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false; room.window = w; room.canvas = c
+        bar.attach(w, content: EditorView(editor: e, canvas: c, copy: {}, save: {}, pin: {}, saveProject: {}, room: room, bar: bar))
+        w.center(); AppWindows.present(w)
+        w.makeFirstResponder(c); await nap(600)
+        check("창이 뜨면 바로 단축키를 받음", w.firstResponder === c, "\(w.firstResponder.map { String(describing: type(of: $0)) } ?? "-")")
+        func mouse(_ t: NSEvent.EventType, _ p: CGPoint, _ n: Int) {
+            NSApp.postEvent(NSEvent.mouseEvent(with: t, location: c.convert(p.applying(c.transform), to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1)!, atStart: false)
+        }
+        func key(_ s: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+            // 점검은 앱을 뒤에 띄우므로 키는 앱이 아니라 창에 바로 보낸다.
+            for t in [NSEvent.EventType.keyDown, .keyUp] {
+                let v = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code)!
+                if flags.contains(.command) { if t == .keyDown { _ = w.performKeyEquivalent(with: v) } } else { w.sendEvent(v) }
+            }
+        }
+        func double(_ p: CGPoint) async { for n in 1...2 { mouse(.leftMouseDown, p, n); mouse(.leftMouseUp, p, n); await nap(90) }; await nap(350) }
+        key("t", 17); for _ in 0..<100 where e.textLines == nil { await nap(50) }
+        let spot = CGPoint(x: 420, y: band(1).minY + 52)   // 48,900
+        check("T로 텍스트 도구", e.tool == .text, "\(e.tool)")
+        await double(spot)
+        let word = c.field.map { ($0.string as NSString).substring(with: $0.selectedRange()) }
+        EditorTest.snapshot(w.contentView!, dir.appendingPathComponent("live-rewrite-open.png"))
+        check("실제 창에서 더블클릭하면 낱말이 골라짐", e.tool == .text && word == "48,900" && w.firstResponder === c.field, "\(word ?? "-")")
+        for (s, k) in [("7", 26), ("5", 23), ("0", 29)] as [(String, UInt16)] { key(s, k); await nap(40) }
+        key("\r", 36); await nap(350)
+        let done = e.drawing.marks.first?.text
+        EditorTest.snapshot(w.contentView!, dir.appendingPathComponent("live-rewrite-done.png"))
+        check("쳐서 고치고 Return으로 마침", done == "Invoice total amount 750" && c.field == nil && e.drawing.marks.count == 1, "\(done ?? "-")")
+        key("z", 6, .command); await nap(300)
+        check("⌘Z 한 번으로 원래대로", e.drawing.marks.isEmpty, "\(e.drawing.marks.count)")
+        w.close()
+    }
+
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
         func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
         func bytes(_ i: CGImage) -> [UInt8] { let c = Renderer.bitmap(i.width, i.height)!; c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height)); return Array(UnsafeBufferPointer(start: c.data!.assumingMemoryBound(to: UInt8.self), count: c.bytesPerRow * i.height)) }
