@@ -1,0 +1,195 @@
+import AppKit
+
+/// 썸네일 한 칸. 고르면 테두리가 생기고, 마우스를 올리면 바로 쓰는 단추가 나온다.
+final class HistoryCell: NSCollectionViewItem {
+    static let id = NSUserInterfaceItemIdentifier("HistoryCell")
+    private var task: Task<Void, Never>?
+    private var showing = ""
+    var face: HistoryCellView { view as! HistoryCellView }
+
+    override func loadView() { view = HistoryCellView() }
+    override var isSelected: Bool { didSet { face.selected = isSelected } }
+    override var highlightState: NSCollectionViewItem.HighlightState { didSet { face.lit = highlightState == .forSelection } }
+    override func prepareForReuse() { super.prepareForReuse(); task?.cancel(); showing = ""; face.reset() }
+
+    func show(_ item: HistoryItem, facts: HistoryFacts, height: CGFloat, scale: CGFloat) {
+        face.show(item, facts: facts)
+        let aspect = facts.pixels.width / max(1, facts.pixels.height)
+        let side = Thumbnails.size(for: max(height, min(height * 2.6, height * aspect)) * scale), key = "\(item.url.path)|\(item.changed)|\(side)"
+        guard key != showing else { return }
+        showing = key; task?.cancel()
+        if let hit = Thumbnails.ready(item.url, version: item.changed, side: side) { face.picture = hit; return }
+        task = Task { [weak self] in
+            let image = await Thumbnails.load(item.url, version: item.changed, side: side)
+            if !Task.isCancelled, let image { self?.face.picture = image }
+        }
+    }
+    /// 끌 때는 테두리와 글자 없이 그림만 따라온다.
+    override var draggingImageComponents: [NSDraggingImageComponent] {
+        let c = NSDraggingImageComponent(key: .icon), t = face.thumb
+        guard let rep = t.bitmapImageRepForCachingDisplay(in: t.bounds) else { return super.draggingImageComponents }
+        t.cacheDisplay(in: t.bounds, to: rep)
+        let image = NSImage(size: t.bounds.size); image.addRepresentation(rep)
+        c.contents = image; c.frame = t.frame
+        return [c]
+    }
+}
+
+final class HistoryCellView: NSView {
+    let thumb = NSView()
+    private let ring = CALayer(), pill = CALayer(), label = NSTextField(labelWithString: ""), badge = NSTextField(labelWithString: ""), badgeBack = NSView(), buttons = NSStackView()
+    private var pixels = CGSize.zero, tracking: NSTrackingArea?
+    var selected = false { didSet { if selected != oldValue { needsDisplay = true; describe() } } }
+    /// 끌어서 고르는 동안 미리 보이는 상태.
+    var lit = false { didSet { if lit != oldValue { needsDisplay = true } } }
+    /// 다른 창을 쓰는 동안에는 테두리를 회색으로 둔다.
+    var active = true { didSet { if active != oldValue { needsDisplay = true } } }
+    private(set) var hovering = false
+    var picture: NSImage? { didSet { needsLayout = true; thumb.layer?.contents = picture; fit() } }
+    var copy: () -> Void = {}, open: () -> Void = {}, more: (NSView) -> Void = { _ in }, trash: () -> Void = {}, look: () -> Void = {}
+    private var name = "", item: HistoryItem?
+
+    override var isFlipped: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.addSublayer(ring); layer?.addSublayer(pill)
+        ring.cornerRadius = 12; ring.cornerCurve = .continuous; ring.borderWidth = 3
+        pill.cornerRadius = 4
+        thumb.wantsLayer = true
+        thumb.layer?.cornerRadius = 8; thumb.layer?.cornerCurve = .continuous; thumb.layer?.masksToBounds = true; thumb.layer?.borderWidth = 1
+        label.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        badge.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold); badge.textColor = .white
+        badgeBack.wantsLayer = true; badgeBack.layer?.cornerRadius = 9; badgeBack.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.62).cgColor
+        badgeBack.addSubview(badge)
+        buttons.spacing = 5; buttons.alphaValue = 0; buttons.isHidden = true
+        for v in [thumb, label, badgeBack, buttons] { addSubview(v) }
+        setAccessibilityElement(true); setAccessibilityRole(.button)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    func reset() { picture = nil; hover(false, animated: false); lit = false; toolTip = nil }
+
+    func show(_ item: HistoryItem, facts: HistoryFacts) {
+        self.item = item; pixels = facts.pixels
+        name = item.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "ko_KR")))
+        label.stringValue = name; label.sizeToFit()
+        badge.stringValue = item.isImage ? "" : item.isMovie ? "▶ " + (facts.length ?? "") : "GIF"
+        badge.sizeToFit(); badgeBack.isHidden = item.isImage
+        let size = ByteCountFormatter.string(fromByteCount: Int64(item.bytes), countStyle: .file)
+        toolTip = "\(item.url.lastPathComponent)\n\(Int(pixels.width)) × \(Int(pixels.height)), \(size)"
+        if buttons.arrangedSubviews.isEmpty || buttons.arrangedSubviews.count != (item.isImage || item.isMovie ? 3 : 2) {
+            buttons.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            buttons.addArrangedSubview(RoundButton("doc.on.doc", "복사") { [weak self] _ in self?.copy() })
+            if item.isImage || item.isMovie { buttons.addArrangedSubview(RoundButton("pencil", "편집") { [weak self] _ in self?.open() }) }
+            buttons.addArrangedSubview(RoundButton("ellipsis", "더 보기") { [weak self] b in self?.more(b) })
+        }
+        setAccessibilityCustomActions([.init(name: "크게 보기") { [weak self] in self?.look(); return true }, .init(name: item.opens) { [weak self] in self?.open(); return true },
+                                       .init(name: "복사") { [weak self] in self?.copy(); return true }, .init(name: "휴지통으로 옮기기") { [weak self] in self?.trash(); return true }])
+        describe(); needsLayout = true; needsDisplay = true
+    }
+    private func describe() {
+        guard let item else { return }
+        setAccessibilityLabel("\(item.isImage ? "이미지" : item.isMovie ? "동영상" : "GIF"), \(name)\(selected ? ", 선택됨" : "")")
+    }
+    override func accessibilityPerformPress() -> Bool { look(); return true }
+
+    /// 작은 캡처는 억지로 키우지 않고 가운데에 둔다.
+    private func fit() {
+        guard let l = thumb.layer else { return }
+        l.contentsGravity = pixels.width < thumb.bounds.width && pixels.height < thumb.bounds.height ? .center : .resizeAspect
+        l.contentsScale = 1
+    }
+    override func layout() {
+        super.layout()
+        let r = HistoryLayout.ring, h = bounds.height - r * 2 - HistoryLayout.caption
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        thumb.frame = CGRect(x: r, y: r, width: bounds.width - r * 2, height: h); fit()
+        ring.frame = thumb.frame.insetBy(dx: -5, dy: -5)
+        label.setFrameOrigin(CGPoint(x: r + (selected || lit ? 4 : -2), y: thumb.frame.maxY + 8))
+        pill.frame = CGRect(x: r, y: label.frame.minY - 1, width: label.frame.width + 8, height: label.frame.height + 2)
+        CATransaction.commit()
+        let b = CGSize(width: badge.frame.width + 12, height: 18)
+        badgeBack.frame = CGRect(x: thumb.frame.maxX - b.width - 7, y: thumb.frame.maxY - 25, width: b.width, height: b.height)
+        badge.setFrameOrigin(CGPoint(x: 6, y: (18 - badge.frame.height) / 2))
+        let s = buttons.fittingSize
+        buttons.frame = CGRect(x: max(thumb.frame.minX + 2, thumb.frame.maxX - s.width - 7), y: thumb.frame.minY + 7, width: s.width, height: s.height)
+        // 좁은 칸에서는 더 보기만 남긴다.
+        for (i, v) in buttons.arrangedSubviews.enumerated() { v.isHidden = thumb.frame.width < 92 && i < buttons.arrangedSubviews.count - 1 }
+    }
+    override func updateLayer() {
+        let on = selected || lit, dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let color = active ? NSColor.controlAccentColor : NSColor.tertiaryLabelColor
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        ring.borderColor = on ? color.cgColor : NSColor.clear.cgColor
+        pill.backgroundColor = on ? (active ? NSColor.controlAccentColor : .unemphasizedSelectedContentBackgroundColor).cgColor : NSColor.clear.cgColor
+        thumb.layer?.borderColor = (dark ? NSColor.white.withAlphaComponent(0.14) : .black.withAlphaComponent(0.12)).cgColor
+        thumb.layer?.backgroundColor = (dark ? NSColor.white.withAlphaComponent(0.06) : .black.withAlphaComponent(0.04)).cgColor
+        CATransaction.commit()
+        label.textColor = on ? (active ? .white : .labelColor) : .secondaryLabelColor
+        needsLayout = true
+    }
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
+
+    /// 단추가 아닌 곳은 모두 칸을 누른 것으로 본다.
+    override func hitTest(_ p: NSPoint) -> NSView? {
+        guard let v = super.hitTest(p) else { return nil }
+        return v is NSButton && hovering ? v : self
+    }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        tracking.map(removeTrackingArea)
+        let t = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(t); tracking = t
+        // 스크롤로 칸이 움직이면 마우스 밑의 칸이 바뀐다.
+        if hovering, let w = window, !bounds.contains(convert(w.mouseLocationOutsideOfEventStream, from: nil)) { hover(false) }
+    }
+    override func mouseEntered(with e: NSEvent) { hover(true) }
+    override func mouseExited(with e: NSEvent) { hover(false) }
+    func hover(_ on: Bool, animated: Bool = true) {
+        guard on != hovering else { return }
+        hovering = on
+        if on { buttons.isHidden = false }
+        NSAnimationContext.runAnimationGroup({ c in
+            c.duration = animated ? Motion.duration(0.14) : 0
+            buttons.animator().alphaValue = on ? 1 : 0
+        }, completionHandler: { [weak self] in MainActor.assumeIsolated { if let self, !self.hovering { self.buttons.isHidden = true } } })
+    }
+}
+
+/// 그림 위에 얹는 둥근 단추.
+final class RoundButton: NSButton {
+    private let run: (NSView) -> Void
+    init(_ symbol: String, _ name: String, _ run: @escaping (NSView) -> Void) {
+        self.run = run
+        super.init(frame: CGRect(x: 0, y: 0, width: 24, height: 24))
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: name)?.withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
+        isBordered = false; contentTintColor = .white; toolTip = name; refusesFirstResponder = true
+        wantsLayer = true; layer?.cornerRadius = 12; layer?.backgroundColor = NSColor.black.withAlphaComponent(0.62).cgColor
+        setAccessibilityLabel(name)
+        target = self; action = #selector(press)
+        widthAnchor.constraint(equalToConstant: 24).isActive = true; heightAnchor.constraint(equalToConstant: 24).isActive = true
+    }
+    required init?(coder: NSCoder) { nil }
+    @objc private func press() { run(self) }
+    /// 그림마다 다른 정렬 여백 때문에 찌그러지지 않게 한다.
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
+    override var isHighlighted: Bool { didSet { layer?.backgroundColor = NSColor.black.withAlphaComponent(isHighlighted ? 0.85 : 0.62).cgColor } }
+}
+
+final class HistoryHeader: NSView, NSCollectionViewElement {
+    static let id = NSUserInterfaceItemIdentifier("HistoryHeader")
+    private let title = NSTextField(labelWithString: ""), count = NSTextField(labelWithString: "")
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        title.font = .systemFont(ofSize: 15, weight: .bold)
+        count.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular); count.textColor = .secondaryLabelColor
+        for v in [title, count] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
+        NSLayoutConstraint.activate([title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: -2), title.centerYAnchor.constraint(equalTo: centerYAnchor),
+                                     count.leadingAnchor.constraint(equalTo: title.trailingAnchor, constant: 6), count.firstBaselineAnchor.constraint(equalTo: title.firstBaselineAnchor)])
+    }
+    required init?(coder: NSCoder) { nil }
+    func show(_ t: String, _ n: Int) { title.stringValue = t; count.stringValue = "\(n)개" }
+}

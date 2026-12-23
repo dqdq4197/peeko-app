@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 
 enum Pref {
+    static let historySize = "historySize"
     static let autoCopy = "autoCopy", systemAudio = "systemAudio", microphone = "microphone"
     static let urlAllowed = "urlCommandsAllowed", lastArea = "lastArea", loupe = "loupe"
     static let cardSeconds = "cardSeconds", cardSaves = "cardSaves", cardSize = "cardSize", cardFollows = "cardFollows"
@@ -247,6 +248,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let i = args.firstIndex(of: "--settings-test"), i + 1 < args.count {
             Task { await SettingsTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+        }
+        if let i = args.firstIndex(of: "--history-test"), i + 1 < args.count {
+            Task { await HistoryTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
         if let i = args.firstIndex(of: "--rescue-test"), i + 1 < args.count {
             Task { await RescueTest.record(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)) }

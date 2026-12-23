@@ -188,6 +188,14 @@ brew upgrade peeko
 swift Icon/make-icon.swift /tmp/Peeko.iconset && iconutil -c icns /tmp/Peeko.iconset -o Icon/AppIcon.icns
 ```
 
+## 캡처 기록
+
+- 캡처를 원래 비율 그대로 날짜별로 보여 줍니다. 위쪽 막대나 ⌘+와 ⌘-, 트랙패드 두 손가락으로 썸네일 크기를 바꿉니다.
+- 클릭으로 고르고, ⌘클릭이나 ⇧클릭, 빈 곳에서 끌기로 여러 개를 고릅니다. 방향키로 옮겨 다니고 ⇧를 누르면 넓혀 고릅니다.
+- Space를 누르면 macOS 훑어보기로 크게 봅니다. 연 채로 방향키를 누르면 다음 캡처로 넘어갑니다.
+- 고른 것을 다른 앱으로 한꺼번에 끌어 놓을 수 있습니다. 두 개 이상 고르면 아래에 복사, 카드로 꺼내기, 공유, 휴지통이 나옵니다.
+- Return이나 더블클릭은 편집, ⌘C는 복사, ⌘⌫는 휴지통입니다. 버린 것은 창을 닫기 전까지 ⌘Z로 되돌립니다.
+
 ## Softshot에서 옮겨 오기
 
 Peeko의 예전 이름은 Softshot입니다. Homebrew로 Softshot을 설치했다면 먼저 지운 뒤 위의 방법으로 Peeko를 설치하세요. 캡처와 설정은 지워지지 않습니다.

@@ -84,6 +84,13 @@ enum Library {
         }
     }
 
+    /// 여러 개는 파일로 넣는다. 한 개면 그림으로도 붙여넣을 수 있게 한다.
+    static func copyToPasteboard(_ urls: [URL]) {
+        if urls.count == 1 { copyToPasteboard(urls[0]); return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects(urls as [NSURL])
+    }
+
     static func saveToDesktop(_ url: URL) throws -> URL {
         let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
         let target = unique(desktop.appendingPathComponent(url.lastPathComponent))

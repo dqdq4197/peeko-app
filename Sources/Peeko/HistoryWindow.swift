@@ -3,25 +3,42 @@ import AVFoundation
 import ImageIO
 import SwiftUI
 
-/// 지금까지 캡처한 것을 썸네일로 보는 창.
+/// 지금까지 캡처한 것을 썸네일로 보는 창. 고르고, 크게 보고, 끌어 놓는 조작은 HistoryGrid가 맡는다.
 @MainActor
 enum HistoryWindow {
-    private static let single = SingleWindow {
-        let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 860, height: 600),
+    private static let single = SingleWindow { make(folder: Library.folder) }
+    static func show() { single.show() }
+
+    static func make(folder: URL) -> NSWindow {
+        let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 620),
                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        let c = HistoryController(model: HistoryModel(folder: folder))
         w.title = "캡처 기록"
-        w.contentMinSize = CGSize(width: 520, height: 360)
-        w.contentView = NSHostingView(rootView: HistoryView(model: HistoryModel(folder: Library.folder)))
+        w.contentViewController = c
+        w.setContentSize(CGSize(width: 900, height: 620))
+        w.contentMinSize = CGSize(width: 640, height: 400)
+        w.toolbarStyle = .unified
+        w.toolbar = c.makeToolbar()
+        w.initialFirstResponder = c.grid
         return w
     }
-    static func show() { single.show() }
 }
 
 struct HistoryItem: Identifiable, Equatable {
     let url: URL, date: Date, bytes: Int
+    /// 편집해서 같은 파일에 다시 저장했는지 알아본다.
+    var changed = Date.distantPast
     var id: URL { url }
     var isImage: Bool { url.pathExtension == "png" }
     var isMovie: Bool { url.pathExtension == "mov" }
+    var opens: String { isImage || isMovie ? "편집" : "열기" }
+}
+
+/// 썸네일 자리를 미리 잡기 위한 크기와 동영상 길이.
+struct HistoryFacts: Equatable {
+    var pixels: CGSize, seconds: Double?
+    static let unknown = HistoryFacts(pixels: CGSize(width: 1600, height: 1000), seconds: nil)
+    var length: String? { seconds.map { let s = max(1, Int($0.rounded())); return String(format: "%d:%02d", s / 60, s % 60) } }
 }
 
 @MainActor
@@ -33,6 +50,10 @@ final class HistoryModel: ObservableObject {
     private let folder: URL
     private var watcher: DispatchSourceFileSystemObject?
     private var pending: Task<Void, Never>?
+    @Published private(set) var facts: [URL: HistoryFacts] = [:]
+    private var known: [URL: Date] = [:]
+    /// ⌘Z로 되돌릴 수 있게 휴지통에 넣은 자리를 기억한다.
+    private(set) var trashed: [[(from: URL, trash: URL)]] = []
 
     init(folder: URL) {
         self.folder = folder
@@ -57,13 +78,37 @@ final class HistoryModel: ObservableObject {
     deinit { watcher?.cancel() }
 
     func reload() {
-        let keys: Set<URLResourceKey> = [.creationDateKey, .fileSizeKey]
+        let keys: Set<URLResourceKey> = [.creationDateKey, .fileSizeKey, .contentModificationDateKey]
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)) ?? []
-        let found = files.filter { ["png", "mov", "gif"].contains($0.pathExtension) }.map { u -> HistoryItem in
+        var found: [HistoryItem] = []
+        for u in files where ["png", "mov", "gif"].contains(u.pathExtension) {
             let v = try? u.resourceValues(forKeys: keys)
-            return HistoryItem(url: u, date: v?.creationDate ?? .distantPast, bytes: v?.fileSize ?? 0)
-        }.sorted { $0.date > $1.date }
-        if found != items { items = found }
+            found.append(HistoryItem(url: u, date: v?.creationDate ?? .distantPast, bytes: v?.fileSize ?? 0, changed: v?.contentModificationDate ?? .distantPast))
+        }
+        // 같은 때에 찍힌 것은 이름순으로 두어 자리가 흔들리지 않게 한다.
+        found.sort { (a: HistoryItem, b: HistoryItem) -> Bool in a.date == b.date ? a.url.path < b.url.path : a.date > b.date }
+        if found != items { measure(found); items = found }
+    }
+    /// 그림은 머리말만 읽으면 되므로 바로, 동영상은 뒤에서 읽는다.
+    private func measure(_ list: [HistoryItem]) {
+        var next = facts
+        for i in list where known[i.url] != i.changed {
+            known[i.url] = i.changed
+            if i.isMovie {
+                let url = i.url
+                Task { [weak self] in
+                    let asset = AVURLAsset(url: url)
+                    guard let track = try? await asset.loadTracks(withMediaType: .video).first,
+                          let (size, turn) = try? await track.load(.naturalSize, .preferredTransform), let d = try? await asset.load(.duration) else { return }
+                    let r = CGRect(origin: .zero, size: size).applying(turn)
+                    self?.facts[url] = HistoryFacts(pixels: r.size, seconds: d.seconds)
+                }
+            } else if let src = CGImageSourceCreateWithURL(i.url as CFURL, nil), let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+                      let w = p[kCGImagePropertyPixelWidth] as? CGFloat, let h = p[kCGImagePropertyPixelHeight] as? CGFloat, w > 0, h > 0 {
+                next[i.url] = HistoryFacts(pixels: CGSize(width: w, height: h), seconds: nil)
+            }
+        }
+        if next != facts { facts = next }
     }
 
     /// 날짜별로 묶은 목록.
@@ -82,134 +127,61 @@ final class HistoryModel: ObservableObject {
     }
 
     /// 휴지통으로 옮긴다. 되돌릴 수 있도록 바로 지우지 않는다.
-    func trash(_ item: HistoryItem) {
+    func trash(_ list: [HistoryItem]) {
+        guard !list.isEmpty else { return }
         // 가리기 전 원본이 남지 않도록 편집 정보도 함께 옮긴다.
-        let side = Project.sidecar(for: item.url).flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
-        NSWorkspace.shared.recycle([item.url] + [side].compactMap { $0 }) { _, error in
+        let sides = list.compactMap { Project.sidecar(for: $0.url) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        NSWorkspace.shared.recycle(list.map(\.url) + sides) { moved, error in
             Task { @MainActor in
-                if let error { HUD.show("휴지통으로 옮기지 못했습니다: \(error.localizedDescription)") } else { self.reload() }
+                if !moved.isEmpty { self.trashed.append(moved.map { (from: $0.key, trash: $0.value) }) }
+                self.reload()
+                if let error { HUD.show("휴지통으로 옮기지 못했습니다: \(error.localizedDescription)") }
+                else { HUD.show(list.count == 1 ? "휴지통으로 옮겼습니다. ⌘Z로 되돌립니다" : "\(list.count)개를 휴지통으로 옮겼습니다. ⌘Z로 되돌립니다") }
             }
         }
+    }
+    /// 마지막에 버린 것을 제자리로 돌려놓고, 돌아온 파일을 알려 준다. 그사이 같은 이름이 생겼으면 덮어쓰지 않는다.
+    @discardableResult func restore() -> [URL] {
+        guard let last = trashed.popLast() else { return [] }
+        var back: [URL] = [], left: [(from: URL, trash: URL)] = []
+        for m in last {
+            do { try FileManager.default.moveItem(at: m.trash, to: m.from); back.append(m.from) } catch { left.append(m) }
+        }
+        reload()
+        HUD.show(left.isEmpty ? "되돌렸습니다" : "\(left.count)개를 되돌리지 못했습니다. Finder의 휴지통에서 꺼내 주세요")
+        return back
     }
 }
 
 /// 원본을 통째로 읽지 않고 작은 그림만 만든다.
 enum Thumbnails {
-    private static let cache: NSCache<NSURL, NSImage> = { let c = NSCache<NSURL, NSImage>(); c.countLimit = 400; return c }()
+    static let small = 480
+    private static let cache: NSCache<NSString, NSImage> = { let c = NSCache<NSString, NSImage>(); c.totalCostLimit = 220 << 20; return c }()
 
-    static func load(_ url: URL) async -> NSImage? {
-        if let hit = cache.object(forKey: url as NSURL) { return hit }
+    /// 화면에 필요한 만큼만 크게 만든다.
+    static func size(for pixels: CGFloat) -> Int { [small, 960].first { pixels <= CGFloat($0) } ?? 1600 }
+    private static func key(_ url: URL, _ version: Date, _ side: Int) -> NSString { "\(url.path)|\(version.timeIntervalSince1970)|\(side)" as NSString }
+    static func ready(_ url: URL, version: Date, side: Int) -> NSImage? { cache.object(forKey: key(url, version, side)) }
+
+    static func load(_ url: URL, version: Date = .distantPast, side: Int = small) async -> NSImage? {
+        if let hit = ready(url, version: version, side: side) { return hit }
         let image: CGImage?
         if url.pathExtension == "mov" {
             let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
             gen.appliesPreferredTrackTransform = true
-            gen.maximumSize = CGSize(width: 480, height: 480)
+            gen.maximumSize = CGSize(width: side, height: side)
             image = try? await gen.image(at: .zero).image
         } else {
             image = await Task.detached(priority: .userInitiated) {
                 CGImageSourceCreateWithURL(url as CFURL, nil).flatMap {
                     CGImageSourceCreateThumbnailAtIndex($0, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                        kCGImageSourceThumbnailMaxPixelSize: 480] as CFDictionary)
+                        kCGImageSourceThumbnailMaxPixelSize: side] as CFDictionary)
                 }
             }.value
         }
         guard let image else { return nil }
         let out = NSImage(cgImage: image, size: .zero)
-        cache.setObject(out, forKey: url as NSURL)
+        cache.setObject(out, forKey: key(url, version, side), cost: image.bytesPerRow * image.height)
         return out
-    }
-}
-
-struct HistoryView: View {
-    @StateObject var model: HistoryModel
-
-    var body: some View {
-        let sections = model.sections()
-        VStack(spacing: 0) {
-            HStack {
-                Picker("종류", selection: $model.kind) { ForEach(HistoryModel.Kind.allCases, id: \.self) { Text($0.rawValue) } }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize()
-                Spacer()
-                Text("\(sections.reduce(0) { $0 + $1.items.count })개").foregroundStyle(.secondary).monospacedDigit()
-                Button("Finder에서 보기") { NSWorkspace.shared.open(Library.folder) }
-            }.padding(12)
-            Divider()
-            if sections.isEmpty {
-                ContentUnavailableView(model.items.isEmpty ? "아직 캡처한 것이 없습니다" : "이 종류의 캡처가 없습니다", systemImage: "photo.on.rectangle.angled")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 260), spacing: 16)], alignment: .leading, spacing: 18) {
-                        ForEach(sections, id: \.title) { s in
-                            Section {
-                                ForEach(s.items) { HistoryCell(item: $0, trash: model.trash) }
-                            } header: { Text(s.title).font(.headline).frame(maxWidth: .infinity, alignment: .leading) }
-                        }
-                    }.padding(16)
-                }
-            }
-        }
-        .background(Color(nsColor: .windowBackgroundColor))
-    }
-}
-
-private struct HistoryCell: View {
-    let item: HistoryItem
-    let trash: (HistoryItem) -> Void
-    @LocalState private var image: NSImage?
-    @LocalState private var hovering = false
-
-    var body: some View {
-        VStack(spacing: 6) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.5))
-                if let image { Image(nsImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 5)).padding(6) }
-                else { Image(systemName: item.isImage ? "photo" : "film").font(.title).foregroundStyle(.tertiary) }
-                if !item.isImage {
-                    Image(systemName: item.isMovie ? "play.circle.fill" : "photo.stack.fill").font(.system(size: 26))
-                        .foregroundStyle(.white).shadow(radius: 4).accessibilityHidden(true)
-                }
-                if hovering {
-                    HStack(spacing: 8) {
-                        icon("rectangle.stack.badge.plus", "카드로 꺼내기", toCard)
-                        icon("doc.on.doc.fill", "복사", copy)
-                        icon("trash.fill", "휴지통으로 옮기기") { trash(item) }
-                    }.frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 10)
-                }
-            }
-            .frame(height: 130)
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(hovering ? Color.accentColor : .clear, lineWidth: 2))
-            Text("\(item.date.formatted(date: .omitted, time: .shortened))  ·  \(ByteCountFormatter.string(fromByteCount: Int64(item.bytes), countStyle: .file))")
-                .font(.caption).foregroundStyle(.secondary)
-        }
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.15), value: hovering)
-        .onTapGesture(count: 2, perform: open)
-        .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
-        .contextMenu {
-            Button(item.isImage || item.isMovie ? "편집" : "열기", action: open)
-            Button("카드로 꺼내기", action: toCard)
-            Button("복사", action: copy)
-            if item.isMovie { Button("재생") { NSWorkspace.shared.open(item.url) } }
-            if item.isImage { Button("화면에 고정") { PinWindow.show(item.url) } }
-            Button("Finder에서 보기") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
-            Divider()
-            Button("휴지통으로 옮기기", role: .destructive) { trash(item) }
-        }
-        .help(item.isImage || item.isMovie ? "더블클릭해서 편집" : "더블클릭해서 열기")
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(item.isImage ? "이미지" : "동영상") \(item.url.lastPathComponent)")
-        .accessibilityAction(named: item.isImage || item.isMovie ? "편집" : "열기", open)
-        .task(id: item.url) { image = await Thumbnails.load(item.url) }
-    }
-    private func open() { if item.isImage { AnnotateWindow.open(item.url) } else if item.isMovie { MovieEditor.open(item.url) } else { NSWorkspace.shared.open(item.url) } }
-    private func toCard() { QuickAccess.shared.show(item.url) }
-    private func copy() { Library.copyToPasteboard(item.url); HUD.show("복사했습니다") }
-    private func icon(_ name: String, _ help: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: name).font(.system(size: 11, weight: .bold)).frame(width: 26, height: 26)
-                .background(Color(nsColor: .controlBackgroundColor).opacity(0.94), in: Circle()).foregroundStyle(.primary).shadow(radius: 2)
-        }.buttonStyle(.plain).help(help).accessibilityLabel(help)
     }
 }
