@@ -93,7 +93,7 @@ struct EditorView: View {
                     .buttonStyle(BarButtonStyle(fill: 0) { hover(.export, $0) }).accessibilityLabel("형식과 크기")
                     .animation(still ? nil : .snappy(duration: 0.22), value: exporting)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("editor")) } action: { frames[.export] = $0 }
-                    .popover(isPresented: $exporting, arrowEdge: .bottom) {
+                    .popup($exporting, .bottom, editor) {
                         ExportPanel(exporter: editor.exporter, save: { exporting = false; save() }, saveAs: { exporting = false; saveAs() })
                             .onDisappear { editor.exporter.close() }
                     }
@@ -354,7 +354,7 @@ struct OptionBar: View {
                     if picked == nil { Circle().fill(editor.color).padding(3.5) }
                 }
             } action: { picking.toggle() }
-                .popover(isPresented: $picking, arrowEdge: .top) { ColorPalette(color: $editor.color).foregroundStyle(Color.primary).environment(\.colorScheme, scheme) }
+                .popup($picking, .top, editor) { ColorPalette(color: $editor.color).foregroundStyle(Color.primary).environment(\.colorScheme, scheme) }
         }
     }
     private func swatch(_ name: String, _ on: Bool, @ViewBuilder _ content: () -> some View, action: @escaping () -> Void) -> some View {
@@ -449,7 +449,7 @@ private struct TextPicker: View {
         }
         .buttonStyle(BarButtonStyle(fill: open ? 0.2 : 0.08)).help("서체와 글자 크기  [  ]").accessibilityLabel("\(TextPanel.fonts[editor.font]) 서체, \(editor.textSize) pt")
         .animation(still ? nil : .snappy(duration: 0.2), value: open).animation(still ? nil : .snappy(duration: 0.2), value: editor.textSize)
-        .popover(isPresented: $open, arrowEdge: .top) { TextPanel(editor: editor) { open = false }.foregroundStyle(Color.primary).environment(\.colorScheme, scheme) }
+        .popup($open, .top, editor) { TextPanel(editor: editor) { open = false }.foregroundStyle(Color.primary).environment(\.colorScheme, scheme) }
     }
 }
 /// 서체는 견주어 볼 수 있게 골라도 닫지 않고, 크기는 고르면 닫는다.
@@ -483,7 +483,7 @@ private struct EffectsPicker: View {
         }
         .buttonStyle(BarButtonStyle(fill: open ? 0.2 : 0)).help(on.isEmpty ? "효과" : "효과: " + on.joined(separator: ", ")).accessibilityLabel("효과").accessibilityValue(on.isEmpty ? "없음" : on.joined(separator: ", "))
         .animation(still ? nil : .snappy(duration: 0.2), value: open).animation(still ? nil : .snappy(duration: 0.2), value: on)
-        .popover(isPresented: $open, arrowEdge: .top) { EffectsPanel(editor: editor, rim: rim, shadow: shadow).foregroundStyle(Color.primary).environment(\.colorScheme, scheme) }
+        .popup($open, .top, editor) { EffectsPanel(editor: editor, rim: rim, shadow: shadow).foregroundStyle(Color.primary).environment(\.colorScheme, scheme) }
     }
 }
 struct EffectsPanel: View {

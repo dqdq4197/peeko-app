@@ -4,6 +4,7 @@ import SwiftUI
 /// 편집기의 상태. 그림, 고른 도구와 모양, 실행 취소, 자르는 중인 틀을 갖는다.
 @MainActor
 final class Editor: ObservableObject {
+    let popup = PopupState()
     /// 다음에 열 때도 이어지는 도구와 모양. 형광펜은 색을, 글자와 번호는 크기를 따로 기억한다.
     private struct Memory: Codable {
         var tool = Tool.arrow

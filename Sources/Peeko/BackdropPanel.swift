@@ -74,7 +74,7 @@ struct BackdropPanel: View {
                             }.padding(.horizontal, 5).frame(height: 28).contentShape(Rectangle())
                         }
                         .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).accessibilityLabel("단색 고르기")
-                        .popover(isPresented: $picking, arrowEdge: .leading) {
+                        .popup($picking, .leading, editor) {
                             ColorPalette(color: Binding(get: { solid }, set: { c in
                                 guard let v = NSColor(c).usingColorSpace(.sRGB) else { return }
                                 editor.changeBackdrop { $0.solidColor = [v.redComponent, v.greenComponent, v.blueComponent, 1]; $0.backdrop = Drawing.solid }

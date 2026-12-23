@@ -91,7 +91,7 @@ struct AlignMenu: View {
     var body: some View {
         Button { open.toggle() } label: { Image(systemName: Align.left.symbol).font(.system(size: 13, weight: .medium)).frame(width: 30, height: 30).contentShape(Rectangle()) }
             .buttonStyle(BarButtonStyle(fill: open ? 0.2 : 0)).help("정렬").accessibilityLabel("정렬")
-            .popover(isPresented: $open, arrowEdge: .top) { AlignPanel(editor: editor).foregroundStyle(Color.primary).environment(\.colorScheme, scheme) }
+            .popup($open, .top, editor) { AlignPanel(editor: editor).foregroundStyle(Color.primary).environment(\.colorScheme, scheme) }
     }
 }
 /// 줄을 맞춘 뒤 간격까지 이어서 맞출 수 있게 눌러도 닫지 않는다.

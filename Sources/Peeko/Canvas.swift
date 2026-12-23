@@ -47,6 +47,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         clipsToBounds = true
         registerForDraggedTypes(Self.dropTypes)
         addSubview(dropHint)
+        watchPopups()
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -535,6 +536,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     override func mouseDown(with event: NSEvent) {
+        // 번호와 글은 누르기만 해도 생긴다. 팝업을 닫으려던 클릭으로는 만들지 않고, 쓰던 글도 마치지 않는다.
+        if [.counter, .text].contains(editor.tool), editor.privacy == nil, !spaceHeld, editor.popup.wasClosed(by: event) {
+            let p = point(event)
+            if grip(at: p) == nil, target(at: p) == nil { _ = editor.popup.close(); lastPoint = nil; return }
+        }
         sharpening?.cancel(); editor.quiet = false; editor.renderer.live = false
         held = editor.drawing.stage.balance && editor.tool != .crop ? editor.renderer.layout(visibleDrawing) : nil
         window?.makeFirstResponder(self)
@@ -818,6 +824,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     // MARK: 자판
 
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, editor.popup.close() { return }
         let code = event.keyCode, flags = event.modifierFlags
         let plain = flags.intersection([.command, .control, .option]).isEmpty
         if let s = editor.privacy, [53, 36, 76, 51, 117].contains(code) {
@@ -919,6 +926,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             if NSApp.currentEvent?.modifierFlags.contains(.shift) == true { view.insertNewlineIgnoringFieldEditor(nil); return true }
             fallthrough
         case #selector(NSResponder.cancelOperation(_:)):
+            if selector == #selector(NSResponder.cancelOperation(_:)), editor.popup.close() { return true }
             commitText(select: true)
             window?.makeFirstResponder(self)
             return true
