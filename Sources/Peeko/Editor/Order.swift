@@ -95,6 +95,7 @@ extension CanvasView {
             m.addItem(RunItem("상하 뒤집기", "arrow.up.and.down.righttriangle.up.righttriangle.down") { e.turnSelected(.down) })
         }
         m.addItem(.separator())
+        m.addItem(RunItem("복사", "doc.on.doc", key: "c", .command) { [weak self] in self?.copyAll() })
         m.addItem(RunItem("복제", "plus.square.on.square", key: "d", .command) { e.duplicateSelected() })
         m.addItem(RunItem("삭제", "trash", key: "\u{8}", []) { e.deleteSelected() })
         return m

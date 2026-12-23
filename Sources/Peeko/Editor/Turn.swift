@@ -92,11 +92,10 @@ extension Drawing {
         let view = r.contentRect(d)
         for i in d.marks.indices where [.text, .counter].contains(marks[i].tool) && !marks[i].erased && before.contains(marks[i].body) {
             let b = d.marks[i].body, was = d.marks[i].cropped
-            let dx = b.width > view.width ? view.minX - b.minX : max(0, view.minX - b.minX) - max(0, b.maxX - view.maxX)
-            let dy = b.height > view.height ? view.maxY - b.maxY : max(0, view.minY - b.minY) - max(0, b.maxY - view.maxY)
-            guard dx != 0 || dy != 0 else { continue }
-            d.marks[i].start.x += dx; d.marks[i].start.y += dy
-            if d.marks[i].tail != .zero { d.marks[i].tail.x -= dx; d.marks[i].tail.y -= dy }
+            let n = b.nudge(into: view)
+            guard n != .zero else { continue }
+            d.marks[i].start.x += n.x; d.marks[i].start.y += n.y
+            if d.marks[i].tail != .zero { d.marks[i].tail.x -= n.x; d.marks[i].tail.y -= n.y }
             d.marks[i].cropped = was
         }
         return d

@@ -150,7 +150,7 @@ extension Editor {
         func long(_ s: Side) -> CGFloat { let u = others.union(beside(others, size, s)); return max(u.width / u.height, u.height / u.width) }
         return long(.right) <= long(.bottom) ? .right : .bottom
     }
-    private static func fits(_ r: CGRect) -> Bool { r.width <= 30000 && r.height <= 30000 && r.width * r.height <= 200_000_000 }
+    static func fits(_ r: CGRect) -> Bool { r.width <= 30000 && r.height <= 30000 && r.width * r.height <= 200_000_000 }
 
     /// 이미지를 넣고 고른 상태로 둔다. side가 없으면 어울리는 쪽에 붙인다.
     func insert(_ images: [Insert], _ side: Side? = nil, at p: CGPoint? = nil) {

@@ -110,7 +110,7 @@ struct EditorView: View {
         .padding(.leading, bar.leading).padding(.trailing, 12).frame(height: TitleBar.height)
         .background(WindowDragArea())
         // 단추는 저장 팝업 안에 있지만 단축키는 언제나 듣는다.
-        .onAppear { canvas.saveProject = saveProject }
+        .onAppear { canvas.saveProject = saveProject; canvas.copyAll = copy }
         .animation(still ? nil : .snappy(duration: 0.25), value: bar.leading)
     }
     /// 저장과 공유 가운데 하나를 닫고 바로 다른 것을 열었으면 만들던 결과를 버리지 않는다.
@@ -180,7 +180,7 @@ struct EditorView: View {
     }
     private func tipLabel(_ tip: Item) -> some View {
         let (plain, key) = Self.label(tip)
-        let detail: String = tip == .save ? editor.exporter.summary.map { " · \($0)" } ?? "" : ""
+        let detail: String = tip == .save ? editor.exporter.summary.map { " · \($0)" } ?? "" : tip == .copy && !editor.picked.isEmpty ? " · 고른 표시도 함께" : ""
         let shape = RoundedRectangle(cornerRadius: 7)
         return HStack(spacing: 6) {
             Text(plain + detail)

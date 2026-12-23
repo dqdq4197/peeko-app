@@ -94,7 +94,14 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
             HUD.show("프로젝트를 저장했습니다")
         } catch { HUD.show("프로젝트 저장 실패: \(error.localizedDescription)") }
     }
-    private func copy() { if let u = export() { Library.copyToPasteboard(u); HUD.show("복사했습니다") } }
+    /// 이미지를 복사하면서 고른 표시도 담아 둔다. 다른 앱에는 이미지가, 다른 편집기 창에는 표시가 들어간다.
+    private func copy() {
+        let picked = editor.pickedMarks
+        guard let u = export() else { return }
+        Library.copyToPasteboard(u)
+        let n = MarkClip.put(picked, from: editor, on: .general)
+        HUD.show(n > 0 ? "이미지와 표시 \(n)개를 복사했습니다" : "복사했습니다")
+    }
     private func save() {
         guard let u = export() else { return }
         let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]

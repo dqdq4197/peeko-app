@@ -71,7 +71,7 @@ enum OrderTest {
         check("⌘]·⌘[와 ⌥", k1 && k2 && k3 && k4 && n1 == "badc" && n2 == "bdca" && n3 == "bdac" && n4 == "abdc" && !none, "\(n1) \(n2) \(n3) \(n4)")
         start(); e.pick([m0.id, m1.id, m3.id])
         let all = c.markMenu(), icons = (all.items + (all.items.first { $0.title == "정렬" }?.submenu?.items ?? [])).filter { !$0.isSeparatorItem }
-        check("메뉴 그림이 모두 있음", icons.count == 15 && icons.allSatisfy { $0.image != nil }, icons.filter { $0.image == nil }.map(\.title).joined(separator: ","))
+        check("메뉴 그림이 모두 있음", icons.count == 16 && icons.allSatisfy { $0.image != nil }, icons.filter { $0.image == nil }.map(\.title).joined(separator: ","))
         w.close()
     }
 }

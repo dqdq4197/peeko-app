@@ -43,6 +43,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private var cropGrab: (handle: AreaMath.Handle?, rect: CGRect, from: CGPoint)?
     private var spaceHeld = false
     let dropHint = DropHint()
+    /// 붙여넣을 것을 읽는 곳. 점검에서는 따로 만든 것을 쓴다.
+    var board = NSPasteboard.general
+    /// 오른쪽 클릭 메뉴의 복사
+    var copyAll: () -> Void = {}
     /// ⇧⌘S
     var saveProject: () -> Void = {}
     /// 이미지를 옮기는 동안의 위치. 종이가 넓어져도 화면이 따라 움직이지 않게 하고, 놓으면 새 종이에 맞춘다.
@@ -947,7 +951,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         case 1 where event.modifierFlags.contains(.shift): saveProject()
         case 15 where field == nil: editor.turn(.right)
         case 37 where field == nil: editor.turn(.left)
-        case 9 where field == nil && Self.holdsImage(.general): take(.general, side: nil, at: nil)
+        case 9 where field == nil && paste(asImage: event.modifierFlags.contains(.shift)): break
         case 2 where field == nil && !editor.picked.isEmpty: editor.duplicateSelected()
         default: return super.performKeyEquivalent(with: event)
         }

@@ -638,6 +638,7 @@ enum EditorTest {
         window.orderOut(nil)
         await RewriteTest.live(dir: dir, check: check)
         await TurnTest.live(dir: dir, check: check)
+        await ClipTest.live(dir: dir, check: check)
         try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("editor.txt"), atomically: true, encoding: .utf8)
         window.close()
     }
