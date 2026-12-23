@@ -95,5 +95,40 @@ enum ShelfTest {
         check("선반에서 편집하면 닫힘", opened == [t.pick.order[0]] && t.closed && !t.panel.isVisible, "")
         let d = make(small); d.open(); d.dragEnded(delivered: true, keep: false); await wait(500)
         check("다른 앱에 놓으면 닫힘", d.closed && !d.panel.isVisible, "")
+
+        // 열어 두기: 할 일을 마쳐도, 다른 창을 눌러도 남고 직접 닫을 때만 닫힌다.
+        let h = make(small); h.open(); await wait(600)
+        let a = h.pick.order, before = h.panel.frame, fresh = !h.held
+        h.grab(CGPoint(x: before.midX, y: before.minY + 20), ended: false); h.grab(CGPoint(x: before.midX, y: before.minY + 90), ended: false)
+        let fixed = h.panel.frame == before
+        h.hold(true); opened = []; copied = []
+        h.copy([a[0]]); h.edit(a[1])
+        let other = KeyPanel.overlay(frame: CGRect(x: -20000, y: -19000, width: 50, height: 50), level: .floating)
+        other.makeKeyAndOrderFront(nil); await wait(300)
+        let quiet = !h.foot.key && !h.cells[a[0]]!.face.active
+        check("열어 두면 복사, 편집, 다른 창에도 남음", fresh && !h.closed && copied == [a[0]] && opened == [a[1]] && quiet, "\(h.closed) \(quiet)")
+        EditorTest.snapshot(h.panel.contentView!, dir.appendingPathComponent("shelf-held.png"))
+        h.panel.makeKey(); await wait(200); let again = h.foot.key
+        h.dragMoved(to: CGPoint(x: before.midX, y: before.maxY + 60)); await wait(400)
+        let hidden = h.away && h.panel.alphaValue < 0.03
+        h.dragEnded(delivered: true, keep: false); await wait(800)
+        check("열어 두면 놓은 뒤 돌아오고 키보드는 돌려줌", again && hidden && !h.closed && h.panel.alphaValue == 1 && !h.panel.ignoresMouseEvents && !h.panel.isKeyWindow, "\(again) \(hidden) \(h.panel.isKeyWindow)")
+        check("끌어다 놓은 것에 체크", h.sent == [a[0]] && h.cells[a[0]]!.face.sent && !h.cells[a[1]]!.face.sent, "")
+        // 옮기기: 잡은 곳을 따라가고, 화면 밖에 놓으면 안으로 들어온다.
+        h.grab(CGPoint(x: before.midX, y: before.minY + 20), ended: false); h.grab(CGPoint(x: before.midX + 200, y: before.minY + 320), ended: false)
+        let moved = abs(h.panel.frame.minX - before.minX - 200) < 1 && abs(h.panel.frame.minY - before.minY - 300) < 1
+        h.grab(CGPoint(x: before.midX + 3000, y: before.minY + 320), ended: true); await wait(900)
+        check("열어 둔 선반 옮기기", fixed && moved && abs(h.panel.frame.maxX - area.maxX) < 1 && abs(h.panel.frame.minY - before.minY - 300) < 1, "\(fixed) \(moved) \(h.panel.frame)")
+        try? FileManager.default.copyItem(at: folder.appendingPathComponent("s02.png"), to: small.appendingPathComponent("s02.png")); await wait(700)
+        check("열어 둔 선반에 새 캡처가 들어와도 화면 안", h.pick.order.count == 3 && h.sent == [a[0]] && h.panel.frame.maxX <= area.maxX + 1, "\(h.panel.frame)")
+        EditorTest.snapshot(h.panel.contentView!, dir.appendingPathComponent("shelf-sent.png"))
+        h.panel.makeKey(); await wait(100)
+        let esc = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: h.panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 53)!
+        _ = h.key(esc); await wait(500)
+        check("열어 두어도 Esc로 닫힘", h.closed && !h.panel.isVisible, "")
+        let k = make(small); k.open(); await wait(300); k.hold(true); k.hold(false)
+        other.makeKeyAndOrderFront(nil); await wait(700)
+        check("열어 두기를 끄면 평소처럼 닫힘", k.closed, "")
+        other.close()
     }
 }

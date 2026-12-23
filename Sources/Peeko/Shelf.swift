@@ -55,8 +55,18 @@ final class Shelf: NSObject, NSWindowDelegate {
     let panel: KeyPanel, row = ShelfRow(), foot = ShelfFootModel()
     private(set) var pick = ShelfPick()
     private(set) var closed = false, away = false
+    /// 열어 두기. 직접 닫을 때까지 남고, 다시 열면 풀려 있다.
+    var held: Bool { foot.held }
+    /// 끌어다 놓은 것.
+    private(set) var sent: Set<URL> = []
+    /// 사용자가 옮겨 둔 자리(아래쪽 가운데).
+    private var spot: CGPoint?
+    private var grip: CGPoint?
     private(set) var cells: [URL: HistoryCell] = [:]
-    private let model: HistoryModel, area: CGRect, scroll = ShelfScroll()
+    private let model: HistoryModel, scroll = ShelfScroll()
+    private var area: CGRect
+    /// 점검에서는 화면 밖에 띄운다.
+    private lazy var real = NSScreen.screens.contains { $0.frame.intersects(area) }
     private var mover: CardMover!, watch: [Any] = [], dragging = false
     /// 점검할 때 실제 클립보드와 편집 창을 건드리지 않게 바꾼다.
     var copier: ([URL]) -> Void = { Library.copyToPasteboard($0); HUD.show($0.count == 1 ? "복사했습니다" : "\($0.count)개를 복사했습니다") }
@@ -71,10 +81,12 @@ final class Shelf: NSObject, NSWindowDelegate {
         super.init()
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.delegate = self
+        panel.allowsToolTipsWhenApplicationIsInactive = true
         let root = ShelfView(frame: CGRect(origin: .zero, size: panel.frame.size))
         root.host = self; row.host = self
         let back = NSHostingView(rootView: Color.clear.modifier(FloatingSurface(radius: 20)).padding(Self.margin))
-        let bar = NSHostingView(rootView: ShelfFoot(model: foot) { [weak self] in self?.close(); HistoryWindow.show() })
+        let bar = FirstMouseHost(rootView: ShelfFoot(model: foot, all: { [weak self] in self?.done(); HistoryWindow.show() }, hold: { [weak self] in self?.hold(!(self?.held ?? true)) },
+                                                     close: { [weak self] in self?.close() }, move: { [weak self] in self?.grab(NSEvent.mouseLocation, ended: $0) }))
         back.frame = root.bounds; back.autoresizingMask = [.width, .height]
         bar.frame = CGRect(x: Self.margin, y: Self.margin, width: root.bounds.width - Self.margin * 2, height: 36); bar.autoresizingMask = [.width]
         scroll.frame = CGRect(x: Self.margin + 1, y: Self.margin + 36, width: root.bounds.width - Self.margin * 2 - 2, height: Self.rowHeight); scroll.autoresizingMask = [.width]
@@ -84,15 +96,19 @@ final class Shelf: NSObject, NSWindowDelegate {
         row.setAccessibilityElement(true); row.setAccessibilityRole(.list); row.setAccessibilityLabel("최근 캡처")
         update()
         watch = [model.$items.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.update() },
-                 model.$facts.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.update() }]
+                 model.$facts.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.update() },
+                 NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification).sink { [weak self] _ in MainActor.assumeIsolated { self?.settle() } }]
     }
 
     // MARK: 배치
 
     private static let rowHeight = height + HistoryLayout.ring * 2 + HistoryLayout.caption + 14
     private static let panelHeight = margin * 2 + 36 + rowHeight
-    /// 화면 아래 가운데.
-    private var home: CGPoint { CGPoint(x: (area.midX - panel.frame.width / 2).rounded(), y: area.minY + 4) }
+    /// 화면 아래 가운데나 옮겨 둔 자리. 화면 밖으로 나가지 않는다.
+    private var home: CGPoint {
+        let s = panel.frame.size, p = spot ?? CGPoint(x: area.midX, y: area.minY + 4)
+        return CGPoint(x: min(max(p.x - s.width / 2, area.minX), area.maxX - s.width).rounded(), y: min(max(p.y, area.minY + 4), area.maxY - s.height).rounded())
+    }
     private var below: CGPoint { CGPoint(x: home.x, y: home.y - 46) }
 
     static func ago(_ d: Date, now: Date = Date()) -> String {
@@ -103,7 +119,7 @@ final class Shelf: NSObject, NSWindowDelegate {
     private func update() {
         guard !closed else { return }
         let items = model.items
-        pick.load(items.map(\.url))
+        pick.load(items.map(\.url)); sent.formIntersection(pick.order)
         if items.isEmpty { close(); return }
         for (u, c) in cells where !pick.order.contains(u) { c.view.removeFromSuperview(); cells[u] = nil }
         let side: CGFloat = 10, gap: CGFloat = 2, ring = HistoryLayout.ring * 2
@@ -123,7 +139,7 @@ final class Shelf: NSObject, NSWindowDelegate {
             let cell = cells[i.url] ?? HistoryCell(), f = cell.face, u = i.url
             f.frame = CGRect(x: x, y: 9, width: w, height: Self.height + ring + HistoryLayout.caption)
             x += w + gap
-            f.caption = Self.ago(i.date); f.canTrash = false
+            f.caption = Self.ago(i.date); f.canTrash = false; f.floats = held; f.sent = sent.contains(u); f.active = foot.key
             cell.show(i, facts: model.facts[u] ?? .unknown, height: Self.height, scale: panel.backingScaleFactor)
             guard cells[u] == nil else { continue }
             f.copy = { [weak self] in self?.copy([u]) }
@@ -137,6 +153,31 @@ final class Shelf: NSObject, NSWindowDelegate {
             cells[u] = cell; row.addSubview(f)
         }
         paint()
+    }
+    /// 놓은 자리나 바뀐 화면에 맞춰 제자리로 간다.
+    private func settle() {
+        guard !closed, mover != nil else { return }
+        let c = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
+        if let s = NSScreen.screens.first(where: { $0.frame.contains(c) }) { area = s.visibleFrame }
+        else if real, !NSScreen.screens.contains(where: { $0.frame.intersects(area) }), let s = NSScreen.main { area = s.visibleFrame }   // 모니터를 뽑은 경우
+        if !away { mover.go(to: home, alpha: 1, response: 0.36, damping: 0.9, fade: 20) }
+    }
+    /// 아래줄을 잡고 옮긴다. 열어 둔 동안에만 된다.
+    func grab(_ p: CGPoint, ended: Bool) {
+        guard held, !closed, !away else { grip = nil; return }
+        let f = panel.frame
+        guard let g = grip else { if !ended { grip = CGPoint(x: p.x - f.minX, y: p.y - f.minY) }; return }
+        let o = CGPoint(x: p.x - g.x, y: p.y - g.y)
+        mover?.follow(o, alpha: 1)
+        spot = CGPoint(x: o.x + f.width / 2, y: o.y)
+        if ended { grip = nil; settle() }
+    }
+    func hold(_ on: Bool) {
+        foot.held = on
+        cells.values.forEach { $0.face.floats = on }
+        if on { return }
+        // 이미 다른 앱을 쓰고 있으면, 다시 눌러야 닫히는 일이 없게 앞으로 가져온다.
+        if !panel.isKeyWindow { panel.makeKey() }
     }
     private func resize(_ width: CGFloat) {
         let old = panel.frame
@@ -158,6 +199,7 @@ final class Shelf: NSObject, NSWindowDelegate {
     // MARK: 열고 닫기
 
     func open() {
+        _ = real
         mover = CardMover(panel, at: below, alpha: 0)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(panel.contentView)
@@ -173,11 +215,18 @@ final class Shelf: NSObject, NSWindowDelegate {
         // 끝날 때까지 자신을 붙들어 둔다.
         mover.go(to: below, alpha: 0, response: 0.34, damping: 1, fade: 24) { self.panel.close() }
     }
+    /// 할 일을 마친 뒤. 열어 두었으면 남는다.
+    private func done() { if !held { close() } }
+    func windowDidBecomeKey(_ n: Notification) { focus(true) }
+    private func focus(_ on: Bool) {
+        foot.key = on
+        cells.values.forEach { $0.face.active = on }
+    }
     /// 다른 곳을 누르면 닫는다. 끌고 있거나 크게 보는 동안은 남긴다.
     func windowDidResignKey(_ n: Notification) {
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.closed, !self.panel.isKeyWindow, !self.dragging, !PreviewWindow.isOpen else { return }
-            self.close()
+            if self.held { self.focus(false) } else { self.close() }
         }
     }
 
@@ -200,23 +249,27 @@ final class Shelf: NSObject, NSWindowDelegate {
         guard !away, !panel.frame.insetBy(dx: Self.margin, dy: Self.margin).contains(p) else { return }
         away = true
         panel.ignoresMouseEvents = true
-        mover?.go(to: CGPoint(x: home.x, y: home.y - panel.frame.height), alpha: 0, response: 0.4, damping: 1, fade: 20)
+        mover?.go(to: CGPoint(x: home.x, y: home.y - (held ? 24 : panel.frame.height)), alpha: 0, response: 0.4, damping: 1, fade: 20)
     }
-    /// 놓았으면 닫고, 놓지 못했거나 ⌥를 누르고 놓았으면 다시 올라온다.
+    /// 놓았으면 닫고, 놓지 못했거나 ⌥를 누르고 놓았거나 열어 두었으면 다시 올라온다.
     func dragEnded(delivered: Bool, keep: Bool) {
         dragging = false
-        if delivered, !keep { close(); return }
+        if delivered, !keep, !held { close(); return }
         guard !closed else { return }
+        if delivered { for u in pick.list { sent.insert(u); cells[u]?.face.sent = true } }
+        // 놓은 앱에서 바로 이어 쓸 수 있게 키보드를 돌려준다. 이때 선반은 보이지 않는다.
+        let back = delivered && held
+        if back { panel.orderOut(nil); panel.orderFrontRegardless(); focus(false) }
         away = false
         panel.ignoresMouseEvents = false
         mover?.go(to: home, alpha: 1, response: 0.36, damping: 0.88, fade: 20)
-        panel.makeKey()
+        if !back { panel.makeKey() }
     }
 
     // MARK: 하는 일
 
-    func copy(_ urls: [URL]) { guard !urls.isEmpty else { return }; copier(urls); close() }
-    func edit(_ u: URL) { close(); opener(u) }
+    func copy(_ urls: [URL]) { guard !urls.isEmpty else { return }; copier(urls); done() }
+    func edit(_ u: URL) { done(); opener(u) }
     func look() {
         guard let u = pick.lead ?? pick.list.first else { return }
         guard u.pathExtension == "png" else { NSWorkspace.shared.open(u); return }
@@ -231,11 +284,11 @@ final class Shelf: NSObject, NSWindowDelegate {
             let still = u.pathExtension == "png"
             m.addItem(RunItem(still ? "크게 보기" : "재생", still ? "eye" : "play", key: " ") { [weak self] in self?.look() })
             m.addItem(RunItem(still || u.pathExtension == "mov" ? "편집" : "열기", "pencil") { [weak self] in self?.edit(u) })
-            if still { m.addItem(RunItem("화면에 고정", "pin") { [weak self] in self?.close(); PinWindow.show(u) }) }
+            if still { m.addItem(RunItem("화면에 고정", "pin") { [weak self] in self?.done(); PinWindow.show(u) }) }
         }
         m.addItem(.separator())
-        m.addItem(RunItem("카드로 꺼내기", "rectangle.stack.badge.plus") { [weak self] in self?.close(); urls.reversed().forEach { QuickAccess.shared.show($0) } })
-        m.addItem(RunItem("Finder에서 보기", "folder") { [weak self] in self?.close(); NSWorkspace.shared.activateFileViewerSelecting(urls) })
+        m.addItem(RunItem("카드로 꺼내기", "rectangle.stack.badge.plus") { [weak self] in self?.done(); urls.reversed().forEach { QuickAccess.shared.show($0) } })
+        m.addItem(RunItem("Finder에서 보기", "folder") { [weak self] in self?.done(); NSWorkspace.shared.activateFileViewerSelecting(urls) })
         return m
     }
 
@@ -334,28 +387,61 @@ final class ShelfRow: NSView, NSDraggingSource {
     }
 }
 
-@MainActor final class ShelfFootModel: ObservableObject { @Published var count = 1 }
+@MainActor final class ShelfFootModel: ObservableObject {
+    @Published var count = 1
+    @Published var held = false
+    /// 키보드가 선반에 닿는지. 아니면 키 안내를 감춘다.
+    @Published var key = true
+}
 
-/// 아래 한 줄. 왼쪽은 쓰는 법이나 고른 수, 오른쪽은 기록 창으로 가는 길.
+/// 아래 한 줄. 왼쪽은 쓰는 법이나 고른 수, 오른쪽은 기록 창으로 가는 길과 열어 두기. 열어 두면 닫기 단추와 손잡이가 생긴다.
 private struct ShelfFoot: View {
     @ObservedObject var model: ShelfFootModel
-    let all: () -> Void
+    let all: () -> Void, hold: () -> Void, close: () -> Void
+    /// 끌어 옮기는 중이면 false, 놓으면 true.
+    let move: (Bool) -> Void
     @LocalState private var over = false
+    @LocalState private var overPin = false
+    @LocalState private var overClose = false
     var body: some View {
+        line.overlay(alignment: .bottom) {
+            if model.held { Capsule().fill(.white.opacity(0.3)).frame(width: 36, height: 4).padding(.bottom, 3).accessibilityHidden(true) }
+        }
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global).onChanged { _ in move(false) }.onEnded { _ in move(true) }, including: model.held ? .all : .subviews)
+        .animation(.easeOut(duration: 0.16), value: model.held)
+    }
+    private var line: some View {
         HStack(spacing: 14) {
+            if model.held {
+                Button(action: close) { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).frame(width: 22, height: 22).background(.white.opacity(overClose ? 0.26 : 0.14), in: Circle()).contentShape(Circle()) }
+                    .buttonStyle(.plain).onHover { overClose = $0 }.help("선반 닫기").accessibilityLabel("선반 닫기").padding(.leading, -8).padding(.trailing, -4)
+            }
             if model.count > 1 { Text("\(model.count)개 선택").fontWeight(.semibold).monospacedDigit() }
-            hint("↩", "복사")
-            if model.count == 1 { hint("Space", "크게 보기") }
-            Text("끌어서 놓기").foregroundStyle(.white.opacity(0.62))
-            Spacer(minLength: 8)
+            if model.key {
+                hint("↩", "복사")
+                if model.count == 1 { hint("Space", "크게 보기") }
+            }
+            if !model.key || !model.held { Text("끌어서 놓기").foregroundStyle(.white.opacity(0.62)) }
+            Spacer(minLength: 0)
             Button(action: all) {
                 HStack(spacing: 4) { Text("모두 보기"); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)) }
                     .padding(.horizontal, 9).frame(height: 24)
                     .background(.white.opacity(over ? 0.18 : 0), in: Capsule()).contentShape(Capsule())
-            }.buttonStyle(.plain).onHover { over = $0 }.accessibilityLabel("캡처 기록 모두 보기")
+            }.buttonStyle(.plain).onHover { over = $0 }.accessibilityLabel("캡처 기록 모두 보기").padding(.trailing, -8)
+            pin
         }
         .font(.system(size: 12)).foregroundStyle(.white).lineLimit(1)
-        .padding(.leading, 18).padding(.trailing, 9).padding(.bottom, 6).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.leading, 18).padding(.trailing, 10).padding(.bottom, 6).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    /// 오른쪽 끝. 왼쪽 끝의 닫기 단추와 크기와 모양을 맞춘다.
+    private var pin: some View {
+        Button(action: hold) {
+            Image(systemName: model.held ? "pin.fill" : "pin").font(.system(size: 10.5, weight: .bold)).frame(width: 22, height: 22)
+                .background(model.held ? Color.accentColor : .white.opacity(overPin ? 0.26 : 0.14), in: Circle()).contentShape(Circle())
+        }
+        .buttonStyle(.plain).onHover { overPin = $0 }.help(model.held ? "열어 두기 끄기" : "직접 닫을 때까지 열어 두기")
+        .accessibilityLabel("열어 두기").accessibilityAddTraits(model.held ? .isSelected : [])
     }
     private func hint(_ key: String, _ what: String) -> some View {
         HStack(spacing: 5) {

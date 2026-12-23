@@ -49,6 +49,12 @@ final class HistoryCellView: NSView {
     /// 찾은 글자가 있는 줄. 그림 위에 형광펜처럼 칠한다.
     var marks: [CGRect] = [] { didSet { if marks != oldValue { paint() } } }
     private let ink = CALayer()
+    /// 이미 끌어다 놓은 것에 붙이는 체크.
+    var sent = false { didSet { if sent != oldValue { tick.isHidden = !sent; describe() } } }
+    private let tick = NSImageView()
+    /// 다른 앱을 쓰는 중에도 첫 클릭부터 듣고 단추를 보인다.
+    var floats = false { didSet { if floats != oldValue { updateTrackingAreas() } } }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { floats }
     var picture: NSImage? { didSet { needsLayout = true; thumb.layer?.contents = picture; fit() } }
     var copy: () -> Void = {}, open: () -> Void = {}, more: (NSView) -> Void = { _ in }, trash: () -> Void = {}, look: () -> Void = {}
     private var name = "", item: HistoryItem?
@@ -73,7 +79,10 @@ final class HistoryCellView: NSView {
         badgeBack.wantsLayer = true; badgeBack.layer?.cornerRadius = 9; badgeBack.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.62).cgColor
         badgeBack.addSubview(badge)
         buttons.frame.size = CGSize(width: 90, height: 24); buttons.spacing = 5; buttons.alphaValue = 0; buttons.isHidden = true
-        for v in [thumb, label, badgeBack, buttons] { addSubview(v) }
+        tick.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 9, weight: .bold))
+        tick.contentTintColor = .white; tick.wantsLayer = true; tick.isHidden = true
+        tick.layer?.cornerRadius = 9; tick.layer?.backgroundColor = NSColor.systemGreen.cgColor
+        for v in [thumb, label, badgeBack, tick, buttons] { addSubview(v) }
         setAccessibilityElement(true); setAccessibilityRole(.button)
     }
     required init?(coder: NSCoder) { nil }
@@ -121,7 +130,7 @@ final class HistoryCellView: NSView {
     }
     private func describe() {
         guard let item else { return }
-        setAccessibilityLabel("\(item.isImage ? "이미지" : item.isMovie ? "동영상" : "GIF"), \(name)\(selected ? ", 선택됨" : "")")
+        setAccessibilityLabel("\(item.isImage ? "이미지" : item.isMovie ? "동영상" : "GIF"), \(name)\(selected ? ", 선택됨" : "")\(sent ? ", 끌어다 놓음" : "")")
     }
     override func accessibilityPerformPress() -> Bool { look(); return true }
 
@@ -144,6 +153,7 @@ final class HistoryCellView: NSView {
         let b = CGSize(width: badge.frame.width + 12, height: 18)
         badgeBack.frame = CGRect(x: thumb.frame.maxX - b.width - 7, y: thumb.frame.maxY - 25, width: b.width, height: b.height)
         badge.setFrameOrigin(CGPoint(x: 6, y: (18 - badge.frame.height) / 2))
+        tick.frame = CGRect(x: thumb.frame.minX + 7, y: thumb.frame.minY + 10, width: 18, height: 18)
         let s = buttons.fittingSize
         buttons.frame = CGRect(x: max(thumb.frame.minX + 2, thumb.frame.maxX - s.width - 7), y: thumb.frame.minY + 7, width: s.width, height: s.height)
         // 좁은 칸에서는 더 보기만 남긴다.
@@ -171,7 +181,7 @@ final class HistoryCellView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         tracking.map(removeTrackingArea)
-        let t = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        let t = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, floats ? .activeAlways : .activeInKeyWindow, .inVisibleRect], owner: self)
         addTrackingArea(t); tracking = t
         // 스크롤로 칸이 움직이면 마우스 밑의 칸이 바뀐다.
         if hovering, let w = window, !bounds.contains(convert(w.mouseLocationOutsideOfEventStream, from: nil)) { hover(false) }
@@ -205,6 +215,7 @@ final class RoundButton: NSButton {
     }
     required init?(coder: NSCoder) { nil }
     @objc private func press() { run(self) }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     /// 그림마다 다른 정렬 여백 때문에 찌그러지지 않게 한다.
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
     override var isHighlighted: Bool { didSet { layer?.backgroundColor = NSColor.black.withAlphaComponent(isHighlighted ? 0.85 : 0.62).cgColor } }
