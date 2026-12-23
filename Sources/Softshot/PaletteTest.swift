@@ -105,12 +105,12 @@ enum PaletteTest {
         await shots(list, "text-size", dir); list.close()
 
         var info = AboutInfo(version: "1.2.3", build: "9", path: "/opt/homebrew/Cellar/softshot/1.2.3/Softshot.app", system: "26.4.1", allowed: true)
-        check("설치 방식", info.brewed && !AboutInfo(path: "/Applications/Softshot.app").brewed, "")
+        check("설치 방식", info.brewed && !AboutInfo(path: "/Applications/Softshot.app", cask: false).brewed && AboutInfo(path: "/Applications/Softshot.app", cask: true).brewed && !AboutInfo(path: "/tmp/build/Softshot.app", cask: true).brewed, "")
         check("복사할 정보", info.report.hasPrefix("Softshot 1.2.3 (9), Homebrew\nmacOS 26.4.1, ") && !info.report.contains("/"), info.report.replacingOccurrences(of: "\n", with: " / "))
         let live = AboutInfo()
         check("앱 버전 읽기", live.version.split(separator: ".").count == 3 && Int(live.build) != nil, "\(live.version) (\(live.build))")
         for brewed in [true, false] {
-            if !brewed { info.path = "/Applications/Softshot.app"; info.allowed = false }
+            if !brewed { info.path = "/Applications/Softshot.app"; info.cask = false; info.allowed = false }
             let a = window(NSHostingView(rootView: AboutView(info: info, open: { _ in }, copy: { _ in })))
             await wait(150)
             await shots(a, brewed ? "about" : "about-built", dir)

@@ -9,7 +9,9 @@ struct AboutInfo {
     var system: String = { let v = ProcessInfo.processInfo.operatingSystemVersion; return "\(v.majorVersion).\(v.minorVersion)" + (v.patchVersion > 0 ? ".\(v.patchVersion)" : "") }()
     var allowed = CGPreflightScreenCaptureAccess()
 
-    var brewed: Bool { path.contains("/Cellar/softshot/") }
+    /// brew install --cask는 앱을 응용 프로그램 폴더로 옮기고 기록만 Caskroom에 남긴다.
+    var cask = ["/opt/homebrew", "/usr/local"].contains { FileManager.default.fileExists(atPath: $0 + "/Caskroom/softshot") }
+    var brewed: Bool { path.contains("/Cellar/softshot/") || cask && path.hasSuffix("/Applications/Softshot.app") }
     var source: String { brewed ? "Homebrew" : "직접 빌드" }
     var chip: String {
         var size = 0
