@@ -1,13 +1,14 @@
 import AppKit
 import SwiftUI
 
-/// 모양을 고르는 칸의 그림. 평소에는 멈춰 있고, 마우스를 올리면 녹화와 똑같이 움직이고 누르는 모습을 보여 준다.
+/// 모양을 고르는 칸의 그림. 고른 방식대로 '항상'이면 포인터 둘레의 모양을, '클릭할 때'면 물결을 그린다. 평소에는 멈춰 있고, 마우스를 올리면 녹화와 똑같이 움직이고 누르는 모습을 보여 준다.
 struct PointerThumb: View {
     let shape: PointerStyle.Shape, tint: PointerStyle.Tint
+    var mode = PointerStyle.Mode.always
     var zoom: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        PointerStage(style: PointerStyle(mode: .always, shape: shape, tint: tint, size: .small), still: still, zoom: zoom, thumb: true).accessibilityHidden(true)
+        PointerStage(style: PointerStyle(mode: mode, shape: shape, tint: tint, size: .small), still: still, zoom: zoom, thumb: true).accessibilityHidden(true)
     }
 }
 
@@ -102,15 +103,19 @@ struct PointerStage: NSViewRepresentable {
         private func rest(over t: TimeInterval = 0) {
             stop(); mark?.up()
             guard bounds.width > 0 else { return }
-            put(CGPoint(x: room.midX, y: room.midY), over: t)
+            let middle = CGPoint(x: room.midX, y: room.midY)
+            put(middle, over: t)
+            if style.mode == .click { mark?.freeze(at: middle) }
         }
         /// 두 곳을 오가며 누른다.
         private func play() {
             stop()
             guard window != nil, bounds.width > 40 else { return }
+            // 움직이지 않을 때도 포인터만 남지 않게 멈춘 물결을 그려 둔다.
+            if still { arrow.isHidden = false; rest(); return }
             arrow.isHidden = false
+            mark?.thaw()
             let far = min(90, room.width * (thumb ? 0.2 : 0.28)), a = CGPoint(x: room.midX - far, y: room.midY - (thumb ? 5 : 10)), b = CGPoint(x: room.midX + far, y: room.midY + (thumb ? 6 : 14))
-            if still { put(CGPoint(x: room.midX, y: room.midY), over: 0); return }
             // 썸네일은 올리자마자 멈춰 있던 자리에서 움직이기 시작한다.
             if !thumb { put(a, over: 0) }
             let quick = thumb, move = quick ? 0.45 : 0.8, wait = quick ? 520 : 1000, pause = quick ? 480 : 1100
@@ -133,7 +138,7 @@ struct PointerStage: NSViewRepresentable {
             }
         }
         private func at(_ e: NSEvent) -> CGPoint { convert(e.locationInWindow, from: nil) }
-        override func mouseEntered(with e: NSEvent) { hovering = true; if thumb { play(); return }; stop(); mark?.up(); arrow.isHidden = true; mark?.move(to: at(e)) }
+        override func mouseEntered(with e: NSEvent) { hovering = true; if thumb { play(); return }; stop(); mark?.up(); arrow.isHidden = true; mark?.thaw(); mark?.move(to: at(e)) }
         override func mouseMoved(with e: NSEvent) { if hovering, !thumb { mark?.move(to: at(e)) } }
         override func mouseExited(with e: NSEvent) { hovering = false; if thumb { rest(over: 0.3); return }; mark?.up(); play() }
         override func mouseDown(with e: NSEvent) { mark?.down(at: at(e)) }
@@ -169,7 +174,7 @@ struct PointerSettings: View {
                 if style.mode != .off {
                     HStack(spacing: 12) {
                         ForEach(PointerStyle.Shape.allCases, id: \.self) { s in
-                            PictureChoice(title: s.title, note: "포인터 모양", on: s == style.shape) { set { $0.shape = s } } picture: { PointerThumb(shape: s, tint: style.tint).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) }
+                            PictureChoice(title: s.title, note: "포인터 모양", on: s == style.shape) { set { $0.shape = s } } picture: { PointerThumb(shape: s, tint: style.tint, mode: style.mode).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) }
                         }
                     }.transition(.opacity)
                 }

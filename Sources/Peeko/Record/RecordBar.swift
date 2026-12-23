@@ -314,7 +314,7 @@ struct RecordPopup: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 2) {
                 ForEach(PointerStyle.Shape.allCases, id: \.self) { s in
-                    Button { model.pointer.shape = s } label: { PointerThumb(shape: s, tint: now.tint, zoom: 0.62).frame(maxWidth: .infinity).frame(height: 42).clipShape(RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle()) }
+                    Button { model.pointer.shape = s } label: { PointerThumb(shape: s, tint: now.tint, mode: now.mode, zoom: 0.62).frame(maxWidth: .infinity).frame(height: 42).clipShape(RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle()) }
                         .buttonStyle(BarButtonStyle(fill: s == now.shape ? 0.24 : 0)).accessibilityLabel(s.title).accessibilityAddTraits(s == now.shape ? .isSelected : [])
                 }
             }.padding(2).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))

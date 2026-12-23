@@ -29,12 +29,15 @@ enum PointerTest {
         let idle = a.shown && !c.shown
         a.move(to: CGPoint(x: 400, y: 50), inside: false)
         check("항상은 늘 보이고, 클릭할 때는 숨음, 밖에서는 사라짐", idle && !a.shown, "")
-        c.down(at: CGPoint(x: 80, y: 60)); let pressed = c.shown && c.held && c.layer.sublayers!.count == 2
+        c.down(at: CGPoint(x: 80, y: 60)); let pressed = !c.shown && c.held && c.layer.sublayers!.count == 2
         c.up(); let still = c.held; await nap(260); let gone = !c.held && !c.shown
         c.down(at: CGPoint(x: 80, y: 60), right: true); let two = c.layer.sublayers!.count >= 3
         c.up(); c.down(at: CGPoint(x: 90, y: 60)); await nap(260); let again = c.held
+        await nap(80); let longer = c.shown
+        c.up(); await nap(200); c.down(at: CGPoint(x: 90, y: 60)); let quiet = !c.shown; c.move(to: CGPoint(x: 120, y: 60)); let dragged = c.shown
+        check("오래 누르거나 끌면 누르고 있는 것이 보임", longer && quiet && dragged, "\(longer) \(quiet) \(dragged)")
         c.up(); await nap(900)
-        check("짧은 클릭도 보이고 끝나면 치워짐", pressed && still && gone && c.layer.sublayers!.count == 1, "눌림 \(pressed) 머묾 \(still) 사라짐 \(gone) 남은 \(c.layer.sublayers!.count)")
+        check("클릭할 때는 물결만 나오고 끝나면 치워짐", pressed && still && gone && c.layer.sublayers!.count == 1, "눌림 \(pressed) 머묾 \(still) 사라짐 \(gone) 남은 \(c.layer.sublayers!.count)")
         check("오른쪽 클릭은 물결 두 번, 이어 누르면 눌린 채로", two && again, "")
         w.close()
 
@@ -56,6 +59,29 @@ enum PointerTest {
         g.scaleBy(x: 2, y: 2); sheet.render(in: g)
         if let i = g.makeImage() { try? Library.writePNG(i, to: dir.appendingPathComponent("pointer-shapes.png"), scale: 2) }
 
+        // '클릭할 때'의 썸네일: 멈춰 있을 때는 물결, 올리면 아무것도 없다가 누를 때만 물결
+        for (n, mode) in [("click", PointerStyle.Mode.click), ("always", .always)] {
+            var st = PointerStyle(mode: mode, shape: .disc, tint: .purple); st.save(d); st = PointerStyle.load(d)
+            let host = NSHostingView(rootView: Form { PointerSettings(defaults: d) }.formStyle(.grouped).frame(width: 520, height: 500))
+            let q = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 520, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
+            q.isReleasedWhenClosed = false; q.appearance = NSAppearance(named: .aqua); q.contentView = host; q.orderFrontRegardless(); await nap(400)
+            func stages(_ v: NSView) -> [PointerStage.Stage] { (v as? PointerStage.Stage).map { [$0] } ?? v.subviews.flatMap(stages) }
+            let small = stages(host).sorted { $0.bounds.width > $1.bounds.width }.dropFirst()
+            EditorTest.snapshot(host, dir.appendingPathComponent("pointer-\(n).png"))
+            guard let t = small.first else { check("썸네일이 고른 방식대로", false, n); continue }
+            let still = small.allSatisfy { $0.mark?.isFrozen == (mode == .click) && $0.mark?.shown == (mode == .always) }
+            let e = NSEvent.mouseEvent(with: .mouseMoved, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: q.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!
+            t.mouseEntered(with: e); await nap(250)
+            let moving = t.mark?.isFrozen == false && t.mark?.layer.sublayers?.count == 1 && t.mark?.shown == (mode == .always)
+            await nap(400); let wave = (t.mark?.layer.sublayers?.count ?? 0) > 1
+            t.mouseExited(with: e); await nap(50)
+            check("썸네일이 고른 방식대로: \(mode.title)", still && moving && wave && t.mark?.isFrozen == (mode == .click), "\(still) \(moving) \(wave)")
+            q.close()
+        }
+        let calm = PointerStage.Stage(), cw = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 300, height: 120), styleMask: .borderless, backing: .buffered, defer: false)
+        cw.isReleasedWhenClosed = false; calm.still = true; calm.style = PointerStyle(mode: .click); cw.contentView = calm; calm.layoutSubtreeIfNeeded(); await nap(50)
+        check("동작 줄이기에서도 포인터만 남지 않음", calm.mark?.isFrozen == true && !calm.playing, "")
+        cw.close()
         // 설정 칸
         mine.save(d); d.set("pink", forKey: Pref.pointerTint)
         for name in ["light", "dark"] {

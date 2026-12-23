@@ -238,11 +238,22 @@ enum RecordTest {
             check("영상에 키 표시", shown > 40 && gone < shown / 4, "달라진 점 \(shown), 사라진 뒤 \(gone)")
         } catch { check("녹화 파일 읽기", false, "\(error)") }
         let clip = dir.appendingPathComponent("record-gif.mov"), gif = dir.appendingPathComponent("record-gif.gif")
-        await Recorder.start(rect, on: screen, options: RecordOptions(systemAudio: true, gif: true), url: clip)
-        try? await Task.sleep(for: .seconds(1.5))
+        await Recorder.start(rect, on: screen, options: RecordOptions(pointer: PointerStyle(mode: .click, shape: .disc), systemAudio: true, gif: true), url: clip)
+        let spot = CGPoint(x: rect.minX + 100, y: rect.minY + 200)
+        Recorder.current?.overlay?.locate = { spot }
+        try? await Task.sleep(for: .milliseconds(700))
+        Recorder.current?.overlay?.down(at: spot); try? await Task.sleep(for: .milliseconds(80)); Recorder.current?.overlay?.up()
+        try? await Task.sleep(for: .milliseconds(800))
         await Recorder.current?.stop()
         let frames = CGImageSourceCreateWithURL(gif as CFURL, nil).map(CGImageSourceGetCount) ?? 0
         check("GIF 녹화", (12...40).contains(frames) && !FileManager.default.fileExists(atPath: clip.path), "\(frames)장")
+        if let src = CGImageSourceCreateWithURL(gif as CFURL, nil) {
+            let tones = (0..<frames).compactMap { CGImageSourceCreateImageAtIndex(src, $0, nil) }.map { i -> Int in
+                let k = CGFloat(i.width) / 400, p = EditorTest.pixel(i, Int(108 * k), Int(200 * k)); return (Int(p[0]) + Int(p[1])) / 2 - Int(p[2])
+            }
+            let base = tones.first ?? 0, lit = tones.filter { $0 > base + 25 }.count
+            check("클릭할 때는 누른 순간만 물결", (2...9).contains(lit) && abs((tones.last ?? 99) - base) < 15, "\(tones)")
+        }
         check("녹화가 끝나면 정리", Recorder.current == nil && Capture.visibleWindows.isEmpty, "")
     }
 }
