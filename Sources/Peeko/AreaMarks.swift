@@ -5,11 +5,14 @@ import AppKit
 final class AreaMarks {
     enum State {
         case waiting, active, paused
+        /// 더 담을 수 없다.
+        case full
         var color: CGColor {
             switch self {
             case .waiting: CGColor(gray: 1, alpha: 0.95)
             case .active: CGColor(srgbRed: 0.95, green: 0.36, blue: 0.33, alpha: 1)
             case .paused: CGColor(gray: 1, alpha: 0.5)
+            case .full: CGColor(srgbRed: 1, green: 0.72, blue: 0.3, alpha: 1)
             }
         }
         /// 영역에서 떨어진 거리. 시작하면 영역 쪽으로 살짝 조여든다.
@@ -63,6 +66,19 @@ final class AreaMarks {
         if !Self.still { animate("path", from: from, duration: 0.3) }
     }
     func close() { panel?.close() }
+    func shake() { Self.shake(shape) }
+
+    /// 더 갈 수 없다는 뜻으로 좌우로 짧게 흔든다. 점점 잦아들어 제자리에서 끝난다. 동작 줄이기를 켰으면 흔들지 않는다.
+    static let sway: [CGFloat] = [0, -8, 7, -5, 4, -2, 1, 0]
+    static func shake(_ layer: CALayer?) {
+        guard let layer, !still else { return }
+        let a = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        a.values = sway
+        a.duration = 0.42
+        a.isAdditive = true
+        a.calculationMode = .cubic
+        layer.add(a, forKey: "shake")
+    }
 
     private static var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     private func animate(_ key: String, from: Any?, duration: Double) {

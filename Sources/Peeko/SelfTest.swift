@@ -18,6 +18,7 @@ enum SelfTest {
         // 만드는 동안 돋보기만 빠르게 볼 때 쓴다.
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "lens" { await LensTest.run(dir: dir, check: check); return failures == 0 }
 
+        if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "scroll" { ScrollTest.run(dir: dir, check: check); await ScrollTest.panel(dir: dir, check: check); return failures == 0 }
         // 좌표 변환: 보조 화면(음수 원점)의 왼쪽 위 영역
         let source = Capture.sourceRect(CGRect(x: -1900, y: 900, width: 100, height: 80),
                                         inScreenFrame: CGRect(x: -1920, y: 0, width: 1920, height: 1080))
@@ -44,7 +45,7 @@ enum SelfTest {
         outcomes.append(s.add(frame(y - 90)))
         let cost = Date().timeIntervalSince(begun)
         check("스크롤 이동량", outcomes == [.first, .appended(37), .appended(120), .unchanged, .appended(251),
-                                      .appended(3), .appended(400), .appended(180), .noMatch], "\(outcomes)")
+                                      .appended(3), .appended(400), .appended(180), .moved], "\(outcomes)")
         check("스크롤 건너뜀 거부", s.add(frame(y + 1500)) == .noMatch)
         let stitched = s.result()!
         check("스크롤 길이", stitched.height == viewport + y, "\(stitched.height)px, 프레임당 \(Int(cost * 1000))ms")
@@ -52,6 +53,9 @@ enum SelfTest {
         let want = page.cropping(to: CGRect(x: 0, y: 0, width: 600, height: got.height))!
         check("스크롤 화소 일치", maxDifference(got, want) <= 2, "최대 차이 \(maxDifference(got, want))")
         try? Library.writePNG(stitched, to: dir.appendingPathComponent("stitched.png"), scale: 1)
+
+        ScrollTest.run(dir: dir, check: check)
+        await ScrollTest.panel(dir: dir, check: check)
 
         // OCR
         let c = context(900, 260)

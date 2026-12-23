@@ -30,6 +30,19 @@ enum Actions {
         } catch { HUD.show(error.localizedDescription) }
     }
 
+    /// 긴 그림은 저장이 오래 걸리므로 뒤에서 쓰고 카드만 앞에서 띄운다.
+    static func deliverLong(_ image: CGImage, scale: CGFloat) async {
+        let url = Library.newURL("png"), single = CaptureSize.single
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                let (image, scale) = CaptureSize.fit(image, scale: scale, single: single)
+                try Library.writePNG(image, to: url, scale: scale)
+            }.value
+            if UserDefaults.standard.bool(forKey: Pref.autoCopy) { Library.copyToPasteboard(url) }
+            QuickAccess.shared.show(url)
+        } catch { HUD.show(error.localizedDescription) }
+    }
+
     /// 찍고 나서 카드를 거치지 않고 바로 할 일. 이미지는 캡처 기록에도 남는다.
     enum Next: String, CaseIterable {
         case edit, pin, save
@@ -235,6 +248,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--record-test"), i + 1 < args.count {
             Task { await RecordTest.run(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+        }
+        if let i = args.firstIndex(of: "--scroll-test"), i + 1 < args.count {
+            Task { await ScrollTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
         if let i = args.firstIndex(of: "--next-test"), i + 1 < args.count {
             Task { await SelectionTest.next(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }

@@ -1,4 +1,5 @@
 import AppKit
+import ScreenCaptureKit
 import SwiftUI
 
 /// 조작 패널을 영역 바로 아래(자리가 없으면 위, 그래도 없으면 화면 안쪽 하단)에 놓는다.
@@ -22,20 +23,82 @@ func makeControlPanel<V: View>(_ view: V, near rect: CGRect, on screen: NSScreen
     return p
 }
 
+/// 화면이 바뀔 때마다 프레임을 받아 바로 이어 붙인다. 이어 붙이는 동안 밀린 프레임은 건너뛰고 가장 새것을 쓴다.
+private final class ScrollFeed: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    struct Report { var outcome: Stitcher.Outcome?, pixels: Int, position: Int, most: Int, preview: CGImage? }
+    let queue = DispatchQueue(label: "peeko.scroll", qos: .userInteractive)
+    var onReport: (@MainActor (Report) -> Void)?
+    var onError: (@MainActor (Error) -> Void)?
+    private let thumb: CGSize, most: Int?
+    private var stitcher: Stitcher?, shown = 0.0, waiting = false
+
+    init(thumb: CGSize, most: Int?) { self.thumb = thumb; self.most = most }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, sample.isValid, let b = sample.imageBuffer,
+              let info = (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
+              let raw = info[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete else { return }
+        CVPixelBufferLockBaseAddress(b, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(b) else { return }
+        let s = stitcher ?? Stitcher(width: CVPixelBufferGetWidth(b), height: CVPixelBufferGetHeight(b), most: most)
+        stitcher = s
+        let outcome = s.add(base.assumingMemoryBound(to: UInt8.self), rowBytes: CVPixelBufferGetBytesPerRow(b))
+        // 미리보기는 눈으로 따라갈 만큼만 새로 그린다. 스크롤이 멈추면 새 프레임이 오지 않으므로 마지막 모습은 따로 챙긴다.
+        var preview: CGImage?
+        if thumb.width > 0, outcome != .moved, outcome != .noMatch, !waiting {
+            if CACurrentMediaTime() - shown > 0.04 { preview = draw(s) }
+            else { waiting = true; queue.asyncAfter(deadline: .now() + 0.045) { self.waiting = false; self.report(nil, s, self.draw(s)) } }
+        }
+        report(outcome, s, preview)
+    }
+    private func draw(_ s: Stitcher) -> CGImage? { shown = CACurrentMediaTime(); return s.preview(width: Int(thumb.width * 2), height: Int(thumb.height * 2)) }
+    private func report(_ outcome: Stitcher.Outcome?, _ s: Stitcher, _ preview: CGImage?) {
+        let r = Report(outcome: outcome, pixels: s.totalHeight, position: s.position, most: s.maxHeight, preview: preview)
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.onReport?(r) } }
+    }
+    func stream(_ stream: SCStream, didStopWithError error: Error) { Task { @MainActor in self.onError?(error) } }
+
+    func result() async -> CGImage? { await withCheckedContinuation { c in queue.async { c.resume(returning: self.stitcher?.result()) } } }
+}
+
 @MainActor
 final class ScrollCapture: ObservableObject {
-    private static var current: ScrollCapture?
+    private(set) static var current: ScrollCapture?
     static var isRunning: Bool { current != nil }
+    /// 점검할 때 결과를 카드 대신 받는다.
+    static var onResult: ((CGImage?) -> Void)?
+    /// 점검할 때 가장 긴 길이를 줄인다.
+    static var most: Int?
+    var windows: [NSWindow] { panels + [marks?.panel].compactMap { $0 } }
 
-    @Published var status = "천천히 아래로 스크롤하세요"
-    @Published var pixels = 0
-    @Published var auto = false
-    private let rect: CGRect
-    private let screen: NSScreen
+    enum Phase: Equatable { case ready, joining, back, lost, auto, away, stuck, permission, full, saving }
+    /// 길이 안내. 창을 띄워 묻지 않고 막대 안에서만 알린다.
+    enum Length: Equatable { case fine, long, nearly(Int) }
+    /// 이보다 길면 그림을 줄여서 보여 주는 앱이 있다. 이 앱도 다른 그림에 붙일 때 이 크기로 줄인다.
+    static let long = Insert.maxSide
+    static func length(_ pixels: Int, most: Int) -> Length {
+        pixels * 100 >= most * 85 ? .nearly(most - pixels) : pixels > long ? .long : .fine
+    }
+    @Published private(set) var phase = Phase.ready
+    @Published private(set) var pixels = 0
+    @Published private(set) var auto = false
+    @Published private(set) var preview: CGImage?
+    @Published private(set) var length = Length.fine
+    /// 길다는 말은 처음 넘었을 때 잠깐만 한다.
+    @Published private(set) var tellsLong = false
+    /// 되돌아갔거나 놓쳤을 때, 미리보기에서 지금 보는 자리.
+    @Published private(set) var spot: ClosedRange<CGFloat>?
+    let thumb: CGSize
+    private let rect: CGRect, screen: NSScreen
     private var panels: [KeyPanel] = []
     private var marks: AreaMarks?
-    private var loop: Task<Void, Never>?
-    private var stitcher: Stitcher?
+    private var stream: SCStream?
+    private let feed: ScrollFeed
+    private var activity: NSObjectProtocol?
+    private var lostSince: Double?
+    // 자동 스크롤
+    private var ticker: Timer?, speed: CGFloat = 0, carry: CGFloat = 0, grew = 0.0, autoStart = 0, lastTick = 0.0
 
     static func start(_ rect: CGRect, on screen: NSScreen) {
         guard current == nil else { return }
@@ -45,97 +108,273 @@ final class ScrollCapture: ObservableObject {
     }
     static func stop() { current?.finish(save: true) }
 
-    private init(rect: CGRect, screen: NSScreen) { self.rect = rect; self.screen = screen }
+    init(rect: CGRect, screen: NSScreen) {
+        self.rect = rect; self.screen = screen
+        // 미리보기를 둘 자리가 옆에 없으면 만들지 않는다.
+        let room = max(screen.visibleFrame.maxX - rect.maxX, rect.minX - screen.visibleFrame.minX)
+        thumb = room >= 150 ? CGSize(width: 116, height: min(420, max(160, rect.height - 16))) : .zero
+        feed = ScrollFeed(thumb: thumb, most: Self.most)
+    }
 
     private func begin() {
         marks = AreaMarks(rect, limit: screen.frame)
         panels = [makeControlPanel(ScrollPanel(model: self), near: rect, on: screen)]
-        loop = Task { [weak self] in
+        if thumb != .zero { panels.append(previewPanel()) }
+        panels.forEach { $0.contentView?.wantsLayer = true }   // 가득 찼을 때 흔든다.
+        _ = HotKeys.shared.holdEscape { [weak self] in self?.finish(save: false) }
+        feed.onReport = { [weak self] in self?.take($0) }
+        feed.onError = { [weak self] in HUD.show("스크롤 캡처가 멈췄습니다: \($0.localizedDescription)"); self?.finish(save: true) }
+        activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "스크롤 캡처")
+        Task {
             // 패널이 화면에 올라온 뒤 목록을 받아야 우리 앱을 캡처에서 뺄 수 있다.
-            try? await Task.sleep(for: .milliseconds(250))
+            try? await Task.sleep(for: .milliseconds(200))
             do {
-                let content = try await Capture.content()
-                while !Task.isCancelled {
-                    guard let self else { return }
-                    let image = try await Capture.image(of: self.screen, rect: self.rect, content: content)
-                    if Task.isCancelled { return }
-                    if await self.add(image) { return }
-                    if self.auto { self.scroll() }
-                    try await Task.sleep(for: .milliseconds(self.auto ? 260 : 90))
-                }
-            } catch is CancellationError {
+                let scale = screen.backingScaleFactor, config = SCStreamConfiguration()
+                config.sourceRect = Capture.sourceRect(rect, inScreenFrame: screen.frame)
+                config.width = Int((rect.width * scale).rounded()); config.height = Int((rect.height * scale).rounded())
+                config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+                config.pixelFormat = kCVPixelFormatType_32BGRA
+                config.colorSpaceName = CGColorSpace.sRGB
+                config.captureResolution = .best
+                config.queueDepth = 4
+                config.showsCursor = false
+                let s = SCStream(filter: try Capture.filter(for: screen, content: try await Capture.content()), configuration: config, delegate: feed)
+                try s.addStreamOutput(feed, type: .screen, sampleHandlerQueue: feed.queue)
+                try await s.startCapture()
+                guard Self.current === self else { try? await s.stopCapture(); return }   // 켜지는 사이에 취소했다.
+                stream = s
+                marks?.set(.active)
             } catch {
                 HUD.show("스크롤 캡처 오류: \(error.localizedDescription)")
-                self?.finish(save: true)
+                finish(save: false)
             }
         }
     }
-
-    /// 더 이어 붙일 수 없으면 true.
-    private func add(_ image: CGImage) async -> Bool {
-        let s = stitcher ?? Stitcher(width: image.width, height: image.height)
-        stitcher = s
-        let outcome = await Task.detached { s.add(image) }.value
-        pixels = s.totalHeight
-        switch outcome {
-        case .first, .unchanged: break
-        case .appended: status = "이어 붙이는 중"
-        case .noMatch: status = "겹치는 부분이 없습니다. 조금 위로 되돌려 주세요"
-        case .limit:
-            HUD.show("최대 길이에 도달했습니다")
-            finish(save: true)
-            return true
-        }
-        return false
+    private func previewPanel() -> KeyPanel {
+        let host = NSHostingView(rootView: ScrollPreview(model: self)), size = host.fittingSize, area = screen.visibleFrame
+        let x = area.maxX - rect.maxX >= size.width + 20 ? rect.maxX + 12 : rect.minX - size.width - 12
+        let p = KeyPanel.overlay(frame: CGRect(x: x.rounded(), y: min(area.maxY - size.height, max(area.minY, rect.maxY - size.height)).rounded(), width: size.width, height: size.height), level: .statusBar)
+        p.contentView = host; p.ignoresMouseEvents = true
+        p.orderFrontRegardless()
+        return p
     }
+
+    private func take(_ r: ScrollFeed.Report) {
+        guard Self.current === self, phase != .full else { return }
+        if let i = r.preview { preview = i }
+        if r.pixels != pixels { pixels = r.pixels; grew = CACurrentMediaTime() }
+        defer { if Self.current === self, phase != .full { measure(r) } }
+        switch r.outcome {
+        case .first, nil: break
+        case .unchanged: lostSince = nil; if phase == .lost { set(.joining) }
+        case .appended: lostSince = nil; set(.joining)
+        case .moved: lostSince = nil; set(.back)
+        case .noMatch:
+            // 한두 장 놓친 것은 금방 다시 이어지므로 알리지 않는다.
+            let now = CACurrentMediaTime()
+            if let l = lostSince { if now - l > 0.35 { set(.lost) } } else { lostSince = now }
+        case .limit:
+            fill()
+        }
+    }
+    /// 가득 찼다. 더 할 수 있는 일이 없으므로 묻지 않고 저장하되, 알아보고 Esc로 버릴 틈은 준다.
+    func fill() {
+        stopAuto(.full)
+        spot = nil
+        marks?.set(.full); marks?.shake()
+        for p in panels { AreaMarks.shake(p.contentView?.layer) }
+        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        if let host = panels.first?.contentView { NSAccessibility.post(element: host, notification: .announcementRequested, userInfo: [.announcement: "가득 찼습니다. 여기까지 저장합니다", .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
+        Task { try? await Task.sleep(for: .milliseconds(1500)); finish(save: true) }
+    }
+    /// 점검에서 막대의 모습만 볼 때 쓴다.
+    func pose(_ p: Phase, _ pixels: Int, _ preview: CGImage?, most: Int = 60_000, spot: ClosedRange<CGFloat>? = nil) {
+        phase = p; auto = p == .auto || p == .away; self.pixels = pixels; self.preview = preview; self.spot = spot
+        length = Self.length(pixels, most: most); tellsLong = length == .long
+    }
+    private func set(_ p: Phase) {
+        let p = auto && (p == .joining || p == .back) ? .auto : p
+        if phase != p { phase = p }
+        marks?.set(p == .lost || p == .away ? .paused : .active)
+    }
+    private func measure(_ r: ScrollFeed.Report) {
+        let now = Self.length(r.pixels, most: r.most)
+        if now != length {
+            if now == .long {
+                tellsLong = true
+                Task { try? await Task.sleep(for: .seconds(6)); tellsLong = false }
+            }
+            length = now
+        }
+        let s = Self.spot(position: r.position, pixels: r.pixels, scale: thumb.width / max(1, rect.width * screen.backingScaleFactor), view: rect.height * screen.backingScaleFactor, tall: thumb.height, always: phase == .lost)
+        if s != spot { spot = s }
+    }
+    /// 미리보기에는 아래쪽만 보이므로, 그보다 위를 보고 있으면 위쪽 끝에 붙인다. 맨 아래를 보고 있으면 없다. 놓쳤을 때(always)는 돌아올 자리이므로 늘 있다.
+    static func spot(position: Int, pixels: Int, scale: CGFloat, view: CGFloat, tall: CGFloat, always: Bool = false) -> ClosedRange<CGFloat>? {
+        guard always || CGFloat(pixels - position) > view + 8 else { return nil }
+        let all = CGFloat(pixels) * scale, hidden = max(0, all - tall), top = CGFloat(position) * scale - hidden
+        return max(0, top)...max(12, top + view * scale)
+    }
+
+    // MARK: 자동 스크롤
 
     func toggleAuto() {
-        if auto { auto = false; return }
+        if auto { stopAuto(.joining); return }
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        guard AXIsProcessTrustedWithOptions(options) else {
-            status = "자동 스크롤에는 손쉬운 사용 권한이 필요합니다"
-            return
-        }
+        guard AXIsProcessTrustedWithOptions(options) else { phase = .permission; return }
         let primary = NSScreen.screens[0].frame.maxY
         CGWarpMouseCursorPosition(CGPoint(x: rect.midX, y: primary - rect.midY))
-        auto = true
+        auto = true; phase = .auto; speed = 0; carry = 0; autoStart = pixels
+        lastTick = CACurrentMediaTime(); grew = lastTick + 0.4
+        let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+        RunLoop.main.add(t, forMode: .common)
+        ticker = t
     }
-    private func scroll() {
-        CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-                wheel1: -Int32(min(400, rect.height * 0.35)), wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+    private func stopAuto(_ next: Phase) { ticker?.invalidate(); ticker = nil; auto = false; phase = next }
+    /// 뚝뚝 끊어 넘기지 않고 매 순간 조금씩 민다. 놓치면 멈췄다가 되돌아가서 다시 잇는다.
+    private func tick() {
+        let now = CACurrentMediaTime(), dt = CGFloat(min(0.05, now - lastTick))
+        lastTick = now
+        guard rect.insetBy(dx: -1, dy: -1).contains(NSEvent.mouseLocation) else {
+            speed = 0; grew = now; set(.away)
+            return
+        }
+        if phase == .away { set(.auto) }
+        if let l = lostSince {
+            speed = 0; grew = now
+            if now - l > 0.25 { post(-rect.height * 0.6 * dt) }
+            return
+        }
+        if now - grew > 1.1 {
+            // 더 내려가지 않는다. 한 번도 움직이지 않았으면 스크롤되는 곳이 아니다.
+            if pixels > autoStart { finish(save: true) } else { stopAuto(.stuck) }
+            return
+        }
+        let top = min(1500, max(500, rect.height * 1.6))
+        speed = min(top, speed + top * dt * 2.5)
+        post(speed * dt)
+    }
+    private func post(_ points: CGFloat) {
+        carry += points
+        let n = carry.rounded(.towardZero)
+        guard n != 0 else { return }
+        carry -= n
+        CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -Int32(n), wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
     }
 
     func finish(save: Bool) {
         guard Self.current === self else { return }
         Self.current = nil
-        let running = loop
-        running?.cancel()
+        ticker?.invalidate(); ticker = nil
+        HotKeys.shared.releaseEscape()
         marks?.close()
-        panels.forEach { $0.close() }
-        panels = []
-        guard save else { return }
-        let scale = screen.backingScaleFactor, s = stitcher
+        auto = false; spot = nil
+        let scale = screen.backingScaleFactor, s = stream, activity = activity
+        stream = nil
+        if !save { fade() }
         Task {
-            // finish가 loop 안에서 불릴 수 있어 loop를 기다리지 않고, 진행 중인 합성만 끝나게 둔다.
-            try? await Task.sleep(for: .milliseconds(150))
-            guard let image = s?.result() else { HUD.show("캡처된 내용이 없습니다"); return }
-            Actions.deliver(image, scale: scale)
+            try? await s?.stopCapture()
+            if let activity { ProcessInfo.processInfo.endActivity(activity) }
+            guard save else { return }
+            // 긴 그림은 저장에 1초가 넘게 걸린다. 금방 끝나면 안내 없이 닫는다.
+            let slow = Task { try await Task.sleep(for: .milliseconds(250)); phase = .saving }
+            defer { slow.cancel(); fade() }
+            let image = await feed.result()
+            if let done = Self.onResult { done(image); return }
+            guard let image else { HUD.show("캡처된 내용이 없습니다"); return }
+            await Actions.deliverLong(image, scale: scale)
         }
+    }
+    private func fade() {
+        let going = panels
+        panels = []
+        going.forEach { $0.ignoresMouseEvents = true }
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.16; going.forEach { $0.animator().alphaValue = 0 } }, completionHandler: { going.forEach { $0.close() } })
     }
 }
 
-private struct ScrollPanel: View {
+struct ScrollPanel: View {
     @ObservedObject var model: ScrollCapture
-    var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.status).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                Text("\(model.pixels) px").font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
-            }.frame(width: 270, alignment: .leading)
-            Button(model.auto ? "자동 끄기" : "자동 스크롤") { model.toggleAuto() }
-            Button("취소") { model.finish(save: false) }
-            Button("완료") { model.finish(save: true) }.buttonStyle(.borderedProminent)
+    @Environment(\.accessibilityReduceMotion) private var still
+    private var text: (symbol: String, title: String, detail: String) {
+        switch model.phase {
+        case .ready: ("arrow.down", "아래로 스크롤하세요", "평소처럼 밀어도 이어 붙입니다")
+        case .joining: ("checkmark", "이어 붙이는 중", "다 됐으면 완료를 누르세요")
+        case .back: ("arrow.down", "이미 찍은 곳입니다", "아래로 내려가면 이어집니다")
+        case .lost: ("exclamationmark.triangle", "이어지는 곳을 놓쳤습니다", "위로 조금 올리면 다시 이어집니다")
+        case .auto: ("arrow.down.to.line", "자동으로 내려가는 중", "끝에 닿으면 저장합니다")
+        case .away: ("pause.fill", "잠시 멈췄습니다", "마우스를 영역 안에 두면 이어집니다")
+        case .stuck: ("exclamationmark.triangle", "스크롤되지 않는 곳입니다", "스크롤되는 부분을 골라 다시 찍어 보세요")
+        case .permission: ("lock.fill", "손쉬운 사용 권한이 필요합니다", "켠 뒤 자동을 다시 누르세요")
+        case .full: ("exclamationmark.triangle", "가득 찼습니다", "여기까지 저장합니다. esc로 취소")
+        case .saving: ("square.and.arrow.down", "저장하는 중", "긴 그림이라 조금 걸립니다")
         }
-        .padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+    }
+    /// 이어지는 중일 때만 길이를 말한다. 놓쳤다는 안내가 더 급하다.
+    private var detail: String {
+        guard model.phase == .joining || model.phase == .auto else { return text.detail }
+        switch model.length {
+        case .nearly(let n): return "\(n.formatted()) px 더 담으면 저장합니다"
+        case .long where model.tellsLong: return "일부 앱에서는 줄여서 보일 수 있습니다"
+        default: return text.detail
+        }
+    }
+    private static let amber = Color(red: 1, green: 0.72, blue: 0.3)
+    private var warns: Bool { [.lost, .stuck, .permission, .full].contains(model.phase) }
+    var body: some View {
+        let t = text
+        HStack(spacing: 10) {
+            Image(systemName: t.symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(warns ? AnyShapeStyle(Self.amber) : AnyShapeStyle(.white)).frame(width: 20)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(t.title).font(.system(size: 12.5, weight: .semibold))
+                Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).contentTransition(.opacity)
+            }.lineLimit(1).frame(width: 206, alignment: .leading)
+            Text("\(model.pixels) px").font(.system(size: 11.5, weight: .medium).monospacedDigit()).foregroundStyle(model.length == .fine ? .white.opacity(0.8) : Self.amber)
+                .contentTransition(still ? .identity : .numericText()).frame(width: 66, alignment: .trailing)
+                .help(model.length == .fine ? "지금까지 이어 붙인 길이" : "길이가 \(ScrollCapture.long.formatted()) px를 넘으면 일부 앱에서는 줄여서 보일 수 있습니다")
+            Capsule().fill(.white.opacity(0.14)).frame(width: 1, height: 20)
+            HStack(spacing: 4) {
+                button(model.auto ? "멈춤" : "자동", model.auto ? 0.2 : 0.08) { model.toggleAuto() }.disabled(model.phase == .full).opacity(model.phase == .full ? 0.4 : 1).help(model.auto ? "자동 스크롤 멈추기" : "끝까지 자동으로 스크롤하고 저장")
+                button("취소", 0.08) { model.finish(save: false) }.help("저장하지 않고 닫기  esc")
+                Button { model.finish(save: true) } label: { Text("완료").font(.system(size: 12.5, weight: .semibold)).padding(.horizontal, 13).frame(height: 28).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle()) }
+                    .buttonStyle(BarButtonStyle(fill: 0)).help("여기까지 저장")
+            }.disabled(model.phase == .saving).opacity(model.phase == .saving ? 0.4 : 1)
+        }
+        .padding(.leading, 12).padding(.trailing, 8).frame(height: 46)
+        .modifier(FloatingSurface()).fixedSize().padding(12)
+        .animation(still ? nil : .easeOut(duration: 0.16), value: model.phase)
+        .animation(still ? nil : .easeOut(duration: 0.16), value: model.length == .fine)
+        .animation(still ? nil : .easeOut(duration: 0.16), value: model.tellsLong)
+        .animation(still ? nil : .easeOut(duration: 0.12), value: model.pixels)
+    }
+    private func button(_ name: String, _ fill: Double, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) { Text(name).font(.system(size: 12.5, weight: .medium)).padding(.horizontal, 11).frame(height: 28).contentShape(Rectangle()) }.buttonStyle(BarButtonStyle(fill: fill))
+    }
+}
+
+/// 이어 붙인 그림의 아래쪽. 스크롤하는 만큼 아래로 자라고, 자리가 차면 위쪽이 흐려지며 밀려 올라간다.
+struct ScrollPreview: View {
+    @ObservedObject var model: ScrollCapture
+    @Environment(\.accessibilityReduceMotion) private var still
+    private var tall: CGFloat { model.preview.map { min(model.thumb.height, CGFloat($0.height) / 2) } ?? 0 }
+    private var full: Bool { tall >= model.thumb.height - 1 }
+    var body: some View {
+        ZStack(alignment: .top) {
+            if let i = model.preview { Image(decorative: i, scale: 2) }
+            if let s = model.spot {
+                // 지금 보는 자리만 밝게 남긴다. 놓쳤을 때는 여기로 돌아오면 된다.
+                let color = model.phase == .lost ? Color(red: 1, green: 0.62, blue: 0.1) : Color.accentColor
+                RoundedRectangle(cornerRadius: 4).fill(color.opacity(0.16)).overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(color, lineWidth: 2))
+                    .frame(height: min(s.upperBound, tall) - s.lowerBound).padding(.horizontal, 1).offset(y: s.lowerBound).transition(.opacity)
+            }
+        }
+        .frame(width: model.thumb.width, height: tall, alignment: .top)
+        .mask { LinearGradient(stops: [.init(color: .black.opacity(full ? 0.1 : 1), location: 0), .init(color: .black, location: full ? 0.14 : 0)], startPoint: .top, endPoint: .bottom) }
+        .clipShape(RoundedRectangle(cornerRadius: 7))
+        .padding(5).modifier(FloatingSurface(radius: 12))
+        .opacity(model.preview == nil ? 0 : 1)
+        .frame(height: model.thumb.height + 10, alignment: .top).padding(10).accessibilityHidden(true)
+        .animation(still ? nil : .easeOut(duration: 0.14), value: tall)
+        .animation(still ? nil : .easeOut(duration: 0.14), value: model.spot)
     }
 }
