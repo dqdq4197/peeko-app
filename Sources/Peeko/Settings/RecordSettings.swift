@@ -5,7 +5,6 @@ struct RecordSettings: View {
     @AppStorage(Pref.systemAudio) private var systemAudio = true
     @AppStorage(Pref.microphone) private var microphone = false
     @AppStorage(Pref.recordCountdown) private var countdown = 3
-    @AppStorage(Pref.recordClicks) private var clicks = true
     @AppStorage(Pref.recordKeys) private var keys = RecordOptions.Keys.off.rawValue
     @AppStorage(Pref.recordDim) private var dim = true
     @AppStorage(Pref.recordBar) private var bar = true
@@ -29,8 +28,8 @@ struct RecordSettings: View {
                 Toggle("컴퓨터 소리 포함", isOn: $systemAudio)
                 if #available(macOS 15, *) { Toggle("마이크 포함", isOn: $microphone) }
             }
+            PointerSettings()
             Section {
-                Toggle("클릭한 곳 강조", isOn: $clicks)
                 Picker("누른 키 보여 주기", selection: $keys) {
                     Text("안 함").tag(RecordOptions.Keys.off.rawValue)
                     Text("단축키만").tag(RecordOptions.Keys.shortcuts.rawValue)
@@ -46,7 +45,7 @@ struct RecordSettings: View {
                         Button("권한 요청…", action: KeyAccess.request)
                     }
                 }
-            } header: { Text("영상에 표시") } footer: {
+            } header: { Text("키 표시") } footer: {
                 Text("'모든 키'를 고르면 입력한 글자가 영상에 그대로 보입니다. 비밀번호 칸은 대부분 자동으로 빠지지만, 비밀번호를 입력할 때는 녹화를 멈추는 것이 안전합니다.")
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }

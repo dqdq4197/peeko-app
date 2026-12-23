@@ -177,7 +177,7 @@ enum RecordTest {
         let rect = CGRect(x: f.midX - 200, y: f.midY - 150, width: 400, height: 300)
         let url = dir.appendingPathComponent("record.mov")
         try? FileManager.default.removeItem(at: url)
-        let options = RecordOptions(countdown: 1, clicks: true, keys: .all, dim: true)
+        let options = RecordOptions(countdown: 1, pointer: PointerStyle(mode: .always, shape: .disc), keys: .all, dim: true)
 
         await bar(rect, on: screen, dir: dir, check: check)
         lines.append("INFO  손쉬운 사용 \(KeyAccess.allowed), 입력 모니터링 \(CGPreflightListenEventAccess())")
@@ -195,12 +195,18 @@ enum RecordTest {
         await first.discard(restart: true)
         check("다시 녹화해도 막대 자리 유지", Recorder.current?.controls?.frame.origin == origin, "\(origin.map { "\($0)" } ?? "없음") → \((Recorder.current?.controls?.frame.origin).map { "\($0)" } ?? "없음")")
         guard let r = Recorder.current, r !== first, r.ready, let overlay = r.overlay else { check("다시 녹화", false, ""); return }
+        // 실제 마우스 대신 정해 둔 자리를 따라가게 한다. 오른쪽에 있다가 왼쪽에서 누른다.
+        var at = CGPoint(x: rect.minX + 300, y: rect.minY + 200)
+        overlay.locate = { at }
         try? await Task.sleep(for: .milliseconds(500))
+        at = CGPoint(x: rect.minX + 100, y: rect.minY + 200)
         overlay.down(at: CGPoint(x: rect.minX + 100, y: rect.minY + 200))
         overlay.key(KeyCombo(6, .command), characters: "z")
         try? await Task.sleep(for: .milliseconds(800))
         overlay.up()
-        try? await Task.sleep(for: .milliseconds(1200))
+        try? await Task.sleep(for: .milliseconds(200))
+        at = CGPoint(x: rect.minX - 50, y: rect.minY + 200)
+        try? await Task.sleep(for: .milliseconds(1000))
         await r.stop()
         do {
             let asset = AVURLAsset(url: url), seconds = try await asset.load(.duration).seconds
@@ -211,13 +217,15 @@ enum RecordTest {
             let before = try await frame(0.1), during = try await frame(1.0), after = try await frame(seconds - 0.1)
             try? Library.writePNG(during, to: dir.appendingPathComponent("record-frame.png"), scale: 1)
             let k = during.width / 400
-            // 고리의 테두리(반지름 20)와 키 상자 안쪽.
             // 녹화가 시작되는 시점이 조금씩 달라서 누르고 있던 동안을 여러 번 본다.
             var held: [[UInt8]] = []
-            for t in stride(from: 0.4, through: 1.4, by: 0.1) { held.append(EditorTest.pixel(try await frame(t), 120 * k, 200 * k)) }
-            let ring = [before, after].map { EditorTest.pixel($0, 120 * k, 200 * k) }
-            func yellow(_ p: [UInt8]) -> Bool { p[0] > 180 && p[1] > 140 && Int(p[2]) < Int(p[0]) - 60 }
-            check("영상에 클릭 표시", held.filter(yellow).count >= 4 && !yellow(ring[0]) && !yellow(ring[1]), "\(held.map { Int($0[0]) })")
+            for t in stride(from: 0.4, through: 1.4, by: 0.1) { held.append(EditorTest.pixel(try await frame(t), 110 * k, 200 * k)) }
+            // 바탕이 무엇이든 노란 쪽으로 옮겨 갔는지 본다.
+            func warm(_ p: [UInt8]) -> Int { (Int(p[0]) + Int(p[1])) / 2 - Int(p[2]) }
+            let plain = warm(EditorTest.pixel(after, 110 * k, 200 * k))
+            check("영상에 클릭 표시", held.filter { warm($0) > plain + 60 }.count >= 4, "\(held.map(warm)) 바탕 \(plain)")
+            let early = warm(EditorTest.pixel(try await frame(0.3), 310 * k, 200 * k)), left = warm(EditorTest.pixel(during, 310 * k, 200 * k)), bare = warm(EditorTest.pixel(after, 310 * k, 200 * k))
+            check("포인터를 따라다니고 밖에서는 사라짐", early > bare + 30 && abs(left - bare) < 20, "\(early) → \(left), 바탕 \(bare)")
             // 글자는 밝고 상자는 어두워서, 배경이 무엇이든 표시 전후로 달라진 점이 많아야 한다.
             func changed(_ a: CGImage, _ b: CGImage) -> Int {
                 var n = 0

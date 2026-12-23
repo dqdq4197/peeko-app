@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 
 struct RecordOptions {
     enum Keys: String { case off, shortcuts, all }
-    var countdown = 0, clicks = false, keys = Keys.off, dim = false
+    var countdown = 0, pointer = PointerStyle(mode: .off), keys = Keys.off, dim = false
     var systemAudio = false
     /// 마이크 장치. 안 쓰면 nil, 시스템 기본은 "".
     var microphone: String?
@@ -14,7 +14,7 @@ struct RecordOptions {
 
     static var current: RecordOptions { load(.standard) }
     static func load(_ d: UserDefaults) -> RecordOptions {
-        RecordOptions(countdown: d.integer(forKey: Pref.recordCountdown), clicks: d.bool(forKey: Pref.recordClicks),
+        RecordOptions(countdown: d.integer(forKey: Pref.recordCountdown), pointer: .load(d),
                       keys: Keys(rawValue: d.string(forKey: Pref.recordKeys) ?? "") ?? .off, dim: d.bool(forKey: Pref.recordDim),
                       systemAudio: d.bool(forKey: Pref.systemAudio),
                       microphone: d.bool(forKey: Pref.microphone) ? d.string(forKey: Pref.microphoneID) ?? "" : nil,
@@ -47,19 +47,22 @@ struct KeyCaption {
     }
 }
 
-/// 녹화 영역 위에 놓는 투명한 창. 클릭 위치와 누른 키를 그리며, 이 창만 녹화에 함께 찍힌다.
+/// 녹화 영역 위에 놓는 투명한 창. 포인터 강조와 누른 키를 그리며, 이 창만 녹화에 함께 찍힌다.
 @MainActor
 final class RecordOverlay {
     private let panel: KeyPanel
     private let root = CALayer()
     private var monitors: [Any] = []
-    private var press: CAShapeLayer?
+    private(set) var pointer: PointerMark?
+    private var ticker: FrameTicker?
+    /// 포인터가 있는 곳. 점검에서는 정해 둔 길을 따라가게 한다.
+    var locate: () -> CGPoint = { NSEvent.mouseLocation }
     private var caption: CALayer?
     private var captions: KeyCaption
     private var hide: DispatchWorkItem?
     private let rect: CGRect, scale: CGFloat
 
-    init(rect: CGRect, scale: CGFloat, clicks: Bool, keys: RecordOptions.Keys) {
+    init(rect: CGRect, scale: CGFloat, pointer style: PointerStyle, keys: RecordOptions.Keys) {
         self.rect = rect; self.scale = scale
         captions = KeyCaption(mode: keys)
         panel = KeyPanel.overlay(frame: rect, level: .statusBar)
@@ -71,9 +74,12 @@ final class RecordOverlay {
         panel.contentView = v
         panel.orderFrontRegardless()
         Capture.visibleWindows.insert(CGWindowID(panel.windowNumber))
-        if clicks {
-            watch([.leftMouseDown, .rightMouseDown]) { $0.down(at: NSEvent.mouseLocation, right: $1.type == .rightMouseDown) }
-            watch([.leftMouseDragged, .rightMouseDragged]) { me, _ in me.drag(to: NSEvent.mouseLocation) }
+        if style.mode != .off {
+            let mark = PointerMark(style: style)
+            root.addSublayer(mark.layer)
+            pointer = mark
+            ticker = FrameTicker(v) { [weak self] in self?.follow() }
+            watch([.leftMouseDown, .rightMouseDown]) { $0.down(at: $0.locate(), right: $1.type == .rightMouseDown) }
             watch([.leftMouseUp, .rightMouseUp]) { me, _ in me.up() }
         }
         if keys != .off {
@@ -92,56 +98,25 @@ final class RecordOverlay {
     func close() {
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
+        ticker?.stop(); ticker = nil
         hide?.cancel()
         Capture.visibleWindows.remove(CGWindowID(panel.windowNumber))
         panel.close()
     }
 
-    // MARK: 클릭
+    // MARK: 포인터
 
     private func local(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - rect.minX, y: p.y - rect.minY) }
 
     func down(at p: CGPoint, right: Bool = false) {
-        up()
         guard rect.contains(p) else { return }
-        let ring = CAShapeLayer()
-        ring.path = CGPath(ellipseIn: CGRect(x: -20, y: -20, width: 40, height: 40), transform: nil)
-        let color: NSColor = right ? .systemBlue : .systemYellow
-        ring.fillColor = color.withAlphaComponent(0.35).cgColor
-        ring.strokeColor = color.cgColor
-        ring.lineWidth = 3
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        ring.position = local(p)
-        root.addSublayer(ring)
-        CATransaction.commit()
-        let grow = CABasicAnimation(keyPath: "transform.scale")
-        grow.fromValue = 0.4; grow.toValue = 1; grow.duration = 0.12
-        grow.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        ring.add(grow, forKey: "grow")
-        press = ring
+        pointer?.down(at: local(p), right: right)
     }
-    func drag(to p: CGPoint) {
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        press?.position = local(p)
-        CATransaction.commit()
-    }
-    func up() {
-        guard let ring = press else { return }
-        press = nil
-        // 아주 짧은 클릭도 보이도록 잠깐 머문 뒤 퍼지며 사라진다.
-        let fade = CABasicAnimation(keyPath: "opacity"), grow = CABasicAnimation(keyPath: "transform.scale")
-        fade.fromValue = 1; fade.toValue = 0
-        grow.fromValue = 1; grow.toValue = 1.5
-        let group = CAAnimationGroup()
-        group.animations = [fade, grow]
-        group.duration = 0.3
-        group.beginTime = CACurrentMediaTime() + 0.12
-        group.fillMode = .forwards
-        group.isRemovedOnCompletion = false
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { ring.removeFromSuperlayer() }
-        ring.add(group, forKey: "out")
-        CATransaction.commit()
+    func up() { pointer?.up() }
+    /// 화면이 그려질 때마다 포인터 자리에 맞춘다. 마우스 이벤트를 기다리면 한 박자 늦는다.
+    private func follow() {
+        let p = locate()
+        pointer?.move(to: local(p), inside: rect.contains(p))
     }
 
     // MARK: 키

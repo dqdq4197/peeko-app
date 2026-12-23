@@ -203,9 +203,9 @@ enum SelectionTest {
         let suite = "peeko.test.\(getpid())", store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         let m = RecordBarModel(defaults: store, microphones: [Microphone(id: "usb", name: "USB 마이크")])
-        m.microphone = "usb"; m.systemAudio = true; m.clicks = true; m.keys = .all; m.countdown = 5
+        m.microphone = "usb"; m.systemAudio = true; m.pointer = PointerStyle(mode: .always, shape: .ring, tint: .pink, size: .large); m.keys = .all; m.countdown = 5
         let o = RecordOptions.load(store)
-        check("막대 설정이 녹화에 전달", o.microphone == "usb" && o.systemAudio && o.clicks && o.keys == .all && o.countdown == 5 && !o.dim && !o.gif, "")
+        check("막대 설정이 녹화에 전달", o.microphone == "usb" && o.systemAudio && o.pointer == m.pointer && o.pointer.tint == .pink && o.pointer.mode == .always && o.keys == .all && o.countdown == 5 && !o.dim && !o.gif, "")
         let unplugged = RecordBarModel(defaults: store, microphones: []).microphone
         m.microphone = nil
         check("빠진 마이크와 끄기", unplugged == "" && RecordOptions.load(store).microphone == nil, "")
@@ -236,14 +236,14 @@ enum SelectionTest {
             v3.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: p, modifierFlags: [], timestamp: 0, windowNumber: p3.windowNumber,
                                                   context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!)
         }
-        move(center(.clicks))
+        move(center(.pointer))
         let tip = v3.tipText
         snapshot(v3, dir.appendingPathComponent("record-bar-tip.png"))
         move(CGPoint(x: 5, y: 5))
-        check("아이콘 이름표", tip?.hasPrefix("클릭 강조") == true && v3.tipText == nil, tip ?? "")
+        check("아이콘 이름표", tip?.hasPrefix("포인터 강조") == true && v3.tipText == nil, tip ?? "")
         var steady = true, inside = true
         func popupRect() -> CGRect { let h = v3.popup!.frame, f = v3.recording.popupFrame; return CGRect(x: h.minX + f.minX, y: h.maxY - f.maxY, width: f.width, height: f.height) }
-        for (d, name) in [(RecordBarModel.Drawer.ratio, "ratio"), (.microphone, "mic"), (.keys, "keys"), (.more, "more")] {
+        for (d, name) in [(RecordBarModel.Drawer.ratio, "ratio"), (.microphone, "mic"), (.pointer, "pointer"), (.keys, "keys"), (.more, "more")] {
             v3.recording.drawer = d
             try? await Task.sleep(for: .milliseconds(450))
             if v3.bar!.frame != closed { steady = false }

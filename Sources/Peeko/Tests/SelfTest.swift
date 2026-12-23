@@ -18,6 +18,7 @@ enum SelfTest {
         // 만드는 동안 돋보기만 빠르게 볼 때 쓴다.
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "lens" { await LensTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "rewrite" { await RewriteTest.run(dir: dir, check: check); return failures == 0 }
+        if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "pointer" { await PointerTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "turn" { await TurnTest.run(dir: dir, check: check); await ClipTest.run(dir: dir, check: check); return failures == 0 }
 
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "scroll" { ScrollTest.run(dir: dir, check: check); await ScrollTest.panel(dir: dir, check: check); return failures == 0 }
@@ -129,41 +130,48 @@ enum SelfTest {
             check("GIF 프레임", (46...49).contains(n), "\(n)장")
         } catch { check("녹화/GIF", false, "\(error)") }
 
-        await MovieTest.run(movie: mov, dir: dir, check: check)
-        RecordTest.captions(check: check)
-        await EditorTest.run(base: base, dir: dir, check: check)
-        await GroupTest.run(base: base, dir: dir, check: check)
-        await TailTest.run(base: base, dir: dir, check: check)
-        await BoxTailTest.run(base: base, dir: dir, check: check)
-        await UndoTest.run(base: base, check: check)
-        await AppStripTest.run(check: check)
-        await PopupTest.run(base: base, check: check)
-        await OrderTest.run(base: base, dir: dir, check: check)
-        await AlignTest.run(base: base, dir: dir, check: check)
-        await BarTest.run(base: base, dir: dir, check: check)
-        await StageTest.run(base: base, dir: dir, check: check)
-        await CombineTest.run(base: base, dir: dir, check: check)
-        await CardTest.run(image: base, dir: dir, check: check)
-        await SelectionTest.run(image: base, dir: dir, check: check)
-        await SettingsTest.run(dir: dir, check: check)
-        await LensTest.run(dir: dir, check: check)
-        await RewriteTest.run(dir: dir, check: check)
-        await TurnTest.run(dir: dir, check: check)
-        await ClipTest.run(dir: dir, check: check)
-        await WelcomeTest.run(dir: dir, check: check)
-        await PermissionTest.run(dir: dir, check: check)
-        await PaletteTest.run(dir: dir, check: check)
-        await TextTest.run(base: base, dir: dir, check: check)
-        await PrivacyTest.run(dir: dir, check: check)
-        await RescueTest.run(dir: dir, check: check)
-        await WindowStyleTest.run(dir: dir, check: check)
-        await ClipboardTest.run(image: base, dir: dir, check: check)
-        await FileRuleTest.run(image: base, check: check)
-        await HandoverTest.run(dir: dir, check: check)
-        await OCRTest.run(dir: dir, check: check)
-        await PinTest.run(image: base, dir: dir, check: check)
-        await HistoryTest.run(image: base, dir: dir, check: check)
-        await ShelfTest.run(image: base, dir: dir, check: check)
+        // 오래 걸려서 둘로 나눠 함께 돌릴 수 있다: PEEKO_TEST=1, PEEKO_TEST=2
+        let part = ProcessInfo.processInfo.environment["PEEKO_TEST"]
+        if part != "2" {
+            await MovieTest.run(movie: mov, dir: dir, check: check)
+            RecordTest.captions(check: check)
+            await EditorTest.run(base: base, dir: dir, check: check)
+            await GroupTest.run(base: base, dir: dir, check: check)
+            await TailTest.run(base: base, dir: dir, check: check)
+            await BoxTailTest.run(base: base, dir: dir, check: check)
+            await UndoTest.run(base: base, check: check)
+            await AppStripTest.run(check: check)
+            await PopupTest.run(base: base, check: check)
+            await OrderTest.run(base: base, dir: dir, check: check)
+            await AlignTest.run(base: base, dir: dir, check: check)
+            await BarTest.run(base: base, dir: dir, check: check)
+            await StageTest.run(base: base, dir: dir, check: check)
+            await CombineTest.run(base: base, dir: dir, check: check)
+        }
+        if part != "1" {
+            await CardTest.run(image: base, dir: dir, check: check)
+            await SelectionTest.run(image: base, dir: dir, check: check)
+            await SettingsTest.run(dir: dir, check: check)
+            await LensTest.run(dir: dir, check: check)
+            await RewriteTest.run(dir: dir, check: check)
+            await TurnTest.run(dir: dir, check: check)
+            await ClipTest.run(dir: dir, check: check)
+            await PointerTest.run(dir: dir, check: check)
+            await WelcomeTest.run(dir: dir, check: check)
+            await PermissionTest.run(dir: dir, check: check)
+            await PaletteTest.run(dir: dir, check: check)
+            await TextTest.run(base: base, dir: dir, check: check)
+            await PrivacyTest.run(dir: dir, check: check)
+            await RescueTest.run(dir: dir, check: check)
+            await WindowStyleTest.run(dir: dir, check: check)
+            await ClipboardTest.run(image: base, dir: dir, check: check)
+            await FileRuleTest.run(image: base, check: check)
+            await HandoverTest.run(dir: dir, check: check)
+            await OCRTest.run(dir: dir, check: check)
+            await PinTest.run(image: base, dir: dir, check: check)
+            await HistoryTest.run(image: base, dir: dir, check: check)
+            await ShelfTest.run(image: base, dir: dir, check: check)
+        }
 
         print(failures == 0 ? "모두 통과" : "\(failures)개 실패")
         print("결과 폴더: \(dir.path)")

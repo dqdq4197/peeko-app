@@ -14,8 +14,8 @@ struct Microphone: Identifiable, Equatable {
 @MainActor
 final class RecordBarModel: ObservableObject {
     static var lastRatio = 0
-    enum Drawer { case ratio, microphone, keys, more }
-    enum Item: Hashable { case close, full, ratio, microphone, sound, clicks, keys, more, gif, video }
+    enum Drawer { case ratio, microphone, pointer, keys, more }
+    enum Item: Hashable { case close, full, ratio, microphone, sound, pointer, keys, more, gif, video }
 
     /// 막대 안에서 각 버튼의 자리(왼쪽 위 원점). 이름표와 팝업을 버튼에 맞춰 띄울 때 쓴다.
     var frames: [Item: CGRect] = [:]
@@ -64,7 +64,7 @@ final class RecordBarModel: ObservableObject {
             case let id?: "마이크: \(microphones.first { $0.id == id }?.name ?? "")"
             }
         case .sound: systemAudio ? "컴퓨터 소리 켬" : "컴퓨터 소리 끔"
-        case .clicks: clicks ? "클릭 강조 켬" : "클릭 강조 끔"
+        case .pointer: "포인터 강조: \(pointer.mode.title)"
         case .keys: ["키 표시 끔", "키 표시: 단축키만", "키 표시: 모든 키"][keys == .off ? 0 : keys == .shortcuts ? 1 : 2]
         case .more: "녹화 옵션"
         case .gif: "GIF로 녹화 (소리 없음)  ⌥↩"
@@ -75,7 +75,7 @@ final class RecordBarModel: ObservableObject {
 
     private func set(_ value: Any?, _ key: String) { objectWillChange.send(); defaults.set(value, forKey: key) }
     var systemAudio: Bool { get { defaults.bool(forKey: Pref.systemAudio) } set { set(newValue, Pref.systemAudio) } }
-    var clicks: Bool { get { defaults.bool(forKey: Pref.recordClicks) } set { set(newValue, Pref.recordClicks) } }
+    var pointer: PointerStyle { get { .load(defaults) } set { objectWillChange.send(); newValue.save(defaults) } }
     var dim: Bool { get { defaults.bool(forKey: Pref.recordDim) } set { set(newValue, Pref.recordDim) } }
     var countdown: Int { get { defaults.integer(forKey: Pref.recordCountdown) } set { set(newValue, Pref.recordCountdown) } }
     var keys: RecordOptions.Keys {
@@ -120,7 +120,7 @@ struct RecordBar: View {
                     icon(.microphone, model.microphone == nil ? "mic.slash.fill" : "mic.fill", on: model.microphone != nil, open: .microphone, wide: true) { model.toggle(.microphone) }
                 }
                 icon(.sound, model.systemAudio ? "speaker.wave.2.fill" : "speaker.slash.fill", on: model.systemAudio, wide: true) { model.systemAudio.toggle() }
-                icon(.clicks, "cursorarrow.click.2", on: model.clicks, wide: true) { model.clicks.toggle() }
+                icon(.pointer, "cursorarrow.click.2", on: model.pointer.mode != .off, open: .pointer, wide: true) { model.toggle(.pointer) }
                 icon(.keys, "command", on: model.keys != .off, open: .keys, wide: true) { model.toggle(.keys) }
             }
             .padding(3).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
@@ -257,6 +257,7 @@ struct RecordPopup: View {
             .animation(still ? .easeOut(duration: 0.12) : .snappy(duration: 0.26), value: model.drawer)
             .animation(.snappy(duration: 0.22), value: model.keys)
             .animation(.snappy(duration: 0.22), value: allowed)
+            .animation(.snappy(duration: 0.22), value: model.pointer)
             // 설정에서 권한을 켜면 안내가 바로 사라지게 한다.
             .onReceive(tick) { _ in if model.drawer == .keys, allowed != KeyAccess.allowed { allowed.toggle() } }
         }
@@ -273,6 +274,7 @@ struct RecordPopup: View {
         switch d {
         case .ratio: (.ratio, 250)
         case .microphone: (.microphone, 250)
+        case .pointer: (.pointer, 250)
         case .keys: (.keys, 230)
         case .more: (.more, 260)
         }
@@ -286,6 +288,10 @@ struct RecordPopup: View {
             case .microphone:
                 title("마이크")
                 if model.microphones.count > 5 { ScrollView { microphones }.frame(height: 180) } else { microphones }
+            case .pointer:
+                title("포인터 강조")
+                segments(PointerStyle.Mode.allCases.map(\.title), model.pointer.mode.rawValue) { model.pointer.mode = .allCases[$0] }
+                if model.pointer.mode != .off { looks.transition(.opacity) }
             case .keys:
                 title("키 표시")
                 segments(["끔", "단축키만", "모든 키"], model.keys == .off ? 0 : model.keys == .shortcuts ? 1 : 2) { model.keys = [.off, .shortcuts, .all][$0] }
@@ -300,6 +306,20 @@ struct RecordPopup: View {
                 Toggle(isOn: Binding(get: { model.dim }, set: { model.dim = $0 })) { Text("영역 밖 어둡게").frame(maxWidth: .infinity, alignment: .leading) }
                     .toggleStyle(.switch).controlSize(.mini).padding(.top, 2)
             }
+        }
+    }
+    /// 모양과 색, 크기. 고른 색이 모양 그림에도 바로 입혀진다.
+    private var looks: some View {
+        let now = model.pointer
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 2) {
+                ForEach(PointerStyle.Shape.allCases, id: \.self) { s in
+                    Button { model.pointer.shape = s } label: { PointerThumb(shape: s, tint: now.tint, zoom: 0.62).frame(maxWidth: .infinity).frame(height: 42).clipShape(RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle()) }
+                        .buttonStyle(BarButtonStyle(fill: s == now.shape ? 0.24 : 0)).accessibilityLabel(s.title).accessibilityAddTraits(s == now.shape ? .isSelected : [])
+                }
+            }.padding(2).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
+            PointerTints(selected: now.tint, ring: .white) { model.pointer.tint = $0 }.frame(maxWidth: .infinity)
+            segments(PointerStyle.Size.allCases.map(\.title), PointerStyle.Size.allCases.firstIndex(of: now.size)!) { model.pointer.size = .allCases[$0] }
         }
     }
     private var microphones: some View {

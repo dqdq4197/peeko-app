@@ -110,8 +110,8 @@ final class Recorder: ObservableObject {
             keys = .off
             HUD.show("손쉬운 사용 권한이 없어 키 입력 없이 녹화합니다")
         }
-        if options.clicks || keys != .off {
-            overlay = RecordOverlay(rect: rect, scale: screen.backingScaleFactor, clicks: options.clicks, keys: keys)
+        if options.pointer.mode != .off || keys != .off {
+            overlay = RecordOverlay(rect: rect, scale: screen.backingScaleFactor, pointer: options.pointer, keys: keys)
         }
         // 패널이 화면에 올라온 뒤 목록을 받아야 우리 앱을 녹화에서 뺄 수 있다.
         try await Task.sleep(for: .milliseconds(250))
