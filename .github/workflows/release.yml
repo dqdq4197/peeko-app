@@ -1,5 +1,6 @@
 # Actions 화면의 Run workflow 단추로 배포한다. 게시할 버전을 적으면 그 태그를 빌드, 점검, 서명, 공증해
-# homebrew-tap에 게시하고, 비워 두면 빌드와 점검만 한다. 단추를 누르는 것이 배포 승인이다.
+# homebrew-tap에 게시한다. 비워 두면 게시만 빼고 똑같이 해서, 비밀 값이 아직 쓸 수 있는지까지 미리 본다.
+# 단추를 누르는 것이 배포 승인이다.
 # 무료 요금제의 private 저장소에서도 되도록 환경(environment) 승인 대신 이 방식을 쓴다.
 name: 배포
 run-name: ${{ inputs.version && format('{0} 게시', inputs.version) || '배포 연습' }}
@@ -21,7 +22,7 @@ concurrency:
 
 jobs:
   release:
-    name: ${{ inputs.version && '점검하고 게시' || '빌드와 점검' }}
+    name: ${{ inputs.version && '점검하고 게시' || '게시만 빼고 모두' }}
     # 실수로 다른 브랜치에서 게시하지 않게 한다. 태그가 main에 있는지는 check.sh가 본다.
     if: github.ref == 'refs/heads/main'
     runs-on: macos-26
@@ -37,6 +38,13 @@ jobs:
       - name: 버전 확인
         if: inputs.version
         run: Release/check.sh "v$VERSION"
+      # 올리지 않고 쓰기 권한만 본다. 토큰이 만료됐으면 오래 걸리는 빌드 전에 멈춘다.
+      - name: homebrew-tap 토큰 확인
+        env:
+          GH_TOKEN: ${{ secrets.TAP_TOKEN }}
+        run: |
+          git clone -q -c credential.helper= -c 'credential.helper=!gh auth git-credential' https://github.com/dqdq4197/homebrew-tap.git "$RUNNER_TEMP/tap-check"
+          git -C "$RUNNER_TEMP/tap-check" push --dry-run origin HEAD:main
       - name: 빌드
         run: Release/release.sh --dry-run
       - name: 자동 점검
@@ -47,7 +55,6 @@ jobs:
           grep -v '^PASS' "$RUNNER_TEMP/self-test.log" || true
           exit "$code"
       - name: 인증서와 공증용 키 준비
-        if: inputs.version
         env:
           DEVID_P12: ${{ secrets.DEVID_P12 }}
           DEVID_PASSWORD: ${{ secrets.DEVID_PASSWORD }}
@@ -68,7 +75,6 @@ jobs:
           security list-keychains -d user -s "$K" "$HOME/Library/Keychains/login.keychain-db"
           printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
       - name: 빌드, 서명, 공증
-        if: inputs.version
         env:
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
@@ -83,7 +89,7 @@ jobs:
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
         run: Release/publish.sh "$VERSION"
       - name: 비밀 값 지우기
-        if: always() && inputs.version
+        if: always()
         run: |
           security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
           rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/devid.p12"
