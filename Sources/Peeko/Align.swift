@@ -106,7 +106,12 @@ struct AlignPanel: View {
             }
         }
         .padding(10).frame(width: 214)
-        .background { Button("") { editor.undo() }.keyboardShortcut("z", modifiers: .command).opacity(0).accessibilityHidden(true) }
+        .background {
+            Group {
+                Button("") { editor.undo() }.keyboardShortcut("z", modifiers: .command)
+                Button("") { editor.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])
+            }.opacity(0).accessibilityHidden(true)
+        }
     }
     /// 이미 맞아 있는 방법은 흐리게 두어 눌러도 달라지지 않음을 알린다.
     private func button(_ a: Align) -> some View {

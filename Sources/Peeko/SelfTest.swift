@@ -126,6 +126,7 @@ enum SelfTest {
         await GroupTest.run(base: base, dir: dir, check: check)
         await TailTest.run(base: base, dir: dir, check: check)
         await BoxTailTest.run(base: base, dir: dir, check: check)
+        await UndoTest.run(base: base, check: check)
         await AlignTest.run(base: base, dir: dir, check: check)
         await BarTest.run(base: base, dir: dir, check: check)
         await StageTest.run(base: base, dir: dir, check: check)

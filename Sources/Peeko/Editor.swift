@@ -319,8 +319,12 @@ final class Editor: ObservableObject {
     func redo() { if let d = redoStack.popLast() { undoStack.append(drawing); restore(d) } }
     private func restore(_ d: Drawing) {
         stopPrivacy()
+        let old = Set(drawing.marks.map(\.id)), chosen = picked
         drawing = d
-        selected = nil
+        // 고른 표시는 그대로 두고, 되살아난 표시가 있으면 그것을 고른다. 펜처럼 그린 뒤 고르지 않는 것은 뺀다.
+        let seen = reachable, back = seen.filter { !old.contains($0.id) && (tool == .select || !$0.isStroke) }
+        if tool == .crop { selected = nil } else { pick(back.isEmpty ? chosen.intersection(seen.map(\.id)) : Set(back.map(\.id))) }
+        syncStyle()
         lastTouch = nil
         if tool == .crop { cropDraft = d.crop ?? paper }
         findText()

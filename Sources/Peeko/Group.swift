@@ -7,7 +7,7 @@ extension Editor {
     var pickedMarks: [Mark] { let p = picked; return p.isEmpty ? [] : drawing.marks.filter { p.contains($0.id) } }
 
     /// 잘라 내어 보이지 않는 표시는 모르는 사이에 지우거나 옮기지 않게 뺀다.
-    private var reachable: [Mark] { let view = renderer.contentRect(drawing); return drawing.marks.filter { !$0.cropped || $0.bounds.intersects(view) } }
+    var reachable: [Mark] { let view = renderer.contentRect(drawing); return drawing.marks.filter { !$0.cropped || $0.bounds.intersects(view) } }
 
     func pickAll() {
         guard tool != .crop, privacy == nil, !drawing.marks.isEmpty else { return }
