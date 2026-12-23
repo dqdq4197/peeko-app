@@ -89,7 +89,7 @@ struct Edge {
 
 extension Renderer {
     func edge(_ content: CGRect, _ d: Drawing) -> Edge {
-        let key = "\(content) \(paperKey(d))"
+        let key = "\(liveKey)\(content) \(paperKey(d))"
         if let e = edges[key] { return e }
         let e = findEdge(content, d)
         if edges.count > 20 { edges = [:] }
@@ -97,12 +97,12 @@ extension Renderer {
         return e
     }
     private func findEdge(_ content: CGRect, _ drawing: Drawing) -> Edge {
-        let k = min(1, 1200 / max(content.width, content.height, 1)), w = max(1, Int(content.width * k)), h = max(1, Int(content.height * k))
+        let k = min(1, (live ? 300 : 1200) / max(content.width, content.height, 1)), w = max(1, Int(content.width * k)), h = max(1, Int(content.height * k))
         guard w > 3, h > 3, let c = Self.bitmap(w, h) else { return Edge(inner: content) }
         c.interpolationQuality = .high
         c.scaleBy(x: CGFloat(w) / content.width, y: CGFloat(h) / content.height)
         c.translateBy(x: -content.minX, y: -content.minY)
-        paintPaper(drawing, in: c)
+        paintPaper(drawing, in: c, small: live)
         let d = c.data!.assumingMemoryBound(to: UInt8.self), row = c.bytesPerRow
         func at(_ x: Int, _ y: Int) -> UnsafeMutablePointer<UInt8> { d + (h - 1 - y) * row + x * 4 }
         var out = Edge(inner: content)
@@ -174,7 +174,7 @@ extension Renderer {
     }
     private func picture(_ s: Stage, of d: Drawing) -> CGImage? {
         if s.backdrop == Stage.selfBlur {
-            let content = contentRect(d), key = "self \(content) \(paperKey(d))", k = min(1, 240 / max(content.width, content.height))
+            let content = contentRect(d), key = "\(liveKey)self \(content) \(paperKey(d))", k = min(1, 240 / max(content.width, content.height))
             if let made = blurred[key] { return made }
             // 글자를 알아볼 수 없을 만큼 줄인 뒤 흐린다.
             guard let part = paperImage(d, content, max(1, Int(content.width * k)), max(1, Int(content.height * k))) else { return nil }

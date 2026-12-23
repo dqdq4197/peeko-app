@@ -23,7 +23,9 @@ final class Editor: ObservableObject {
 
     let renderer: Renderer
     let scale: CGFloat
-    @Published var drawing = Drawing()
+    var drawing = Drawing() { willSet { if !quiet { objectWillChange.send() } } }
+    /// 표시를 옮기는 동안에는 자리만 바뀌므로 막대들을 다시 그리지 않는다. 놓으면 한 번 알린다.
+    var quiet = false { didSet { if oldValue, !quiet { objectWillChange.send() } } }
     @Published var tool: Tool = .arrow { didSet { if tool != oldValue { switched(from: oldValue) } } }
     @Published var color = Color.red { didSet { restyle { $0.color = markColor } } }
     @Published var thickness: CGFloat = 4 { didSet { restyle { $0.width = markWidth } } }
@@ -225,6 +227,10 @@ final class Editor: ObservableObject {
         let content = "\(renderer.contentRect(d)) \(renderer.paperKey(d))"
         let key = whole ? "\(stage) \(content)" : "\(stage.backdrop ?? -1) \(stage.picture ?? "") \(stage.solidColor) \(stage.backdrop == Stage.selfBlur ? "\(content)" : "")"
         if let t = thumbs[key] { return t }
+        // 보관하는 그림이라 끄는 도중에 만들더라도 제대로 만든다.
+        let was = renderer.live
+        renderer.live = false
+        defer { renderer.live = was }
         guard let c = Renderer.bitmap(Int(size.width * 2), Int(size.height * 2)) else { return nil }
         let r = CGRect(x: 0, y: 0, width: size.width * 2, height: size.height * 2)
         if whole {

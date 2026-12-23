@@ -45,19 +45,19 @@ extension Renderer {
         return inserts.isEmpty && d.cut == nil ? "" : "\(d.cut?.debugDescription ?? "") \(d.fillsGaps) " + inserts.map { "\($0.insert?.id ?? "") \($0.rect) \($0.part)" }.joined(separator: "|")
     }
     /// 종이를 그린다. 넣은 이미지끼리는 나중에 넣은 것이 위에 온다.
-    func paintPaper(_ d: Drawing, in ctx: CGContext) {
+    func paintPaper(_ d: Drawing, in ctx: CGContext, small: Bool = false) {
         let inserts = d.marks.filter { $0.tool == .image }, own = baseRect(d)
         if !inserts.isEmpty, d.fillsGaps { ctx.setFillColor(gapColor); ctx.fill(paper(d)) }
         ctx.saveGState()
         if own != full { ctx.clip(to: own) }
-        ctx.draw(base, in: full)
+        ctx.draw(small ? mini(base) : shown(base, width: full.width, in: ctx), in: full)
         ctx.restoreGState()
         for m in inserts {
             guard let image = m.insert?.image, m.part.width > 0, m.part.height > 0 else { continue }
             let r = m.rect, w = r.width / m.part.width, h = r.height / m.part.height
             ctx.saveGState()
             ctx.clip(to: r)
-            ctx.draw(image, in: CGRect(x: r.minX - m.part.minX * w, y: r.minY - m.part.minY * h, width: w, height: h))
+            ctx.draw(small ? mini(image) : shown(image, width: w, in: ctx), in: CGRect(x: r.minX - m.part.minX * w, y: r.minY - m.part.minY * h, width: w, height: h))
             ctx.restoreGState()
         }
     }
@@ -67,7 +67,7 @@ extension Renderer {
         c.interpolationQuality = .high
         c.scaleBy(x: CGFloat(w) / area.width, y: CGFloat(h) / area.height)
         c.translateBy(x: -area.minX, y: -area.minY)
-        paintPaper(d, in: c)
+        paintPaper(d, in: c, small: live && max(w, h) <= Self.miniSide)
         return c.makeImage()
     }
 }
@@ -153,6 +153,7 @@ extension Editor {
         }
         if !all { HUD.show("너무 커져서 넣지 못한 이미지가 있습니다") }
         guard let last else { return }
+        renderer.warm(d)
         checkpoint()
         drawing = d
         tool = .select

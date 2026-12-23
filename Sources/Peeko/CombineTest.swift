@@ -37,6 +37,58 @@ enum CombineTest {
         return (0..<i.height).reduce(0) { n, y in n + (0..<i.width).filter { x in let p = d + y * c.bytesPerRow + x * 4; return p[0] > 150 && p[1] < 100 && p[2] < 100 && p[3] > 0 }.count }
     }
 
+    /// 이미지를 끄는 동안 빠르게 그려도 보이는 모습과 저장본이 같은지.
+    private static func smooth(_ check: (String, Bool, String) -> Void) async {
+        let big = MoveTest.capture(2400, 1600, seed: 1), paste = Insert(image: MoveTest.capture(2000, 1300, seed: 2), scale: 2)
+        let editor = Editor(image: big, scale: 2), canvas = CanvasView(editor: editor), r = editor.renderer
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = canvas
+        editor.drawing.stage = Stage(backdrop: Stage.selfBlur, padding: 0.08)
+        editor.drawing.marks.append(Mark(tool: .pixelate, start: CGPoint(x: 200, y: 200), end: CGPoint(x: 900, y: 700), color: CGColor(gray: 0, alpha: 1), width: 4))
+        editor.tool = .select
+        editor.insert([paste], .right)
+        canvas.refresh()
+        for _ in 0..<60 where r.screenCount < 2 { try? await Task.sleep(for: .milliseconds(25)) }
+        let ready = r.screenCount
+        var told = 0
+        let watch = editor.objectWillChange.sink { told += 1 }
+        defer { watch.cancel() }
+        func event(_ t: NSEvent.EventType, _ v: CGPoint) -> NSEvent {
+            NSEvent.mouseEvent(with: t, location: canvas.convert(v, to: nil), modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        func picture() -> CGImage {
+            let rep = canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds)!
+            canvas.cacheDisplay(in: canvas.bounds, to: rep); return rep.cgImage!
+        }
+        let m = editor.selectedMark!.rect, a = CGPoint(x: m.midX, y: m.midY).applying(canvas.transform)
+        canvas.mouseDown(with: event(.leftMouseDown, a))
+        canvas.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: a.x + 5, y: a.y)))
+        told = 0
+        for i in 2...12 { canvas.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: a.x + CGFloat(i) * 4, y: a.y - CGFloat(i) * 2))) }
+        let during = told, live = r.live, fast = picture(), saved = bytes(r.export(editor.drawing)), stays = r.live
+        r.live = false
+        let exact = picture(); r.live = true
+        func gap(_ x: CGImage, _ y: CGImage) -> Double {
+            func small(_ i: CGImage) -> [UInt8] {
+                let c = Renderer.bitmap(180, 128)!; c.interpolationQuality = .high; c.draw(i, in: CGRect(x: 0, y: 0, width: 180, height: 128))
+                return Array(UnsafeBufferPointer(start: c.data!.assumingMemoryBound(to: UInt8.self), count: c.bytesPerRow * 128))
+            }
+            let p = small(x), q = small(y)
+            return zip(p, q).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(p.count)
+        }
+        let off = gap(fast, exact)
+        check("끄는 동안에도 같은 모습", ready == 2 && live && off < 1.5, String(format: "사본 %d장, 차이 %.2f/255", ready, off))
+        check("끄는 동안 막대는 쉼", during == 0 && editor.quiet, "\(during)번")
+        canvas.mouseUp(with: event(.leftMouseUp, a))
+        let after = told
+        for _ in 0..<80 where r.live { try? await Task.sleep(for: .milliseconds(25)) }
+        check("놓으면 원본으로 그리기", !r.live && !editor.quiet && after > 0 && stays && saved == bytes(Renderer(big).export(editor.drawing)), "알림 \(after)번")
+        editor.undo()
+        check("옮기기 취소", editor.drawing.marks.last?.rect == m, "")
+        window.close()
+    }
+
     static func run(base: CGImage, dir: URL, check: (String, Bool, String) -> Void) async {
         let W = CGFloat(base.width), H = CGFloat(base.height), blue = Insert(image: flat(300, 200, color(0, 0, 1)), scale: 1)
 
@@ -221,6 +273,8 @@ enum CombineTest {
         for _ in 0..<100 where x.working || x.result?.w != 320 { try? await Task.sleep(for: .milliseconds(25)) }
         check("예상 결과와 기억", first == nil && guess == Int((editor.paper.width / 2).rounded()) && named == "JPEG 320px" && x.result?.w == 320 && Exporter(defaults: defaults).options.percent == 50, "\(guess ?? 0)")
         x.close()
+
+        await smooth(check)
 
         window.appearance = NSAppearance(named: .darkAqua)
         editor.insert([Insert(image: base, scale: 1), stripes])

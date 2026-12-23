@@ -340,9 +340,63 @@ final class Renderer {
 
     init(_ base: CGImage) { self.base = base }
 
+    /// 이미지를 끄는 동안에는 종이가 매번 달라진다. 배경색이나 흐림처럼 작게 줄여 보는 것은 미리 줄여 둔 이미지로 빠르게 셈하고, 놓으면 제대로 다시 한다.
+    var live = false
+    /// 빠르게 셈한 결과가 저장본에 섞이지 않게 이름을 나눈다.
+    var liveKey: String { live ? "live " : "" }
+    private var minis: [ObjectIdentifier: CGImage] = [:]
+    static let miniSide = 600
+    func mini(_ image: CGImage) -> CGImage {
+        if max(image.width, image.height) <= Self.miniSide { return image }
+        if let made = minis[ObjectIdentifier(image)] { return made }
+        let made = Self.shrunk(image, to: CGFloat(Self.miniSide)) ?? image
+        minis[ObjectIdentifier(image)] = made
+        return made
+    }
+    /// 화면에 보이는 크기와 화면의 색으로 줄여 둔 사본. 끄는 동안에만 쓰고, 멈추면 원본으로 또렷하게 그린다.
+    private var screens: [ObjectIdentifier: CGImage] = [:], making: [ObjectIdentifier: Int] = [:]
+    /// scale은 이미지 좌표 하나가 차지하는 화면 화소. 뒤에서 만들고, 다 되기 전에는 원본을 쓴다.
+    func prepareScreen(_ d: Drawing, scale: CGFloat, space: CGColorSpace?) {
+        let inserts = d.marks.filter { $0.tool == .image && $0.insert != nil && $0.part.width > 0 }
+        guard !live, !inserts.isEmpty else { return }
+        var wanted: [(CGImage, CGFloat)] = [(base, full.width * scale)]
+        for m in inserts { wanted.append((m.insert!.image, m.rect.width / m.part.width * scale)) }
+        let ids = Set(wanted.map { ObjectIdentifier($0.0) })
+        screens = screens.filter { ids.contains($0.key) }; making = making.filter { ids.contains($0.key) }
+        let space = space.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        for (image, width) in wanted {
+            let id = ObjectIdentifier(image), w = Int(width.rounded(.up)), h = Int((width * CGFloat(image.height) / CGFloat(image.width)).rounded(.up))
+            // 원본과 크기가 비슷하면 사본을 둘 까닭이 없다.
+            guard w > 0, h > 0, width < CGFloat(image.width) * 0.8 else { screens[id] = nil; making[id] = nil; continue }
+            guard making[id] != w else { continue }
+            making[id] = w
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+                c?.interpolationQuality = .high
+                c?.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+                let made = c?.makeImage()
+                DispatchQueue.main.async { if let self, self.making[id] == w { self.screens[id] = made } }
+            }
+        }
+    }
+    /// 끄는 동안 화면에 그릴 이미지. 키우는 중이라 사본이 많이 모자라면 원본을 쓴다.
+    func shown(_ image: CGImage, width: CGFloat, in ctx: CGContext) -> CGImage {
+        guard live, let s = screens[ObjectIdentifier(image)] else { return image }
+        return CGFloat(s.width) >= width * hypot(ctx.ctm.a, ctx.ctm.b) * 0.75 ? s : image
+    }
+    var screenCount: Int { screens.count }
+
+    /// 처음 끌 때 멈칫하지 않게, 필요한 것을 미리 만들어 둔다.
+    func warm(_ d: Drawing) {
+        let inserts = d.marks.compactMap { $0.insert?.image }
+        guard !inserts.isEmpty else { return }
+        for i in [base] + inserts { _ = mini(i) }
+        _ = gapColor
+    }
+
     /// 원본 글자를 되살리기 어렵도록 덩어리마다 평균만 남긴다. 가장 약하게 해도 글자가 읽히지 않는 크기에서 시작한다.
     private func average(_ strength: CGFloat, _ d: Drawing) -> CGImage {
-        let level = Int((min(1, max(0, strength)) * 8).rounded()), key = "\(level) \(paperKey(d))"
+        let level = Int((min(1, max(0, strength)) * 8).rounded()), key = "\(liveKey)\(level) \(paperKey(d))"
         if let made = averaged[key] { return made }
         let whole = paper(d), block = max(20, (max(whole.width, whole.height) / 60).rounded(.down)) * (1 + CGFloat(level) * 0.375)
         // 실패하면 원본이 비치지 않도록 1픽셀 단색으로 대신한다.
@@ -553,6 +607,9 @@ final class Renderer {
     }
 
     func export(_ d: Drawing) -> CGImage? {
+        let was = live
+        live = false
+        defer { live = was }
         let out = outputRect(d).integral
         guard out.width >= 1, out.height >= 1,
               let ctx = CGContext(data: nil, width: Int(out.width), height: Int(out.height), bitsPerComponent: 8,

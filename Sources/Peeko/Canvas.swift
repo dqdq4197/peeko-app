@@ -158,6 +158,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
         }
         if rest != before || isMoving { placeField(); needsDisplay = true }
         report()
+        prepareScreen()
+    }
+    private func prepareScreen() {
+        guard !isMoving, !pinching, heldCamera == nil, let window else { return }
+        editor.renderer.prepareScreen(editor.drawing, scale: rest.k * window.backingScaleFactor, space: window.colorSpace?.cgColorSpace)
     }
     private func report() {
         let percent = Int((rest.k * editor.scale * 100).rounded())
@@ -181,7 +186,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             let done = abs(log(rest.k / c.k)) < 0.001 && hypot(rest.center.x - c.center.x, rest.center.y - c.center.y) * c.k < 0.3
             shown = done ? nil : c
         }
-        if !isMoving { stop() }
+        if !isMoving { stop(); prepareScreen() }
         placeField()
         needsDisplay = true
     }
@@ -218,8 +223,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
 
     // MARK: 그리기
 
+    /// 점검에서 세는 그린 횟수.
+    private(set) var drawn = 0
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        drawn += 1
         NSColor.underPageBackgroundColor.setFill()
         bounds.fill()
         let t = transform, k = t.a
@@ -364,6 +372,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     override func mouseDown(with event: NSEvent) {
+        sharpening?.cancel(); editor.quiet = false; editor.renderer.live = false
         held = editor.drawing.stage.balance && editor.tool != .crop ? editor.renderer.layout(visibleDrawing) : nil
         window?.makeFirstResponder(self)
         if spaceHeld { panFrom = convert(event.locationInWindow, from: nil); NSCursor.closedHand.set(); return }
@@ -383,7 +392,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             grabbed = grip(at: p)
             if let i = grabbed, let m = editor.selectedMark {
                 editor.checkpoint()
-                if m.tool == .image { heldCamera = shown ?? goal }
+                if m.tool == .image { holdImage() }
                 if m.tool == .text {
                     if i < 2, event.clickCount == 2 { update(m.id) { $0.wrap = 0 }; needsDisplay = true }   // 더블클릭하면 글에 맞는 폭으로
                     sizing = editor.selectedMark
@@ -398,7 +407,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             editor.selected = target(at: p)?.id
             if event.clickCount == 2, let m = editor.selectedMark, m.tool == .text { beginText(at: m.start, editing: m); return }
             moving = editor.selectedMark
-            if moving?.tool == .image { heldCamera = shown ?? goal }
+            if moving?.tool == .image { holdImage() }
             cloning = event.modifierFlags.contains(.option)
             editor.checkpoint()
             if moving != nil { NSCursor.closedHand.set() }
@@ -418,6 +427,26 @@ final class CanvasView: NSView, NSTextViewDelegate {
         needsDisplay = true
     }
 
+    /// 놓은 뒤 화면이 다 맞춰지고 멈추면 원본으로 또렷하게 다시 그린다. 움직이는 도중에 하면 끊겨 보인다.
+    private var sharpening: DispatchWorkItem?
+    private func sharpen() {
+        sharpening?.cancel()
+        guard editor.renderer.live else { return }
+        let w = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if self.isMoving { self.sharpen(); return }
+            self.editor.renderer.live = false
+            self.prepareScreen()
+            self.needsDisplay = true
+        }
+        sharpening = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: w)
+    }
+    private func holdImage() {
+        heldCamera = shown ?? goal
+        editor.renderer.warm(editor.drawing)
+        editor.renderer.live = true
+    }
     private func update(_ id: UUID?, _ change: (inout Mark) -> Void) {
         if let i = editor.drawing.marks.firstIndex(where: { $0.id == id }) { change(&editor.drawing.marks[i]) }
     }
@@ -510,6 +539,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
                 m.offset(min(max(r.minX, b.minX), b.maxX - r.width).rounded() - r.minX, min(max(r.minY, b.minY), b.maxY - r.height).rounded() - r.minY)
             }
             update(m.id) { $0 = m }
+            editor.quiet = true
         } else if let d = draft {
             if d.tool == .highlight, d.style == 2, snaps, let bands = editor.textLines?.select(from: d.start, to: p) {
                 draft?.points = bands.flatMap { [$0.origin, CGPoint(x: $0.maxX, y: $0.maxY)] }
@@ -551,6 +581,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        // 끄는 동안 바뀐 자리를 먼저 받아들여, 놓을 때 배경이 튀지 않고 이어서 움직이게 한다.
+        if editor.quiet { sync(animated: true) }
+        // 빈 둘레를 재서 자리를 정하는 배경은 정확히 다시 재야 한다.
+        if editor.drawing.stage.balance { editor.renderer.live = false } else { sharpen() }
+        editor.quiet = false
         defer {
             if held != nil || heldCamera != nil { held = nil; heldCamera = nil; editor.refindText(); sync(animated: true) }
         }
