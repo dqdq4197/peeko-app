@@ -73,7 +73,6 @@ final class SelectionOverlay {
             view.style = style
             view.onGuides = { [weak self] on in self?.views.forEach { $0.showGuides(on) } }
             view.onControl = { [weak self] f in self?.views.forEach { $0.control(f) } }
-            view.onBegin = { [weak self, weak view] in self?.views.filter { $0 !== view }.forEach { $0.clear() } }
             // 카운트다운에서 돌아왔으면 고르던 비율도 되살린다.
             if mode == .record, resume { view.recording.ratioIndex = RecordBarModel.lastRatio }
             if let initial, screen.frame.contains(initial) {
@@ -84,6 +83,7 @@ final class SelectionOverlay {
             panel.orderFrontRegardless()
             panels.append(panel)
         }
+        Self.link(zip(views, shots).map { (view: $0, frame: $1.0.frame) })
         let mouse = NSEvent.mouseLocation
         // 미리 놓인 영역이 있으면 그 화면이 키보드를 받는다.
         let key = panels.first { ($0.contentView as? SelectionView)?.selection.isEmpty == false }
@@ -96,6 +96,25 @@ final class SelectionOverlay {
         }
         return await withCheckedContinuation { continuation = $0 }
     }
+
+    /// 화면마다 따로인 선택 화면들이 영역 하나를 함께 쓰게 잇는다.
+    static func link(_ all: [(view: SelectionView, frame: CGRect)]) {
+        final class Holder { weak var view: SelectionView? }
+        let places = all.map { p in (Weak(p.view), p.frame) }, holder = Holder()
+        holder.view = all.first { !$0.view.selection.isEmpty }?.view
+        for (view, _) in all {
+            // 다른 화면에서 새로 그려도 고르던 비율을 이어 쓰고, 먼저 있던 영역은 지운다.
+            view.onBegin = { [weak view] in
+                guard let view else { return }
+                if let last = holder.view { view.adopt(last) }
+                holder.view = view
+                places.compactMap(\.0.view).filter { $0 !== view }.forEach { $0.clear() }
+            }
+            view.onHandOver = { holder.view = $0 }
+            view.neighbor = { p in places.first { $0.1.contains(p) }?.0.view }
+        }
+    }
+    private struct Weak { weak var view: SelectionView?; init(_ v: SelectionView) { view = v } }
 
     private var views: [SelectionView] { panels.compactMap { $0.contentView as? SelectionView } }
 

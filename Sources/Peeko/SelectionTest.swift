@@ -72,6 +72,7 @@ enum SelectionTest {
             check("놓으면 바로 캡처", rect.size == CGSize(width: 120, height: 120) && abs(CGFloat(shot.width) - 120 * sx) <= 2, "\(shot.width)px")
         } else { check("놓으면 바로 캡처", false, "") }
         p1.close()
+        await twoScreens(image: image, screen: screen, dir: dir, check: check)
 
         // 조절 모드
         let (p2, v2, r2) = make(.adjust)
@@ -342,4 +343,69 @@ enum SelectionTest {
         v.layer?.render(in: c)
         if let i = c.makeImage() { try? Library.writePNG(i, to: url, scale: 1) }
     }
+
+    /// 크기가 다른 두 모니터를 나란히 놓은 것으로 치고 영역을 끌어 넘긴다. 오른쪽 모니터는 더 작고 조금 위에 있다.
+    private static func twoScreens(image: CGImage, screen: NSScreen, dir: URL, check: (String, Bool, String) -> Void) async {
+        for mode in [SelectionOverlay.Mode.record, .adjust] {
+            let name = mode == .record ? "녹화" : "조절"
+            let places = [CGRect(x: 0, y: 0, width: 1440, height: 900), CGRect(x: 1440, y: 200, width: 800, height: 600)]
+            var results: [SelectionResult?] = []
+            let made = places.map { place -> (KeyPanel, SelectionView) in
+                let v = SelectionView(screen: screen, image: image, mode: mode, hint: "점검", place: place)
+                let p = KeyPanel.overlay(frame: place.offsetBy(dx: -20000, dy: -20000), level: .normal)
+                p.contentView = v; p.orderFrontRegardless()
+                v.onFinish = { results.append($0) }
+                return (p, v)
+            }
+            defer { made.forEach { $0.0.close() } }
+            let a = made[0].1, b = made[1].1
+            func send(_ i: Int, _ t: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) {   // 좌표는 전체 화면 기준
+                made[i].0.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: x - places[i].minX, y: y - places[i].minY), modifierFlags: [], timestamp: 0,
+                                                       windowNumber: made[i].0.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+            }
+            func ratio(_ v: SelectionView) -> Int { mode == .record ? v.recording.ratioIndex : v.options.ratioIndex }
+            a.preset(CGRect(x: 1000, y: 300, width: 320, height: 180))
+            SelectionOverlay.link(zip(made, places).map { (view: $0.1, frame: $1) })
+            if mode == .record { a.recording.ratioIndex = 3 } else { a.options.ratioIndex = 3; a.options.delay = 5 }
+
+            // 왼쪽 화면의 이벤트만으로 오른쪽 화면까지 간다. 잡은 곳은 영역의 왼쪽에서 1/4, 가운데 높이다.
+            send(0, .leftMouseDown, 1080, 390)
+            send(0, .leftMouseDragged, 1430, 390); let held = a.selection == CGRect(x: 1120, y: 300, width: 320, height: 180) && b.selection.isEmpty
+            send(0, .leftMouseDragged, 1445, 390); let edge = a.selection.isEmpty && b.selection == CGRect(x: 0, y: 100, width: 320, height: 180)
+            send(0, .leftMouseDragged, 1840, 500); let inside = b.selection == CGRect(x: 320, y: 210, width: 320, height: 180) && b.bar?.isHidden == true
+            check("\(name): 끌어서 다른 모니터로 넘기기", held && edge && inside, "\(held) \(edge) \(inside) \(b.selection)")
+            send(0, .leftMouseUp, 1840, 500)
+            let kept = ratio(b) == 3 && (mode == .record || b.options.delay == 5)
+            check("\(name): 놓으면 그 화면에 막대", a.selection.isEmpty && a.bar?.isHidden == true && b.bar?.isHidden == false && kept && results.isEmpty, "비율 \(ratio(b))")
+            await snap(b, dir.appendingPathComponent("two-\(mode == .record ? "record" : "adjust").png"))
+
+            // 넘어간 화면에서 다시 잡아 되돌려 보낸다. 도중에 돌아와도 처음 크기 그대로다.
+            send(1, .leftMouseDown, 1840, 500); send(1, .leftMouseDragged, 700, 450); let back = b.selection.isEmpty && a.selection.size == CGSize(width: 320, height: 180)
+            send(1, .leftMouseDragged, 1840, 500); let again = a.selection.isEmpty && b.selection == CGRect(x: 320, y: 210, width: 320, height: 180)
+            send(1, .leftMouseDragged, 700, 450); send(1, .leftMouseUp, 700, 450)
+            check("\(name): 되돌려 보내기", back && again && b.selection.isEmpty && a.selection == CGRect(x: 620, y: 360, width: 320, height: 180), "\(a.selection)")
+
+            // 작은 화면보다 큰 영역은 비율대로 줄고, 넘어갔다 돌아오면 원래 크기다. 어느 화면도 없는 곳에서는 있던 화면에 머문다.
+            a.clear(); a.preset(CGRect(x: 100, y: 100, width: 1280, height: 720))
+            send(0, .leftMouseDown, 740, 460); send(0, .leftMouseDragged, 1840, 500)
+            let shrunk = b.selection == CGRect(x: 0, y: 75, width: 800, height: 450)
+            send(0, .leftMouseDragged, 1840, 100); let stay = !b.selection.isEmpty && b.selection.minY == 0
+            send(0, .leftMouseDragged, 740, 460); let whole = a.selection == CGRect(x: 100, y: 100, width: 1280, height: 720)
+            send(0, .leftMouseUp, 740, 460)
+            check("\(name): 작은 모니터에서는 줄어듦", shrunk && stay && whole && b.selection.isEmpty, "\(shrunk) \(stay) \(whole)")
+
+            // 다른 모니터에서 새로 그리면 비율을 이어 쓰고 앞의 영역은 사라진다.
+            if mode == .record { b.recording.ratioIndex = 0 } else { b.options.ratioIndex = 0 }
+            send(1, .leftMouseDown, 1500, 700); send(1, .leftMouseDragged, 1820, 400); send(1, .leftMouseUp, 1820, 400)
+            let r = b.selection
+            check("\(name): 새로 그려도 비율 유지", a.selection.isEmpty && ratio(b) == 3 && r.height > 50 && abs(r.width / r.height - 16.0 / 9) < 0.03, "\(r)")
+
+            let enter = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
+            b.keyDown(with: enter)
+            if results.count == 1, case let .adjusted(_, rect, _, _, _)? = results[0] {
+                check("\(name): 결과 자리는 둘째 모니터", rect == r.offsetBy(dx: 1440, dy: 200), "\(rect)")
+            } else { check("\(name): 결과 자리는 둘째 모니터", false, "") }
+        }
+    }
+    private static func snap(_ v: NSView, _ url: URL) async { try? await Task.sleep(for: .milliseconds(300)); EditorTest.snapshot(v, url) }
 }

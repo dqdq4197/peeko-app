@@ -27,6 +27,13 @@ enum AreaMath {
                y: min(max(r.minY + d.y, b.minY), b.maxY - r.height).rounded(), width: r.width, height: r.height)
     }
 
+    /// 잡은 곳(왼쪽 아래 0, 오른쪽 위 1)이 p에 오게 놓는다. 들어갈 자리가 작으면 비율을 지키며 줄인다.
+    static func carry(_ size: CGSize, hold: CGPoint, at p: CGPoint, in b: CGRect) -> CGRect {
+        let k = min(1, b.width / max(1, size.width), b.height / max(1, size.height))
+        let w = k < 1 ? (size.width * k).rounded(.down) : size.width, h = k < 1 ? (size.height * k).rounded(.down) : size.height
+        return move(CGRect(x: p.x - w * hold.x, y: p.y - h * hold.y, width: w, height: h), by: .zero, in: b)
+    }
+
     static func resize(_ r: CGRect, _ h: Handle, to p: CGPoint, ratio: CGFloat?, in b: CGRect) -> CGRect {
         let fixed = CGPoint(x: h.x < 0 ? r.maxX : r.minX, y: h.y < 0 ? r.maxY : r.minY)
         if h.x != 0, h.y != 0 { return rect(from: fixed, to: p, ratio: ratio, in: b) }
