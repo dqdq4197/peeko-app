@@ -64,7 +64,7 @@ enum Tool: String, CaseIterable, Codable {
         case .counter: [(0, "원", nil), (1, "테두리", nil), (2, "사각형", nil)]
         case .highlight: [(2, "글자 줄에 맞추기", "character.cursor.ibeam"), (1, "자유롭게 긋기", "scribble.variable"), (0, "상자", "rectangle.fill")]
         case .pixelate: [(0, "모자이크", "mosaic.fill"), (1, "흐림", "drop.fill"), (2, "검게 칠하기", "rectangle.fill")]
-        case .spotlight: [(0, "사각형", "rectangle"), (1, "타원", "circle")]
+        case .spotlight: [(0, "사각형", "rectangle"), (1, "타원", "circle"), (Lens.style, "돋보기", "plus.magnifyingglass")]
         default: []
         }
     }
@@ -107,6 +107,8 @@ struct Mark: Identifiable, Equatable {
     var part = CGRect(x: 0, y: 0, width: 1, height: 1)
     /// 자르기로 잘려 나간 표시. 이미지 안에서만 보이고, 옮기면 풀려 여백과 배경 위에도 보인다.
     var cropped = false
+    /// 돋보기의 배율.
+    var zoom: CGFloat = 2
 
     var canFill: Bool { tool.canFill }
     var isLine: Bool { tool == .line || tool == .arrow }
@@ -364,6 +366,9 @@ final class Renderer {
 
     /// 이미지를 끄는 동안에는 종이가 매번 달라진다. 배경색이나 흐림처럼 작게 줄여 보는 것은 미리 줄여 둔 이미지로 빠르게 셈하고, 놓으면 제대로 다시 한다.
     var live = false
+    /// 저장본을 만드는 동안에는 돋보기를 줄이지 않고 셈한다.
+    private(set) var exporting = false
+    var lenses: [UUID: LensCache] = [:]
     /// 빠르게 셈한 결과가 저장본에 섞이지 않게 이름을 나눈다.
     var liveKey: String { live ? "live " : "" }
     private var minis: [ObjectIdentifier: CGImage] = [:]
@@ -437,7 +442,7 @@ final class Renderer {
     func outputRect(_ d: Drawing) -> CGRect { layout(d).out }
 
     /// ctx의 원점과 배율은 이미지 좌표에 맞춰져 있어야 한다. 움직이는 동안에는 자리(at)와 사라지는 배경(from)을 따로 준다.
-    func draw(_ d: Drawing, in ctx: CGContext, at place: Layout? = nil, from old: (stage: Stage, left: CGFloat)? = nil) {
+    func draw(_ d: Drawing, in ctx: CGContext, at place: Layout? = nil, from old: (stage: Stage, left: CGFloat)? = nil, depth: Int = 0) {
         let content = contentRect(d), l = place ?? layout(d), out = l.out, card = l.cardPath
         ctx.saveGState()
         ctx.clip(to: out)
@@ -475,7 +480,7 @@ final class Renderer {
             ctx.restoreGState()
         }
         ctx.restoreGState()
-        let spots = d.marks.filter { $0.tool == .spotlight }
+        let spots = d.marks.filter { $0.tool == .spotlight && !$0.isLens }
         if !spots.isEmpty {
             // 겹친 영역도 밝게 유지되도록 투명 레이어에서 구멍을 낸다.
             ctx.beginTransparencyLayer(auxiliaryInfo: nil)
@@ -489,12 +494,13 @@ final class Renderer {
         }
         ctx.restoreGState()
         // 표시는 여백과 배경까지 나가도 맨 위에 보인다.
-        for m in d.marks {
-            guard m.cropped else { Self.paint(m, in: ctx); continue }
+        for (i, m) in d.marks.enumerated() {
+            func paint() { if m.isLens { drawLens(i, of: d, in: ctx, at: l, from: old, depth: depth) } else { Self.paint(m, in: ctx) } }
+            guard m.cropped else { paint(); continue }
             ctx.saveGState()
             if edge?.transparent != true { ctx.addPath(card); ctx.clip() }
             ctx.clip(to: content)
-            Self.paint(m, in: ctx)
+            paint()
             ctx.restoreGState()
         }
         ctx.restoreGState()
@@ -640,8 +646,8 @@ final class Renderer {
 
     func export(_ d: Drawing) -> CGImage? {
         let was = live
-        live = false
-        defer { live = was }
+        live = false; exporting = true
+        defer { live = was; exporting = false }
         let out = outputRect(d).integral
         guard out.width >= 1, out.height >= 1,
               let ctx = CGContext(data: nil, width: Int(out.width), height: Int(out.height), bitsPerComponent: 8,

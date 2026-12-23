@@ -19,6 +19,7 @@ final class Editor: ObservableObject {
         var strength: CGFloat = 0
         /// 나중에 더한 값은 비어 있을 수 있게 해서, 전에 저장한 모양을 잃지 않고 읽는다.
         var rim: Bool?
+        var zoom: CGFloat?
     }
     private static let memoryKey = "editorStyle"
     private let defaults: UserDefaults?
@@ -45,6 +46,9 @@ final class Editor: ObservableObject {
     @Published var rim = false { didSet { restyle { if Self.rims.contains($0.tool) { $0.rim = rim } } } }
     /// 모자이크와 흐림의 세기(0~1).
     @Published var strength: CGFloat = 0 { didSet { restyle { if $0.tool == .pixelate { $0.strength = strength } } } }
+    /// 돋보기의 배율. 0.1배씩 바뀐다.
+    @Published var power: CGFloat = 2 { didSet { restyle { if $0.isLens { $0.zoom = power } } } }
+    func setPower(_ v: CGFloat) { let v = (min(Lens.powers.upperBound, max(Lens.powers.lowerBound, v)) * 10).rounded() / 10; if v != power { power = v } }
     /// 표시를 고르면 옵션 막대도 그 표시의 색과 굵기로 바뀐다.
     @Published var selected: UUID? { didSet {
         let had = !grouping && !group.isEmpty
@@ -130,6 +134,7 @@ final class Editor: ObservableObject {
         if tool == .text { m.font = font }
         m.shadow = shadow && tool.hasShadow
         if tool == .pixelate { m.strength = strength }
+        m.zoom = power
         if m.isCurved { m.bend = Mark.defaultBend }
         if m.isStroke { m.points = [p] }
         if tool == .counter { m.number = nextNumber }
@@ -149,7 +154,7 @@ final class Editor: ObservableObject {
             if let m = all.last(where: \.canFill) { filled = m.filled }
             if let m = all.last(where: { $0.tool.hasShadow }) { shadow = m.shadow }
             if let m = all.last(where: { Self.rims.contains($0.tool) }) { rim = m.rim }
-            if styledTool != .select, let m = all.last { style = m.style; font = m.font; strength = m.strength }
+            if styledTool != .select, let m = all.last { style = m.style; font = m.font; strength = m.strength; if m.isLens { power = m.zoom } }
         } else if let m = selectedMark {
             color = Color(cgColor: m.color)
             thickness = m.width / scale
@@ -158,6 +163,7 @@ final class Editor: ObservableObject {
             if m.tool == .text { font = m.font }
             if m.tool.hasShadow { shadow = m.shadow }
             if m.tool == .pixelate { strength = m.strength }
+            if m.isLens { power = m.zoom }
             if Self.rims.contains(m.tool) { rim = m.rim }
         } else {
             let c = tool == .highlight ? memory.highlight : memory.color
@@ -169,6 +175,7 @@ final class Editor: ObservableObject {
             font = memory.font
             shadow = memory.shadow
             strength = memory.strength
+            power = memory.zoom.map { min(Lens.powers.upperBound, max(Lens.powers.lowerBound, $0)) } ?? 2
             rim = memory.rim ?? false
         }
     }
@@ -183,6 +190,7 @@ final class Editor: ObservableObject {
         if t == .text { m.font = font }
         if t.hasShadow { m.shadow = shadow }
         if t == .pixelate { m.strength = strength }
+        if t == .spotlight { m.zoom = power }
         if Self.rims.contains(t) { m.rim = rim }
         memory = m
         changeSelected(change)

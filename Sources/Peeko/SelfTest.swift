@@ -15,6 +15,9 @@ enum SelfTest {
             : URL(fileURLWithPath: args.last!)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
+        // 만드는 동안 돋보기만 빠르게 볼 때 쓴다.
+        if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "lens" { await LensTest.run(dir: dir, check: check); return failures == 0 }
+
         // 좌표 변환: 보조 화면(음수 원점)의 왼쪽 위 영역
         let source = Capture.sourceRect(CGRect(x: -1900, y: 900, width: 100, height: 80),
                                         inScreenFrame: CGRect(x: -1920, y: 0, width: 1920, height: 1080))
@@ -137,6 +140,7 @@ enum SelfTest {
         await CardTest.run(image: base, dir: dir, check: check)
         await SelectionTest.run(image: base, dir: dir, check: check)
         await SettingsTest.run(dir: dir, check: check)
+        await LensTest.run(dir: dir, check: check)
         await WelcomeTest.run(dir: dir, check: check)
         await PermissionTest.run(dir: dir, check: check)
         await PaletteTest.run(dir: dir, check: check)

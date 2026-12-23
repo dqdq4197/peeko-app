@@ -80,7 +80,7 @@ extension Drawing {
     func checked(in full: CGRect) -> Drawing? {
         func ok(_ v: CGFloat...) -> Bool { v.allSatisfy { $0.isFinite && abs($0) < 1_000_000 } }
         guard ok(dim), let stage = stage.checked(),
-              marks.allSatisfy({ m in ok(m.start.x, m.start.y, m.end.x, m.end.y, m.width) && m.width > 0 && m.width < 1000 && ok(m.strength, m.bend.x, m.bend.y, m.wrap, m.tail.x, m.tail.y) && (0...9999).contains(m.number) && m.points.allSatisfy { ok($0.x, $0.y) } })
+              marks.allSatisfy({ m in ok(m.start.x, m.start.y, m.end.x, m.end.y, m.width) && m.width > 0 && m.width < 1000 && ok(m.strength, m.bend.x, m.bend.y, m.wrap, m.tail.x, m.tail.y, m.zoom) && (0...9999).contains(m.number) && m.points.allSatisfy { ok($0.x, $0.y) } })
         else { return nil }
         var d = self
         if crop == nil, cut == nil { for i in d.marks.indices { d.marks[i].cropped = false } }
@@ -93,6 +93,7 @@ extension Drawing {
                 let r = d.marks[i].part
                 guard ok(r.minX, r.minY, r.width, r.height), r.minX >= -0.001, r.minY >= -0.001, r.width > 0, r.height > 0, r.maxX <= 1.001, r.maxY <= 1.001, d.marks[i].rect.width >= 1, d.marks[i].rect.height >= 1 else { return nil }
             }
+            d.marks[i].zoom = min(Lens.powers.upperBound, max(Lens.powers.lowerBound, d.marks[i].zoom))
             d.marks[i].bend = CGPoint(x: min(2, max(-2, d.marks[i].bend.x)), y: min(2, max(-2, d.marks[i].bend.y)))
         }
         if let c = cut {
@@ -139,7 +140,7 @@ extension Drawing: Codable {
 }
 
 extension Mark: Codable {
-    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points, style, font, shadow, strength, bend, wrap, insert, part, cropped, tail, rim }
+    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points, style, font, shadow, strength, bend, wrap, insert, part, cropped, tail, rim, zoom }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -156,6 +157,7 @@ extension Mark: Codable {
                   bend: try c.decodeIfPresent(CGPoint.self, forKey: .bend) ?? .zero, wrap: try c.decodeIfPresent(CGFloat.self, forKey: .wrap) ?? 0)
         insertID = try c.decodeIfPresent(String.self, forKey: .insert)
         rim = try c.decodeIfPresent(Bool.self, forKey: .rim) ?? false
+        zoom = try c.decodeIfPresent(CGFloat.self, forKey: .zoom) ?? 2
         tail = try c.decodeIfPresent(CGPoint.self, forKey: .tail) ?? .zero
         part = try c.decodeIfPresent(CGRect.self, forKey: .part) ?? part
         cropped = try c.decodeIfPresent(Bool.self, forKey: .cropped) ?? true   // 예전 파일. 자른 적이 없으면 열 때 푼다
@@ -171,6 +173,7 @@ extension Mark: Codable {
         try c.encode(strength, forKey: .strength); try c.encode(bend, forKey: .bend); try c.encode(wrap, forKey: .wrap); try c.encode(cropped, forKey: .cropped)
         if tail != .zero { try c.encode(tail, forKey: .tail) }
         if rim { try c.encode(rim, forKey: .rim) }
+        if isLens { try c.encode(zoom, forKey: .zoom) }
         if let insert {   // 배율은 이 도구에서 쓰지 않는 굵기 자리에 적는다.
             try c.encode(insert.id, forKey: .insert); try c.encode(part, forKey: .part); try c.encode(insert.scale, forKey: .width)
         }

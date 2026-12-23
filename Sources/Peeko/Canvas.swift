@@ -262,7 +262,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
         // 여럿을 골랐을 때는 손잡이 없이 테두리만 보인다.
         for m in editor.group.isEmpty ? [] : editor.pickedMarks { outline(m, in: ctx, k: k, alpha: 0.95, apart: true) }
         if let m = editor.selectedMark, editing != m.id {
-            outline(m, in: ctx, k: k, alpha: 1)
+            outline(m, in: ctx, k: k, alpha: m.isLens ? 0.4 : 1)   // 유리의 모양이 묻히지 않게 옅게 둘러 준다.
+            ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
             ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.setLineWidth(1.5 / k)
             for (i, h) in grips(m).enumerated() {
                 if m.tool == .text, m.isTail(i) {   // 폭과 크기를 바꾸는 흰 손잡이와 헷갈리지 않게 속을 채운다.
@@ -842,6 +843,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
             if !event.isARepeat, let m = editor.selectedMark, m.tool == .text { beginText(at: m.start, editing: m) } else { editor.settleCrop() }
         case 33 where plain && editor.styledTool == .pixelate: editor.strength = max(0, editor.strength - 0.125)
         case 30 where plain && editor.styledTool == .pixelate: editor.strength = min(1, editor.strength + 0.125)
+        case 33 where plain && editor.styledTool == .spotlight: if editor.style == Lens.style { editor.setPower(editor.power - 0.5) }
+        case 30 where plain && editor.styledTool == .spotlight: if editor.style == Lens.style { editor.setPower(editor.power + 0.5) }
         case 33 where plain && editor.styledTool == .text: editor.stepTextSize(false)
         case 30 where plain && editor.styledTool == .text: editor.stepTextSize(true)
         case 33 where plain: editor.thickness = max(2, editor.thickness.rounded() - 1)

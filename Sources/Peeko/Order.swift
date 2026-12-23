@@ -29,7 +29,7 @@ enum Order: Int, CaseIterable {
 
 extension Mark {
     /// 그리는 층. 층끼리의 앞뒤는 정해져 있어 순서는 같은 층 안에서만 바뀐다.
-    var layer: Int { tool == .image ? 0 : tool == .pixelate ? 1 : tool == .spotlight ? 2 : 3 }
+    var layer: Int { tool == .image ? 0 : tool == .pixelate ? 1 : tool == .spotlight && !isLens ? 2 : 3 }
     func overlaps(_ m: Mark) -> Bool { touches(m.bounds) && m.touches(bounds) }
 }
 

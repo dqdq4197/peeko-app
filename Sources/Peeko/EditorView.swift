@@ -244,7 +244,7 @@ struct OptionBar: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     /// 같은 값이면 막대를 다시 만들지 않는다.
-    private struct Shape: Hashable { var crop = false, privacy = false, color = false, width = false, fill = false, selected = false, shadow = false, dim = false, strength = false, image = false, many = false, rim = false, styles: Tool? }
+    private struct Shape: Hashable { var crop = false, privacy = false, color = false, width = false, fill = false, selected = false, shadow = false, dim = false, strength = false, image = false, many = false, rim = false, lens = false, styles: Tool? }
     private var shape: Shape? {
         if editor.privacy != nil { return Shape(privacy: true) }
         if editor.tool == .crop { return Shape(crop: true) }
@@ -258,7 +258,7 @@ struct OptionBar: View {
         // 이미 칠한 형광펜은 상자와 줄이 서로 바뀔 수 없어 모양을 고르지 않는다.
         let picks = !t.variants.isEmpty && !(t == .highlight && !editor.picked.isEmpty)
         return Shape(color: t.hasColor, width: editor.usesWidth && t != .text, fill: t.canFill, selected: !editor.picked.isEmpty, shadow: t.hasShadow,
-                     dim: t == .spotlight, strength: t == .pixelate && editor.style != 2, image: t == .image && !many, many: many, rim: t == .counter || t == .text && editor.style == 2, styles: picks ? t : nil)
+                     dim: t == .spotlight && editor.style != Lens.style, strength: t == .pixelate && editor.style != 2, image: t == .image && !many, many: many, rim: t == .counter || t == .text && editor.style == 2, lens: t == .spotlight && editor.style == Lens.style, styles: picks ? t : nil)
     }
     private static let palette: [(String, Color)] = [
         ("빨강", Color(red: 0.95, green: 0.2, blue: 0.2)), ("주황", Color(red: 1, green: 0.55, blue: 0.1)), ("노랑", Color(red: 1, green: 0.84, blue: 0.1)),
@@ -284,7 +284,7 @@ struct OptionBar: View {
 
     /// 어느 도구든 모양, 색, 효과, 다루기의 차례로 놓는다. 막대가 길어지지 않게 새 기능은 그 칸의 팝업에 넣는다.
     private func style(_ s: Shape) -> some View {
-        let form = s.styles != nil || s.fill || s.width || s.strength || s.dim || s.image
+        let form = s.styles != nil || s.fill || s.width || s.strength || s.dim || s.lens || s.image
         return HStack(spacing: 9) {
             if s.many {
                 Text("\(editor.group.count)개").monospacedDigit().contentTransition(still ? .identity : .numericText()).padding(.leading, 6).accessibilityLabel("\(editor.group.count)개 선택")
@@ -321,6 +321,7 @@ struct OptionBar: View {
         if s.width { width.transition(Self.swap) }
         if s.strength { strength.transition(Self.swap) }
         if s.dim { dim.transition(Self.swap) }
+        if s.lens { power.transition(Self.swap) }
         if s.image { ImageOptions(editor: editor).transition(Self.swap) }
     }
     private var strength: some View {
@@ -328,6 +329,12 @@ struct OptionBar: View {
     }
     private var dim: some View {
         slide("sun.max", "moon.fill", "바깥 어둡기", Binding(get: { editor.drawing.dim }, set: { v in editor.changeBackdrop { $0.dim = v } }), 0.2...0.9)
+    }
+    private var power: some View {
+        HStack(spacing: 2) {
+            slide("minus.magnifyingglass", "plus.magnifyingglass", "배율  [  ]", Binding(get: { editor.power }, set: { editor.setPower($0) }), Lens.powers)
+            Text(String(format: "%.1f배", editor.power)).monospacedDigit().frame(width: 40, alignment: .trailing).padding(.trailing, 4).accessibilityHidden(true)
+        }
     }
     private func slide(_ low: String, _ high: String, _ name: String, _ value: Binding<CGFloat>, _ range: ClosedRange<CGFloat>) -> some View {
         HStack(spacing: 6) {
