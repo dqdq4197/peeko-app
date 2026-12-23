@@ -53,6 +53,7 @@ brew upgrade peeko
 | ⌃⇧9 | 데스크탑 아이콘 숨기기 | `peeko://toggle-desktop-icons` |
 | ⌃⇧H | 고정 이미지 모두 숨기기/보이기 | `peeko://toggle-pins` |
 | ⌃⇧0 | 마지막 카드 다시 보기 | `peeko://restore-last-capture` |
+| ⌃⇧R | 캡처 선반 열기/닫기 | `peeko://toggle-shelf` |
 | 없음 | 캡처 기록 보기 | `peeko://open-history` |
 | ⌃⇧V | 클립보드 이미지 편집 | `peeko://edit-clipboard` |
 
@@ -194,6 +195,14 @@ brew upgrade peeko
 ```bash
 swift Icon/make-icon.swift /tmp/Peeko.iconset && iconutil -c icns /tmp/Peeko.iconset -o Icon/AppIcon.icns
 ```
+
+## 캡처 선반
+
+- ⌃⇧R을 누르면 최근 캡처 12장이 화면 아래에 한 줄로 올라옵니다. 방금 찍은 것이 골라져 있어서 Return만 누르면 복사하고 닫힙니다.
+- ←와 →로 옮기고, ⇧나 ⌘를 누른 채 클릭해 여러 장을 고릅니다. ⌘A는 모두 고릅니다.
+- 고른 것을 다른 앱으로 한꺼번에 끌어 놓습니다. 끄는 동안 선반은 비켜 있고, 놓으면 닫힙니다. ⌥를 누르고 놓으면 남습니다.
+- Space는 크게 보기, 더블클릭은 편집입니다. Esc나 ⌃⇧R을 누르거나 다른 곳을 클릭하면 닫힙니다.
+- 선반에서는 캡처를 지울 수 없습니다. 찾고 정리하는 일은 **모두 보기**를 눌러 캡처 기록에서 합니다.
 
 ## 캡처 기록
 

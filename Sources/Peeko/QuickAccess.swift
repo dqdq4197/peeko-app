@@ -356,6 +356,9 @@ final class BlockItem: NSMenuItem {
 @MainActor
 enum PreviewWindow {
     private static var panel: KeyPanel?
+    static var isOpen: Bool { panel != nil }
+    /// 닫을 때 한 번 부른다.
+    static var onClose: (() -> Void)?
     static func toggle(_ url: URL) {
         if panel != nil { close(); return }
         guard let (image, scale) = Library.loadImage(url),
@@ -381,6 +384,9 @@ enum PreviewWindow {
     static func close() {
         guard let p = panel else { return }
         panel = nil
+        let after = onClose
+        onClose = nil
+        after?()
         Motion.move(p, to: p.frame, alpha: 0, seconds: 0.12, curve: Motion.leave) { p.close() }
     }
 }

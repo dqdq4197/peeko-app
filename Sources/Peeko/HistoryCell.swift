@@ -52,6 +52,9 @@ final class HistoryCellView: NSView {
     var picture: NSImage? { didSet { needsLayout = true; thumb.layer?.contents = picture; fit() } }
     var copy: () -> Void = {}, open: () -> Void = {}, more: (NSView) -> Void = { _ in }, trash: () -> Void = {}, look: () -> Void = {}
     private var name = "", item: HistoryItem?
+    /// 시각 대신 보여 줄 말.
+    var caption: String?
+    var canTrash = true
 
     override var isFlipped: Bool { true }
     override var wantsUpdateLayer: Bool { true }
@@ -99,7 +102,7 @@ final class HistoryCellView: NSView {
 
     func show(_ item: HistoryItem, facts: HistoryFacts) {
         self.item = item; pixels = facts.pixels
-        name = item.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "ko_KR")))
+        name = caption ?? item.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "ko_KR")))
         label.stringValue = name; label.sizeToFit()
         badge.stringValue = item.isImage ? "" : item.isMovie ? "▶ " + (facts.length ?? "") : "GIF"
         badge.sizeToFit(); badgeBack.isHidden = item.isImage
@@ -111,8 +114,9 @@ final class HistoryCellView: NSView {
             if item.isImage || item.isMovie { buttons.addArrangedSubview(RoundButton("pencil", "편집") { [weak self] _ in self?.open() }) }
             buttons.addArrangedSubview(RoundButton("ellipsis", "더 보기") { [weak self] b in self?.more(b) })
         }
-        setAccessibilityCustomActions([.init(name: "크게 보기") { [weak self] in self?.look(); return true }, .init(name: item.opens) { [weak self] in self?.open(); return true },
-                                       .init(name: "복사") { [weak self] in self?.copy(); return true }, .init(name: "휴지통으로 옮기기") { [weak self] in self?.trash(); return true }])
+        let actions: [NSAccessibilityCustomAction] = [.init(name: "크게 보기") { [weak self] in self?.look(); return true }, .init(name: item.opens) { [weak self] in self?.open(); return true },
+                                       .init(name: "복사") { [weak self] in self?.copy(); return true }, .init(name: "휴지통으로 옮기기") { [weak self] in self?.trash(); return true }]
+        setAccessibilityCustomActions(canTrash ? actions : Array(actions.dropLast()))
         describe(); needsLayout = true; needsDisplay = true
     }
     private func describe() {

@@ -142,6 +142,7 @@ enum SelfTest {
         await OCRTest.run(dir: dir, check: check)
         await PinTest.run(image: base, dir: dir, check: check)
         await HistoryTest.run(image: base, dir: dir, check: check)
+        await ShelfTest.run(image: base, dir: dir, check: check)
 
         print(failures == 0 ? "모두 통과" : "\(failures)개 실패")
         print("결과 폴더: \(dir.path)")

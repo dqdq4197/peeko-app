@@ -214,6 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Command(title: "데스크탑 아이콘 숨기기", url: "toggle-desktop-icons", key: kVK_ANSI_9, run: DesktopIcons.toggle),
         Command(title: "고정 이미지 숨기기/보이기", url: "toggle-pins", key: kVK_ANSI_H, run: PinWindow.toggleAll),
         Command(title: "마지막 카드 다시 보기", url: "restore-last-capture", key: kVK_ANSI_0, run: { QuickAccess.shared.restoreLast() }),
+        Command(title: "캡처 선반", url: "toggle-shelf", key: kVK_ANSI_R, run: Shelf.toggle),
         Command(title: "캡처 기록 보기", url: "open-history", key: nil, run: HistoryWindow.show),
         Command(title: "클립보드 이미지 편집", url: "edit-clipboard", key: kVK_ANSI_V, run: ClipboardImage.edit),
     ]

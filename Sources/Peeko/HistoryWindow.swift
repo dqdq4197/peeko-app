@@ -49,7 +49,7 @@ final class HistoryModel: ObservableObject {
     @Published var kind = Kind.all
     @Published var query = TextQuery("")
     let text: TextIndex
-    private let folder: URL
+    private let folder: URL, limit: Int?
     private var watcher: DispatchSourceFileSystemObject?
     private var pending: Task<Void, Never>?
     @Published private(set) var facts: [URL: HistoryFacts] = [:]
@@ -57,8 +57,9 @@ final class HistoryModel: ObservableObject {
     /// ⌘Z로 되돌릴 수 있게 휴지통에 넣은 자리를 기억한다.
     private(set) var trashed: [[(from: URL, trash: URL)]] = []
 
-    init(folder: URL) {
-        self.folder = folder
+    /// limit을 주면 최근 것만 그만큼 읽는다.
+    init(folder: URL, limit: Int? = nil) {
+        self.folder = folder; self.limit = limit
         text = .beside(folder)
         reload()
         // 창이 열려 있는 동안 새로 찍거나 지운 것을 바로 반영한다.
@@ -90,6 +91,7 @@ final class HistoryModel: ObservableObject {
         }
         // 같은 때에 찍힌 것은 이름순으로 두어 자리가 흔들리지 않게 한다.
         found.sort { (a: HistoryItem, b: HistoryItem) -> Bool in a.date == b.date ? a.url.path < b.url.path : a.date > b.date }
+        if let limit { found = Array(found.prefix(limit)) }
         if found != items { measure(found); items = found }
     }
     /// 그림은 머리말만 읽으면 되므로 바로, 동영상은 뒤에서 읽는다.

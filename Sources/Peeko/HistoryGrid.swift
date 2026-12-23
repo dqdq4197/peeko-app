@@ -38,7 +38,7 @@ final class HistoryGrid: NSCollectionView {
 }
 
 /// 눌렀을 때 할 일을 직접 들고 있는 메뉴 항목.
-private final class RunItem: NSMenuItem {
+final class RunItem: NSMenuItem {
     private let run: () -> Void
     init(_ title: String, _ symbol: String, key: String = "", _ mask: NSEvent.ModifierFlags = [], _ run: @escaping () -> Void) {
         self.run = run
