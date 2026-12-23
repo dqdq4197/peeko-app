@@ -17,6 +17,7 @@ enum SelfTest {
 
         // 만드는 동안 돋보기만 빠르게 볼 때 쓴다.
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "lens" { await LensTest.run(dir: dir, check: check); return failures == 0 }
+        if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "rewrite" { await RewriteTest.run(dir: dir, check: check); return failures == 0 }
 
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "scroll" { ScrollTest.run(dir: dir, check: check); await ScrollTest.panel(dir: dir, check: check); return failures == 0 }
         // 좌표 변환: 보조 화면(음수 원점)의 왼쪽 위 영역
@@ -145,6 +146,7 @@ enum SelfTest {
         await SelectionTest.run(image: base, dir: dir, check: check)
         await SettingsTest.run(dir: dir, check: check)
         await LensTest.run(dir: dir, check: check)
+        await RewriteTest.run(dir: dir, check: check)
         await WelcomeTest.run(dir: dir, check: check)
         await PermissionTest.run(dir: dir, check: check)
         await PaletteTest.run(dir: dir, check: check)

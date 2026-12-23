@@ -17,6 +17,12 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private(set) var field: TextEntry?
     private var textOrigin = CGPoint.zero
     private var editing: UUID?
+    /// 이미지 속 글을 고치기 시작할 때의 표시. 바꾼 것 없이 마치면 처음부터 없던 일로 한다.
+    private var seed: Mark?
+    /// 고칠 수 있는 글 위에 있을 때 그 자리.
+    private(set) var readable: CGRect?
+    /// 글자를 찾는 동안 더블클릭한 곳. 찾으면 이어서 연다.
+    private var awaited: CGPoint?
     private var grabbed: Int?
     /// 옮기기 시작할 때의 표시. 붙었다가도 다시 떨어질 수 있도록 항상 여기서부터 계산한다.
     private var moving: Mark?
@@ -131,6 +137,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
     func refresh() {
         sync(animated: true)
         styleField()
+        if editor.tool != .text || field != nil && editing != nil { readable = nil }
+        if let p = awaited, editor.textLines != nil {
+            awaited = nil
+            DispatchQueue.main.async { [weak self] in if let self, self.editor.tool == .text, self.field?.string.isEmpty ?? true { self.rewrite(at: p) } }
+        }
         needsDisplay = true
     }
     override func layout() { super.layout(); sync(animated: !inLiveResize) }
@@ -244,7 +255,9 @@ final class CanvasView: NSView, NSTextViewDelegate {
         var d = visibleDrawing
         if let draft { d.marks.append(draft) }
         if field != nil {   // 쓰는 동안에도 꼬리와 테두리는 보인다. 상자와 글자는 입력 칸이 그 위에 덮어 그린다.
-            let w = writing, shown = w.isBox && (w.hasTail || w.rim) && !w.text.isEmpty
+            var w = writing
+            let shown = w.isBox && (w.hasTail || w.rim) && !w.text.isEmpty
+            if !shown, w.patch != nil { w.text = ""; d.marks.append(w) }   // 글자는 입력 칸이 보여 주고 바탕만 덮는다.
             if let i = d.marks.firstIndex(where: { $0.id == editing }) { if shown { d.marks[i] = w } else { d.marks.remove(at: i) } } else if shown { d.marks.append(w) }
         }
         editor.renderer.draw(d, in: ctx, at: place ?? held, from: fading)
@@ -255,6 +268,12 @@ final class CanvasView: NSView, NSTextViewDelegate {
             if let x = guides.x { ctx.move(to: CGPoint(x: x, y: o.minY)); ctx.addLine(to: CGPoint(x: x, y: o.maxY)) }
             if let y = guides.y { ctx.move(to: CGPoint(x: o.minX, y: y)); ctx.addLine(to: CGPoint(x: o.maxX, y: y)) }
             ctx.strokePath()
+        }
+        if let r = readable {
+            let r = r.insetBy(dx: -4 / k, dy: -3 / k), c = min(4 / k, r.width / 2, r.height / 2)
+            ctx.addPath(CGPath(roundedRect: r, cornerWidth: c, cornerHeight: c, transform: nil))
+            ctx.setFillColor(NSColor.controlAccentColor.withAlphaComponent(0.08).cgColor); ctx.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(0.55).cgColor)
+            ctx.setLineWidth(1 / k); ctx.drawPath(using: .fillStroke)
         }
         if let hovered, !editor.picked.contains(hovered), hovered != editing, let m = editor.drawing.marks.first(where: { $0.id == hovered }) {
             outline(m, in: ctx, k: k, alpha: 0.5)
@@ -503,7 +522,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
 
     override func mouseMoved(with event: NSEvent) { hover(event) }
     override func cursorUpdate(with event: NSEvent) { hover(event) }
-    override func mouseExited(with event: NSEvent) { if hovered != nil { hovered = nil; needsDisplay = true }; NSCursor.arrow.set() }
+    override func mouseExited(with event: NSEvent) { if hovered != nil { hovered = nil; needsDisplay = true }; if readable != nil { readable = nil; needsDisplay = true }; NSCursor.arrow.set() }
     private func hover(_ event: NSEvent) {
         // 위에 뜬 막대에 올렸으면 캔버스가 아니다.
         let top = window?.contentView.flatMap { $0.hitTest($0.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow) }
@@ -517,6 +536,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
         }
         let now = mine ? target(at: p)?.id : nil
         if now != hovered { hovered = now; needsDisplay = true }
+        let text = mine && now == nil && editor.tool == .text && editor.selected == nil && field?.string.isEmpty ?? true ? editor.phrase(at: p)?.rect : nil
+        if text != readable { readable = text; needsDisplay = true }
         if mine { cursor(at: p).set() } else if top == nil || top?.isDescendant(of: self) == false { NSCursor.arrow.set() }
     }
     func cursor(at p: CGPoint) -> NSCursor {
@@ -552,7 +573,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
             needsDisplay = true
             return
         }
-        let wrote = field.map { !$0.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+        awaited = nil
+        let wrote = field.map { !$0.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || writing.patch != nil } ?? false
         commitText(select: editor.tool == .text)
         let p = point(event)
         lastPoint = p
@@ -565,7 +587,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
             // 쓰던 글이 있으면 바깥 클릭은 마치기만 한다. 새 글은 그다음 클릭부터.
             if wrote { break }
             editor.selected = nil
+            if event.clickCount == 2, rewrite(at: p) { break }
+            if event.clickCount == 2, editor.textLines == nil { awaited = p }
             beginText(at: p)
+            if editor.phrase(at: p) != nil { field?.hold() }   // 더블클릭하려던 것이면 안내 글이 번쩍이지 않게 한다.
         case .select, .text, _ where draws && (grip(at: p) != nil || holds(p)):
             grabbed = grip(at: p)
             if let i = grabbed, let m = editor.selectedMark {
@@ -592,7 +617,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             if event.clickCount == 2, let m = editor.selectedMark, m.tool == .text { beginText(at: m.start, editing: m); return }
             moving = editor.selectedMark
             if moving?.tool == .image { holdImage() }
-            cloning = event.modifierFlags.contains(.option)
+            cloning = event.modifierFlags.contains(.option) && moving?.erased == false
             pinned = moving.flatMap { !cloning && $0.hasTail && $0.body.insetBy(dx: -2, dy: -2).contains(p) ? $0.tip : nil }
             editor.checkpoint()
             if moving != nil { NSCursor.closedHand.set() }
@@ -658,7 +683,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             return Snap(to: [editor.renderer.baseRect(editor.drawing)] + editor.drawing.marks.filter { $0.id != id && $0.tool == .image }.map(\.rect), reach: 6 / transform.a)
         }
         let base = editor.tool == .crop ? editor.paper : editor.renderer.contentRect(editor.drawing)
-        let others = editor.tool == .crop ? [] : editor.drawing.marks.filter { $0.id != id }.map(\.snapRect)
+        let others = editor.tool == .crop ? [] : editor.drawing.marks.filter { $0.id != id }.map(\.snapRect) + editor.drawing.marks.compactMap { $0.patch?.rect }   // 원래 자리에 다시 맞추기 쉽게 한다.
         return Snap(to: [base] + others, reach: 6 / transform.a)
     }
 
@@ -893,6 +918,19 @@ final class CanvasView: NSView, NSTextViewDelegate {
         return m
     }
     /// 이미 있는 텍스트를 주면 그 글을 고친다.
+    /// 여기 있는 이미지 속 글을 그 자리에서 고친다. 가리킨 낱말이 골라진 채로 열린다.
+    @discardableResult private func rewrite(at p: CGPoint) -> Bool {
+        guard let found = editor.phrase(at: p) else { return false }
+        guard let m = editor.rewritten(found) else { return false }
+        commitText()
+        editor.checkpoint()
+        editor.drawing.marks.append(m)
+        editor.selected = m.id
+        seed = m; readable = nil
+        beginText(at: m.start, editing: m)
+        field?.setSelectedRange(found.range)
+        return true
+    }
     private func beginText(at p: CGPoint, editing m: Mark? = nil) {
         textOrigin = p
         editing = m?.id
@@ -900,6 +938,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         let f = TextEntry(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
         f.setUp()
         f.string = m?.text ?? ""
+        if m?.patch != nil { f.hint = "비우면 지워집니다" }
         f.delegate = self
         addSubview(f)
         field = f
@@ -914,7 +953,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         let m = writing, t = transform, k = t.a, box = m.textBox, pad = m.style == 2 ? m.fontSize * 0.36 : 0
         f.style(m, zoom: k)
         let width = m.wrap > 0 ? m.wrap * k : max(f.placeholderWidth, box.width * k + m.fontSize * k)
-        let top = (m.start.y + Mark.font(m.font, m.fontSize).ascender) * k + t.ty
+        let top = (m.start.y + m.face.ascender) * k + t.ty
         let height = m.lineHeight * k * CGFloat(m.lines.count) + 4
         let frame = CGRect(x: m.start.x * k + t.tx, y: top - height + f.lift, width: width, height: height)
         if f.frame != frame { f.frame = frame }
@@ -949,9 +988,18 @@ final class CanvasView: NSView, NSTextViewDelegate {
         needsDisplay = true
         if let id = editing {
             editing = nil
-            guard let old = editor.drawing.marks.first(where: { $0.id == id }), old.text != text else { return }
-            editor.checkpoint()
-            if empty { editor.drawing.marks.removeAll { $0.id == id }; editor.selected = nil } else { update(id) { $0.text = text } }
+            let first = seed
+            seed = nil
+            guard let old = editor.drawing.marks.first(where: { $0.id == id }) else { return }
+            if let first, first == old, first.text == text {
+                editor.drawing.marks.removeAll { $0.id == id }
+                editor.dropCheckpointIfUnchanged()
+                editor.selected = nil
+                return
+            }
+            guard old.text != text else { return }
+            if first == nil { editor.checkpoint() }   // 고치기 시작한 때로 한 번에 되돌아간다.
+            if empty, old.patch != nil { update(id) { $0.text = "" } } else if empty { editor.drawing.marks.removeAll { $0.id == id }; editor.selected = nil } else { update(id) { $0.text = text } }
             return
         }
         guard !empty else { return }
@@ -963,13 +1011,23 @@ final class CanvasView: NSView, NSTextViewDelegate {
 
 /// 그림 위에서 바로 쓰는 입력 칸. 여러 줄을 쓸 수 있고 상자 모양이면 상자도 그린다.
 final class TextEntry: NSTextView {
-    static let hint = "텍스트  ⇧↩ 줄바꿈"
+    var hint = "텍스트  ⇧↩ 줄바꿈"
+    private var held = false
+    /// 더블클릭의 첫 클릭일 수 있으니 안내 글을 잠깐 늦춘다.
+    func hold() {
+        held = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval) { [weak self] in self?.held = false; self?.needsDisplay = true }
+    }
+    /// 비어 있는 칸을 다시 누른 것은 아래에 있는 글을 더블클릭한 것이다.
+    override func mouseDown(with event: NSEvent) {
+        if string.isEmpty, event.clickCount == 2, let below = superview { below.mouseDown(with: event) } else { super.mouseDown(with: event) }
+    }
     var box: CGRect?
     private var boxColor = NSColor.clear
     /// 줄 높이를 고정하면 글자가 위아래로 밀리는 만큼.
     private(set) var lift: CGFloat = 0
     private var hintAttributes: [NSAttributedString.Key: Any] = [:]
-    var placeholderWidth: CGFloat { NSAttributedString(string: Self.hint, attributes: hintAttributes).size().width + 6 }
+    var placeholderWidth: CGFloat { NSAttributedString(string: hint, attributes: hintAttributes).size().width + 6 }
 
     func setUp() {
         isRichText = false; importsGraphics = false; drawsBackground = false; focusRingType = .none
@@ -983,7 +1041,7 @@ final class TextEntry: NSTextView {
         setAccessibilityLabel("텍스트")
     }
     @MainActor func style(_ m: Mark, zoom k: CGFloat) {
-        let size = m.fontSize * k, face = Mark.font(m.font, size), line = m.lineHeight * k
+        let size = m.fontSize * k, face = Mark.font(m.font, size, m.heft), line = m.lineHeight * k
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = line; paragraph.maximumLineHeight = line
         let color = NSColor(cgColor: m.style == 2 ? Mark.contrast(m.color) : m.color) ?? .red
@@ -1008,6 +1066,6 @@ final class TextEntry: NSTextView {
             NSBezierPath(roundedRect: r, xRadius: c, yRadius: c).fill()
         }
         super.draw(dirtyRect)
-        if string.isEmpty, !hasMarkedText() { NSAttributedString(string: Self.hint, attributes: hintAttributes).draw(at: .zero) }
+        if string.isEmpty, !held, !hasMarkedText() { NSAttributedString(string: hint, attributes: hintAttributes).draw(at: .zero) }
     }
 }

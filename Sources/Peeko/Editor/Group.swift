@@ -23,7 +23,7 @@ extension Editor {
     /// 같은 모양의 새 표시로 베낀다. 번호는 이어서 붙인다.
     func copies(of marks: [Mark]) -> [Mark] {
         var n = nextNumber
-        return marks.map { var m = $0.copy(); if m.tool == .counter { m.number = n; n = min(9999, n + 1) }; return m }
+        return marks.filter { !$0.erased }.map { var m = $0.copy(); if m.tool == .counter { m.number = n; n = min(9999, n + 1) }; return m }
     }
     /// 이미지들을 이만큼 옮겨도 나머지에서 너무 멀어지지 않는 만큼으로 줄인다. 이미지는 화소에 맞춘다.
     func limited(_ d: CGPoint, moving marks: [Mark]) -> CGPoint {

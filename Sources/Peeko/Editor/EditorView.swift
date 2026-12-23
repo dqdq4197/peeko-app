@@ -141,6 +141,7 @@ struct EditorView: View {
     static func label(_ i: Item) -> (name: String, key: String) {
         switch i {
         case .tool(.spotlight): ("스포트라이트 · 돋보기", Tool.spotlight.key.name)   // 돋보기가 이 안에 있음을 알린다.
+        case .tool(.text): ("텍스트 · 글자 고치기", Tool.text.key.name)
         case .tool(let t): (t.title, t.key.name)
         case .privacy: ("개인정보 찾기", "⇧M")
         case .insert: (Tool.image.title, Tool.image.key.name)

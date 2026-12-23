@@ -36,6 +36,12 @@ struct Mark: Identifiable, Equatable {
     var cropped = false
     /// 돋보기의 배율.
     var zoom: CGFloat = 2
+    /// 고쳐 쓴 이미지 속 글자의 원래 자리를 덮는 바탕. 글을 옮겨도 제자리에 있다.
+    var patch: Patch?
+    /// 원래 글자에 맞춘 굵기. 없으면 도구의 굵기로 쓴다.
+    var heft: CGFloat?
+    /// 글자를 지우기만 해서 덮은 자리만 남은 표시.
+    var erased: Bool { tool == .text && text.isEmpty && patch != nil }
 
     var canFill: Bool { tool.canFill }
     var isLine: Bool { tool == .line || tool == .arrow }
@@ -86,6 +92,7 @@ struct Mark: Identifiable, Equatable {
     /// 크기를 바꾸는 손잡이. 선은 양 끝(곡선은 가운데도), 상자 모양은 네 모서리, 글은 양옆(폭)과 네 모서리(글자 크기), 글 상자는 꼬리도.
     var handles: [CGPoint] {
         if isLine { return isCurved ? [start, end, middle] : [start, end] }
+        if erased { return [] }
         if tool == .text { let b = textBox
             return [CGPoint(x: b.maxX, y: b.midY), CGPoint(x: b.minX, y: b.midY),
                     CGPoint(x: b.minX, y: b.minY), CGPoint(x: b.maxX, y: b.minY), CGPoint(x: b.maxX, y: b.maxY), CGPoint(x: b.minX, y: b.maxY)] + (isBox ? [hasTail ? tip : CGPoint(x: b.midX, y: b.minY)] : [])
@@ -103,9 +110,10 @@ struct Mark: Identifiable, Equatable {
     /// i번째 손잡이를 끌 때 움직이지 않는 점.
     func anchor(for i: Int) -> CGPoint { isLine ? handles[1 - i] : handles[(i + 2) % 4] }
 
-    func copy() -> Mark { var m = self; m.id = UUID(); return m }
+    func copy() -> Mark { var m = self; m.id = UUID(); m.patch = nil; return m }
 
     mutating func offset(_ dx: CGFloat, _ dy: CGFloat) {
+        if erased { return }   // 덮은 자리는 옮길 것이 없다.
         func moved(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x + dx, y: p.y + dy) }
         start = moved(start); end = moved(end); points = points.map(moved)
     }
@@ -131,11 +139,12 @@ struct Mark: Identifiable, Equatable {
     // MARK: 글자
 
     /// 한글에는 둥근 글꼴이 없어서, 조금 가는 글자의 둘레를 둥글게 덧그려 둥글고 도톰하게 만든다.
-    static func font(_ kind: Int, _ size: CGFloat) -> NSFont {
-        let base = NSFont.systemFont(ofSize: size, weight: kind == 1 ? .medium : .bold)
+    static func font(_ kind: Int, _ size: CGFloat, _ heft: CGFloat? = nil) -> NSFont {
+        let base = NSFont.systemFont(ofSize: size, weight: heft.map { NSFont.Weight($0) } ?? (kind == 1 ? .medium : .bold))
         guard kind > 0, let d = base.fontDescriptor.withDesign(kind == 1 ? .rounded : .monospaced) else { return base }
         return NSFont(descriptor: d, size: size) ?? base
     }
+    var face: NSFont { Self.font(font, fontSize, heft) }
     static let roundness: CGFloat = 0.06
     /// 입력 칸과 그림이 같은 줄 간격을 쓴다.
     var lineHeight: CGFloat { (fontSize * 1.28).rounded(.up) }
@@ -143,7 +152,7 @@ struct Mark: Identifiable, Equatable {
 
     /// 접힌 줄과 각 줄의 기준선 시작점. 첫 줄의 기준선이 start다.
     var lines: [(line: CTLine, at: CGPoint)] {
-        let attributes: [NSAttributedString.Key: Any] = [.font: Self.font(font, fontSize), Self.inkFromContext: true]
+        let attributes: [NSAttributedString.Key: Any] = [.font: face, Self.inkFromContext: true]
         var out: [(CTLine, CGPoint)] = []
         for paragraph in text.components(separatedBy: "\n") {
             let string = NSAttributedString(string: paragraph.isEmpty ? " " : paragraph, attributes: attributes)
@@ -159,7 +168,8 @@ struct Mark: Identifiable, Equatable {
     }
     /// 글자가 차지하는 자리. 상자 모양이면 상자까지.
     var textBox: CGRect {
-        let l = lines, f = Self.font(font, fontSize)
+        if erased, let patch { return patch.rect }
+        let l = lines, f = face
         var w = l.map { CTLineGetTypographicBounds($0.line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth($0.line) }.max() ?? 0
         if wrap > 0 { w = max(w, Double(wrap)) }
         let bottom = start.y - CGFloat(l.count - 1) * lineHeight + f.descender

@@ -168,7 +168,7 @@ extension Editor {
             for var f in found {
                 f.rect = f.rect.offsetBy(dx: own.minX, dy: own.minY)
                 guard f.rect.intersects(view) else { continue }
-                if drawing.marks.contains(where: { $0.tool == .pixelate && $0.rect.insetBy(dx: -2, dy: -2).contains(f.rect) }) { s.covered += 1 } else { s.items.append(f) }
+                if drawing.marks.contains(where: { ($0.tool == .pixelate ? $0.rect : $0.patch?.rect)?.insetBy(dx: -4, dy: -4).contains(f.rect) ?? false }) { s.covered += 1 } else { s.items.append(f) }
             }
             privacy = s
         }

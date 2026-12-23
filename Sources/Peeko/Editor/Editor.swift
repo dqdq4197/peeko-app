@@ -212,12 +212,12 @@ final class Editor: ObservableObject {
 
     // MARK: 글자 줄
 
-    /// 형광펜이 붙을 글자. 형광펜을 처음 고를 때 한 번 찾는다.
+    /// 형광펜이 붙거나 텍스트 도구로 고칠 글자. 그 도구를 처음 고를 때 한 번 찾는다.
     @Published private(set) var textLines: TextLines?
     private var finding = false
     func findText() {
         refindText()
-        guard tool == .highlight, textLines == nil, !finding else { return }
+        guard tool == .highlight || tool == .text, textLines == nil, !finding else { return }
         finding = true
         let own = paper, d = drawing, key = renderer.paperKey(d)
         guard let image = key.isEmpty ? renderer.base : renderer.paperImage(d, own, Int(own.width), Int(own.height)) else { finding = false; return }

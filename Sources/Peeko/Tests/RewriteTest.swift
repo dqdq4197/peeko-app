@@ -1,0 +1,169 @@
+import AppKit
+import SwiftUI
+
+/// 이미지 속 글자 고쳐 쓰기를 화소와 실제 이벤트로 점검한다.
+@MainActor
+enum RewriteTest {
+    /// 바탕마다 다른 색과 굵기의 글이 있는 화면. words를 끄면 바탕만 그린다.
+    private struct Row { var text: String, size: CGFloat, weight: NSFont.Weight, kind = 0, ink: CGColor, ground: Int }
+    private static func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGColor { CGColor(srgbRed: r, green: g, blue: b, alpha: 1) }
+    private static let rows: [Row] = [
+        Row(text: "담당자 김민수 010 연락처", size: 32, weight: .regular, ink: rgb(0.1, 0.1, 0.12), ground: 0),
+        Row(text: "Invoice total amount 48,900", size: 28, weight: .bold, ink: rgb(0.05, 0.3, 0.75), ground: 0),
+        Row(text: "Dark mode sidebar title", size: 30, weight: .medium, ink: rgb(0.92, 0.92, 0.94), ground: 1),
+        Row(text: "부드럽게 변하는 배경 위의 글", size: 40, weight: .semibold, ink: rgb(1, 1, 1), ground: 2),
+        Row(text: "let value = makeRequest()", size: 26, weight: .regular, kind: 2, ink: rgb(0.7, 0.15, 0.45), ground: 3),
+        Row(text: "Photo caption goes here", size: 36, weight: .bold, ink: rgb(1, 1, 1), ground: 4),
+        Row(text: "저장하기", size: 28, weight: .semibold, ink: rgb(1, 1, 1), ground: 5),
+    ]
+    private static let W = 1200, tall = 110
+    private static func band(_ i: Int) -> CGRect { CGRect(x: 0, y: (rows.count - 1 - i) * tall, width: W, height: tall) }
+    private static func picture(words: Bool) -> CGImage {
+        let c = Renderer.bitmap(W, tall * rows.count)!
+        for (i, r) in rows.enumerated() {
+            let b = band(i)
+            c.setFillColor([rgb(1, 1, 1), rgb(0.12, 0.12, 0.14), rgb(0, 0, 0), rgb(0.96, 0.96, 0.97), rgb(0, 0, 0), rgb(1, 1, 1)][r.ground]); c.fill(b)
+            if r.ground == 2 {
+                c.saveGState(); c.clip(to: b)
+                c.drawLinearGradient(CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!, colors: [rgb(0.2, 0.35, 0.9), rgb(0.75, 0.3, 0.6)] as CFArray, locations: nil)!, start: b.origin, end: CGPoint(x: b.maxX, y: b.maxY), options: [])
+                c.restoreGState()
+            }
+            if r.ground == 4 { for y in stride(from: 0, to: tall, by: 5) { for x in stride(from: 0, to: W, by: 5) {
+                let v = 0.28 + 0.12 * sin(CGFloat(x) / 37) * cos(CGFloat(y) / 19) + CGFloat((x * 7919 + y * 104729) % 97) / 97 * 0.05
+                c.setFillColor(rgb(v * 0.7, v, v * 0.8)); c.fill(CGRect(x: Int(b.minX) + x, y: Int(b.minY) + y, width: 5, height: 5))
+            } } }
+            if r.ground == 5 { c.setFillColor(rgb(0, 0.48, 1)); c.addPath(CGPath(roundedRect: CGRect(x: 60, y: b.minY + 28, width: 190, height: 54), cornerWidth: 14, cornerHeight: 14, transform: nil)); c.fillPath() }
+            guard words else { continue }
+            c.textPosition = CGPoint(x: 90, y: b.minY + 42); c.setFillColor(r.ink)
+            CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: r.text, attributes: [.font: Mark.font(r.kind, r.size, r.weight.rawValue), Mark.inkFromContext: true])), c)
+        }
+        return c.makeImage()!
+    }
+
+    static func run(dir: URL, check: (String, Bool, String) -> Void) async {
+        func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+        func bytes(_ i: CGImage) -> [UInt8] { let c = Renderer.bitmap(i.width, i.height)!; c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height)); return Array(UnsafeBufferPointer(start: c.data!.assumingMemoryBound(to: UInt8.self), count: c.bytesPerRow * i.height)) }
+        let shot = picture(words: true), bare = picture(words: false), clean = bytes(bare), full = bytes(shot), stride = clean.count / shot.height
+        /// 줄 하나에서 두 그림이 가장 크게 다른 정도와 평균.
+        func off(_ a: [UInt8], _ b: [UInt8], _ i: Int) -> (most: Int, mean: Double) {
+            var most = 0, sum = 0, n = 0
+            for y in i * tall..<(i + 1) * tall { for x in 0..<W { for c in 0..<3 { let k = y * stride + x * 4 + c, d = abs(Int(a[k]) - Int(b[k])); most = max(most, d); sum += d; n += 1 } } }
+            return (most, Double(sum) / Double(n))
+        }
+        let suite = "rewrite-test-\(getpid())", store = UserDefaults(suiteName: suite)!
+        defer { store.removePersistentDomain(forName: suite) }
+        let e = Editor(image: shot, scale: 1, defaults: store)
+        let start = Date()
+        e.tool = .text
+        for _ in 0..<200 where e.textLines == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        print("INFO  글자 찾기 \(Int(Date().timeIntervalSince(start) * 1000)) ms")
+
+        var made: [Mark?] = [], slowest = 0.0
+        for (i, r) in rows.enumerated() {
+            let y = band(i).minY + 42 + r.size * 0.3
+            guard let p = e.phrase(at: P(105, y)) else { made.append(nil); check("글자 찾기: \(r.text)", false, "없음"); continue }
+            let t = Date(), m = e.rewritten(p)
+            slowest = max(slowest, Date().timeIntervalSince(t))
+            made.append(m)
+            guard let m else { check("바꿀 글 만들기: \(r.text)", false, "nil"); continue }
+            var gone = Drawing(), same = Drawing(), one = m
+            one.text = ""; gone.marks = [one]
+            var kept = m; kept.text = r.text; same.marks = [kept]   // 인식이 틀려도 모양만 견준다.
+            let g = off(bytes(e.renderer.export(gone)!), clean, i), s = off(bytes(e.renderer.export(same)!), full, i), was = off(full, clean, i)
+            check("지운 자리에 티가 없음: \(r.text)", g.most <= (r.ground == 4 ? 60 : r.ground == 2 ? 4 : 1), "가장 큰 차이 \(g.most)")
+            let c = m.color.components ?? [], want = r.ink.components!
+            check("색과 크기와 굵기가 비슷함: \(r.text)", zip(c, want).allSatisfy { abs($0 - $1) < 0.06 } && abs(m.fontSize / r.size - 1) < 0.05 && abs((m.heft ?? 9) - r.weight.rawValue) < 0.21 && m.font == r.kind,
+                  "크기 \(m.fontSize)/\(r.size) 굵기 \(m.heft ?? 9)/\(r.weight.rawValue) 서체 \(m.font) 읽음 '\(m.text)'")
+            check("다시 써도 원래 자리: \(r.text)", s.mean < was.mean * 0.35, String(format: "%.2f / %.2f", s.mean, was.mean))
+        }
+        check("바탕 되살리기가 빠름", slowest < 0.15, "\(Int(slowest * 1000)) ms")
+        guard let first = made[0], let button = made[6] else { return }
+
+        // 실제 창에서
+        let c = CanvasView(editor: e), size = CGSize(width: 1040, height: 760)
+        let w = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: .aqua)
+        let host = NSHostingView(rootView: EditorView(editor: e, canvas: c, copy: {}, save: {}, pin: {}, saveProject: {}))
+        w.contentView = host; w.setContentSize(size); host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(200))
+        func mouse(_ type: NSEvent.EventType, _ p: CGPoint, _ clicks: Int, _ flags: NSEvent.ModifierFlags = []) -> NSEvent { NSEvent.mouseEvent(with: type, location: c.convert(p.applying(c.transform), to: nil), modifierFlags: flags, timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)! }
+        /// 입력 칸이 위에 있으면 실제처럼 그 칸이 먼저 받는다.
+        func press(_ p: CGPoint, _ clicks: Int) {
+            let v = c.convert(p.applying(c.transform), to: nil), top = host.hitTest(host.superview!.convert(v, from: nil))
+            (top is TextEntry ? top! : c).mouseDown(with: mouse(.leftMouseDown, p, clicks)); c.mouseUp(with: mouse(.leftMouseUp, p, clicks))
+        }
+        func double(_ p: CGPoint) { press(p, 1); press(p, 2) }
+        func finish() { c.field?.doCommand(by: #selector(NSResponder.cancelOperation(_:))) }
+        let name = P(first.patch!.rect.minX + 150, first.patch!.rect.midY)
+        c.mouseMoved(with: mouse(.mouseMoved, name, 0))
+        let lit = c.readable; await shoot("hover")
+        c.mouseMoved(with: mouse(.mouseMoved, P(1000, 300), 0))
+        check("글자 위에 올리면 테두리", lit != nil && c.readable == nil, "\(lit ?? .zero)")
+        func shoot(_ n: String) async { try? await Task.sleep(for: .milliseconds(450)); host.layoutSubtreeIfNeeded(); EditorTest.snapshot(host, dir.appendingPathComponent("rewrite-\(n).png")) }
+
+        double(name)
+        let open = c.field, word = open.map { ($0.string as NSString).substring(with: $0.selectedRange()) }
+        check("더블클릭하면 그 낱말이 골라져 열림", word == "김민수" && e.drawing.marks.count == 1 && c.readable == nil, "\(word ?? "-")")
+        await shoot("open")
+        finish()
+        check("그대로 마치면 없던 일", e.drawing.marks.isEmpty && !e.canUndo && c.field == nil, "\(e.drawing.marks.count)")
+        double(name); c.field?.insertText("홍길동", replacementRange: c.field!.selectedRange()); finish()
+        let changed = e.selectedMark
+        check("고친 글이 골라진 채 남음", changed?.text.contains("홍길동") == true && changed?.patch != nil && e.canUndo, "\(changed?.text ?? "-")")
+        await shoot("changed")
+        e.undo(); let none = e.drawing.marks.isEmpty && !e.canUndo; e.redo()
+        check("한 번에 취소하고 되살림", none && e.drawing.marks == [changed].compactMap { $0 }, "")
+        // 다시 열어 비우면 지운 채로 남고, 지운 자리를 지우면 원래 글자가 돌아온다.
+        double(P(e.drawing.marks[0].start.x + 60, name.y)); c.field?.selectAll(nil); c.field?.insertText("", replacementRange: c.field!.selectedRange()); finish()
+        let wiped = e.selectedMark, blank = off(bytes(e.renderer.export(e.drawing)!), clean, 0).most
+        c.mouseMoved(with: mouse(.mouseMoved, name, 0))
+        check("비우면 지워진 채로 남음", wiped?.erased == true && blank <= 1 && e.phrase(at: name) == nil, "\(blank)")
+        await shoot("erased")
+        e.duplicateSelected(); let one = e.drawing.marks.count; e.deleteSelected()
+        check("지운 자리를 지우면 원래 글자", one == 1 && bytes(e.renderer.export(e.drawing)!) == full, "")
+
+        // 옮기면 원래 자리는 덮인 채로 글만 움직인다.
+        double(P(button.patch!.rect.midX, button.patch!.rect.midY)); c.field?.selectAll(nil); c.field?.insertText("보내기", replacementRange: c.field!.selectedRange()); finish()
+        let sent = e.selectedMark!, hold = P(sent.textBox.midX, sent.textBox.midY)
+        c.mouseDown(with: mouse(.leftMouseDown, hold, 1)); for i in 1...4 { c.mouseDragged(with: mouse(.leftMouseDragged, P(hold.x + CGFloat(i) * 100, hold.y), 1, .command)) }; c.mouseUp(with: mouse(.leftMouseUp, P(hold.x + 400, hold.y), 1))
+        let moved = e.selectedMark!
+        check("글만 옮겨지고 덮은 자리는 그대로", abs(moved.start.x - sent.start.x - 400) < 1 && moved.patch == sent.patch && e.phrase(at: hold) == nil, "\(moved.start.x - sent.start.x)")
+        await shoot("moved")
+        // 가린 글은 열리지 않는다.
+        var hide = Mark(tool: .pixelate, start: first.patch!.rect.origin, end: P(first.patch!.rect.maxX, first.patch!.rect.maxY), color: rgb(0, 0, 0), width: 1); hide.style = 2
+        e.drawing.marks.append(hide); check("가린 글은 다시 드러나지 않음", e.phrase(at: name) == nil, ""); e.drawing.marks.removeLast()
+        // 글이 없는 곳에서는 전처럼 새 글을 쓴다.
+        e.selected = nil; press(P(1000, 380), 1)
+        check("빈 곳은 새 글", c.field?.string == "" && e.drawing.marks.count == 1, ""); finish()
+
+        let file = dir.appendingPathComponent("rewrite-\(getpid()).peeko")
+        defer { try? FileManager.default.removeItem(at: file) }
+        do {
+            try Project(scale: 1, png: Project.png(shot)!, drawing: e.drawing).write(to: file)
+            let back = try Project.load(file)
+            check("저장하고 다시 열어도 같음", back.drawing.marks[0].patch?.rect == moved.patch?.rect && back.drawing.marks[0].heft == moved.heft && bytes(Renderer(back.image).export(back.drawing)!) == bytes(e.renderer.export(e.drawing)!), "")
+        } catch { check("저장하고 다시 열어도 같음", false, "\(error)") }
+        var all = Drawing(); all.marks = made.compactMap { $0 }
+        try? Library.writePNG(shot, to: dir.appendingPathComponent("rewrite-before.png"), scale: 1)
+        if let i = e.renderer.export(all) { try? Library.writePNG(i, to: dir.appendingPathComponent("rewrite-after.png"), scale: 1) }
+        w.orderOut(nil)
+
+        // 실제 앱 화면처럼 작고 촘촘한 글. 모두 바꿔도 화면이 크게 달라지지 않아야 한다.
+        for name in ["light", "dark"] {
+            guard let image = (NSImage(contentsOf: dir.appendingPathComponent("settings-card-\(name).png"))?.representations.first as? NSBitmapImageRep)?.cgImage else { continue }
+            let e = Editor(image: image, scale: 2)
+            e.tool = .text
+            for _ in 0..<200 where e.textLines == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            var gone = Drawing(), same = Drawing(), tried = 0
+            for words in e.textLines?.lines ?? [] { for r in words {
+                guard let p = e.phrase(at: P(r.midX, r.midY)), !same.marks.contains(where: { $0.patch!.rect.contains(P(r.midX, r.midY)) }) else { continue }
+                tried += 1
+                if let m = e.rewritten(p) { same.marks.append(m); var o = m; o.text = ""; gone.marks.append(o) }
+            } }
+            for (n, d) in [("same", same), ("gone", gone)] { if let i = e.renderer.export(d) { try? Library.writePNG(i, to: dir.appendingPathComponent("rewrite-\(name)-\(n).png"), scale: 1) } }
+            // 옆 메뉴의 글은 아이콘과 붙어 있다. 아이콘 가운데와 글은 떨어져 있어야 한다.
+            let side = same.marks.filter { $0.patch!.rect.maxX < 340 && $0.text.contains { $0 >= "가" && $0 <= "힣" } }.map { $0.patch!.rect.minX }
+            check("옆 아이콘은 건드리지 않음: \(name)", side.count >= 5 && side.allSatisfy { $0 > 78 }, "\(side)")
+            check("실제 화면의 글도 고칠 수 있음: \(name)", tried > 8 && same.marks.count >= tried - 1, "\(same.marks.count)/\(tried)")
+        }
+    }
+}

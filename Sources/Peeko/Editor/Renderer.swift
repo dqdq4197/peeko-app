@@ -117,6 +117,8 @@ final class Renderer {
         ctx.saveGState()
         ctx.clip(to: content)
         paintPaper(d, in: ctx)
+        // 고쳐 쓴 글자의 원래 자리를 먼저 덮는다.
+        for m in d.marks { if let p = m.patch { ctx.saveGState(); ctx.interpolationQuality = .none; ctx.draw(p.image, in: p.rect); ctx.restoreGState() } }
         // 모자이크는 항상 가장 아래에 깔아 다른 표시를 가리지 않는다.
         for m in d.marks where m.tool == .pixelate {
             ctx.saveGState()
@@ -236,6 +238,7 @@ final class Renderer {
     }
 
     private static func text(_ m: Mark, in ctx: CGContext) {
+        if m.erased { return }
         let ink = m.style == 2 ? Mark.contrast(m.color) : m.color, lines = m.lines
         if m.style == 2 {
             let path = m.boxPath

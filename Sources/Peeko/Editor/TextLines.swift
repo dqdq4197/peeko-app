@@ -5,6 +5,8 @@ import Vision
 struct TextLines {
     /// 줄마다 왼쪽부터의 낱말 상자. 이미지 좌표(왼쪽 아래 원점).
     var lines: [[CGRect]]
+    /// 같은 자리의 낱말. 고쳐 쓸 때만 쓴다.
+    var texts: [[String]] = []
 
     static func find(in image: CGImage) async -> TextLines {
         await Task.detached(priority: .userInitiated) {
@@ -14,14 +16,15 @@ struct TextLines {
             request.usesLanguageCorrection = false
             try? VNImageRequestHandler(cgImage: image).perform([request])
             let w = CGFloat(image.width), h = CGFloat(image.height)
-            return TextLines(lines: (request.results ?? []).compactMap { seen in
+            let read: [(words: [CGRect], texts: [String])] = (request.results ?? []).compactMap { seen in
                 guard let best = seen.topCandidates(1).first else { return nil }
-                let words: [CGRect] = best.string.split(separator: " ").compactMap { word in
+                let words: [(rect: CGRect, text: String)] = best.string.split(separator: " ").compactMap { word in
                     guard let b = try? best.boundingBox(for: word.startIndex..<word.endIndex)?.boundingBox else { return nil }
-                    return CGRect(x: b.minX * w, y: b.minY * h, width: b.width * w, height: b.height * h)
+                    return (CGRect(x: b.minX * w, y: b.minY * h, width: b.width * w, height: b.height * h), String(word))
                 }
-                return words.isEmpty ? nil : fit(words, in: image)
-            })
+                return words.isEmpty ? nil : (fit(words.map(\.rect), in: image), words.map(\.text))
+            }
+            return TextLines(lines: read.map(\.words), texts: read.map(\.texts))
         }.value
     }
 
@@ -71,7 +74,51 @@ struct TextLines {
         if let x = (0..<w).first(where: { !empty[$0] && area.minX + CGFloat($0) > words[0].minX - h * 0.5 }) { set(0, area.minX + CGFloat(x), result[0].maxX) }
         let n = words.count - 1
         if let x = (0..<w).last(where: { !empty[$0] && area.minX + CGFloat($0) < words[n].maxX + h * 0.5 }) { set(n, result[n].minX, area.minX + CGFloat(x) + 1) }
+        part(&result, from: area, low, high, empty, inked)
         return result
+    }
+
+    /// 낱말 안에는 넓은 빈틈이 없다. 있으면 옆의 아이콘이 함께 걸려든 것이라, 아이콘을 떼고 글의 위아래를 다시 잰다.
+    private static func part(_ words: inout [CGRect], from area: CGRect, _ low: Int, _ high: Int, _ empty: [Bool], _ inked: (Int, Int) -> Bool) {
+        let tall = high - low + 1
+        func rise(_ a: Int, _ b: Int) -> (Int, Int)? {
+            let rows = (low...high).filter { y in (a..<b).contains { inked($0, y) } }
+            return rows.first.map { ($0, rows.last!) }
+        }
+        func height(_ a: Int, _ b: Int) -> Int { rise(a, b).map { $0.1 - $0.0 + 1 } ?? 0 }
+        func span(_ r: CGRect) -> (Int, Int) { (max(0, Int(r.minX - area.minX)), min(empty.count, Int(r.maxX - area.minX))) }
+        /// 칠해진 토막들. 아이콘 하나나 글자 몇 개가 한 토막이다.
+        func pieces(_ a: Int, _ b: Int) -> [(Int, Int)] {
+            var out: [(Int, Int)] = [], start: Int?
+            for x in a...max(a, b) { if x < b, !empty[x] { start = start ?? x } else if let s = start { out.append((s, x)); start = nil } }
+            return out
+        }
+        func isIcon(_ icon: (Int, Int), _ gap: Int, _ rest: (Int, Int)) -> Bool {
+            // 상자에는 아이콘의 끝만 걸리기도 하므로 바깥까지 이어서 잰다.
+            var (l, r) = icon
+            while l > 0, !empty[l - 1] { l -= 1 }
+            while r < empty.count, !empty[r] { r += 1 }
+            guard r - l > tall / 2 || l == 0 || r == empty.count, gap * 10 > tall * 3 else { return false }
+            return gap * 2 > tall || height(l, r) * 100 > height(rest.0, rest.1) * 115
+        }
+        var changed = false
+        for i in words.indices {
+            let (a, b) = span(words[i]), p = pieces(a, b)
+            guard p.count > 1 else { continue }
+            var from = a, to = b
+            if isIcon(p[0], p[1].0 - p[0].1, (p[1].0, b)) { from = p[1].0 }
+            let n = p.count - 1
+            if i == words.count - 1, p[n - 1].0 >= from, isIcon(p[n], p[n].0 - p[n - 1].1, (from, p[n - 1].1)) { to = p[n - 1].1 }
+            if from != a || to != b, to > from { words[i].origin.x = area.minX + CGFloat(from); words[i].size.width = CGFloat(to - from); changed = true }
+        }
+        // 첫 낱말이 통째로 아이콘이면 높이를 따로 두어 phrase가 나눌 수 있게 한다.
+        var first = 0
+        if words.count > 1 {
+            let (a, b) = span(words[0]), (c, _) = span(words[1]), (_, d) = span(words[words.count - 1])
+            if c < d, pieces(a, b).count == 1, height(a, b) * 10 > height(c, d) * 14, (c - b) * 10 > tall * 3 { first = 1; changed = true }
+        }
+        guard changed, let r = rise(span(words[first]).0, span(words[words.count - 1]).1) else { return }
+        for i in first..<words.count { words[i].origin.y = area.minY + CGFloat(r.0); words[i].size.height = CGFloat(r.1 - r.0 + 1) }
     }
 
     private func box(_ words: [CGRect]) -> CGRect { words.dropFirst().reduce(words[0]) { $0.union($1) } }
