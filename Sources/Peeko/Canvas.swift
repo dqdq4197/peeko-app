@@ -366,7 +366,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
 
     // MARK: 마우스
 
-    private func point(_ event: NSEvent) -> CGPoint {
+    func point(_ event: NSEvent) -> CGPoint {
         convert(event.locationInWindow, from: nil).applying(transform.inverted())
     }
     private func grip(at p: CGPoint) -> Int? {
@@ -484,7 +484,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         }
     }
     /// 작게 보일 때도 화면에서 5포인트쯤은 빗나가도 잡힌다.
-    private var slack: CGFloat { max(6, 5 / transform.a) }
+    var slack: CGFloat { max(6, 5 / transform.a) }
     /// 그리는 도구인지. 클릭하면 표시를 고르고, 끌면 고른 표시를 옮기거나 새로 그린다.
     private var draws: Bool { ![.select, .text, .crop, .image].contains(editor.tool) }
     /// 그리는 도구로 여기서 끌면 고른 표시가 옮겨지는지.
@@ -859,6 +859,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         window?.makeFirstResponder(self)
     }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if field == nil, orderKey(event) { return true }
         guard event.type == .keyDown, event.modifierFlags.intersection([.command, .control, .option]) == .command else { return super.performKeyEquivalent(with: event) }
         switch event.keyCode {
         case 24, 69: zoomStep(1)
