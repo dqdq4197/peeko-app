@@ -62,17 +62,40 @@ final class SingleWindow: NSObject, NSWindowDelegate {
 enum SettingsWindow {
     /// 다시 열면 마지막에 보던 곳에서 시작한다.
     static var last = SettingsPane.general
+    static let sizeKey = "settingsSize", least = CGSize(width: 640, height: 380), widest: CGFloat = 900
+    /// 지난번에 맞춰 둔 크기. 화면이 작아졌으면 그 안에 들어오게 한다.
+    static func size(_ saved: String?, room: CGSize) -> CGSize {
+        guard let saved else { return SettingsView.size }
+        let s = NSSizeFromString(saved)
+        guard s.width > 0, s.height > 0 else { return SettingsView.size }
+        return CGSize(width: max(least.width, min(widest, room.width, s.width)), height: max(least.height, min(room.height, s.height)))
+    }
+    /// 크기를 바꾸면 기억한다.
+    private final class Host: NSHostingView<SettingsView> {
+        override func setFrameSize(_ n: NSSize) {
+            super.setFrameSize(n)
+            if window?.isVisible == true { UserDefaults.standard.set(NSStringFromSize(n), forKey: SettingsWindow.sizeKey) }
+        }
+    }
     private static let single = SingleWindow {
-        let w = NSWindow(contentRect: CGRect(origin: .zero, size: SettingsView.size), styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+        let w = NSWindow(contentRect: CGRect(origin: .zero, size: size(UserDefaults.standard.string(forKey: sizeKey), room: NSScreen.main?.visibleFrame.size ?? SettingsView.size)), styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         w.title = "Peeko 설정"
         // 왼쪽 메뉴가 창 단추 뒤까지 이어지고, 제목은 오른쪽에 고른 이름으로 나온다.
         w.titlebarAppearsTransparent = true
         w.titleVisibility = .hidden
-        let host = NSHostingView(rootView: SettingsView(shortcuts: .shared, pane: last) { last = $0 })
+        w.collectionBehavior.insert(.fullScreenNone)
+        let host = Host(rootView: SettingsView(shortcuts: .shared, pane: last) { last = $0 })
         // 제목 막대만큼 창이 더 커지지 않게 한다.
         host.safeAreaRegions = []
         host.sizingOptions = []
-        w.contentView = host
+        // 창에 바로 넣으면 SwiftUI가 아래의 크기 제한을 풀어 버린다.
+        let back = NSView(frame: CGRect(origin: .zero, size: w.frame.size))
+        host.frame = back.bounds; host.autoresizingMask = [.width, .height]
+        back.addSubview(host)
+        w.contentView = back
+        // 너무 넓으면 이름과 값이 멀어져 읽기 어렵다. 전체 화면 대신 화면 높이만큼만 커진다.
+        w.contentMinSize = least
+        w.contentMaxSize = CGSize(width: widest, height: 10_000)
         return w
     }
     static func show() { single.show() }
@@ -97,7 +120,7 @@ struct SettingsView: View {
     @LocalState var pane = SettingsPane.general
     var changed: (SettingsPane) -> Void = { _ in }
     static let side: CGFloat = 180, bar: CGFloat = 52
-    /// 작은 화면에서는 화면에 맞춘다.
+    /// 처음 크기. 작은 화면에서는 화면에 맞춘다.
     static var size: CGSize { CGSize(width: 720, height: min(600, (NSScreen.main?.visibleFrame.height ?? 800) - 60)) }
 
     var body: some View {
@@ -111,7 +134,7 @@ struct SettingsView: View {
                     }.padding(.vertical, 3).tag(p)
                 }
             }
-            .listStyle(.sidebar).scrollContentBackground(.hidden).scrollDisabled(true)
+            .listStyle(.sidebar).scrollContentBackground(.hidden)
             .padding(.top, Self.bar - 10).frame(width: Self.side)
             .background(SidebarBack())
             Divider()
@@ -132,7 +155,7 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(nsColor: .windowBackgroundColor))
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
         .onChange(of: pane) { _, p in changed(p) }
     }

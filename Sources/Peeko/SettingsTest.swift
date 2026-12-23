@@ -77,11 +77,15 @@ enum SettingsTest {
         let many = store()
         many.load([("capture-area", "영역 캡처", kVK_ANSI_4), ("capture-area-edit", "영역 캡처하고 편집", kVK_ANSI_E), ("capture-window", "창 캡처", kVK_ANSI_7), ("capture-fullscreen", "전체 화면 캡처", kVK_ANSI_3),
                    ("capture-text", "텍스트 복사(OCR)", kVK_ANSI_2), ("record-area", "영역 녹화", kVK_ANSI_5), ("toggle-pins", "고정 이미지 숨기기/보이기", kVK_ANSI_H)].map { .init(id: $0.0, title: $0.1, standard: KeyCombo($0.2)) {} })
+        let room = CGSize(width: 1440, height: 800)
+        let sizes = [nil, "{800, 700}", "{2000, 3000}", "{10, 10}", "엉뚱한 값"].map { SettingsWindow.size($0, room: room) }
+        check("설정 창 크기 기억", sizes == [SettingsView.size, CGSize(width: 800, height: 700), CGSize(width: 900, height: 800), SettingsWindow.least, SettingsView.size], "\(sizes)")
         for (i, mode) in SettingsPane.allCases.flatMap({ [($0, "dark"), ($0, "light")] }) {
             let host = NSHostingView(rootView: SettingsView(shortcuts: many, pane: i))
             let w = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: SettingsView.size), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
             w.appearance = NSAppearance(named: mode == "dark" ? .darkAqua : .aqua)
+            host.sizingOptions = []
             w.contentView = host
             w.orderFrontRegardless()
             try? await Task.sleep(for: .milliseconds(250))
@@ -103,6 +107,9 @@ enum SettingsTest {
         var lines: [String] = []
         func check(_ name: String, _ ok: Bool, _ note: String = "") { lines.append("\(ok ? "PASS" : "FAIL")  \(name)  \(note)") }
         func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        let kept = UserDefaults.standard.string(forKey: SettingsWindow.sizeKey)
+        UserDefaults.standard.removeObject(forKey: SettingsWindow.sizeKey)
+        defer { if let kept { UserDefaults.standard.set(kept, forKey: SettingsWindow.sizeKey) } else { UserDefaults.standard.removeObject(forKey: SettingsWindow.sizeKey) } }
         SettingsWindow.show(); await wait(700)
         guard let w = NSApp.windows.first(where: { $0.title == "Peeko 설정" }) else { return }
         func table(_ v: NSView) -> NSTableView? { (v as? NSTableView) ?? v.subviews.lazy.compactMap(table).first }
@@ -130,6 +137,25 @@ enum SettingsTest {
         w.close(); await wait(200)
         SettingsWindow.show(); await wait(500)
         check("다시 열면 보던 곳", SettingsWindow.last == .card)
+        // 크기 조절: 가장자리를 끌 수 있고, 너무 작거나 넓어지지 않으며, 다시 열어도 그대로다.
+        guard let again = NSApp.windows.first(where: { $0.title == "Peeko 설정" && $0.isVisible }) else { return }
+        check("크기 조절 가능", again.styleMask.contains(.resizable) && again.contentMinSize == SettingsWindow.least && again.contentMaxSize.width == SettingsWindow.widest, "\(again.contentMinSize) \(again.contentMaxSize)")
+        for (n, s) in [SettingsWindow.least, CGSize(width: SettingsWindow.widest, height: 760)].enumerated() {
+            again.setContentSize(s); await wait(350)
+            check("바꾼 크기 \(Int(s.width))", again.frame.size == s && again.contentView!.frame.size == s, "\(again.frame.size) \(again.contentView!.frame.size)")
+            for p in [0, 3, 5] {
+                guard let list = table(again.contentView!) else { break }
+                list.selectRowIndexes([p], byExtendingSelection: false); await wait(350)
+                if let shot = try? await Capture.image(ofWindow: CGWindowID(again.windowNumber), scale: 2) { try? Library.writePNG(shot, to: dir.appendingPathComponent("size-\(n)-\(p).png"), scale: 2) }
+            }
+        }
+        again.close(); await wait(200)
+        SettingsWindow.show(); await wait(500)
+        let third = NSApp.windows.first { $0.title == "Peeko 설정" && $0.isVisible }
+        check("다시 열어도 바꾼 크기", third?.frame.size == CGSize(width: SettingsWindow.widest, height: 760), "\(String(describing: third?.frame.size))")
+        third?.performZoom(nil); await wait(500)
+        check("초록 단추는 화면 높이까지", third.map { $0.frame.width <= SettingsWindow.widest && $0.frame.height > 760 && !$0.styleMask.contains(.fullScreen) } ?? false, "\(String(describing: third?.frame.size))")
+        third?.close()
         try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("settings.txt"), atomically: true, encoding: .utf8)
     }
     /// 스크롤해야 보이는 높이.
