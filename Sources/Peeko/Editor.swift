@@ -251,7 +251,7 @@ final class Editor: ObservableObject {
     func toggleBackdrop() {
         stopPrivacy()
         settleCrop()
-        if !showsBackdrop { tool = .select; selected = nil }
+        if !showsBackdrop { stopPrivacy(); tool = .select; selected = nil }   // 두 막대가 함께 놓일 자리는 없다.
         showsBackdrop.toggle()
     }
     /// 사진을 보관하고 배경으로 쓴다.

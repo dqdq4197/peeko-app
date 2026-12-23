@@ -76,7 +76,7 @@ enum AlignTest {
         // 실제 막대를 재어 확대 막대와 겹치지 않는지 본다.
         let bar = NSHostingView(rootView: OptionBar(editor: e, canvas: c)).fittingSize.width, zoom = NSHostingView(rootView: ZoomBar(editor: e, canvas: c)).fittingSize.width + 16
         let x = BottomBars.left(bar, beside: zoom, in: size.width)
-        check("가장 넓은 막대도 확대 막대와 겹치지 않음", bar > 700 && zoom > 80 && x >= BottomBars.gap && x + bar + BottomBars.gap <= size.width - zoom + 0.01 && BottomBars.left(300, beside: zoom, in: size.width) == 370, "\(Int(x)) + \(Int(bar)) | \(Int(size.width - zoom))")
+        check("가장 넓은 막대도 확대 막대와 겹치지 않음", bar > 500 && zoom > 80 && x >= BottomBars.gap && x + bar + BottomBars.gap <= size.width - zoom + 0.01 && BottomBars.left(300, beside: zoom, in: size.width) == 370, "\(Int(x)) + \(Int(bar)) | \(Int(size.width - zoom))")
         await shot("before"); e.align(.middle); e.align(.across); await shot("after")
         set(mixed); await shot("mixed")
 

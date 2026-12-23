@@ -282,32 +282,24 @@ struct OptionBar: View {
     private static let swap = AnyTransition.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.16).delay(0.07)), removal: .opacity.animation(.easeOut(duration: 0.07)))
     private func focus() { canvas.window?.makeFirstResponder(canvas) }
 
+    /// 어느 도구든 모양, 색, 효과, 다루기의 차례로 놓는다. 막대가 길어지지 않게 새 기능은 그 칸의 팝업에 넣는다.
     private func style(_ s: Shape) -> some View {
-        HStack(spacing: 9) {
+        let form = s.styles != nil || s.fill || s.width || s.strength || s.dim || s.image
+        return HStack(spacing: 9) {
             if s.many {
-                Text("\(editor.group.count)개 선택").monospacedDigit().contentTransition(still ? .identity : .numericText()).padding(.leading, 6)
+                Text("\(editor.group.count)개").monospacedDigit().contentTransition(still ? .identity : .numericText()).padding(.leading, 6).accessibilityLabel("\(editor.group.count)개 선택")
                     .animation(still ? nil : .snappy(duration: 0.2), value: editor.group.count).transition(Self.swap)
-                if s.styles != nil || s.color || s.strength || s.dim { line.transition(Self.swap) }
+                if form || s.color { line.transition(Self.swap) }
             }
-            if let t = s.styles {
-                VariantPicker(editor: editor, tool: t).id(t).transition(Self.swap)
-                if t == .text { FontPicker(editor: editor).transition(Self.swap); TextSizePicker(editor: editor, scheme: scheme).transition(Self.swap) }
-                if t == .counter, !s.many { NumberStepper(editor: editor, focus: focus).transition(Self.swap) }
-                if s.color || s.strength || s.dim { line.transition(Self.swap) }
+            if form { shapeSlot(s) }
+            if s.color {
+                if form { line.transition(Self.swap) }
+                colors.transition(Self.swap)
             }
-            if s.color { colors.transition(Self.swap) }
-            if s.width { line.transition(Self.swap); width.transition(Self.swap) }
-            if s.strength { strength.transition(Self.swap) }
-            if s.dim { dim.transition(Self.swap) }
-            if s.fill || s.shadow {
+            if s.shadow || s.rim {
                 line.transition(Self.swap)
-                HStack(spacing: 2) {
-                    if s.fill { fill.transition(Self.swap) }
-                    if s.rim { rim.transition(Self.swap) }
-                    if s.shadow { shadow }
-                }.transition(Self.swap)
+                EffectsPicker(editor: editor, rim: s.rim, shadow: s.shadow, scheme: scheme).transition(Self.swap)
             }
-            if s.image { ImageOptions(editor: editor).transition(Self.swap) }
             if s.selected {
                 line.transition(Self.swap)
                 HStack(spacing: 2) {
@@ -319,25 +311,17 @@ struct OptionBar: View {
             }
         }
     }
-    private var rim: some View {
-        Button { editor.rim.toggle() } label: {
-            ZStack {
-                Circle().fill(.white.opacity(0.4)).frame(width: 11, height: 11)
-                Circle().strokeBorder(.white, lineWidth: 2).frame(width: 18, height: 18)
-            }.frame(width: 30, height: 30).contentShape(Rectangle())
+    @ViewBuilder private func shapeSlot(_ s: Shape) -> some View {
+        if let t = s.styles {
+            VariantPicker(editor: editor, tool: t).id(t).transition(Self.swap)
+            if t == .text { TextPicker(editor: editor, scheme: scheme).transition(Self.swap) }
+            if t == .counter, !s.many { NumberStepper(editor: editor, focus: focus).transition(Self.swap) }
         }
-        .buttonStyle(BarButtonStyle(fill: editor.rim ? 0.2 : 0)).help("흰 테두리").accessibilityLabel("흰 테두리").accessibilityAddTraits(editor.rim ? .isSelected : [])
-        .animation(.easeOut(duration: 0.15), value: editor.rim)
-    }
-    private var shadow: some View {
-        Button { editor.shadow.toggle() } label: {
-            ZStack {
-                RoundedRectangle(cornerRadius: 3.5).fill(.white.opacity(0.32)).frame(width: 13, height: 13).offset(x: 2.5, y: 2.5)
-                RoundedRectangle(cornerRadius: 3.5).fill(.white).frame(width: 13, height: 13).offset(x: -1.5, y: -1.5)
-            }.frame(width: 30, height: 30).contentShape(Rectangle())
-        }
-        .buttonStyle(BarButtonStyle(fill: editor.shadow ? 0.2 : 0)).help("그림자").accessibilityLabel("그림자").accessibilityAddTraits(editor.shadow ? .isSelected : [])
-        .animation(.easeOut(duration: 0.15), value: editor.shadow)
+        if s.fill { fill.transition(Self.swap) }
+        if s.width { width.transition(Self.swap) }
+        if s.strength { strength.transition(Self.swap) }
+        if s.dim { dim.transition(Self.swap) }
+        if s.image { ImageOptions(editor: editor).transition(Self.swap) }
     }
     private var strength: some View {
         slide("circle.grid.3x3", "circle.grid.2x2", "세기  [  ]", Binding(get: { editor.strength }, set: { editor.strength = $0 }), 0...1)
@@ -386,7 +370,7 @@ struct OptionBar: View {
         HStack(spacing: 6) {
             // 실제 굵기를 눈으로 가늠할 수 있게 점 크기로 보여 준다.
             Circle().fill(.white).frame(width: editor.thickness + 2, height: editor.thickness + 2).frame(width: 16, height: 20)
-            Slider(value: $editor.thickness, in: 2...12).frame(width: 76).controlSize(.small).tint(.white.opacity(0.8))
+            Slider(value: $editor.thickness, in: 2...12).frame(width: 66).controlSize(.small).tint(.white.opacity(0.8))
                 .accessibilityLabel(editor.styledTool == .counter ? "크기" : "굵기")
         }.help(editor.styledTool == .counter ? "크기  [  ]" : "굵기  [  ]")
     }
@@ -449,17 +433,8 @@ private struct VariantPicker: View {
         return m
     }
 }
-private struct FontPicker: View {
-    @ObservedObject var editor: Editor
-    var body: some View {
-        let names = ["기본 글꼴", "둥근 글꼴", "고정폭 글꼴"]
-        Segments(count: 3, selected: editor.font, name: { names[$0] }, pick: { editor.font = $0 }) { i in
-            Text("Aa").font(.system(size: 13, weight: .bold, design: [.default, .rounded, .monospaced][i]))
-        }
-    }
-}
-/// 글자 크기. 누르면 pt 목록이 열리고, 목록에 없는 크기는 직접 넣는다.
-private struct TextSizePicker: View {
+/// 서체와 글자 크기. 단추에는 지금 서체로 쓴 Aa와 크기를 보여 준다.
+private struct TextPicker: View {
     @ObservedObject var editor: Editor
     let scheme: ColorScheme
     @LocalState private var open = false
@@ -467,13 +442,73 @@ private struct TextSizePicker: View {
     var body: some View {
         Button { open.toggle() } label: {
             HStack(spacing: 5) {
-                Text("\(editor.textSize) pt").monospacedDigit().contentTransition(.numericText())
+                Text("Aa").font(.system(size: 13, weight: .bold, design: TextPanel.designs[editor.font]))
+                Text("\(editor.textSize)").monospacedDigit().contentTransition(.numericText())
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .heavy)).foregroundStyle(.white.opacity(0.6)).rotationEffect(.degrees(open ? 180 : 0))
-            }.frame(width: 72, height: 30).contentShape(Rectangle())
+            }.frame(width: 78, height: 30).contentShape(Rectangle())
         }
-        .buttonStyle(BarButtonStyle(fill: open ? 0.2 : 0.08)).help("글자 크기  [  ]").accessibilityLabel("글자 크기 \(editor.textSize) pt")
+        .buttonStyle(BarButtonStyle(fill: open ? 0.2 : 0.08)).help("서체와 글자 크기  [  ]").accessibilityLabel("\(TextPanel.fonts[editor.font]) 서체, \(editor.textSize) pt")
         .animation(still ? nil : .snappy(duration: 0.2), value: open).animation(still ? nil : .snappy(duration: 0.2), value: editor.textSize)
-        .popover(isPresented: $open, arrowEdge: .top) { TextSizeList(editor: editor) { open = false }.foregroundStyle(Color.primary).environment(\.colorScheme, scheme) }
+        .popover(isPresented: $open, arrowEdge: .top) { TextPanel(editor: editor) { open = false }.foregroundStyle(Color.primary).environment(\.colorScheme, scheme) }
+    }
+}
+/// 서체는 견주어 볼 수 있게 골라도 닫지 않고, 크기는 고르면 닫는다.
+struct TextPanel: View {
+    static let fonts = ["기본", "둥근", "고정폭"], designs: [Font.Design] = [.default, .rounded, .monospaced]
+    @ObservedObject var editor: Editor
+    var close: () -> Void = {}
+    var body: some View {
+        VStack(spacing: 0) {
+            Segments(count: 3, selected: editor.font, tint: .primary, cell: nil, name: { Self.fonts[$0] + " 서체" }, pick: { editor.font = $0 }) { i in
+                Text(Self.fonts[i]).font(.system(size: 12, weight: .semibold, design: Self.designs[i]))
+            }.frame(width: 204).padding(.top, 12)
+            TextSizeList(editor: editor, close: close)
+        }
+    }
+}
+/// 흰 테두리와 그림자. 켜 둔 것이 있으면 단추에 파란 점이 붙는다.
+private struct EffectsPicker: View {
+    @ObservedObject var editor: Editor
+    let rim: Bool, shadow: Bool, scheme: ColorScheme
+    @LocalState private var open = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        let on = (rim && editor.rim ? ["흰 테두리"] : []) + (shadow && editor.shadow ? ["그림자"] : [])
+        Button { open.toggle() } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "sparkles").font(.system(size: 14, weight: .medium))
+                    .overlay(alignment: .topTrailing) { Circle().fill(Color.accentColor).overlay(Circle().strokeBorder(.white, lineWidth: 1)).frame(width: 8, height: 8).offset(x: 4, y: -2).scaleEffect(on.isEmpty ? 0.01 : 1).opacity(on.isEmpty ? 0 : 1) }
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .heavy)).foregroundStyle(.white.opacity(0.6)).rotationEffect(.degrees(open ? 180 : 0))
+            }.frame(width: 44, height: 30).contentShape(Rectangle())
+        }
+        .buttonStyle(BarButtonStyle(fill: open ? 0.2 : 0)).help(on.isEmpty ? "효과" : "효과: " + on.joined(separator: ", ")).accessibilityLabel("효과").accessibilityValue(on.isEmpty ? "없음" : on.joined(separator: ", "))
+        .animation(still ? nil : .snappy(duration: 0.2), value: open).animation(still ? nil : .snappy(duration: 0.2), value: on)
+        .popover(isPresented: $open, arrowEdge: .top) { EffectsPanel(editor: editor, rim: rim, shadow: shadow).foregroundStyle(Color.primary).environment(\.colorScheme, scheme) }
+    }
+}
+struct EffectsPanel: View {
+    @ObservedObject var editor: Editor
+    @Environment(\.accessibilityReduceMotion) private var still
+    let rim: Bool, shadow: Bool
+    var body: some View {
+        VStack(spacing: 4) {
+            if rim { row("흰 테두리", $editor.rim) { Circle().fill(.secondary).padding(2).overlay(Circle().strokeBorder(.white, lineWidth: 2.5)).shadow(color: .black.opacity(0.35), radius: 1) } }
+            if shadow { row("그림자", $editor.shadow) { RoundedRectangle(cornerRadius: 4).fill(Color(white: 0.96)).padding(1).shadow(color: .black.opacity(0.55), radius: 2, y: 1.5) } }
+        }.padding(8).frame(width: 190)
+    }
+    /// 줄 어디를 눌러도 켜고 끈다.
+    private func row(_ name: String, _ on: Binding<Bool>, @ViewBuilder icon: () -> some View) -> some View {
+        Button { on.wrappedValue.toggle() } label: {
+            HStack(spacing: 9) {
+                icon().frame(width: 18, height: 18)
+                Text(name).font(.system(size: 13))
+                Spacer(minLength: 0)
+                // 시스템 스위치는 팝업이 앞 창이 아니면 켜져 있어도 회색이라 직접 그린다.
+                Capsule().fill(on.wrappedValue ? Color.accentColor : .primary.opacity(0.18)).frame(width: 30, height: 18)
+                    .overlay(alignment: on.wrappedValue ? .trailing : .leading) { Circle().fill(.white).shadow(color: .black.opacity(0.25), radius: 1).padding(2) }
+                    .animation(still ? nil : .snappy(duration: 0.18), value: on.wrappedValue)
+            }.padding(.horizontal, 9).frame(height: 34).contentShape(Rectangle())
+        }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).accessibilityLabel(name).accessibilityAddTraits(on.wrappedValue ? .isSelected : [])
     }
 }
 struct TextSizeList: View {
