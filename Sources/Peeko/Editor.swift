@@ -16,6 +16,8 @@ final class Editor: ObservableObject {
         var font = 0
         var shadow = false
         var strength: CGFloat = 0
+        /// 나중에 더한 값은 비어 있을 수 있게 해서, 전에 저장한 모양을 잃지 않고 읽는다.
+        var rim: Bool?
     }
     private static let memoryKey = "editorStyle"
     private let defaults: UserDefaults?
@@ -38,6 +40,8 @@ final class Editor: ObservableObject {
     } } }
     @Published var font = 0 { didSet { restyle { if $0.tool == .text { $0.font = font } } } }
     @Published var shadow = false { didSet { restyle { if $0.tool.hasShadow { $0.shadow = shadow } } } }
+    /// 번호의 흰 테두리.
+    @Published var rim = false { didSet { restyle { if $0.tool == .counter { $0.rim = rim } } } }
     /// 모자이크와 흐림의 세기(0~1).
     @Published var strength: CGFloat = 0 { didSet { restyle { if $0.tool == .pixelate { $0.strength = strength } } } }
     /// 표시를 고르면 옵션 막대도 그 표시의 색과 굵기로 바뀐다.
@@ -125,7 +129,7 @@ final class Editor: ObservableObject {
         if tool == .pixelate { m.strength = strength }
         if m.isCurved { m.bend = Mark.defaultBend }
         if m.isStroke { m.points = [p] }
-        if tool == .counter { m.number = nextNumber }
+        if tool == .counter { m.number = nextNumber; m.rim = rim }
         return m
     }
 
@@ -140,6 +144,7 @@ final class Editor: ObservableObject {
             if let m = all.last(where: { Self.strokes.contains($0.tool) }) ?? all.last { thickness = m.width / scale }
             if let m = all.last(where: \.canFill) { filled = m.filled }
             if let m = all.last(where: { $0.tool.hasShadow }) { shadow = m.shadow }
+            if let m = all.last(where: { $0.tool == .counter }) { rim = m.rim }
             if styledTool != .select, let m = all.last { style = m.style; font = m.font; strength = m.strength }
         } else if let m = selectedMark {
             color = Color(cgColor: m.color)
@@ -149,6 +154,7 @@ final class Editor: ObservableObject {
             if m.tool == .text { font = m.font }
             if m.tool.hasShadow { shadow = m.shadow }
             if m.tool == .pixelate { strength = m.strength }
+            if m.tool == .counter { rim = m.rim }
         } else {
             let c = tool == .highlight ? memory.highlight : memory.color
             color = Color(red: c[0], green: c[1], blue: c[2])
@@ -159,6 +165,7 @@ final class Editor: ObservableObject {
             font = memory.font
             shadow = memory.shadow
             strength = memory.strength
+            rim = memory.rim ?? false
         }
     }
     private func restyle(_ change: (inout Mark) -> Void) {
@@ -172,6 +179,7 @@ final class Editor: ObservableObject {
         if t == .text { m.font = font }
         if t.hasShadow { m.shadow = shadow }
         if t == .pixelate { m.strength = strength }
+        if t == .counter { m.rim = rim }
         memory = m
         changeSelected(change)
     }

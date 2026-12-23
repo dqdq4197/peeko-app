@@ -63,6 +63,13 @@ enum TailTest {
         }
         check("더블클릭하면 반듯하게", now.tail == .zero && e.selected == one.id, "")
         drag(P(302, 300), P(322, 300), .command); check("번호 위를 끌면 꼬리가 아니라 자리가 옮겨짐", now.tail == .zero && near(now.start, P(320, 300)), "\(now.start)")
+        // 흰 테두리
+        e.selected = one.id; e.rim = true
+        let ringed = now.rim && now.bounds.width > now.disc.width && e.drawing.marks.count == 1
+        e.undo(); let off = !now.rim
+        e.selected = one.id
+        check("흰 테두리 켜고 취소하기", ringed && off && !e.rim, "")
+
         e.tool = .counter; e.selected = nil; click(P(600, 200))
         check("새 번호는 꼬리 없이", e.drawing.marks.last!.tail == .zero && e.drawing.marks.count == 2, "")
 
@@ -87,6 +94,37 @@ enum TailTest {
             check("꼬리 저장과 예전 번호 열기", back.tail == set[1].tail && old.tail == .zero && old.number == 2, "")
         } catch { check("꼬리 저장과 예전 번호 열기", false, "\(error)") }
         await shot("all")
+        // 어두운 화면 위의 흰 테두리. 저장한 그림에서 번호 바로 바깥이 하얗고 번호 색은 그대로여야 한다.
+        let W = 1000, H = 640, ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(CGColor(srgbRed: 0.15, green: 0.21, blue: 0.29, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
+        ctx.setFillColor(CGColor(srgbRed: 0.93, green: 0.22, blue: 0.24, alpha: 1)); ctx.fill(CGRect(x: 560, y: 60, width: 380, height: 240))
+        let r = Renderer(ctx.makeImage()!)
+        var d = Drawing()
+        d.marks = set.map { var m = $0; m.rim = true; return m }
+        d.marks[7].color = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1); d.marks[1].shadow = true
+        let plain = { var p = d; for i in p.marks.indices { p.marks[i].rim = false }; return p }()
+        if let on = r.export(d), let without = r.export(plain) {
+            func rgb(_ i: CGImage, _ p: CGPoint) -> [Int] {
+                let one = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                one.draw(i, in: CGRect(x: -floor(p.x), y: -floor(p.y), width: CGFloat(i.width), height: CGFloat(i.height)))
+                let b = one.data!.assumingMemoryBound(to: UInt8.self); return [Int(b[0]), Int(b[1]), Int(b[2])]
+            }
+            let out = P(150 - 24 - 1.4, 420), inn = P(150 - 20, 420), pale = P(700 - 24 - 1.4, 180)
+            check("테두리는 번호 바깥에만", rgb(on, out).min()! > 240 && rgb(without, out).max()! < 90 && rgb(on, inn) == rgb(without, inn), "\(rgb(on, out)) \(rgb(on, inn))")
+            check("흰 번호에는 어두운 테두리", rgb(on, pale).max()! < 60, "\(rgb(on, pale))")
+            if let png = NSBitmapImageRep(cgImage: on).representation(using: .png, properties: [:]) { try? png.write(to: dir.appendingPathComponent("tail-rim.png")) }
+        } else { check("테두리는 번호 바깥에만", false, "") }
+        do {
+            let data = try PropertyListEncoder().encode(d.marks[1])
+            check("흰 테두리 저장", try PropertyListDecoder().decode(Mark.self, from: data).rim, "")
+        } catch { check("흰 테두리 저장", false, "\(error)") }
+        // 새 값이 없던 때 저장한 도구 설정을 잃지 않는지
+        let name = "rim-test-\(getpid())", box = UserDefaults(suiteName: name)!
+        defer { box.removePersistentDomain(forName: name) }
+        box.set(Data(#"{"tool":"counter","color":[0.1,0.2,0.9],"highlight":[1,0.84,0.1],"widths":{},"filled":false,"styles":{"counter":2},"font":0,"shadow":true,"strength":0}"#.utf8), forKey: "editorStyle")
+        let kept = Editor(image: base, scale: 1, defaults: box), was = kept.tool == .counter && kept.style == 2 && kept.shadow && !kept.rim
+        kept.rim = true
+        check("예전 도구 설정을 이어받고 테두리도 기억", was && Editor(image: base, scale: 1, defaults: box).rim, "")
         w.close()
     }
 }

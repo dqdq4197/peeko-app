@@ -284,6 +284,7 @@ struct OptionBar: View {
                 line.transition(Self.swap)
                 HStack(spacing: 2) {
                     if s.fill { fill.transition(Self.swap) }
+                    if s.styles == .counter { rim.transition(Self.swap) }
                     if s.shadow { shadow }
                 }.transition(Self.swap)
             }
@@ -297,6 +298,16 @@ struct OptionBar: View {
                 }.transition(Self.swap)
             }
         }
+    }
+    private var rim: some View {
+        Button { editor.rim.toggle() } label: {
+            ZStack {
+                Circle().fill(.white.opacity(0.4)).frame(width: 11, height: 11)
+                Circle().strokeBorder(.white, lineWidth: 2).frame(width: 18, height: 18)
+            }.frame(width: 30, height: 30).contentShape(Rectangle())
+        }
+        .buttonStyle(BarButtonStyle(fill: editor.rim ? 0.2 : 0)).help("흰 테두리").accessibilityLabel("흰 테두리").accessibilityAddTraits(editor.rim ? .isSelected : [])
+        .animation(.easeOut(duration: 0.15), value: editor.rim)
     }
     private var shadow: some View {
         Button { editor.shadow.toggle() } label: {

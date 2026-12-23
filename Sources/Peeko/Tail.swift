@@ -7,6 +7,13 @@ extension Mark {
     /// 끝이 이보다 가까우면 꼬리 없이 반듯하게 그린다.
     private var tailReach: CGFloat { counterRadius * 1.35 }
     var hasTail: Bool { tool == .counter && hypot(tail.x, tail.y) > tailReach }
+    /// 흰 테두리가 바깥으로 나가는 두께.
+    var rimWidth: CGFloat { tool == .counter && rim ? width * 0.45 : 0 }
+    /// 거의 흰 번호에는 흰 테두리가 보이지 않으므로 어두운 테두리를 두른다.
+    var rimColor: CGColor {
+        let c = color.components ?? [], pale = c.count >= 3 && min(c[0], c[1], c[2]) > 0.9
+        return pale ? Self.contrast(color) : CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+    }
     /// 꼬리의 끝. 표시를 옮기면 함께 움직인다.
     var tip: CGPoint { CGPoint(x: start.x + tail.x, y: start.y + tail.y) }
     /// 꼬리 끝을 이 점에 둔다. 몸통 가까이면 꼬리를 없앤다.

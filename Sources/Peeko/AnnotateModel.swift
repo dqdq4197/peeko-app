@@ -97,6 +97,8 @@ struct Mark: Identifiable, Equatable {
     var bend = CGPoint.zero
     /// 번호의 가운데에서 꼬리 끝까지. 0이면 꼬리가 없다.
     var tail = CGPoint.zero { didSet { if tail != oldValue { cropped = false } } }
+    /// 어떤 바탕에서도 또렷하게 번호 바깥에 흰 테두리를 두른다.
+    var rim = false
     /// 글이 접히는 폭. 0이면 접지 않는다.
     var wrap: CGFloat = 0
     /// 넣은 이미지와 그중 보이는 부분(0~1, 왼쪽 아래 원점).
@@ -162,7 +164,7 @@ struct Mark: Identifiable, Equatable {
         if !points.isEmpty { return [] }
         switch tool {
         // 꼬리가 없으면 오른쪽 아래 모서리에서 꺼낸다.
-        case .counter: return [hasTail ? tip : CGPoint(x: disc.maxX, y: disc.minY)]
+        case .counter: return [hasTail ? tip : CGPoint(x: disc.maxX + rimWidth, y: disc.minY - rimWidth)]
         case .rect, .ellipse, .highlight, .pixelate, .spotlight, .image:
             let r = rect
             return [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
@@ -266,7 +268,7 @@ struct Mark: Identifiable, Equatable {
         case .text:
             return textBox
         case .counter:
-            return hasTail ? disc.union(counterPath().boundingBoxOfPath) : disc
+            return (hasTail ? disc.union(counterPath().boundingBoxOfPath) : disc).insetBy(dx: -rimWidth, dy: -rimWidth)
         case _ where isStroke:
             return penPath.boundingBoxOfPath.insetBy(dx: -strokeWidth / 2, dy: -strokeWidth / 2)
         case .arrow where isCurved:
@@ -600,6 +602,13 @@ final class Renderer {
 
     private static func counter(_ m: Mark, in ctx: CGContext) {
         let edge = m.width * 0.8
+        if m.rim {   // 바깥으로만 보이게 먼저 두껍게 칠하고 그 위에 번호를 그린다.
+            ctx.saveGState()
+            ctx.setStrokeColor(m.rimColor); ctx.setFillColor(m.rimColor)
+            let path = m.counterPath(inset: m.style == 1 ? edge / 2 : 0)
+            ctx.setLineWidth(m.rimWidth * 2 + (m.style == 1 ? edge : 0)); ctx.addPath(path); ctx.drawPath(using: .fillStroke)
+            ctx.restoreGState()
+        }
         var ink = Mark.contrast(m.color)
         switch m.style {
         case 1:   // 안쪽은 읽기 쉬운 바탕색으로 채운다
