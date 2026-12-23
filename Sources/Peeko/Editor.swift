@@ -29,7 +29,7 @@ final class Editor: ObservableObject {
     var drawing = Drawing() { willSet { if !quiet { objectWillChange.send() } } }
     /// 표시를 옮기는 동안에는 자리만 바뀌므로 막대들을 다시 그리지 않는다. 놓으면 한 번 알린다.
     var quiet = false { didSet { if oldValue, !quiet { objectWillChange.send() } } }
-    @Published var tool: Tool = .arrow { didSet { if tool != oldValue { switched(from: oldValue) } } }
+    @Published var tool: Tool = .arrow { didSet { if tool != oldValue { popup.close(); switched(from: oldValue) } } }
     @Published var color = Color.red { didSet { restyle { if $0.tool.hasColor { $0.color = markColor } } } }
     @Published var thickness: CGFloat = 4 { didSet { let mixed = !group.isEmpty && styledTool == .select; restyle { if !mixed || Self.strokes.contains($0.tool) { $0.width = markWidth } } } }
     @Published var filled = false { didSet { restyle { if $0.canFill { $0.filled = filled } } } }
@@ -65,9 +65,9 @@ final class Editor: ObservableObject {
         grouping = false
         syncStyle()
     }
-    @Published var showsBackdrop = false
+    @Published var showsBackdrop = false { didSet { if showsBackdrop != oldValue { popup.close() } } }
     /// 개인정보 찾기. 찾는 중이거나 가릴 곳을 고르는 동안만 있다.
-    @Published var privacy: PrivacySearch? { didSet { if let s = privacy { privacyShown = s } } }
+    @Published var privacy: PrivacySearch? { didSet { if (privacy == nil) != (oldValue == nil) { popup.close() }; if let s = privacy { privacyShown = s } } }
     private(set) var privacyShown = PrivacySearch()
     var privacyTurn = UUID()
     let presets: PresetStore
@@ -325,6 +325,7 @@ final class Editor: ObservableObject {
         // 고른 표시는 그대로 두고, 되살아난 표시가 있으면 그것을 고른다. 펜처럼 그린 뒤 고르지 않는 것은 뺀다.
         let seen = reachable, back = seen.filter { !old.contains($0.id) && (tool == .select || !$0.isStroke) }
         if tool == .crop { selected = nil } else { pick(back.isEmpty ? chosen.intersection(seen.map(\.id)) : Set(back.map(\.id))) }
+        barChanged(from: chosen)
         syncStyle()
         lastTouch = nil
         if tool == .crop { cropDraft = d.crop ?? paper }
@@ -336,7 +337,12 @@ final class Editor: ObservableObject {
         checkpoint()
         drawing.marks.removeAll { ids.contains($0.id) }
         selected = nil
+        barChanged(from: ids)
         refindText()
+    }
+    /// 고른 것이 줄어 막대나 정렬 단추가 사라지면 거기 달린 팝업도 닫는다.
+    private func barChanged(from old: Set<UUID>) {
+        if picked.isEmpty && tool == .select || old.count > 1 && picked.count < 2 { popup.close() }
     }
     /// 고른 표시를 조금 비켜 놓아 하나 더 만든다. 번호는 다음 숫자가 된다.
     func duplicateSelected() {

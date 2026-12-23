@@ -277,6 +277,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             Task { await PrivacyTest.run(dir: dir) { print("\($1 ? "PASS" : "FAIL")  \($0)  \($2)") }; exit(0) }
         }
+        // 손으로 눌러 볼 때 쓴다. 옛 자료와 보관함은 건드리지 않고 폴더 안의 이미지를 카드로 띄운 채 켜 둔다.
+        if let i = args.firstIndex(of: "--hands-test"), i + 1 < args.count {
+            let files = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: args[i + 1], isDirectory: true), includingPropertiesForKeys: nil)) ?? []
+            files.filter { $0.pathExtension == "png" }.sorted { $0.path < $1.path }.forEach { QuickAccess.shared.show($0) }
+            Shelf.folder = URL(fileURLWithPath: args[i + 1], isDirectory: true)
+        }
         if let i = args.firstIndex(of: "--card-test"), i + 1 < args.count {
             Task { let dir = URL(fileURLWithPath: args[i + 1], isDirectory: true); await CardTest.look(dir: dir); await CardTest.screens(dir: dir); exit(0) }
         }

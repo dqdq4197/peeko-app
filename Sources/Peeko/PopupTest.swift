@@ -50,6 +50,14 @@ enum PopupTest {
         let entry = NSTextView(); w.contentView?.addSubview(entry); w.makeFirstResponder(entry); c.takeKeys()
         check("막대의 입력란에서는 자판을 뺏지 않음", w.firstResponder === entry, "")
 
+        // 막대가 바뀌면 팝업만 남지 않는다.
+        func gone(_ change: () -> Void) -> Bool { _ = open(); change(); let g = !e.popup.isOpen; e.popup.close(); return g }
+        let m0 = Mark(tool: .counter, start: CGPoint(x: 200, y: 200), end: CGPoint(x: 200, y: 200), color: CGColor(gray: 0, alpha: 1), width: 4)
+        let m1 = Mark(tool: .counter, start: CGPoint(x: 300, y: 260), end: CGPoint(x: 300, y: 260), color: CGColor(gray: 0, alpha: 1), width: 4)
+        e.drawing = Drawing(); e.drawing.marks = [m0, m1]; e.tool = .select
+        let bar = [gone { e.toggleBackdrop() }, gone { e.toggleBackdrop() }, gone { e.tool = .arrow }, gone { e.tool = .select; e.pick([m0.id, m1.id]) }, gone { e.deleteSelected() }]
+        e.undo(); let align = !gone { e.align(.left) } && !gone { e.undo() }
+        check("막대가 바뀌면 팝업도 닫히고, 정렬과 취소 중에는 남음", bar.allSatisfy { $0 } && align && e.group.count == 2, "\(bar) \(align)")
         w.close()
     }
 }

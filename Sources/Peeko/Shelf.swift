@@ -40,11 +40,13 @@ final class Shelf: NSObject, NSWindowDelegate {
     nonisolated static let limit = 12
     static let margin: CGFloat = 14, height: CGFloat = 92
     private static var current: Shelf?
+    /// 점검할 때만 바꾼다.
+    static var folder = Library.folder
 
     static func toggle() {
         if let s = current { s.close(); return }
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
-        let s = Shelf(folder: Library.folder, area: screen.visibleFrame)
+        let s = Shelf(folder: folder, area: screen.visibleFrame)
         guard !s.pick.order.isEmpty else { HUD.show("아직 캡처가 없습니다"); return }
         current = s
         s.open()

@@ -21,7 +21,7 @@ enum CardTest {
         q.active = { now }
         urls.forEach { q.show($0) }
         await wait(900)
-        func placed(_ s: NSScreen) -> Bool { q.frames.count == 2 && q.frames.allSatisfy { s.visibleFrame.contains($0) && abs($0.minX - s.visibleFrame.minX - QuickAccess.margin) < 1 } }
+        func placed(_ s: NSScreen) -> Bool { q.frames.count == 2 && q.frames.allSatisfy { s.visibleFrame.contains($0) && abs($0.minX - s.visibleFrame.minX - q.side) < 1 } }
         check("카드가 마우스가 있는 화면에 나옴", placed(start), "\(q.frames)")
         for next in NSScreen.screens.filter({ $0 != start }) + [start] {
             now = next

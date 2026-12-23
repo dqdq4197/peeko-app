@@ -75,6 +75,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         let mine = moving
         if stashed {
             screen = next
+            measureSide()
             tab?.setFrameOrigin(base)
             for item in items { item.mover.follow(CGPoint(x: base.x, y: base.y - 110 - Self.margin), alpha: 0) }
             return
@@ -86,6 +87,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.16)) { [weak self] in
             guard let self, moving == mine else { return }
             screen = next
+            measureSide()
             for (i, item) in items.reversed().enumerated() {
                 item.card.setHover(false)
                 item.mover.follow(CGPoint(x: base.x - (leftEdge == nil ? 90 : 30), y: target(i).y), alpha: 0)
@@ -97,7 +99,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
     private func screensChanged() {
         guard !items.isEmpty else { return }
         let id = screen?.displayID
-        if let same = NSScreen.screens.first(where: { $0.displayID == id }) { screen = same; tab?.setFrameOrigin(base); layout() }
+        if let same = NSScreen.screens.first(where: { $0.displayID == id }) { screen = same; measureSide(); tab?.setFrameOrigin(base); layout() }
         else if let to = active() ?? NSScreen.main { activeID = to.displayID; move(to: to) }
     }
 
@@ -115,6 +117,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         moving += 1
         screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         activeID = active()?.displayID
+        if measureSide() { tab?.setFrameOrigin(base) }
         let card = makeCard(url)
         let panel = KeyPanel.overlay(frame: card.frame, level: .floating)
         CardView.softShadow(panel)
@@ -196,7 +199,19 @@ final class QuickAccess: NSObject, NSWindowDelegate {
     static let margin: CGFloat = 40
     private var base: CGPoint {
         let area = (screen ?? NSScreen.main)?.visibleFrame ?? .zero
-        return CGPoint(x: area.minX + Self.margin, y: area.minY + Self.margin)
+        return CGPoint(x: area.minX + side, y: area.minY + Self.margin)
+    }
+    /// 왼쪽에서 띄우는 거리. 스테이지 매니저의 앱 목록이 있으면 그 옆에 선다.
+    private(set) var side = QuickAccess.margin
+    /// 점검할 때만 바꾼다.
+    var strip: (NSScreen) -> CGFloat = { AppStrip.width(on: $0) }
+    /// 바뀌었으면 true. 목록이 조금씩 움직이는 것은 따라가지 않는다.
+    @discardableResult func measureSide() -> Bool {
+        guard let s = screen ?? NSScreen.main else { return false }
+        let w = strip(s), new = w > 0 ? max(Self.margin, w + AppStrip.gap) : Self.margin
+        guard abs(new - side) > 12 else { return false }
+        side = new
+        return true
     }
     /// 아래에서 i번째 자리. 최근 카드가 맨 아래에 오고, 크기가 섞여 있어도 겹치지 않는다.
     private func target(_ i: Int) -> CGPoint {
@@ -263,7 +278,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
             }
         }
         let button = NSHostingView(rootView: Button { [weak self] in self?.unstash() } label: {
-            Label("카드 \(items.count)장", systemImage: "chevron.up").font(.system(size: 12, weight: .semibold))
+            Label("카드 \(items.count)장", systemImage: "chevron.up").font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
                 .foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 7)
                 .background(.black.opacity(0.75), in: Capsule())
         }.buttonStyle(.plain).accessibilityLabel("숨긴 카드 다시 보기"))
@@ -290,6 +305,8 @@ final class QuickAccess: NSObject, NSWindowDelegate {
     private func tick(_ dt: TimeInterval) {
         if items.isEmpty { clock?.invalidate(); clock = nil; return }
         follow()   // 같은 앱의 다른 창으로 옮긴 것은 알림이 오지 않는다
+        // 카드가 떠 있는 동안 스테이지 매니저를 켜고 끈 경우.
+        if !items.contains(where: { $0.card.inUse }), measureSide() { tab?.setFrameOrigin(base); layout() }
         var expired: [CardView] = []
         for i in items.indices where items[i].timer.advance(dt, inUse: stashed || converting.contains(items[i].card.url) || items[i].card.inUse) {
             expired.append(items[i].card)

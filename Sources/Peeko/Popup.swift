@@ -19,8 +19,8 @@ final class PopupState {
         id = nil; shut = {}; endedAt = ProcessInfo.processInfo.systemUptime
         ended()
     }
-    /// 열려 있었으면 닫고 true.
-    func close() -> Bool {
+    /// 열려 있었으면 닫고 true. 팝업이 달린 막대가 바뀌거나 사라질 때도 불러야 팝업만 남지 않는다.
+    @discardableResult func close() -> Bool {
         guard isOpen else { return false }
         shut()
         return true
