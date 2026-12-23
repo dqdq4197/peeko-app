@@ -44,22 +44,19 @@ func draw(_ ctx: CGContext, pixels: Int) {
     ctx.strokePath()
     ctx.restoreGState()
 
-    // 말랑한 조약돌
-    let p = CGMutablePath()
-    p.move(to: CGPoint(x: 372, y: 500))
-    p.addCurve(to: CGPoint(x: 530, y: 648), control1: CGPoint(x: 368, y: 598), control2: CGPoint(x: 436, y: 650))
-    p.addCurve(to: CGPoint(x: 654, y: 522), control1: CGPoint(x: 612, y: 646), control2: CGPoint(x: 658, y: 596))
-    p.addCurve(to: CGPoint(x: 502, y: 380), control1: CGPoint(x: 650, y: 432), control2: CGPoint(x: 588, y: 378))
-    p.addCurve(to: CGPoint(x: 372, y: 500), control1: CGPoint(x: 424, y: 382), control2: CGPoint(x: 376, y: 424))
-    p.closeSubpath()
+    // 오른쪽 위를 살짝 엿보는 눈
+    let ball = CGRect(x: 512 - 150, y: 512 - 150, width: 300, height: 300).insetBy(dx: small ? -12 : 0, dy: small ? -12 : 0)
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: -12 * zoom), blur: 34 * zoom, color: rgb(0x2C2A7D, 0.38))
-    ctx.addPath(p); ctx.setFillColor(rgb(0xF4F2FF)); ctx.fillPath()
+    ctx.setFillColor(rgb(0xF4F2FF)); ctx.fillEllipse(in: ball)
     ctx.restoreGState()
     ctx.saveGState()
-    ctx.addPath(p); ctx.clip()
-    ctx.drawLinearGradient(gradient([rgb(0xFFFFFF), rgb(0xD5DEFF)]), start: CGPoint(x: 440, y: 650), end: CGPoint(x: 580, y: 380), options: [])
+    ctx.addEllipse(in: ball); ctx.clip()
+    ctx.drawLinearGradient(gradient([rgb(0xFFFFFF), rgb(0xD5DEFF)]), start: CGPoint(x: 440, y: 662), end: CGPoint(x: 580, y: 362), options: [])
     ctx.restoreGState()
+    let pupil: CGFloat = small ? 172 : 150
+    ctx.setFillColor(rgb(0x2B2A6B)); ctx.fillEllipse(in: CGRect(x: 552 - pupil / 2, y: 550 - pupil / 2, width: pupil, height: pupil))
+    if !small { ctx.setFillColor(rgb(0xFFFFFF)); ctx.fillEllipse(in: CGRect(x: 562, y: 566, width: 46, height: 46)) }
 }
 
 for size in [16, 32, 128, 256, 512] {
