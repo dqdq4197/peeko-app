@@ -3,7 +3,8 @@ import Foundation
 
 /// 같은 영역을 반복해서 찍은 프레임을 세로로 이어 붙인다.
 /// 앞 프레임과 달라진 곳만 보고 이동량을 찾으므로, 멈춰 있는 메뉴나 막대가 있어도 헷갈리지 않는다.
-/// 이어진 뒤에는 화면의 아래쪽을 새 프레임으로 계속 덮어써서, 떠 있는 단추나 늦게 뜬 그림이 바르게 남는다.
+/// 줄 번호는 처음 화면의 맨 위가 0이고, 위로 자란 줄은 음수다.
+/// 이어진 뒤에는 자라는 쪽을 새 프레임으로 계속 덮어써서, 떠 있는 단추나 늦게 뜬 그림이 바르게 남는다.
 final class Stitcher: @unchecked Sendable {
     enum Outcome: Equatable {
         case first, unchanged, appended(Int)
@@ -18,17 +19,26 @@ final class Stitcher: @unchecked Sendable {
     let width: Int, height: Int
     /// 너무 긴 그림은 다른 앱이 열지 못하고 메모리도 많이 쓴다.
     let maxHeight: Int
-    private(set) var totalHeight = 0
-    /// 처음 화면에서 지금까지 내려온 거리.
-    private(set) var position = 0
-    private var deepest = 0, velocity = 0
-    private var last: Frame?, tail: Frame?
+    /// 담은 줄의 범위.
+    private var top = 0, bottom = 0
+    var totalHeight: Int { bottom - top }
+    /// 담은 그림의 맨 위에서 지금 보는 화면까지의 거리.
+    var offset: Int { position - top }
+    /// 마지막으로 자란 쪽.
+    private(set) var upward = false
+    private var position = 0, deepest = 0, highest = 0, velocity = 0
+    private var last: Frame?, tail: Frame?, head: Frame?
     private var lastPixels: UnsafeMutablePointer<UInt8>
+    /// 처음 화면과 그 아래. 위로 자란 줄은 above에 아래에서 위 순서로 담는다.
     private var canvas: UnsafeMutablePointer<UInt8>, capacity: Int
+    private var above: UnsafeMutablePointer<UInt8>?, aboveCapacity = 0
     /// 양옆에 멈춰 있는 메뉴의 폭. 처음 움직였을 때 정한다.
     private var sides: (left: Int, right: Int)?
     /// 메뉴 아래를 채울 한 줄.
     private var backing: [UInt32] = []
+    /// 모서리를 메운 처음 화면. 위로 자랄 때마다 메뉴를 맨 위로 옮기는 데 쓴다.
+    private var menu: [UInt8] = []
+    private var bars = (top: 0, bottom: 0), across = 0..<0
 
     init(width: Int, height: Int, most: Int? = nil) {
         self.width = width; self.height = height
@@ -37,7 +47,7 @@ final class Stitcher: @unchecked Sendable {
         canvas = malloc(capacity * width * 4)!.assumingMemoryBound(to: UInt8.self)
         lastPixels = .allocate(capacity: height * width * 4)
     }
-    deinit { free(canvas); lastPixels.deallocate() }
+    deinit { free(canvas); free(above); lastPixels.deallocate() }
 
     func add(_ image: CGImage) -> Outcome {
         guard image.width == width, image.height == height,
@@ -51,11 +61,12 @@ final class Stitcher: @unchecked Sendable {
         let f = features(p, rowBytes)
         guard let last else {
             write(p, rowBytes, rows: 0..<height, at: 0, columns: 0..<width)
-            totalHeight = height; keep(f, p, rowBytes); tail = f
+            bottom = height; across = 0..<width; keep(f, p, rowBytes); tail = f; head = f
             return .first
         }
         var shift = find(f, in: last, near: velocity)
         if shift == nil, position != deepest, let tail, let s = find(f, in: tail, near: 0) { shift = deepest + s - position }
+        if shift == nil, position != highest, let head, let s = find(f, in: head, near: 0) { shift = highest + s - position }
         guard let shift else {
             // 광고처럼 한쪽만 바뀐 것은 놓친 것이 아니다.
             let (changed, all) = motion(f, last)
@@ -63,38 +74,55 @@ final class Stitcher: @unchecked Sendable {
         }
         if shift == 0 {
             // 늦게 뜬 그림을 채운다.
-            if position == deepest { write(p, rowBytes, rows: height / 4..<height, at: position, columns: middle(p, rowBytes)); keep(f, p, rowBytes); tail = f }
+            guard position == deepest || position == highest else { return .unchanged }
+            let low = position == deepest ? (deepest == highest ? 0 : height / 4) : 0
+            let high = position == deepest ? min(height, bottom - position) : min(height - bars.bottom, height * 3 / 4)
+            write(p, rowBytes, rows: max(low, top - position)..<high, at: position, columns: middle(p, rowBytes))
+            keep(f, p, rowBytes)
+            if position == deepest { tail = f }
+            if position == highest { head = f }
             return .unchanged
         }
         if sides == nil {
             guard abs(shift) >= 8 else { return .unchanged }   // 조금 더 움직여야 멈춰 있는 곳을 가려낼 수 있다.
-            sides = fixedSides(p, rowBytes, shift)
-            let across = middle(p, rowBytes)
+            let found = fixedSides(p, rowBytes, shift)
+            sides = found
+            across = middle(p, rowBytes)
             backing = common(p, rowBytes, outside: across)
             fillCorner(0..<across.lowerBound, fromLeft: true); fillCorner(across.upperBound..<width, fromLeft: false)
+            if found.left + found.right > 0 { menu = Array(UnsafeBufferPointer(start: canvas, count: height * width * 4)) }
         }
         position += shift; velocity = shift
-        guard position > deepest else { keep(f, p, rowBytes); return .moved }
-
-        let grown = min(position - deepest, maxHeight - totalHeight), full = position - deepest > grown
+        bars = still(p, rowBytes); across = middle(p, rowBytes)
+        defer { keep(f, p, rowBytes) }
+        if position > deepest { return growDown(p, rowBytes, f) }
+        if position < highest { return growUp(p, rowBytes, f) }
+        return .moved
+    }
+    private func growDown(_ p: UnsafePointer<UInt8>, _ rowBytes: Int, _ f: Frame) -> Outcome {
+        let raw = position - deepest, grown = min(raw, maxHeight - totalHeight)
         guard grown > 0 else { return .limit }
-        let (top, bottom) = still(p, rowBytes)
-        let from = max(top, min(height / 4, height - bottom - (position - deepest)))
-        let old = totalHeight, across = middle(p, rowBytes)
-        reserve(old + grown)
-        totalHeight = old + grown
-        // 메뉴 아래는 메뉴의 바탕색으로 채운다.
-        for y in old..<totalHeight {
-            let row = canvas + y * width * 4
-            backing.withUnsafeBytes { b in
-                memcpy(row, b.baseAddress!, across.lowerBound * 4)
-                memcpy(row + across.upperBound * 4, b.baseAddress! + across.upperBound * 4, (width - across.upperBound) * 4)
-            }
-        }
-        write(p, rowBytes, rows: from..<min(height, totalHeight - position), at: position, columns: across)
-        deepest = position
-        keep(f, p, rowBytes); tail = f
-        return full ? .limit : .appended(grown)
+        upward = false
+        reserve(bottom + grown)
+        for y in bottom..<bottom + grown { fillSides(y) }   // 메뉴 아래는 메뉴의 바탕색으로 채운다.
+        bottom += grown; deepest = position; tail = f
+        // 위쪽에 멈춰 있는 막대는 빼고, 앞 프레임의 아래쪽 막대는 덮는다.
+        let from = max(bars.top, min(height / 4, height - bars.bottom - raw))
+        write(p, rowBytes, rows: from..<min(height, bottom - position), at: position, columns: across)
+        return grown < raw ? .limit : .appended(grown)
+    }
+    private func growUp(_ p: UnsafePointer<UInt8>, _ rowBytes: Int, _ f: Frame) -> Outcome {
+        let raw = highest - position, grown = min(raw, maxHeight - totalHeight)
+        guard grown > 0 else { return .limit }
+        upward = true
+        reserveAbove(grown - top)
+        let old = top
+        top -= grown; highest = position; head = f
+        moveMenu(from: old, to: top)
+        // 아래쪽에 멈춰 있는 입력칸은 빼고, 앞 프레임의 위쪽 막대는 덮는다.
+        let to = min(height - bars.bottom, max(height * 3 / 4, bars.top + raw))
+        write(p, rowBytes, rows: (top - position)..<max(top - position, to), at: position, columns: across)
+        return grown < raw ? .limit : .appended(grown)
     }
 
     // MARK: 이동량
@@ -114,7 +142,7 @@ final class Stitcher: @unchecked Sendable {
         }
         // 윤곽의 대부분이 제자리면 멈춰 있는 것이다.
         if proof < 12 { return all >= 12 || same(f, old) ? 0 : nil }
-        if all > 400, proof * 12 < all { return 0 }
+        if all > 400, proof * 12 < all { return creep(f, old) }
         let base = Double(still) / Double(proof)
         let rows = (0..<h).filter { perRow[$0] > 0 }, few = strideRows(rows, 220)
         let reach = h * 17 / 20
@@ -151,6 +179,19 @@ final class Stitcher: @unchecked Sendable {
         let closer = abs(best.shift - guess) < h / 5
         return best.cost < base * (closer ? 0.65 : 0.5) && best.cost < rival * (closer ? 0.8 : 0.6) ? best.shift : nil
     }
+    /// 바뀐 곳이 적을 때, 화면이 몇 px 기어간 것인지 작은 그림만 바뀐 것인지 가린다. 기어갔다면 그만큼 옮겼을 때 거의 모든 곳이 맞는다.
+    private func creep(_ f: Frame, _ old: Frame) -> Int {
+        let c = Self.columns, h = height, cells = across.lowerBound * c / width..<max(1, across.upperBound * c / width)
+        func off(_ s: Int) -> Int {
+            var n = 0
+            f.light.withUnsafeBufferPointer { a in old.light.withUnsafeBufferPointer { b in f.edge.withUnsafeBufferPointer { e in
+                for y in 8..<h - 8 { for i in y * c + cells.lowerBound..<y * c + cells.upperBound where e[i] != 0 && abs(Int32(a[i]) - Int32(b[i + s * c])) > 3 { n += 1 } }
+            } } }
+            return n
+        }
+        let best = (-8...8).filter { $0 != 0 }.map { (shift: $0, off: off($0)) }.min { $0.off < $1.off }!
+        return best.off * 2 < off(0) ? best.shift : 0
+    }
     private func strideRows(_ r: [Int], _ n: Int) -> [Int] { r.count <= n ? r : stride(from: 0, to: r.count, by: max(1, r.count / n)).map { r[$0] } }
     private func same(_ a: Frame, _ b: Frame) -> Bool {
         var n = 0
@@ -185,7 +226,7 @@ final class Stitcher: @unchecked Sendable {
         return moved * 32 < height   // 줄의 8분의 1
     }
     /// 내용이 움직였는데도 그대로이고, 위아래로 넓게 무언가 그려져 있는 가장자리. 빈 여백과 떠 있는 단추는 메뉴로 보지 않는다.
-    private func fixedSides(_ p: UnsafePointer<UInt8>, _ rowBytes: Int, _ shift: Int) -> (Int, Int) {
+    private func fixedSides(_ p: UnsafePointer<UInt8>, _ rowBytes: Int, _ shift: Int) -> (left: Int, right: Int) {
         let bars = still(p, rowBytes), body = max(1, height - bars.top - bars.bottom)
         func drawn(_ x: Int) -> Int {
             var parts = 0
@@ -199,7 +240,26 @@ final class Stitcher: @unchecked Sendable {
                 let d = drawn(x)
                 if d != 0 { parts |= d; width = i + 1 }
             }
-            return parts.nonzeroBitCount >= 4 && width < self.width * 3 / 5 ? width : 0
+            return parts.nonzeroBitCount >= 4 && width < self.width * 3 / 5 ? whole(order, width) : 0
+        }
+        /// 위아래 막대 높이에 걸친 항목이 더 길면 그 끝까지 메뉴로 본다. 화면을 가로지르는 막대라면 그대로 둔다.
+        func whole(_ order: [Int], _ width: Int) -> Int {
+            func green(_ x: Int, _ y: Int) -> Int { Int(p[y * rowBytes + x * 4 + 1]) }
+            var rows = Array(0..<bars.top) + Array(height - bars.bottom..<height), n = width
+            let base = backdrop(order[width - 1])
+            rows = rows.filter { abs(green(order[width - 1], $0) - base) > 6 }
+            while !rows.isEmpty, n < order.count {
+                rows = rows.filter { abs(green(order[n], $0) - green(order[n - 1], $0)) <= 6 }
+                if rows.isEmpty { break }
+                n += 1
+                if n > width * 3 / 2 + 8 { return width }
+            }
+            return n
+        }
+        func backdrop(_ x: Int) -> Int {
+            var seen = [Int](repeating: 0, count: 256)
+            for y in stride(from: 0, to: height, by: 4) { seen[Int(p[y * rowBytes + x * 4 + 1])] += 1 }
+            return seen.indices.max { seen[$0] < seen[$1] }!
         }
         return (run(Array(0..<width)), run((0..<width).reversed()))
     }
@@ -240,8 +300,21 @@ final class Stitcher: @unchecked Sendable {
         last = f
         for y in 0..<height { memcpy(lastPixels + y * width * 4, p + y * rowBytes, width * 4) }
     }
+    private func row(_ y: Int) -> UnsafeMutablePointer<UInt8> { y >= 0 ? canvas + y * width * 4 : above! + (-y - 1) * width * 4 }
     private func write(_ p: UnsafePointer<UInt8>, _ rowBytes: Int, rows: Range<Int>, at: Int, columns: Range<Int>) {
-        for y in rows { memcpy(canvas + ((at + y) * width + columns.lowerBound) * 4, p + y * rowBytes + columns.lowerBound * 4, columns.count * 4) }
+        for y in rows { memcpy(row(at + y) + columns.lowerBound * 4, p + y * rowBytes + columns.lowerBound * 4, columns.count * 4) }
+    }
+    private func copySides(_ from: UnsafeRawPointer, to y: Int) {
+        let r = row(y), b = across.upperBound * 4
+        memcpy(r, from, across.lowerBound * 4)
+        memcpy(r + b, from + b, width * 4 - b)
+    }
+    private func fillSides(_ y: Int) { backing.withUnsafeBytes { copySides($0.baseAddress!, to: y) } }
+    /// 메뉴는 늘 그림의 맨 위에 둔다.
+    private func moveMenu(from old: Int, to new: Int) {
+        guard !menu.isEmpty else { return }
+        menu.withUnsafeBytes { m in for y in 0..<height { copySides(m.baseAddress! + y * width * 4, to: new + y) } }
+        for y in new + height..<max(new + height, min(bottom, old + height)) { fillSides(y) }
     }
     /// 세로줄마다 가장 많이 나온 색. 맨 아랫줄을 그대로 늘리면 창의 둥근 모서리나 글자가 줄무늬로 남는다.
     private func common(_ p: UnsafePointer<UInt8>, _ rowBytes: Int, outside: Range<Int>) -> [UInt32] {
@@ -279,34 +352,80 @@ final class Stitcher: @unchecked Sendable {
     }
     private func reserve(_ rows: Int) {
         guard rows > capacity else { return }
-        capacity = min(maxHeight, max(rows, capacity * 3 / 2))
+        capacity = max(rows, min(maxHeight, capacity * 3 / 2))
         canvas = realloc(canvas, capacity * width * 4)!.assumingMemoryBound(to: UInt8.self)
+    }
+    private func reserveAbove(_ rows: Int) {
+        guard rows > aboveCapacity else { return }
+        aboveCapacity = max(rows, min(maxHeight, max(height * 2, aboveCapacity * 3 / 2)))
+        above = realloc(above, aboveCapacity * width * 4)!.assumingMemoryBound(to: UInt8.self)
     }
 
     private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
     private static let info = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
 
+    private func same(_ a: Int, _ b: Int) -> Bool { memcmp(row(a) + across.lowerBound * 4, row(b) + across.lowerBound * 4, across.count * 4) == 0 }
     /// 끝에서 튕기며 드러난 빈 자리. 되돌아온 만큼이 모두 비었을 때만 덜어 낸다.
-    private var bounce: Int {
+    private var bounce: (top: Int, bottom: Int) {
+        var out = (top: 0, bottom: 0)
         let n = deepest - position
-        guard n > 0, n < height / 2, totalHeight > height + n else { return 0 }
-        for y in (totalHeight - n)..<totalHeight where memcmp(canvas + y * width * 4, canvas + (totalHeight - n - 1) * width * 4, width * 4) != 0 { return 0 }
-        return n
+        if n > 0, n < height / 2, totalHeight > height + n, (bottom - n..<bottom).allSatisfy({ same($0, bottom - n - 1) }) { out.bottom = n }
+        let m = position - highest
+        if m > 0, m < height / 2, totalHeight > height + m, (top..<top + m).allSatisfy({ same($0, top + m) }) { out.top = m }
+        // 맨 위에서 시작해 살짝 당겼다가 아래로 내려간 것.
+        else if top < 0, top > -height / 2, position > 0, (top..<0).allSatisfy({ same($0, 0) }) { out.top = -top }
+        return out
     }
-    /// 아래쪽 일부. 이어 붙이는 동안 미리 보여 줄 때 쓴다.
+    /// 자라는 쪽 끝의 일부. 이어 붙이는 동안 미리 보여 줄 때 쓴다.
+    /// 줄 번호를 기준으로 화소를 고르므로, 그림이 어느 쪽으로 자라도 같은 줄은 늘 똑같이 그려진다. 그래야 떨리지 않는다.
     func preview(width small: Int, height tall: Int) -> CGImage? {
-        let rows = min(totalHeight, tall * width / small), first = totalHeight - rows, shown = max(1, rows * small / width)
-        guard rows > 0, let c = CGContext(data: nil, width: small, height: shown, bitsPerComponent: 8, bytesPerRow: 0, space: Self.space, bitmapInfo: Self.info) else { return nil }
-        guard let d = CGDataProvider(data: Data(bytesNoCopy: canvas + first * width * 4, count: rows * width * 4, deallocator: .none) as CFData),
-              let i = CGImage(width: width, height: rows, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: Self.space, bitmapInfo: CGBitmapInfo(rawValue: Self.info), provider: d, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
-        c.interpolationQuality = .low
-        c.draw(i, in: CGRect(x: 0, y: 0, width: small, height: shown))
+        guard totalHeight > 0 else { return nil }
+        let k = Double(width) / Double(small)
+        var a = Int((Double(top) / k).rounded(.up)), b = Int((Double(bottom) / k).rounded(.down))
+        if b - a > tall { if upward { b = a + tall } else { a = b - tall } }
+        guard b > a, let c = CGContext(data: nil, width: small, height: b - a, bitsPerComponent: 8, bytesPerRow: small * 4, space: Self.space, bitmapInfo: Self.info) else { return nil }
+        let out = c.data!.assumingMemoryBound(to: UInt8.self), n = 4
+        // 한 칸을 가로세로 네 곳씩 골라 평균 낸다.
+        let xs = (0..<small * n).map { min(width - 1, Int((Double($0) + 0.5) * k / Double(n))) * 4 }
+        nonisolated(unsafe) let o = out
+        let first = a
+        DispatchQueue.concurrentPerform(iterations: (b - a + 31) / 32) { part in
+            var sum = [Int32](repeating: 0, count: small * 3)
+            for y in part * 32..<min(b - first, part * 32 + 32) {
+                for i in sum.indices { sum[i] = 0 }
+                for m in 0..<n {
+                    let at = Int(((Double(y + first) + (Double(m) + 0.5) / Double(n)) * k).rounded(.down)), r = row(min(bottom - 1, max(top, at)))
+                    for x in 0..<small { for q in 0..<n { let p = r + xs[x * n + q]; sum[x * 3] &+= Int32(p[0]); sum[x * 3 + 1] &+= Int32(p[1]); sum[x * 3 + 2] &+= Int32(p[2]) } }
+                }
+                let line = o + y * small * 4
+                for x in 0..<small { for q in 0..<3 { line[x * 4 + q] = UInt8(sum[x * 3 + q] / Int32(n * n)) }; line[x * 4 + 3] = 255 }
+            }
+        }
         return c.makeImage()
     }
-    func result() -> CGImage? {
-        let rows = totalHeight - bounce
-        guard totalHeight > 0, let provider = CGDataProvider(data: Data(bytes: canvas, count: rows * width * 4) as CFData) else { return nil }
-        return CGImage(width: width, height: rows, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: Self.space,
+    /// 다 이어 붙인 그림. here면 지나친 쪽을 지금 보는 화면까지 잘라 낸다.
+    func result(here: Bool = false) -> CGImage? {
+        guard totalHeight > 0 else { return nil }
+        var a = top, b = bottom
+        if here {
+            // 잘린 끝에도 지금 보이는 막대나 입력칸이 남도록 지금 화면을 한 번 덮는다.
+            if upward {
+                write(lastPixels, width * 4, rows: 0..<min(height - bars.bottom, height * 3 / 4), at: position, columns: across)
+                a = position
+            } else {
+                b = min(bottom, position + height)
+                write(lastPixels, width * 4, rows: max(bars.top, height / 4)..<b - position, at: position, columns: across)
+            }
+        } else { let n = bounce; a += n.top; b -= n.bottom }
+        if a != top { moveMenu(from: top, to: a) }
+        var data = Data(count: (b - a) * width * 4)
+        data.withUnsafeMutableBytes { out in
+            let o = out.baseAddress!, n = width * 4
+            for y in a..<max(a, min(0, b)) { memcpy(o + (y - a) * n, row(y), n) }
+            if b > 0 { let s = max(0, a); memcpy(o + (s - a) * n, canvas + s * n, (b - s) * n) }
+        }
+        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
+        return CGImage(width: width, height: b - a, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: Self.space,
                        bitmapInfo: CGBitmapInfo(rawValue: Self.info), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 }
