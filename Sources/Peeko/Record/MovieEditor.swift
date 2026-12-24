@@ -102,6 +102,8 @@ final class MovieModel: ObservableObject {
     @Published var look: PointerLook?
     /// 부드럽게 막대를 잡고 있는 동안에는 지나간 길을 보여 준다.
     @Published var smoothing = false
+    /// 포인터에 맞춰 둔 줌.
+    var pacing: (from: [Zoom], smooth: Double, to: [Zoom])?
     /// 포인터를 끌어 크기를 바꿔 보았으면 안내를 거둔다.
     @Published var sized = false
     let raw: PointerRaw?

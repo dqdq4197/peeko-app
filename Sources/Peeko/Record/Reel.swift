@@ -59,7 +59,11 @@ struct Reel: Equatable {
     func joined(_ z: Zoom) -> Zoom {
         var z = z
         z.start = joined(z.start); z.end = joined(z.end)
-        for i in z.stops.indices { z.stops[i].t = joined(z.stops[i].t) }
+        for i in z.stops.indices {
+            z.stops[i].t = joined(z.stops[i].t)
+            // 옮겨 가는 동안이 거의 다 지워졌으면 정해진 빠르기로 옮긴다.
+            if let w = z.stops[i].way { let a = joined(w.lowerBound), b = joined(w.upperBound); z.stops[i].way = b - a >= 0.15 ? a...b : nil }
+        }
         return z
     }
     /// 지운 곳에 든 때인지.

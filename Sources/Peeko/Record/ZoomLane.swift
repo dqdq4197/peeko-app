@@ -8,7 +8,19 @@ extension Color { static let zoom = Color(red: 0.49, green: 0.34, blue: 0.9) }
 extension MovieModel {
     var activeZooms: [Zoom] { zoomOn ? zooms : [] }
     /// 이은 때로 옮긴 줌. 지운 곳을 지나도 다가가고 돌아오는 움직임이 끊기지 않는다. 거의 다 지워진 줌은 뺀다.
-    var joinedZooms: [Zoom] { activeZooms.map { reel.joined($0) }.filter { $0.length >= 0.3 } }
+    var joinedZooms: [Zoom] { paced.map { reel.joined($0) }.filter { $0.length >= 0.3 } }
+    /// 보이는 포인터에 맞춘 줌(원본의 때). 화면을 그릴 때마다 쓰므로 바뀔 때만 다시 구한다.
+    private var paced: [Zoom] {
+        let now = activeZooms
+        guard let raw, !now.isEmpty else { return now }
+        let smooth = shownLook.smooth
+        if let k = pacing, k.smooth == smooth, k.from == now { return k.to }
+        let show = PointerShow(track: raw.track, images: [], look: shownLook), w = raw.track.width, h = raw.track.height
+        let to = now.map { $0.paced(clicks) { show.place($0).map { CGPoint(x: $0.x / w, y: $0.y / h) } } }
+        pacing = (now, smooth, to)
+        return to
+    }
+    private func paced(_ z: Zoom) -> Zoom { paced.first { $0.id == z.id } ?? z }
     private var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips, stage: stage == Stage() ? nil : stage, pointer: look, sound: levels.contains { $0 != 1 } ? levels : nil) }
     func keep() { MovieNote.setWork(now, url) }
     var pickedZoom: Zoom? { zoomOn ? zooms.first { $0.id == picked } : nil }
@@ -60,7 +72,7 @@ extension MovieModel {
     }
     /// 다 다가간 때로 옮긴다.
     func hold(_ z: Zoom) {
-        let held = reel.joined(z).held, u = reel.joined(time)
+        let held = reel.joined(paced(z)).held, u = reel.joined(time)
         guard !held.contains(u) else { return }
         stopPlaying()
         seek(reel.source(min(held.upperBound, max(held.lowerBound, u))))
@@ -107,7 +119,7 @@ extension MovieModel {
     /// 보이는 화면을 끈 만큼(보이는 크기의 비율) 보여 줄 곳을 옮긴다.
     func aim(_ dx: Double, _ dy: Double) {
         guard let i = index(picked) else { return }
-        let n = zooms[i].stop(at: time), v = reel.joined(zooms[i]).view(reel.joined(time)), half = 0.5 / zooms[i].scale
+        let z = paced(zooms[i]), n = z.stop(at: time), v = reel.joined(z).view(reel.joined(time)), half = 0.5 / zooms[i].scale
         func moved(_ c: Double, _ d: Double, _ w: Double) -> Double { min(1 - half, max(half, min(1 - half, max(half, c)) - d * w)) }
         zooms[i].stops[n].x = moved(zooms[i].stops[n].x, dx, v.width)
         zooms[i].stops[n].y = moved(zooms[i].stops[n].y, dy, v.height)

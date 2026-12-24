@@ -28,6 +28,50 @@ enum ZoomTest {
     }
     private static func corner(_ p: [UInt8]) -> String { let r = p[0] > 140, g = p[1] > 120, b = p[2] > 140; return r && g ? "노랑" : r ? "빨강" : g ? "초록" : b ? "파랑" : "?" }
 
+    /// 두 곳을 차례로 누르는 움직임. 이동하는 시간, 누르기 전에 기다리는 시간, 부드럽게를 바꿔 가며 화면과 포인터의 어긋남을 잰다.
+    private static func pace(_ check: (String, Bool, String) -> Void) {
+        let taps = [ClickSpot(t: 1.5, x: 0.25, y: 0.3), ClickSpot(t: 3, x: 0.75, y: 0.7)]
+        var worst = 0.0, ahead = 0.0, lost = 0.0, old = 0.0, jump = 0.0, note = "", most = 0.0, steady = true
+        for move in [0.2, 0.4, 0.8] { for wait in [0.05, 0.15, 0.5, 0.7] { for smooth in [0, 0.5, 1.0] {
+            var t = PointerTrack(width: 1000, height: 600)
+            t.shapes = [.init(png: Data(), width: 10, height: 10, hotX: 0, hotY: 0)]
+            for i in 0...300 {
+                let u = Double(i) / 60; var x = 0.5, y = 0.5
+                for c in taps { let k = Zoom.ease((u - (c.t - wait - move)) / move); x += (c.x - x) * k; y += (c.y - y) * k }
+                t.spots.append(.init(t: u, x: x, y: y, shape: 0))
+            }
+            t.presses = taps.map { .init(t: $0.t, x: $0.x, y: $0.y, end: $0.t + 0.08) }
+            var look = PointerLook(PointerStyle()); look.smooth = smooth
+            let show = PointerShow(track: t, images: [], look: look)
+            func at(_ u: Double) -> CGPoint { let p = show.place(u)!; return CGPoint(x: p.x / 1000, y: p.y / 600) }
+            let plain = Zoom.auto(taps, duration: 5), began = CACurrentMediaTime(), z = plain.map { $0.paced(taps, at) }
+            most = max(most, CACurrentMediaTime() - began)
+            // 옮겨 가는 길의 가운데를 지나는 때를 견준다.
+            func half(_ f: (Double) -> Double) -> Double { stride(from: 1.7, to: 3.2, by: 1.0 / 240).first { f($0) >= 0.5 } ?? 9 }
+            let p = half { at($0).x }, gap = half { z.view($0).midX } - p
+            ahead = max(ahead, -gap)
+            if gap > worst { worst = gap; note = "이동 \(move) 대기 \(wait) 부드럽게 \(smooth)" }
+            old = max(old, abs(half { plain.view($0).midX } - p))
+            var out = 0.0, before = z.view(0)
+            for u in stride(from: 0.0, to: 4.2, by: 1.0 / 120) {
+                let v = z.view(u)
+                if !v.insetBy(dx: -0.002, dy: -0.002).contains(at(u)) { out += 1.0 / 120 }
+                jump = max(jump, abs(v.midX - before.midX), abs(v.width - before.width)); before = v
+            }
+            lost = max(lost, out)
+            for c in taps { let v = z.view(c.t); steady = steady && v.width < 0.505 && abs(v.midX - c.x) < 0.005 }
+        } } }
+        check("화면이 보이는 포인터와 함께 옮겨 감", worst < 0.07 && ahead < 0.14 && old > 0.3, String(format: "전 %.0fms → 늦음 %.0fms (%@), 앞섬 %.0fms", old * 1000, worst * 1000, note, ahead * 1000))
+        check("옮겨 가는 동안 포인터가 화면 밖으로 나가지 않음", lost < 0.02, String(format: "%.0fms", lost * 1000))
+        check("누를 때는 다 도착해 있고 튀지 않음", steady && jump < 0.03, String(format: "%.4f", jump))
+        check("맞추는 시간", most < SelfTest.slack(0.02), String(format: "%.1fms", most * 1000))
+        // 직접 옮긴 줌은 건드리지 않는다.
+        var own = Zoom.auto(taps, duration: 5)[0]; own.shift(0.3)
+        check("직접 옮긴 줌은 그대로", own.paced(taps) { _ in CGPoint(x: 0.5, y: 0.5) } == own, "")
+        let kept = Zoom.auto(taps, duration: 5)[0].paced(taps) { CGPoint(x: min(0.75, $0 / 4), y: 0.5) }, data = try! JSONEncoder().encode(kept)
+        check("맞춘 때는 파일에 적지 않음", kept.stops.contains { $0.way != nil } && !String(decoding: data, as: UTF8.self).contains("way"), "")
+    }
+
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
         // 클릭에서 만들기
         let z = Zoom.auto(clicks, duration: 8)
@@ -40,6 +84,8 @@ enum ZoomTest {
         for i in 1...960 { let v = z.view(Double(i) / 120); if v.minX < -1e-9 || v.minY < -1e-9 || v.maxX > 1 + 1e-9 || v.maxY > 1 + 1e-9 { out += 1 }; jump = max(jump, abs(v.minX - before.minX), abs(v.width - before.width)); before = v }
         check("화면 밖으로 나가지 않고 튀지 않음", out == 0 && jump < 0.02, String(format: "가장 큰 움직임 %.4f", jump))
         check("처음과 끝은 원래 크기", z.view(0) == .unit && z.view(5) == .unit, "")
+
+        pace(check)
 
         let url = dir.appendingPathComponent("zoom.mov"); try? FileManager.default.removeItem(at: url)
         do { try await movie(url) } catch { check("줌 점검용 동영상", false, "\(error)"); return }

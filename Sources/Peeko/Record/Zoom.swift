@@ -8,7 +8,12 @@ struct ClickSpot: Codable, Equatable { var t: Double, x: Double, y: Double }
 /// 화면이 다가갔다 돌아오는 한 구간.
 struct Zoom: Codable, Equatable, Identifiable {
     /// 이때까지 이 자리를 가운데로 보여 준다.
-    struct Stop: Codable, Equatable { var t: Double, x: Double, y: Double }
+    struct Stop: Codable, Equatable {
+        var t: Double, x: Double, y: Double
+        /// 화면이 이 자리로 떠나고 도착하는 때. 포인터의 움직임에서 그때그때 구하며 파일에는 적지 않는다.
+        var way: ClosedRange<Double>? = nil
+        private enum CodingKeys: String, CodingKey { case t, x, y }
+    }
     static let shortest = 0.6, scales: ClosedRange<Double> = 1.2...4
     var id = UUID()
     var start: Double, end: Double, scale = 2.0
@@ -18,8 +23,10 @@ struct Zoom: Codable, Equatable, Identifiable {
     /// 다가가고 돌아오는 데 걸리는 시간. 짧은 구간에서는 줄인다.
     var rise: Double { min(0.75, length * 0.4) }
     var fall: Double { min(0.85, length * 0.4) }
+    /// 다가가는 때.
+    var approach: ClosedRange<Double> { stops[0].way.flatMap { $0.lowerBound >= start - 1e-6 && $0.upperBound <= end - fall ? $0 : nil } ?? start...(start + rise) }
     /// 다 다가가 있는 때.
-    var held: ClosedRange<Double> { (start + rise)...(end - fall) }
+    var held: ClosedRange<Double> { approach.upperBound...max(approach.upperBound, end - fall) }
 
     static func ease(_ x: Double) -> Double { let k = min(1, max(0, x)); return k * k * k * (k * (k * 6 - 15) + 10) }
 
@@ -27,7 +34,8 @@ struct Zoom: Codable, Equatable, Identifiable {
     func center(_ t: Double) -> CGPoint {
         var p = CGPoint(x: stops[0].x, y: stops[0].y)
         for (a, b) in zip(stops, stops.dropFirst()) {
-            let time = min(0.7, max(0.15, (b.t - a.t) * 0.85)), k = Self.ease((t - (b.t - time)) / time)
+            let time = min(0.7, max(0.15, (b.t - a.t) * 0.85)), way = b.way ?? (b.t - time)...b.t
+            let k = Self.ease((t - way.lowerBound) / max(way.upperBound - way.lowerBound, 0.01))
             if k <= 0 { break }
             p.x += (b.x - p.x) * k; p.y += (b.y - p.y) * k
         }
@@ -35,7 +43,8 @@ struct Zoom: Codable, Equatable, Identifiable {
     }
     /// t에 보일 곳(0~1, 왼쪽 위 기준).
     func view(_ t: Double) -> CGRect {
-        let k = min(Self.ease((t - start) / rise), Self.ease((end - t) / fall))
+        let near = approach
+        let k = min(Self.ease((t - near.lowerBound) / max(near.upperBound - near.lowerBound, 0.01)), Self.ease((end - t) / fall))
         guard k > 0, scale > 1 else { return .unit }
         // 배율은 곱으로 늘려야 다가가는 빠르기가 고르게 느껴진다. 화면 가장자리 밖은 보이지 않게 한다.
         let s = pow(scale, k), c = center(t)
@@ -43,9 +52,41 @@ struct Zoom: Codable, Equatable, Identifiable {
         return CGRect(x: edge(c.x), y: edge(c.y), width: 1 / s, height: 1 / s)
     }
     /// 지금 보이는 자리의 정거장.
-    func stop(at t: Double) -> Int { stops.lastIndex { $0.t <= t + 0.01 } ?? 0 }
+    func stop(at t: Double) -> Int { stops.lastIndex { ($0.way?.upperBound ?? $0.t) <= t + 0.01 } ?? 0 }
     mutating func shift(_ d: Double) { start += d; end += d; for i in stops.indices { stops[i].t += d } }
 
+    /// 클릭으로 만든 자리는, 보이는 포인터가 그곳으로 떠나고 도착하는 때에 맞춰 화면도 옮긴다.
+    /// 클릭한 때만 보고 움직이면 포인터가 먼저 가서 기다릴 때 화면 밖으로 나간다. 직접 옮긴 자리는 그대로 둔다.
+    func paced(_ clicks: [ClickSpot], _ path: (Double) -> CGPoint?) -> Zoom {
+        var z = self
+        for i in stops.indices {
+            let s = stops[i], lead = i == 0 ? 0 : Self.lead
+            guard let c = clicks.first(where: { abs($0.t - lead - s.t) < 0.005 }), i > 0 || abs(s.t - start - 1) < 0.05 else { continue }
+            let from = i == 0 ? start : max(stops[i - 1].t + (i == 1 ? 0.02 : Self.lead + 0.02), z.stops[i - 1].way?.upperBound ?? 0)
+            guard c.t - from > 0.2, let goal = path(c.t), let home = path(from) else { continue }
+            func far(_ p: CGPoint) -> Double { hypot(p.x - goal.x, p.y - goal.y) }
+            // 가까이에서 움직였으면 맞출 것이 없다.
+            let all = far(home)
+            guard all * scale > 0.15 else { continue }
+            var t = c.t, late: Double?, early = from
+            while t > from {
+                t -= 1.0 / 60
+                guard let p = path(t) else { break }
+                if late == nil { if far(p) > all * 0.1 { late = t } } else if far(p) > all * 0.9 { early = max(from, t); break }
+            }
+            guard let late else { continue }
+            // 처음과 끝이 느린 움직임이므로 길의 10%에서 90%까지가 가운데 절반이 되게 잡는다.
+            let mid = (early + late) / 2
+            var time = min(1.2, max(i == 0 ? rise : 0.45, (late - early) * 2))
+            // 누르자마자 떠났으면 앞이 모자란 만큼 뒤도 줄여, 길의 가운데를 함께 지나게 한다.
+            if i > 0 { time = max(0.45, min(time, (mid - from) * 2)) }
+            let end = i == 0 ? min(c.t, max(start + rise, mid + time / 2)) : min(c.t, max(from + 0.15, mid + time / 2))
+            z.stops[i].way = max(from, end - time)...end
+        }
+        return z
+    }
+    /// 이어진 클릭에서는 누르기 조금 전에 도착한다.
+    static let lead = 0.12
     /// 클릭에서 줌을 만든다. 누르기 전에 다가가 있고, 가까이 이어지는 클릭은 나갔다 오지 않고 옆으로 옮겨 간다.
     static func auto(_ clicks: [ClickSpot], duration: Double) -> [Zoom] {
         var out: [Zoom] = []
@@ -56,7 +97,7 @@ struct Zoom: Codable, Equatable, Identifiable {
                 // 이미 잘 보이는 곳을 누르면 화면을 흔들지 않는다.
                 let last = z.stops.last!, near = 0.32 / z.scale
                 func seen(_ v: Double, _ c: Double) -> Bool { abs(v - min(1 - 0.5 / z.scale, max(0.5 / z.scale, c))) <= near }
-                if !(seen(c.x, last.x) && seen(c.y, last.y)) { z.stops.append(Stop(t: c.t - 0.12, x: c.x, y: c.y)) }
+                if !(seen(c.x, last.x) && seen(c.y, last.y)) { z.stops.append(Stop(t: c.t - lead, x: c.x, y: c.y)) }
                 out[out.count - 1] = z
             } else if to - from >= shortest { out.append(Zoom(start: from, end: to, stops: [Stop(t: c.t, x: c.x, y: c.y)])) }
         }
