@@ -355,7 +355,7 @@ struct ZoomLane: View {
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.06)).frame(width: span).offset(x: grip)
                 if model.zooms.isEmpty {
-                    Text("눌러서 줌을 넣거나, 영상 위에서 두 손가락으로 벌리세요").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("여기를 눌러 줌 넣기").font(.system(size: 11)).foregroundStyle(.secondary)
                         .frame(width: span, height: Self.height).offset(x: grip).opacity(hover == nil ? 1 : 0)
                 }
                 if drag == nil, let h = hover, let t = time(h, per), let gap = model.gap(at: t) {
@@ -380,6 +380,7 @@ struct ZoomLane: View {
             .animation(.easeOut(duration: 0.12), value: hover == nil)
         }
         .frame(height: Self.height).disabled(model.progress != nil)
+        .help(model.zooms.isEmpty ? "누른 곳에 줌이 생깁니다. 트랙패드에서는 영상 위에서 두 손가락을 벌려도 됩니다" : "")
     }
     /// 그 자리의 원본 때. 이은 동영상보다 뒤면 nil.
     private func time(_ x: CGFloat, _ per: Double) -> Double? { let u = Double(x - grip) * per; return u > model.reel.total + 6 * per ? nil : model.reel.source(max(0, u)) }
