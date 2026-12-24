@@ -115,9 +115,10 @@ enum TitleBarTest {
         editor.drawing = was; await wait(300)
         film.makeKeyAndOrderFront(nil); await wait(200)
         var muted = false
-        for x in stride(from: film.frame.width - 330, to: film.frame.width - 150, by: 10) where !muted && model.hasSound && !(hit(film, x) is NSPopUpButton) { click(film, x); await wait(20); muted = model.muted }
-        check("동영상 막대의 소리 버튼이 눌림", muted, "소리 \(model.hasSound)")
-        model.muted = false
+        for x in stride(from: film.frame.width - 330, to: film.frame.width - 150, by: 10) where !muted && model.hasSound && !(hit(film, x) is NSPopUpButton) { click(film, x); await wait(350); muted = film.childWindows?.contains { $0.isVisible } == true }
+        check("동영상 막대의 소리 버튼을 누르면 크기 막대가 열림", muted, "소리 \(model.hasSound)")
+        if let p = film.childWindows?.first(where: { $0.isVisible }) { EditorTest.snapshot(p.contentView!, dir.appendingPathComponent("sound-live.png")) }
+        model.popup.close(); await wait(300)
 
         image.makeKeyAndOrderFront(nil)
         image.toggleFullScreen(nil); await wait(1800)

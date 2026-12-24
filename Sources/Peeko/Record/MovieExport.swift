@@ -130,7 +130,7 @@ enum MovieExport {
         }
     }
 
-    static func run(_ source: URL, to url: URL, trim: Trim, quality: Quality, muted: Bool, zooms: [Zoom] = [], plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil,
+    static func run(_ source: URL, to url: URL, trim: Trim, quality: Quality, muted: Bool, levels: [Double] = [], zooms: [Zoom] = [], plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil,
                     progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         guard let original = try await AVURLAsset(url: source).loadTracks(withMediaType: .video).first else { throw CaptureError("동영상이 아닙니다.") }
         let (natural, transform, rate) = try await original.load(.naturalSize, .preferredTransform, .estimatedDataRate)
@@ -172,6 +172,7 @@ enum MovieExport {
                 AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
             // 빨리 감아도 목소리 높이는 그대로 둔다.
             mix.audioTimePitchAlgorithm = .spectral
+            mix.audioMix = Loudness.mix(sounds, levels)
             reader.add(mix)
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2,

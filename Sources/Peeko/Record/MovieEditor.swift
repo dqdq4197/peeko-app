@@ -46,7 +46,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
     private var keys: Any?
     /// 한글 입력 상태에서도 단축키가 듣도록, 글자 대신 누른 자리로 바꿔 준다.
     nonisolated static func latin(_ e: NSEvent) -> NSEvent {
-        guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty, let c = [UInt16(11): "b", 1: "s", 35: "p"][e.keyCode], e.characters?.first?.isASCII == false else { return e }
+        guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty, let c = [UInt16(11): "b", 1: "s", 35: "p", 46: "m"][e.keyCode], e.characters?.first?.isASCII == false else { return e }
         return NSEvent.keyEvent(with: .keyDown, location: e.locationInWindow, modifierFlags: e.modifierFlags, timestamp: e.timestamp, windowNumber: e.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: e.isARepeat, keyCode: e.keyCode) ?? e
     }
     func windowWillClose(_ notification: Notification) {
@@ -72,7 +72,11 @@ final class MovieModel: ObservableObject {
     @Published private(set) var playing = false
     @Published private(set) var thumbs: [CGImage] = []
     @Published var quality = MovieExport.Quality.original
-    @Published var muted = false { didSet { player.isMuted = muted } }
+    /// 소리마다의 크기. 1이 녹음한 그대로다.
+    @Published var levels: [Double] { didSet { if levels != oldValue { for i in levels.indices where levels[i] > 0 { loud[i] = levels[i] }; hear() } } }
+    /// 끄기 전의 크기.
+    private(set) var loud: [Double]
+    let sounds: [String]
     /// 내보내는 중이면 0~1.
     @Published private(set) var progress: Double?
     /// 녹화하면서 누른 곳. 다른 앱의 동영상에는 없다.
@@ -132,20 +136,25 @@ final class MovieModel: ObservableObject {
         let r = CGRect(origin: .zero, size: natural).applying(transform), size = CGSize(width: abs(r.width).rounded(), height: abs(r.height).rounded())
         let poster = await poster(asset, duration: seconds, size: size)
         let raw = await PointerRaw.load(url)
-        return MovieModel(url: url, asset: asset, duration: seconds, size: size, tracks: [track] + sounds, poster: poster, raw: raw)
+        var channels: [Int] = []
+        for t in sounds { channels.append(((try? await t.load(.formatDescriptions))?.first?.audioStreamBasicDescription).map { Int($0.mChannelsPerFrame) } ?? 0) }
+        return MovieModel(url: url, asset: asset, duration: seconds, size: size, tracks: [track] + sounds, poster: poster, raw: raw, sounds: names(channels))
     }
-    private init(url: URL, asset: AVURLAsset, duration: Double, size: CGSize, tracks: [AVAssetTrack], poster: CGImage, raw: PointerRaw?) {
+    private init(url: URL, asset: AVURLAsset, duration: Double, size: CGSize, tracks: [AVAssetTrack], poster: CGImage, raw: PointerRaw?, sounds: [String]) {
+        self.sounds = sounds
         self.raw = raw
         renderer = Renderer(poster)
         self.url = url; self.size = size; hasSound = tracks.count > 1; self.tracks = tracks; self.asset = asset; self.duration = duration
         bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         let note = MovieNote.work(url, duration: duration)
         reel = Reel(duration: duration, clips: note?.clips)
+        let heard = Loudness.checked(note?.sound, count: sounds.count)
+        levels = heard; loud = heard.map { $0 == 0 ? 1 : $0 }
         clicks = MovieNote.clicks(url)
         if let w = note { zoomOn = w.on; zooms = w.zooms; stage = w.stage ?? Stage(); if raw != nil { look = w.pointer } }
         player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         watch()
-        refresh()
+        refresh(); hear()
         if trim.start > 0 { seek(reel.clips[0].start) }
         Task { [weak self] in await self?.loadThumbs(asset) }
     }
@@ -160,9 +169,11 @@ final class MovieModel: ObservableObject {
         let item = AVPlayerItem(asset: film)
         item.audioTimePitchAlgorithm = .spectral
         player = AVPlayer(playerItem: item)
-        player.isMuted = muted
         watch()
+        hear()
     }
+    /// 재생 중에 바꿔도 바로 들린다.
+    private func hear() { if let item = player.currentItem { item.audioMix = Loudness.mix(item.asset.tracks(withMediaType: .audio), levels) } }
     private func unwatch() { if let observer { player.removeTimeObserver(observer) }; observer = nil; rate = nil }
     private func watch() {
         player.actionAtItemEnd = .pause
@@ -241,7 +252,7 @@ final class MovieModel: ObservableObject {
 
     // MARK: 내보내기
 
-    var changed: Bool { !reel.isWhole || quality != .original || (muted && hasSound) || !activeZooms.isEmpty || stage.backdrop != nil || look != nil }
+    var changed: Bool { !reel.isWhole || quality != .original || levels.contains { $0 != 1 } || !activeZooms.isEmpty || stage.backdrop != nil || look != nil }
 
     private func start(_ job: @escaping @MainActor () async throws -> Void) {
         guard progress == nil else { return }
@@ -261,7 +272,7 @@ final class MovieModel: ObservableObject {
         guard changed else { return url }
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: temp) }
-        try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, zooms: joinedZooms, plan: reel.plan, plate: plate(), pointer: pointerFilm) { [weak self] p in
+        try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, levels: levels, zooms: joinedZooms, plan: reel.plan, plate: plate(), pointer: pointerFilm) { [weak self] p in
             Task { @MainActor in if self?.progress != nil { self?.progress = p } }
         }
         let out = Library.newURL("mov")
@@ -391,8 +402,7 @@ struct MovieEditorView: View {
             Spacer().frame(width: 4)
             Picker("화질", selection: $model.quality) { ForEach(MovieExport.Quality.allCases) { Text(label($0)).tag($0) } }
                 .labelsHidden().fixedSize().help("용량을 줄이려면 '작게'를 고르세요").padding(.trailing, 4)
-            icon(model.muted ? "speaker.slash.fill" : "speaker.wave.2", on: model.muted) { model.muted.toggle() }
-                .disabled(!model.hasSound).help(model.hasSound ? "소리 빼기" : "소리가 없는 동영상").accessibilityLabel("소리 빼기").accessibilityAddTraits(model.muted ? .isSelected : [])
+            SoundButton(model: model)
             if let p = model.progress {
                 ProgressView(value: p > 0 ? p : nil).frame(width: 110).padding(.horizontal, 6)
                 Button("취소") { model.cancel() }.keyboardShortcut(.cancelAction)

@@ -50,6 +50,56 @@ enum ReelTest {
         let table = try await grays(movie, (0..<10).map { Double($0) + 0.5 })
         return try await grays(url, at).map { v in table.indices.min { abs(table[$0] - v) < abs(table[$1] - v) }! }
     }
+    /// 그 높이의 소리가 얼마나 큰지(0~1).
+    private static func loud(_ url: URL, _ hz: Double) async throws -> Double {
+        let a = AVURLAsset(url: url), r = try AVAssetReader(asset: a), t = try await a.loadTracks(withMediaType: .audio)
+        r.timeRange = CMTimeRange(start: CMTime(value: 1, timescale: 1), duration: CMTime(value: 1, timescale: 1))
+        let o = AVAssetReaderAudioMixOutput(audioTracks: t, audioSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
+        r.add(o); r.startReading(); var v: [Int16] = []
+        while let s = o.copyNextSampleBuffer(), let b = s.dataBuffer { var d = [Int16](repeating: 0, count: b.dataLength / 2); CMBlockBufferCopyDataBytes(b, atOffset: 0, dataLength: b.dataLength, destination: &d); v += d }
+        var x = 0.0, y = 0.0
+        for (i, s) in v.enumerated() { let p = Double(i) * 2 * .pi * hz / 48_000; x += Double(s) * cos(p); y += Double(s) * sin(p) }
+        return hypot(x, y) * 2 / Double(max(1, v.count)) / 32768
+    }
+    /// 컴퓨터 소리(두 채널, 440Hz)와 마이크(한 채널, 1000Hz)가 따로 든 영상의 크기 조절.
+    static func sound(_ movie: URL, dir: URL, check: (String, Bool, String) -> Void) async {
+        let url = dir.appendingPathComponent("sound.mov"), out = dir.appendingPathComponent("sound-out.mov"); try? FileManager.default.removeItem(at: url)
+        do {
+            let all = CMTimeRange(start: .zero, duration: CMTime(value: 10, timescale: 1)), film = AVMutableComposition()
+            try film.addMutableTrack(withMediaType: .video, preferredTrackID: 1)!.insertTimeRange(all, of: try await AVURLAsset(url: movie).loadTracks(withMediaType: .video)[0], at: .zero)
+            for (i, (channels, hz)) in [(2, 440.0), (1, 1000.0)].enumerated() {
+                let f = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: AVAudioChannelCount(channels))!, p = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: 480_000)!, file = dir.appendingPathComponent("sound-\(i).caf")
+                p.frameLength = 480_000; try? FileManager.default.removeItem(at: file)
+                for c in 0..<channels { for j in 0..<480_000 { p.floatChannelData![c][j] = 0.2 * Float(sin(Double(j) * 2 * .pi * hz / 48_000)) } }
+                do { try AVAudioFile(forWriting: file, settings: f.settings).write(from: p) }
+                try film.addMutableTrack(withMediaType: .audio, preferredTrackID: CMPersistentTrackID(i + 2))!.insertTimeRange(all, of: try await AVURLAsset(url: file).loadTracks(withMediaType: .audio)[0], at: .zero)
+            }
+            let e = AVAssetExportSession(asset: film, presetName: AVAssetExportPresetPassthrough)!; e.outputURL = url; e.outputFileType = .mov; await e.export()
+            guard let m = await MovieModel.load(url) else { check("소리 조절", false, "\(String(describing: e.error))"); return }
+            check("컴퓨터 소리와 마이크를 따로 알아봄", m.sounds == ["컴퓨터 소리", "마이크"] && m.levels == [1, 1] && !m.changed && m.player.currentItem?.audioMix == nil, "\(m.sounds)")
+            func save() async throws -> (Double, Double) {
+                try await MovieExport.run(url, to: out, trim: m.trim, quality: .tiny, muted: m.muted, levels: m.levels, plan: m.reel.plan)
+                return (try await loud(out, 440), try await loud(out, 1000))
+            }
+            let plain = try await save()
+            m.beginEdit(); for v in [0.8, 0.5, 0.25] { m.setLevel(0, v) }; m.endEdit(); m.setLevel(1, 2)
+            let mixed = try await save()
+            check("컴퓨터 소리는 줄이고 마이크는 키움", abs(mixed.0 / plain.0 - 0.25) < 0.04 && abs(mixed.1 / plain.1 - 2) < 0.1 && m.done.count == 2 && m.player.currentItem?.audioMix != nil, String(format: "%.3f→%.3f, %.3f→%.3f", plain.0, mixed.0, plain.1, mixed.1))
+            m.edit { m.reel.split(3); m.reel.split(6); m.reel.remove(m.reel.clips[1].id) }
+            let cut = try await save()
+            check("잘라내도 소리 크기 그대로", abs(cut.0 - mixed.0) < 0.01 && abs(cut.1 - mixed.1) < 0.02 && m.player.currentItem?.audioMix != nil, "\(cut)")
+            m.muted = true; let quiet = m.muted; m.muted = false
+            check("껐다 켜면 그 크기로 돌아옴", quiet && m.levels == [0.25, 2], "\(m.levels)")
+            m.silence(1); let only = m.levels; let again = await MovieModel.load(url)
+            check("다시 열어도 소리 크기 그대로", only == [0.25, 0] && again?.levels == only, "\(again?.levels ?? [])"); again?.silence(1)
+            check("다시 연 뒤에 켜면 녹음한 크기", again?.levels == [0.25, 1], "\(again?.levels ?? [])"); again?.close()
+            let host = NSHostingView(rootView: SoundPanel(model: m).background(Color(nsColor: .windowBackgroundColor))); host.frame = CGRect(origin: .zero, size: host.fittingSize)
+            await nap(200); EditorTest.snapshot(host, dir.appendingPathComponent("sound-panel.png"))
+            while m.canUndo { m.undo() }
+            check("모두 되돌리면 녹음한 그대로", m.levels == [1, 1] && !m.changed && m.player.currentItem?.audioMix == nil, "\(m.levels)"); m.close()
+            check("손상된 값은 쓰지 않음", Loudness.checked([1], count: 2) == [1, 1] && Loudness.checked([.nan, 1], count: 2) == [1, 1] && Loudness.checked([9, 1], count: 2) == [1, 1], "")
+        } catch { check("소리 조절", false, "\(error)") }
+    }
     /// 소리의 높이(Hz)와 길이.
     private static func pitch(_ url: URL, from: Double, to: Double) async throws -> Double {
         let a = AVURLAsset(url: url), r = try AVAssetReader(asset: a), t = try await a.loadTracks(withMediaType: .audio)[0]
@@ -88,6 +138,7 @@ enum ReelTest {
 
         let url = dir.appendingPathComponent("reel.mov")
         do { try await movie(url) } catch { check("자르기 점검용 동영상", false, "\(error)"); return }
+        await sound(url, dir: dir, check: check)
         do {
             // 0~2.5, (2.5~6.5 지움), 6.5~10을 2배로 → 2.5 + 1.75
             var e = Reel(duration: 10); e.split(2.5); e.split(6.5); e.remove(e.clips[1].id); e.setRate(e.clips[1].id, 2)
