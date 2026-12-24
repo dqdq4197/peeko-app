@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class MovieEditor: NSObject, NSWindowDelegate {
     private(set) static var open: [URL: MovieEditor] = [:]
+    static let narrowest: CGFloat = 720
     static let types: [UTType] = [.quickTimeMovie, .mpeg4Movie]
     static func canOpen(_ url: URL) -> Bool { ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased()) }
 
@@ -35,7 +36,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         window.title = model.url.lastPathComponent
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.contentMinSize = CGSize(width: 720, height: 380)
+        window.contentMinSize = CGSize(width: Self.narrowest, height: 380)
         bar.attach(window, content: MovieEditorView(model: model, bar: bar, room: room))
         room.window = window; room.wider = PanelSize.width
         window.center()
@@ -288,15 +289,17 @@ struct MovieEditorView: View {
     @ObservedObject var model: MovieModel
     @ObservedObject var bar = TitleBar()
     var room: PanelRoom?
-    @LocalState private var foot: CGFloat = 170
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         VStack(spacing: 0) {
             toolbar
             Divider()
+            // 패널은 바닥까지 내려온다. 시간 줄 위에만 두면 작은 화면에서 아래쪽이 가려진다.
             HStack(spacing: 0) {
-            MovieStage(model: model, aiming: model.canAim).background(.black)
+            VStack(spacing: 0) {
+            MovieStage(model: model, aiming: model.canAim).background(desk ? Color(nsColor: .underPageBackgroundColor) : .black)
+                .animation(.easeOut(duration: 0.25), value: desk)
                 .overlay(alignment: .bottom) {
                     if model.canAim, !model.aimed {
                         Label("끌어서 보여 줄 곳 맞추기", systemImage: "hand.draw").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
@@ -305,15 +308,7 @@ struct MovieEditorView: View {
                     }
                 }
                 .animation(.easeOut(duration: 0.2), value: model.canAim && !model.aimed)
-                if model.showsBackdrop {
-                    BackdropPanel(editor: model, presets: model.presets, close: { model.toggleBackdrop() }, needs: { if model.showsBackdrop { room?.fit(content: $0 + 47 + foot) } })
-                        .disabled(model.progress != nil).transition(still ? .opacity : .move(edge: .trailing))
-                }
-            }
-            .clipped()
-            .animation(still ? .easeOut(duration: 0.12) : .snappy(duration: 0.3), value: model.showsBackdrop)
-            .onChange(of: model.showsBackdrop) { _, on in if !on { room?.restore() } }
-            Divider().opacity(model.showsBackdrop ? 1 : 0)
+            Divider().opacity(desk ? 1 : 0)
             VStack(spacing: 12) {
                 HStack(alignment: .top, spacing: 10) {
                     VStack(spacing: 8) {
@@ -338,12 +333,26 @@ struct MovieEditorView: View {
                     ZoomControls(model: model)
                 }
             }.padding(14).padding(.top, 14)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 }
             .onHover { model.near = $0 }
             .animation(still ? nil : .snappy(duration: 0.24), value: model.zoomOn)
+            }
+                if model.showsBackdrop {
+                    BackdropPanel(editor: model, presets: model.presets, close: { model.toggleBackdrop() }, needs: { if model.showsBackdrop { room?.fit(content: $0 + 47) } })
+                        .disabled(model.progress != nil).transition(still ? .opacity : .move(edge: .trailing))
+                }
+            }
+            .clipped()
+            .animation(still ? .easeOut(duration: 0.12) : .snappy(duration: 0.3), value: model.showsBackdrop)
+            .onChange(of: model.showsBackdrop) { _, on in
+                // 좁은 창에서 아래쪽 단추가 겹치지 않게 패널 폭만큼은 늘 남긴다.
+                room?.window?.contentMinSize.width = MovieEditor.narrowest + (on ? PanelSize.width : 0)
+                if !on { room?.restore() }
+            }
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }
+    /// 배경을 다룰 때는 이미지 편집기처럼 회색 작업대에 올린다. 검은 자리는 어두운 배경과 섞여 어디까지 저장되는지 알기 어렵다.
+    private var desk: Bool { model.showsBackdrop || model.stage.backdrop != nil }
     /// 이미지 편집 창과 같은 자리에 내보내기를 둔다. 아래에는 자르는 일만 남는다.
     private var toolbar: some View {
         HStack(spacing: 4) {

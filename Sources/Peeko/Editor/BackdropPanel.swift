@@ -12,6 +12,7 @@ struct BackdropPanel<Host: BackdropHost>: View {
     var needs: (CGFloat) -> Void = { _ in }
     @LocalState private var dropping = false
     @LocalState private var picking = false
+    @LocalState private var more = false
     @Environment(\.accessibilityReduceMotion) private var still
 
     private static var grid: [GridItem] { Array(repeating: GridItem(.fixed(34), spacing: 6), count: 6) }
@@ -37,6 +38,12 @@ struct BackdropPanel<Host: BackdropHost>: View {
                 ScrollView {
                     sections.padding(.horizontal, 10).padding(.bottom, 14)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { needs($0 + 40) }
+                        .onGeometryChange(for: Bool.self) { g in g.frame(in: .scrollView).maxY > (g.bounds(of: .scrollView)?.height ?? .infinity) + 6 } action: { more = $0 }
+                }
+                // 아래에 더 있으면 흐려져서 알려 준다. 끝까지 내리면 걷힌다.
+                .overlay(alignment: .bottom) {
+                    LinearGradient(colors: [Color(nsColor: .windowBackgroundColor).opacity(0), Color(nsColor: .windowBackgroundColor)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 44).opacity(more ? 1 : 0).animation(.easeOut(duration: 0.18), value: more).allowsHitTesting(false)
                 }
             }
             .overlay { if dropping { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor, lineWidth: 2).padding(4).allowsHitTesting(false) } }

@@ -122,6 +122,15 @@ enum SheetTest {
         await key("\u{1b}", 53); await nap(400); await ticks(10)
         check("Esc로 닫아도 배경은 남음", !m.showsBackdrop && m.stage.backdrop == 5, "")
         w.appearance = NSAppearance(named: .aqua); await key("b", 11); await nap(500); await ticks(40); snap("light")
+        // 13인치 화면에 들어가는 높이와 가장 좁은 폭
+        func hidden() -> CGFloat { find(host, NSScrollView.self).map { ($0.documentView?.frame.height ?? 0) - $0.contentView.bounds.height } ?? 999 }
+        w.setContentSize(CGSize(width: MovieEditor.narrowest + PanelSize.width, height: 790)); await nap(400); await ticks(20); let small = hidden()
+        m.edit { m.reel.split(4) }; m.pickClip(m.reel.clips[0].id); await nap(400); snap("narrow-clip"); m.pick(m.zooms.first?.id); await nap(400); snap("narrow-zoom")
+        check("13인치에서도 스크롤 없이 다 보임", small <= 0, "모자란 높이 \(small)")
+        w.setContentSize(CGSize(width: 992, height: 600)); await nap(500); snap("short"); let much = hidden()
+        find(host, NSScrollView.self).map { $0.contentView.scroll(to: CGPoint(x: 0, y: $0.documentView!.isFlipped ? much : 0)); $0.reflectScrolledClipView($0.contentView) }; await nap(500); snap("short-end")
+        check("더 낮으면 아래가 흐려짐", much > 50, "모자란 높이 \(much)")
+        w.setContentSize(CGSize(width: 1000, height: 860)); m.picked = nil; m.undo(); await nap(300)
         let kept = m.stage, again = await MovieModel.load(url)
         check("다시 열어도 배경 그대로", again?.stage == kept && again?.changed == true, ""); again?.close()
         await nap(850); m.changeStage { $0.backdrop = nil }; await ticks(70)
