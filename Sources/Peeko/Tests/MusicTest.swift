@@ -43,8 +43,8 @@ enum MusicTest {
     }
 
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
-        let real = MusicStore.folder; MusicStore.folder = dir.appendingPathComponent("music-store-\(getpid())", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: MusicStore.folder); MusicStore.folder = real }
+        let real = MusicStore.folder; MusicStore.folder = dir.appendingPathComponent("music-store-\(getpid())", isDirectory: true); Listen.silent = true
+        defer { try? FileManager.default.removeItem(at: MusicStore.folder); MusicStore.folder = real; Listen.silent = false }
         sums(check: check)
         do { try await mixing(dir, check) } catch { check("음악 섞기", false, "\(error)") }
         do { try await window(dir, check) } catch { check("음악 줄", false, "\(error)") }
@@ -125,11 +125,9 @@ enum MusicTest {
         m.changeTune { $0.start = 0 }; m.setMusicLevel(1); m.changeTune { $0.ducks = false }
         let brief = dir.appendingPathComponent("짧은 곡.wav"); try tone(brief, 1500, 3) { _ in 0.4 }
         await add(m, brief)
-        check("10초보다 짧으면 한 번만", m.tune?.loops == false && m.tune?.level == 1 && m.score.map { abs($0.length - 3) < 0.01 } == true && m.tunes.count == 1, "\(m.score?.length ?? 0)")
-        m.changeTune { $0.loops = true; $0.start = 0 }; a = try await save(); let r1 = try await size(1, 2, 1500), r2 = try await size(4, 5, 1500), r3 = try await size(7, 7.8, 1500)
+        check("음악으로 고르면 짧아도 되풀이", m.tune?.loops == true && m.score?.length == 10 && m.tunes.count == 1, "\(m.score?.length ?? 0)")
+        m.changeTune { $0.level = 1; $0.ducks = false }; a = try await save(); let r1 = try await size(1, 2, 1500), r2 = try await size(4, 5, 1500), r3 = try await size(7, 7.8, 1500)
         check("반복하면 끝까지 이어짐", [r1, r2, r3].allSatisfy { abs($0 - 0.4) < 0.04 }, String(format: "%.3f %.3f %.3f", r1, r2, r3))
-        m.seek(6); await nap(150); await add(m, ding); check("짧은 소리는 재생선 자리에", abs((m.tune?.start ?? 0) - 6) < 0.05 && m.score.map { abs($0.length - 0.4) < 0.01 } == true, "\(m.tune?.start ?? -1)")
-        a = try await save(); let d1 = try await size(6.1, 6.3, 2000), d2 = try await size(7, 8, 2000); check("효과음처럼 한 번 울림", abs(d1 - 0.5) < 0.06 && d2 < 0.01, String(format: "%.3f %.3f", d1, d2))
         // 읽을 수 없는 파일
         let bad = dir.appendingPathComponent("깨진 곡.mp3"); try Data("소리가 아님".utf8).write(to: bad); let had = m.tune; await add(m, bad)
         check("읽을 수 없는 파일은 넣지 않음", m.tune == had && m.incoming == nil, "")
@@ -165,7 +163,7 @@ enum MusicTest {
         for _ in 0..<SelfTest.patient(100) where m.thumbs.count < 12 || !m.listened { await nap(30) }
         func snap(_ n: String) { EditorTest.snapshot(host, dir.appendingPathComponent("music-\(n).png")) }
         // 파일을 끌어 온다. 창이 받는 끌기를 그대로 흉내 낸다.
-        let board = NSPasteboard(name: .drag); board.clearContents(); board.writeObjects([song as NSURL])
+        let board = NSPasteboard.withUniqueName(), usual = MusicDrop.board; MusicDrop.board = board; defer { MusicDrop.board = usual; board.releaseGlobally() }; board.clearContents(); board.writeObjects([song as NSURL])
         let drag = FakeDrag(board, CGPoint(x: 450, y: 400))
         func target(_ v: NSView) -> NSView? { v.registeredDraggedTypes.isEmpty ? v.subviews.lazy.compactMap(target).first : v }
         let to: NSView = target(host) ?? host, d = to as NSDraggingDestination

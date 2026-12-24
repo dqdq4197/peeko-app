@@ -20,7 +20,7 @@ extension BackdropHost {
     /// 사진을 보관하고 배경으로 쓴다.
     func usePicture(_ url: URL) {
         // 패널 위에 놓은 음악 파일도 창에 놓은 것과 같게 받는다.
-        if let m = self as? MovieModel, MusicStore.canAdd(url) { m.addMusic(url); return }
+        if let m = self as? MovieModel, MusicStore.canAdd(url) { m.addSound(url); return }
         Task {
             guard let name = await Task.detached(operation: { PictureStore.add(url) }).value else { HUD.show("이 사진을 읽을 수 없습니다"); return }
             pictures = PictureStore.all()

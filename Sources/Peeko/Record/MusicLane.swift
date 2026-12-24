@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -18,12 +19,12 @@ struct MusicLane: View {
             let span = max(1, g.size.width - grip * 2), per = model.duration / span, zero = grip + CGFloat(model.trim.start / per)
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.06)).frame(width: span).offset(x: grip)
-                if let t = model.tune, let s = model.song, let score = model.score, model.incoming == nil {
+                if let t = model.tune, let s = model.song, let score = model.score, model.incoming == nil || model.landing != nil {
                     let p = t.span(model.trim.length, s.seconds), x = zero + CGFloat(p.from / per), w = max(14, CGFloat((p.to - p.from) / per))
                     block(t, s, score, w).offset(x: x)
                         .transition(still ? .opacity : .scale(scale: 0.96).combined(with: .opacity))
                 }
-                if let name = model.incoming {
+                if let name = model.incoming, model.landing == nil {
                     ghost(name, CGFloat(model.trim.length / per)).offset(x: zero).transition(.opacity)
                 }
             }
@@ -64,6 +65,7 @@ struct MusicLane: View {
             Button("음악 바꾸기…") { model.chooseMusic() }
             Toggle("영상 끝까지 반복", isOn: Binding(get: { t.loops }, set: { v in model.changeTune { $0.loops = v; $0.end = nil } })).disabled(s.seconds < 1)
             if model.voice != nil { Toggle("말할 때 음악 작게", isOn: Binding(get: { t.ducks }, set: { v in model.changeTune { $0.ducks = v } })) }
+            if s.seconds < Tune.effect { Button("효과음으로 쓰기") { model.useAsEffect(t) } }
             Divider()
             Button("음악 빼기", role: .destructive) { model.removeMusic() }
         }
@@ -114,7 +116,7 @@ struct MusicLane: View {
     }
 
     private func part(_ x: CGFloat, _ zero: CGFloat, _ per: Double) -> (tune: Tune, part: MovieModel.Hold, a: Double, b: Double)? {
-        guard model.incoming == nil, let t = model.tune, let s = model.song else { return nil }
+        guard model.incoming == nil || model.landing != nil, let t = model.tune, let s = model.song else { return nil }
         let p = t.span(model.trim.length, s.seconds), l = zero + CGFloat(p.from / per), r = max(l + 14, zero + CGFloat(p.to / per)), e = min(9, (r - l) / 4)
         guard x >= l - 3, x <= r + 3 else { return nil }
         return (t, x < l + e ? .start : x > r - e ? .end : .whole, p.from, p.to)
@@ -253,20 +255,44 @@ extension MovieModel {
 struct MusicDrop: DropDelegate {
     let model: MovieModel
     /// 끌고 있는 음악 파일. 놓기 전에도 이름을 알 수 있게 끌기 보관함에서 읽는다.
+    /// 점검할 때는 따로 둔 보관함을 쓴다.
+    @MainActor static var board = NSPasteboard(name: .drag)
     @MainActor static var file: URL? {
-        (NSPasteboard(name: .drag).readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])?.first(where: MusicStore.canAdd)
+        if let all = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !all.isEmpty { return all.first(where: MusicStore.canAdd) }
+        // 패널에서 끌어 온 효과음은 놓을 때까지 주소가 비어 있을 수 있다.
+        return board.types?.contains(.fileURL) == true ? carried : nil
     }
+    /// 패널에서 마지막으로 끌기 시작한 효과음.
+    @MainActor static var carried: URL?
     func validateDrop(info: DropInfo) -> Bool { MainActor.assumeIsolated { model.progress == nil && Self.file != nil } }
     func dropEntered(info: DropInfo) {
-        MainActor.assumeIsolated { guard let f = Self.file else { return }; model.pulling = true; model.incoming = f.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping }
+        MainActor.assumeIsolated {
+            guard let f = Self.file else { return }
+            model.pulling = true; model.incoming = Chime.of(f)?.name ?? MovieModel.title(f)
+            model.landing = Song.isShort(f) ? .init(at: spot(info), length: Self.length(f)) : nil
+        }
     }
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .copy) }
-    func dropExited(info: DropInfo) { MainActor.assumeIsolated { model.pulling = false; model.incoming = nil } }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        MainActor.assumeIsolated { if model.landing != nil { let u = spot(info); if model.landing?.at != u { model.landing?.at = u } } }
+        return DropProposal(operation: .copy)
+    }
+    func dropExited(info: DropInfo) { MainActor.assumeIsolated { model.pulling = false; model.incoming = nil; model.landing = nil } }
+    @MainActor private static func length(_ f: URL) -> Double { (try? AVAudioFile(forReading: f)).map { Double($0.length) / max(1, $0.fileFormat.sampleRate) } ?? 0.5 }
+    /// 시간 줄 가까이에서는 가리킨 때에, 영상 위에서는 재생선 자리에 놓인다.
+    @MainActor private func spot(_ info: DropInfo) -> Double {
+        let r = model.strip, grip = MovieTimeline.grip, t = model.trim
+        guard r.width > grip * 2, info.location.y > r.minY - Perch.room, info.location.x > r.minX - 8, info.location.x < r.maxX + 8 else { return model.reel.joined(model.time) }
+        let per = model.duration / Double(r.width - grip * 2), u = Double(info.location.x - r.minX - grip) * per
+        return min(max(t.start, t.end - 0.1), max(t.start, model.snapped(u, 5 * per)))
+    }
     func performDrop(info: DropInfo) -> Bool {
         MainActor.assumeIsolated {
             model.pulling = false
+            let at = model.landing?.at
+            model.landing = nil
             guard let f = Self.file else { model.incoming = nil; return false }
-            model.addMusic(f); return true
+            if at != nil { model.incoming = nil }
+            model.addSound(f, at: at); return true
         }
     }
 }

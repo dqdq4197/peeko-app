@@ -121,7 +121,7 @@ extension [Zoom] {
 
 /// 동영상 파일에 붙여 두는 정보. 이름을 바꾸거나 복사해도 따라가고, 내용은 건드리지 않는다.
 enum MovieNote {
-    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook?, sound: [Double]?, tunes: [Tune]? }
+    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook?, sound: [Double]?, tunes: [Tune]?, effects: [Effect]?, effectLevel: Double? }
     private static let clicks = "io.github.dqdq4197.peeko.clicks", work = "io.github.dqdq4197.peeko.zoom"
 
     static func clicks(_ url: URL) -> [ClickSpot] { read(url, clicks) ?? [] }
@@ -133,12 +133,14 @@ enum MovieNote {
         w.stage = w.stage?.checked()
         w.pointer = w.pointer?.checked()
         w.tunes = w.tunes?.compactMap { $0.checked() }
+        w.effects = w.effects?.compactMap { $0.checked(duration) }
+        if let v = w.effectLevel, !v.isFinite || !Loudness.range.contains(v) { w.effectLevel = nil }
         // 배경 사진이 없는 다른 컴퓨터에서는 영상의 색으로 대신한다.
         if let s = w.stage, s.backdrop == Stage.picked, s.picture.flatMap(PictureStore.data) == nil { w.stage?.backdrop = Stage.autoColor; w.stage?.picture = nil }
         return w
     }
-    /// 이 영상이 쓰는 음악 파일들.
-    static func songs(_ url: URL) -> [String] { (read(url, work) as Work?)?.tunes?.map(\.file) ?? [] }
+    /// 이 영상이 쓰는 음악과 효과음 파일들.
+    static func songs(_ url: URL) -> [String] { guard let w: Work = read(url, work) else { return [] }; return (w.tunes?.map(\.file) ?? []) + (w.effects?.map(\.file) ?? []) }
     static func setWork(_ v: Work, _ url: URL) { write(url, work, v) }
 
     private static func read<T: Decodable>(_ url: URL, _ name: String) -> T? {

@@ -135,7 +135,11 @@ struct Reel: Equatable {
         tracks += try await asset.loadTracks(withMediaType: .audio)
         for t in tracks { _ = try await t.load(.timeRange, .preferredTransform) }
         let made = try compose(tracks, plan.isEmpty ? [Clip(start: 0, end: try await asset.load(.duration).seconds)] : plan)
-        if let music { let (keep, t) = try await Song.track(music.url); try withExtendedLifetime(keep) { try lay(t, music.score, into: made) } }
+        if let music {
+            var open: [String: (AVURLAsset, AVAssetTrack)] = [:]
+            for f in Set((music.music.map { [$0.file] } ?? []) + music.rows.joined().map(\.file)) { open[f] = try await Song.track(try Effect.url(f)) }
+            try withExtendedLifetime(open) { try lay(music, { open[$0]?.1 }, into: made) }
+        }
         return made
     }
 }

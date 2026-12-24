@@ -21,7 +21,7 @@ extension MovieModel {
         return to
     }
     private func paced(_ z: Zoom) -> Zoom { paced.first { $0.id == z.id } ?? z }
-    private var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips, stage: stage == Stage() ? nil : stage, pointer: look, sound: levels.contains { $0 != 1 } ? levels : nil, tunes: tunes.isEmpty ? nil : tunes) }
+    private var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips, stage: stage == Stage() ? nil : stage, pointer: look, sound: levels.contains { $0 != 1 } ? levels : nil, tunes: tunes.isEmpty ? nil : tunes, effects: effects.isEmpty ? nil : effects, effectLevel: effectLevel == 1 ? nil : effectLevel) }
     func keep() { MovieNote.setWork(now, url) }
     var pickedZoom: Zoom? { zoomOn ? zooms.first { $0.id == picked } : nil }
     /// 미리보기를 끌어 보여 줄 곳을 맞출 수 있는지.
@@ -40,7 +40,7 @@ extension MovieModel {
         guard b != now else { return }
         undone = []; done.append(b)
         MovieNote.setWork(now, url)
-        if b.clips != now.clips { settle() } else if b.tunes != now.tunes, refresh() { seek(time) }
+        if b.clips != now.clips { settle() } else if b.tunes != now.tunes || b.effects != now.effects, refresh() { seek(time) }
     }
     /// 조각이 바뀐 뒤 재생할 동영상과 위치를 맞춘다.
     private func settle() { refresh(); if pickedClip != nil, !reel.clips.contains(where: { $0.id == pickedClip }) { pickedClip = nil }; seek(time) }
@@ -52,10 +52,11 @@ extension MovieModel {
     private func step(_ from: inout [MovieNote.Work], _ to: inout [MovieNote.Work]) {
         guard before == nil, progress == nil, let w = from.popLast() else { return }
         to.append(now); stageTouch = nil; lookTouch = nil
-        look = w.pointer; levels = Loudness.checked(w.sound, count: levels.count); tunes = w.tunes ?? []; stage = w.stage ?? Stage(); zoomOn = w.on; zooms = w.zooms; reel = Reel(duration: duration, clips: w.clips)
+        look = w.pointer; levels = Loudness.checked(w.sound, count: levels.count); tunes = w.tunes ?? []; effects = w.effects ?? []; effectLevel = w.effectLevel ?? 1; stage = w.stage ?? Stage(); zoomOn = w.on; zooms = w.zooms; reel = Reel(duration: duration, clips: w.clips)
         settle()
         if pickedZoom == nil { picked = nil }
         if tune?.id != pickedTune { pickedTune = nil }
+        if !effects.contains(where: { $0.id == pickedEffect }) { pickedEffect = nil }
         MovieNote.setWork(w, url)
     }
 
@@ -488,7 +489,7 @@ struct ZoomControls: View {
                     Button { model.removePicked() } label: { Image(systemName: "trash").font(.system(size: 12, weight: .medium)).frame(width: 30, height: 24).contentShape(Rectangle()) }
                         .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("줌 지우기 (Delete)").accessibilityLabel("줌 지우기")
                 }.transition(.opacity.combined(with: .offset(x: still ? 0 : 8)))
-            } else if model.pickedClip == nil, model.pickedTune == nil, model.zoomOn, !model.clicks.isEmpty, model.strayed {
+            } else if model.pickedClip == nil, model.pickedTune == nil, model.pickedEffect == nil, model.zoomOn, !model.clicks.isEmpty, model.strayed {
                 Button { model.resetZooms() } label: { Label("클릭한 곳대로", systemImage: "arrow.counterclockwise").font(.system(size: 11.5, weight: .medium)).padding(.horizontal, 8).frame(height: 24).contentShape(Rectangle()) }
                     .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("녹화하면서 클릭한 곳에 줌을 다시 놓기").transition(.opacity)
             }

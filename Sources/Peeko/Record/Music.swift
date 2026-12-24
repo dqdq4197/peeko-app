@@ -9,7 +9,7 @@ extension Color {
 
 /// 영상에 얹은 음악. 때는 저장될 영상에서 잰다. 앞을 잘라도 음악은 영상의 처음에서 시작한다.
 struct Tune: Codable, Equatable, Identifiable {
-    /// 이보다 짧은 소리는 배경 음악이 아니라 효과음으로 보고 한 번만 들려준다.
+    /// 이보다 짧은 소리는 배경 음악이 아니라 효과음으로 본다.
     static let effect = 10.0, shortest = 0.5
     var id = UUID()
     /// 보관함에 넣은 이름과, 보여 줄 이름.
@@ -145,6 +145,12 @@ struct Song: @unchecked Sendable {
     /// 소리가 나는 동안의 평균 크기(dB).
     let loud: Double
 
+    /// 읽기 전에 길이만 어림한다. 큰 파일은 볼 것도 없이 길다.
+    static func isShort(_ url: URL) -> Bool {
+        if Chime.of(url) != nil { return true }
+        guard let n = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, n < 6_000_000, let f = try? AVAudioFile(forReading: url), f.fileFormat.sampleRate > 0 else { return false }
+        return Double(f.length) / f.fileFormat.sampleRate < Tune.effect
+    }
     static func track(_ url: URL) async throws -> (AVURLAsset, AVAssetTrack) {
         // MP3는 길이를 어림하기도 해서 정확히 읽게 한다.
         let a = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
@@ -177,9 +183,6 @@ struct Song: @unchecked Sendable {
     func fit(over sound: Bool) -> Double { sound ? (min(1, max(0.1, pow(10, (-22 - loud) / 20))) * 20).rounded() / 20 : 1 }
 }
 
-/// 내보낼 때 넘기는 음악.
-struct Backing: Sendable { let url: URL, score: Score, level: Double }
-
 extension Score: Sendable {}
 extension Score.Point: Sendable {}
 
@@ -210,13 +213,17 @@ extension MovieModel {
     }
     /// 말소리를 따로 녹음했고 끄지 않았을 때만 음악을 줄일 수 있다.
     private var hushes: Bool { voice.map { levels.indices.contains($0) && levels[$0] > 0 } ?? false }
-    var backing: Backing? { tune.flatMap { t in score.map { Backing(url: MusicStore.url(t.file), score: $0, level: t.level) } } }
+    /// 보관함 밖의 영상이면 넣은 소리를 정리하지 않는다.
+    var keeps: Bool { url.deletingLastPathComponent().standardizedFileURL != Library.folder.standardizedFileURL }
+    static func title(_ url: URL) -> String { url.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping }
 
+    /// 끌어다 놓은 파일. 10초가 안 되면 효과음으로, 아니면 음악으로 넣는다.
+    func addSound(_ url: URL, at u: Double? = nil) { if Song.isShort(url) { addEffect(url, at: u) } else { addMusic(url) } }
     /// 파일을 보관하고 넣는다. 이미 넣은 음악이 있으면 바꾼다.
     func addMusic(_ url: URL) {
         guard progress == nil else { return }
         guard MusicStore.canAdd(url) else { HUD.show("음악 파일만 넣을 수 있습니다"); incoming = nil; return }
-        let name = url.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping, keep = self.url.deletingLastPathComponent().standardizedFileURL != Library.folder.standardizedFileURL
+        let name = Self.title(url), keep = keeps
         incoming = name
         adding?.cancel()
         adding = Task {
@@ -229,9 +236,7 @@ extension MovieModel {
                 guard !Task.isCancelled, !closed, progress == nil else { return }
                 endEdit()
                 songs[file] = s
-                let long = s.seconds >= Tune.effect
-                var t = Tune(file: file, name: name, loops: long, level: long ? s.fit(over: hasSound) : 1, ducks: long)
-                if !long { t.start = min(spot, max(0, trim.length - s.seconds)) }
+                let t = Tune(file: file, name: name, level: s.fit(over: hasSound))
                 edit { tune = t }
                 incoming = nil; pickedTune = t.id
                 NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
