@@ -14,13 +14,15 @@ struct Effect: Codable, Equatable, Identifiable {
 /// 미리 듣기, 저장, 미리 보기가 함께 쓰는 얹은 소리. 때는 모두 이은 때다.
 struct Backing: Sendable, Equatable {
     struct Music: Sendable, Equatable { var file: String, score: Score, level: Double }
-    struct Shot: Sendable, Equatable { var file: String, at: Double, length: Double }
+    struct Shot: Sendable, Equatable { var file: String, at: Double, length: Double, skip = 0.0 }
     var music: Music?
     /// 한 줄에는 겹치지 않는 소리만 있다. 줄마다 소리 트랙 하나가 된다.
     var rows: [[Shot]] = []
     var level = 1.0
-    var isEmpty: Bool { music == nil && rows.isEmpty }
-    var count: Int { (music == nil ? 0 : 1) + rows.count }
+    /// 입힌 목소리. 서로 겹치지 않는다.
+    var voice: [Shot] = [], voiceLevel = 1.0
+    var isEmpty: Bool { music == nil && rows.isEmpty && voice.isEmpty }
+    var count: Int { (music == nil ? 0 : 1) + rows.count + (voice.isEmpty ? 0 : 1) }
 
     /// 겹치는 소리는 다른 줄로 보낸다. 형식이 다른 파일은 한 줄에 섞지 않는다.
     static func rows(_ shots: [Shot]) -> [[Shot]] {
@@ -32,18 +34,18 @@ struct Backing: Sendable, Equatable {
         return out
     }
     /// 소리가 놓인 모양이 같은지. 크기만 바뀌면 동영상을 다시 잇지 않아도 된다.
-    func fits(_ o: Backing) -> Bool { rows == o.rows && music?.file == o.music?.file && music?.score.at == o.music?.score.at && music?.score.length == o.music?.score.length }
+    func fits(_ o: Backing) -> Bool { rows == o.rows && voice == o.voice && music?.file == o.music?.file && music?.score.at == o.music?.score.at && music?.score.length == o.music?.score.length }
 }
 
 extension Reel {
     static func lay(_ b: Backing, _ track: (String) -> AVAssetTrack?, into film: AVMutableComposition) throws {
         if let m = b.music { guard let t = track(m.file) else { throw CaptureError("음악을 넣을 수 없습니다.") }; try lay(t, m.score, into: film) }
         func time(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600_000) }
-        for row in b.rows {
+        for row in b.rows + (b.voice.isEmpty ? [] : [b.voice]) {
             guard let c = film.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw CaptureError("효과음을 넣을 수 없습니다.") }
             for s in row {
                 guard let t = track(s.file) else { throw CaptureError("효과음을 넣을 수 없습니다.") }
-                try c.insertTimeRange(CMTimeRange(start: t.timeRange.start, duration: CMTimeMinimum(t.timeRange.duration, time(s.length))), of: t, at: time(s.at))
+                try c.insertTimeRange(CMTimeRange(start: t.timeRange.start + time(s.skip), duration: CMTimeMinimum(t.timeRange.duration - time(s.skip), time(s.length))), of: t, at: time(s.at))
             }
         }
     }
@@ -64,7 +66,7 @@ enum Listen {
 }
 
 extension MovieModel {
-    enum Mark { case zoom, clip, tune, effect, span, note }
+    enum Mark { case zoom, clip, tune, effect, span, note, say }
     /// 한 번에 하나만 고른다.
     func alone(_ m: Mark) {
         if m != .zoom, picked != nil { picked = nil }
@@ -72,6 +74,7 @@ extension MovieModel {
         if m != .tune, pickedTune != nil { pickedTune = nil }
         if m != .effect, pickedEffect != nil { pickedEffect = nil }
         if m != .span, pickedSpan != nil { pickedSpan = nil }
+        if m != .say, pickedSay != nil { pickedSay = nil }
         if m != .note, pickedNote != nil { pickedNote = nil }
     }
     /// 이은 때에서 효과음이 울리는 자리. 잘라 낸 장면의 것은 없다.
@@ -87,7 +90,7 @@ extension MovieModel {
         }
     }
     var backing: Backing? {
-        let b = Backing(music: tune.flatMap { t in score.map { .init(file: t.file, score: $0, level: t.level) } }, rows: Backing.rows(shots), level: effectLevel)
+        let b = Backing(music: tune.flatMap { t in score.map { .init(file: t.file, score: $0, level: t.level) } }, rows: Backing.rows(shots), level: effectLevel, voice: voiceShots, voiceLevel: sayLevel)
         return b.isEmpty ? nil : b
     }
 

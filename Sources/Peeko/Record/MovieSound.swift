@@ -24,7 +24,22 @@ enum Loudness {
         if let music {
             var rest = tracks.suffix(music.count)
             if let m = music.music, let t = rest.popFirst() { let p = AVMutableAudioMixInputParameters(track: t); m.score.apply(p, level: m.level); mix.inputParameters.append(p) }
+            let talk = music.voice.isEmpty ? nil : rest.popLast()
             for t in rest { let p = AVMutableAudioMixInputParameters(track: t); p.setVolume(Float(music.level), at: .zero); mix.inputParameters.append(p) }
+            if let talk {
+                // 잘린 곳에서 톡 튀지 않게 아주 짧게 키우고 줄인다. 같은 녹음이 이어지는 곳은 그대로 둔다.
+                let p = AVMutableAudioMixInputParameters(track: talk), v = Float(music.voiceLevel), soft = 0.008
+                func ramp(_ a: Float, _ b: Float, _ from: Double, _ to: Double) { let s = CMTime(seconds: from, preferredTimescale: 48_000), e = CMTime(seconds: to, preferredTimescale: 48_000); if e > s { p.setVolumeRamp(fromStartVolume: a, toEndVolume: b, timeRange: CMTimeRange(start: s, end: e)) } }
+                func runs(_ a: Backing.Shot, _ b: Backing.Shot) -> Bool { a.file == b.file && abs(a.at + a.length - b.at) < 1e-3 && abs(a.skip + a.length - b.skip) < 1e-3 }
+                let all = music.voice
+                for (i, s) in all.enumerated() {
+                    let a = i > 0 && runs(all[i - 1], s), b = i + 1 < all.count && runs(s, all[i + 1])
+                    if !a { ramp(0, v, s.at, s.at + soft) }
+                    ramp(v, v, s.at + (a ? 0 : soft), s.at + s.length - (b ? 0 : soft))
+                    if !b { ramp(v, 0, s.at + s.length - soft, s.at + s.length) }
+                }
+                mix.inputParameters.append(p)
+            }
         }
         return mix
     }
@@ -37,12 +52,12 @@ extension MovieModel {
     }
     /// 소리를 모두 껐는지. 다시 켜면 끄기 전의 크기로 돌아온다.
     var muted: Bool {
-        get { audible && levels.allSatisfy { $0 == 0 } && (tune?.level ?? 0) == 0 && (effects.isEmpty || effectLevel == 0) }
-        set { if newValue != muted { edit { levels = newValue ? levels.map { _ in 0 } : loud; tune?.level = newValue ? 0 : loudTune; if !effects.isEmpty { effectLevel = newValue ? 0 : loudEffect } } } }
+        get { audible && levels.allSatisfy { $0 == 0 } && (tune?.level ?? 0) == 0 && (effects.isEmpty || effectLevel == 0) && (says.isEmpty || sayLevel == 0) }
+        set { if newValue != muted { edit { levels = newValue ? levels.map { _ in 0 } : loud; tune?.level = newValue ? 0 : loudTune; if !effects.isEmpty { effectLevel = newValue ? 0 : loudEffect }; if !says.isEmpty { sayLevel = newValue ? 0 : loudSay } } } }
     }
     /// 들릴 소리가 하나라도 있는지.
-    var audible: Bool { hasSound || tune != nil || !effects.isEmpty }
-    var loudest: Double { max(levels.max() ?? 0, tune?.level ?? 0, effects.isEmpty ? 0 : effectLevel) }
+    var audible: Bool { hasSound || tune != nil || !effects.isEmpty || !says.isEmpty }
+    var loudest: Double { max(levels.max() ?? 0, tune?.level ?? 0, effects.isEmpty ? 0 : effectLevel, says.isEmpty ? 0 : sayLevel) }
     func silenceMusic() { setMusicLevel(tune?.level == 0 ? loudTune : 0) }
     func setLevel(_ i: Int, _ v: Double) {
         guard progress == nil, levels.indices.contains(i) else { return }
@@ -66,7 +81,9 @@ struct SoundPanel: View {
     }
     private var levels: some View {
         VStack(spacing: 6) {
-            PickedSound(model: model).padding(.bottom, 8)
+            if model.take == nil { PickedSound(model: model).padding(.bottom, 8) }
+            VoiceRow(model: model)
+            Divider().padding(.vertical, 2)
             ForEach(model.levels.indices, id: \.self) { i in
                 let v = model.levels[i], name = model.sounds[i]
                 HStack(spacing: 6) {
@@ -76,11 +93,10 @@ struct SoundPanel: View {
                     }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help(v == 0 ? "\(name) 켜기" : "\(name) 끄기").accessibilityLabel(v == 0 ? "\(name) 켜기" : "\(name) 끄기")
                     FillSlider(name: name, value: Binding(get: { CGFloat(model.levels[i]) }, set: { model.setLevel(i, Double($0)) }), range: 0...2, normal: 1,
                                text: { "\(Int(($0 * 100).rounded()))%" }, held: { $0 ? model.beginEdit() : model.endEdit() })
-                }
+                }.disabled(model.take != nil).opacity(model.take == nil ? 1 : 0.45)
             }
-            if !model.levels.isEmpty { Divider().padding(.vertical, 2) }
-            MusicRow(model: model)
-            EffectRow(model: model) { model.choosing = true }
+
+            Group { MusicRow(model: model); EffectRow(model: model) { model.choosing = true } }.disabled(model.take != nil).opacity(model.take == nil ? 1 : 0.45)
         }
     }
 }

@@ -64,7 +64,7 @@ struct FaceWork: Codable, Equatable {
     func checked(_ duration: Double) -> FaceWork? {
         guard let l = look.checked() else { return nil }
         var out: [FaceSpan] = []
-        for s in spans.sorted(by: { $0.start < $1.start }) where s.start >= 0 && s.end <= duration + 0.01 && s.length > 0.1 && s.start >= (out.last?.end ?? 0) - 1e-6 { out.append(s) }
+        for s in spans.sorted(by: { $0.start < $1.start }) where s.start >= 0 && s.end <= duration + 0.01 && s.length > 0 && s.start >= (out.last?.end ?? 0) - 1e-6 { out.append(s) }
         return FaceWork(look: l, spans: out)
     }
 }
@@ -178,7 +178,7 @@ extension MovieModel {
     func addSpan(at t: Double, _ kind: FaceSpan.Kind = .big) {
         guard progress == nil, let g = spanGap(at: t) else { return }
         stopPlaying()
-        let from = reel.source(g.lowerBound), s = FaceSpan(start: from, end: max(from + 0.1, reel.source(g.upperBound, before: true)), kind: kind)
+        let from = reel.source(g.lowerBound), s = FaceSpan(start: from, end: max(from + 1e-7, reel.source(g.upperBound, before: true)), kind: kind)
         edit { face.spans = (face.spans + [s]).sorted { $0.start < $1.start } }
         pickSpan(s.id)
     }

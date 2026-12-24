@@ -5,13 +5,30 @@ extension Color { static let clip = Color(red: 1, green: 0.79, blue: 0.2) }
 
 /// 조각을 나누고 지우고 빨리 감는 일.
 extension MovieModel {
-    var canSplit: Bool { progress == nil && reel.canSplit(time) }
+    var canSplit: Bool { progress == nil && take == nil && reel.canSplit(time) }
     func split() { guard canSplit else { return }; stopPlaying(); hushed = false; edit { reel.split(time) } }
     func pickClip(_ id: UUID?) { pickedClip = id }
-    var canRemoveClip: Bool { progress == nil && reel.clips.count > 1 }
-    func removeClip(_ id: UUID) { if canRemoveClip { stopPlaying(); edit { reel.remove(id) } } }
+    var canRemoveClip: Bool { progress == nil && take == nil && reel.clips.count > 1 }
+    func removeClip(_ id: UUID) { if canRemoveClip { stopPlaying(); edit { pinSays(id); reel.remove(id) } } }
     func restore(after i: Int) { guard progress == nil else { return }; stopPlaying(); edit { reel.restore(after: i) } }
-    func setRate(_ id: UUID, _ r: Double) { guard progress == nil else { return }; stopPlaying(); edit { reel.setRate(id, r) } }
+    func setRate(_ id: UUID, _ r: Double) { guard progress == nil else { return }; stopPlaying(); edit { pinSays(id); reel.setRate(id, r) } }
+    /// 재생선의 장면을 멈춰 둔다. 말이 화면보다 길 때 쓴다.
+    /// 녹음하는 동안에는 멈췄다 이었다 한다. 단축키는 메뉴와 창이 함께 쓰므로 여기서 가른다.
+    func freeze() {
+        if take != nil { recital?.toggle(); return }
+        guard progress == nil else { return }
+        stopPlaying(); hushed = false
+        var id = reel.clips.first { $0.isHold && time >= $0.start && time <= $0.end }?.id
+        if id == nil { edit { id = reel.hold(at: time, 2) } }
+        guard let id else { return }
+        pickClip(id); follow(.clip)
+    }
+    var pickedHold: Clip? { reel.clips.first { $0.id == pickedClip && $0.isHold } }
+    func setHold(_ id: UUID, _ s: Double) {
+        guard progress == nil else { return }
+        let s = min(Clip.holds.upperBound, max(Clip.holds.lowerBound, s))
+        if before != nil { reel.setHold(id, s) } else { stopPlaying(); edit { reel.setHold(id, s) } }
+    }
     func joinClip(_ i: Int) { edit { reel.join(i) } }
     static func seconds(_ s: Double) -> String { s < 60 ? String(format: "%.1f초", s) : String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
 }
@@ -28,7 +45,7 @@ struct MovieTimeline: View {
     /// 재생선의 때를 잡았을 때의 위치.
     @LocalState private var grabbed: Double?
     @Environment(\.accessibilityReduceMotion) private var still
-    private enum Target { case start, end, head }
+    private enum Target: Equatable { case start, end, head, hold(Clip) }
     static let grip: CGFloat = 12
     private var grip: CGFloat { Self.grip }
 
@@ -56,11 +73,11 @@ struct MovieTimeline: View {
                     }.transition(.opacity).allowsHitTesting(false)
                 }
                 CalmMarks(model: model, x: x, height: h)
-                Capsule().fill(Color.head).frame(width: 3, height: h + 6).background { Capsule().fill(Color.headEdge).padding(-1) }.offset(x: x(model.time) - 1.5, y: -3).allowsHitTesting(false)
+                Capsule().fill(model.take?.hot == true ? Color.take : .head).frame(width: 3, height: h + 6).background { Capsule().fill(Color.headEdge).padding(-1) }.offset(x: x(model.time) - 1.5, y: -3).allowsHitTesting(false)
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { change($0, g.size.width) }.onEnded { v in
-                if target == .head, abs(v.translation.width) < 4, reel.clips.count > 1 {
+                if case .head = target, abs(v.translation.width) < 4, reel.clips.count > 1 {
                     // 조각이 하나뿐일 때는 위치만 옮긴다.
                     let t = reel.source(ruler.u(v.startLocation.x))
                     model.pickClip(reel.index(at: t).map { reel.clips[$0].id })
@@ -71,7 +88,7 @@ struct MovieTimeline: View {
             .onContinuousHover { p in
                 guard target == nil else { return }
                 guard case let .active(at) = p else { pointed = nil; NSCursor.arrow.set(); return }
-                let edge = (at.x > a - grip - 6 && at.x < a + 3) || (at.x > b - 3 && at.x < b + grip + 6)
+                let edge = holdEdge(at.x, ruler) || (at.x > a - grip - 6 && at.x < a + 3) || (at.x > b - 3 && at.x < b + grip + 6)
                 (edge ? NSCursor.resizeLeftRight : .pointingHand).set()
                 pointed = edge || reel.clips.count < 2 || at.x > stop ? nil : reel.index(at: reel.source(ruler.u(at.x))).map { reel.clips[$0].id }
             }
@@ -97,24 +114,30 @@ struct MovieTimeline: View {
         let ruler = model.ruler(width), per = ruler.per, reel = model.reel, a = ruler.x(reel.joined(reel.clips[0].start)), b = ruler.x(reel.joined(reel.clips.last!.end))
         if target == nil {
             let s = v.startLocation.x
+            if holdEdge(s, ruler), let c = model.pickedHold { target = .hold(c); model.stopPlaying(); model.beginEdit(); NSCursor.resizeLeftRight.set(); return }
             target = s < a + 3 && s > a - grip - 6 ? .start : s > b - 3 && s < b + grip + 6 ? .end : .head
-            hold = target == .start ? s - a : target == .end ? s - b : 0
-            if target == .head { model.stopPlaying() } else { model.beginEdit(); NSCursor.resizeLeftRight.set() }
+            hold = at(.start) ? s - a : at(.end) ? s - b : 0
+            if at(.head) { model.stopPlaying() } else { model.beginEdit(); NSCursor.resizeLeftRight.set() }
         }
         // 손잡이를 누르기만 했으면 끝을 건드리지 않는다.
-        if target != .head, abs(v.location.x - hold - (target == .start ? a : b)) < 0.01 { return }
+        if case let .hold(c) = target { model.setHold(c.id, ((c.length + Double(v.translation.width) * per) * 10).rounded() / 10); return }
+        if !at(.head), abs(v.location.x - hold - (at(.start) ? a : b)) < 0.01 { return }
         var u = ruler.u(v.location.x - hold)
         // 이음매와 클릭한 때 가까이에서는 착 붙는다. 양 끝을 당길 때는 재생하던 위치에도 붙는다.
         if abs(v.translation.width) > 3 { u = snap(u, per) }
-        let t = reel.source(max(0, u), before: target == .end)
+        let t = reel.source(max(0, u), before: at(.end))
         switch target! {
         case .start: model.setStart(t)
         case .end: model.setEnd(t)
         case .head: model.seek(t)
+        case .hold: break
         }
         model.pull(v.location.x, moved: v.translation.width, width) { change(v, width) }
     }
 
+    private func at(_ t: Target) -> Bool { target == t }
+    /// 고른 멈춘 장면의 오른쪽 끝. 당기면 멈춰 있는 시간이 바뀐다.
+    private func holdEdge(_ x: CGFloat, _ ruler: Ruler) -> Bool { model.pickedHold.map { abs(x - ruler.x(model.reel.joined($0.end))) < 7 } ?? false }
     /// 재생선의 때를 잡아 끈다.
     private func carry(_ by: CGFloat, _ width: CGFloat) {
         guard let grabbed else { return }
@@ -145,14 +168,14 @@ struct MovieTimeline: View {
                 RoundedRectangle(cornerRadius: 6).strokeBorder(tint, lineWidth: 3).frame(width: max(4, to - from), height: h).offset(x: from)
                 // 짧은 조각에는 그림만 둔다.
                 if kept.rate != 1, to - from > 26 {
-                    HStack(spacing: 3) { Image(systemName: "forward.fill").font(.system(size: 8.5)); if to - from > 50 { Text(ZoomLane.name(kept.rate)) } }.font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white).fixedSize()
+                    HStack(spacing: 3) { Image(systemName: kept.isHold ? "pause.fill" : "forward.fill").font(.system(size: 8.5)); if to - from > 50 { Text(kept.isHold ? MovieModel.seconds(kept.length) : ZoomLane.name(kept.rate)) } }.font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white).fixedSize()
                         .padding(.horizontal, to - from > 50 ? 6 : 4).frame(height: 18).background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 6)).offset(x: max(from, -view.x) + (first ? grip : 0) + (to - from > 50 ? 6 : 4), y: h - 24).transition(.opacity)
                 }
             }
             .frame(width: view.w, height: h, alignment: .topLeading).contentShape(Rectangle())
             .animation(.easeOut(duration: 0.12), value: on).animation(.easeOut(duration: 0.12), value: pointed)
             .contextMenu { menu(i, kept) }
-            .accessibilityElement().accessibilityLabel("조각 \(i + 1)\(kept.rate == 1 ? "" : ", \(ZoomLane.name(kept.rate)) 빠르게")").accessibilityValue(MovieModel.seconds(kept.length))
+            .accessibilityElement().accessibilityLabel("조각 \(i + 1)\(kept.isHold ? ", 멈춘 장면" : kept.rate == 1 ? "" : ", \(ZoomLane.name(kept.rate)) 빠르게")").accessibilityValue(MovieModel.seconds(kept.length))
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { model.pickClip(kept.id); model.seek(kept.start) }
             .accessibilityAction(named: "지우기") { model.removeClip(kept.id) }
@@ -183,13 +206,14 @@ struct MovieTimeline: View {
         Button("재생 위치 앞을 모두 버리기") { model.setStart(model.time) }.keyboardShortcut("[", modifiers: [])
         Button("재생 위치 뒤를 모두 버리기") { model.setEnd(model.time) }.keyboardShortcut("]", modifiers: [])
         Divider()
-        Menu("빠르기") {
+        Button("재생 위치에서 장면 멈춰 두기") { model.freeze() }.keyboardShortcut("h", modifiers: [])
+        if !c.isHold { Menu("빠르기") {
             ForEach([1, 1.5, 2, 3, 4], id: \.self) { r in Toggle(ZoomLane.name(r), isOn: Binding(get: { c.rate == r }, set: { _ in model.setRate(c.id, r) })) }
-        }
+        } }
         if model.reel.canJoin(i) { Button("뒤 조각과 붙이기") { model.joinClip(i) } }
         if model.reel.canJoin(i - 1) { Button("앞 조각과 붙이기") { model.joinClip(i - 1) } }
         Divider()
-        Button("조각 지우기", role: .destructive) { model.removeClip(c.id) }.disabled(!model.canRemoveClip)
+        Button(c.isHold ? "멈춤 빼기" : "조각 지우기", role: .destructive) { model.removeClip(c.id) }.disabled(!model.canRemoveClip)
     }
     /// 지운 곳의 이음매. 누르면 되살린다.
     private func seams(_ x: @escaping (Double) -> CGFloat) -> some View {

@@ -20,9 +20,10 @@ extension MovieModel {
         renew()
     }
     /// 고른 것이 하나라도 있는지.
-    var hasPick: Bool { pickedZoom != nil || pickedClip != nil || pickedTune != nil || pickedEffect != nil || pickedSpan != nil || pickedWords != nil }
-    func dropPick() { picked = nil; pickedClip = nil; pickedTune = nil; pickedEffect = nil; pickedSpan = nil; pickedNote = nil }
+    var hasPick: Bool { pickedZoom != nil || pickedClip != nil || pickedTune != nil || pickedEffect != nil || pickedSpan != nil || pickedWords != nil || pickedSay != nil }
+    func dropPick() { pickedSay = nil; picked = nil; pickedClip = nil; pickedTune = nil; pickedEffect = nil; pickedSpan = nil; pickedNote = nil }
     func removePick() {
+        if let s = pickedSay { removeSay(s); return }
         if pickedZoom != nil { removePicked() } else if let c = pickedClip { removeClip(c) } else if pickedTune != nil { removeMusic() }
         else if let e = pickedEffect { removeEffect(e) } else if pickedPart != nil { removeSpan() } else if pickedWords != nil { removeNote() }
     }
@@ -40,11 +41,14 @@ struct MovieKeys: View {
     @ObservedObject var model: MovieModel
     var body: some View {
         let free = model.progress == nil
-        Group {
+        // 녹음하는 동안의 자판은 창이 직접 받는다: takeKey
+        if model.take == nil { Group {
+            key("v") { model.record() }.disabled(!free)
             key("z", .command) { model.undo() }.disabled(!model.canUndo)
             key("z", [.command, .shift]) { model.redo() }.disabled(!model.canRedo)
             key("s") { model.split() }.disabled(!model.canSplit)
             key("t") { model.insertNote() }.disabled(!free)
+            key("h") { model.freeze() }.disabled(!free)
             // 손잡이를 당기는 것과 같은 일이라 단추로는 두지 않는다.
             key("=", .command) { model.stretchMore() }.disabled(!free)
             key("+", .command) { model.stretchMore() }.disabled(!free)
@@ -60,7 +64,7 @@ struct MovieKeys: View {
                 // 고른 것이 있으면 Esc는 그것을 먼저 놓고, 다음에 패널을 닫는다.
                 key(.escape) { model.side.map(model.toggle) }
             }
-        }.opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+        }.opacity(0).frame(width: 0, height: 0).accessibilityHidden(true) }
     }
     private func key(_ k: KeyEquivalent, _ m: EventModifiers = [], _ run: @escaping () -> Void) -> some View { Button("", action: run).keyboardShortcut(k, modifiers: m) }
 }
@@ -221,7 +225,15 @@ struct ClipPanel: View {
     var body: some View {
         SidePanel(title: "조각", key: "C", close: close, needs: needs) { EmptyView() } content: {
             VStack(alignment: .leading, spacing: 14) {
-                if let c = clip {
+                if let c = clip, c.isHold {
+                    PanelSection("멈춘 장면") {
+                        // 짧은 시간을 고르기 쉽게 두 배씩 늘어나는 막대로 둔다.
+                        FillSlider(name: "멈춰 두는 시간", value: Binding(get: { log2(CGFloat(model.pickedHold?.length ?? 2)) }, set: { model.setHold(c.id, (Double(exp2($0)) * 10).rounded() / 10) }), range: -1...log2(CGFloat(max(16, c.length.rounded(.up)))), normal: 1,
+                                   text: { MovieModel.seconds((Double(exp2($0)) * 10).rounded() / 10) }, held: { $0 ? model.beginEdit() : model.endEdit() }, tint: .clip)
+                        PanelHint("화면만 멈추고 목소리와 음악은 이어집니다. 시간 줄에서 오른쪽 끝을 당겨도 됩니다.")
+                        PanelButton(title: "멈춤 빼기", symbol: "trash", key: "⌫") { model.removeClip(c.id) }.disabled(!model.canRemoveClip)
+                    }
+                } else if let c = clip {
                     PanelSection("고른 조각  \(MovieModel.seconds(c.length)) · 빠르기") {
                         PanelChoice(name: "빠르기", all: Clip.rates, value: c.rate, tint: .clip, ink: .black, title: ZoomLane.name) { model.setRate(c.id, $0) }
                         PanelButton(title: "이 조각 지우기", symbol: "trash", key: "⌫") { model.removeClip(c.id) }.disabled(!model.canRemoveClip)
@@ -229,7 +241,10 @@ struct ClipPanel: View {
                 } else {
                     PanelHint(model.reel.clips.count > 1 ? "필름에서 조각을 누르면 빠르기를 바꾸거나 지울 수 있습니다." : "영상을 나누면 조각마다 빠르기를 바꾸거나 지울 수 있습니다.")
                 }
-                PanelButton(title: "재생선에서 나누기", symbol: "scissors", key: "S") { model.split() }.disabled(!model.canSplit)
+                VStack(spacing: 6) {
+                    PanelButton(title: "재생선에서 나누기", symbol: "scissors", key: "S") { model.split() }.disabled(!model.canSplit)
+                    PanelButton(title: "재생선에서 멈춰 두기", symbol: "pause.rectangle", key: "H") { model.freeze() }
+                }
             }.font(.system(size: 12.5))
         }
     }
@@ -251,6 +266,10 @@ struct PickedSound: View {
             PanelSection("고른 음악  \(MovieModel.whole(s.length))") {
                 name("music.note", t.name)
                 PanelButton(title: "음악 빼기", symbol: "trash", key: "⌫") { model.removeMusic() }
+            }
+        } else if let p = model.spoken.first(where: { $0.say.id == model.pickedSay }) {
+            PanelSection("고른 목소리  \(MovieModel.seconds(p.length))") {
+                PanelButton(title: "목소리 빼기", symbol: "trash", key: "⌫") { model.removeSay(p.say.id) }
             }
         } else if let e = model.effects.first(where: { $0.id == model.pickedEffect }) {
             PanelSection("고른 효과음") {

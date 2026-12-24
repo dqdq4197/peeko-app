@@ -26,7 +26,7 @@ extension MovieModel {
         return z.paced(clicks) { show.place($0).map { CGPoint(x: $0.x / w, y: $0.y / h) } }
     }
     func paced(_ z: Zoom) -> Zoom { paced.first { $0.id == z.id } ?? z }
-    private var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips, stage: stage == Stage() ? nil : stage, pointer: look, sound: levels.contains { $0 != 1 } ? levels : nil, tunes: tunes.isEmpty ? nil : tunes, effects: effects.isEmpty ? nil : effects, effectLevel: effectLevel == 1 ? nil : effectLevel, face: face == faceBase ? nil : face, pan: panWork == PanWork() ? nil : panWork, notes: notes.isEmpty ? nil : notes) }
+    private var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips, stage: stage == Stage() ? nil : stage, pointer: look, sound: levels.contains { $0 != 1 } ? levels : nil, tunes: tunes.isEmpty ? nil : tunes, effects: effects.isEmpty ? nil : effects, effectLevel: effectLevel == 1 ? nil : effectLevel, face: face == faceBase ? nil : face, pan: panWork == PanWork() ? nil : panWork, notes: notes.isEmpty ? nil : notes, says: says.isEmpty ? nil : says, sayLevel: sayLevel == 1 ? nil : sayLevel, raw: polished ? nil : true) }
     func keep() { MovieNote.setWork(now, url) }
     var pickedZoom: Zoom? { zoomOn ? zooms.first { $0.id == picked } : nil }
     /// 미리보기를 끌어 보여 줄 곳을 맞출 수 있는지.
@@ -45,7 +45,7 @@ extension MovieModel {
         guard b != now else { return }
         undone = []; done.append(b)
         MovieNote.setWork(now, url)
-        if b.clips != now.clips { settle() } else if b.tunes != now.tunes || b.effects != now.effects, refresh() { seek(time) } else if remakes, !clean { renew() }
+        if b.clips != now.clips { settle() } else if b.tunes != now.tunes || b.effects != now.effects || b.says != now.says || b.raw != now.raw || b.sayLevel != now.sayLevel, refresh() { seek(time) } else if remakes, !clean { renew() }
     }
     /// 조각이 바뀐 뒤 재생할 동영상과 위치를 맞춘다.
     private func settle() { refresh(); if pickedClip != nil, !reel.clips.contains(where: { $0.id == pickedClip }) { pickedClip = nil }; seek(time) }
@@ -57,11 +57,12 @@ extension MovieModel {
     private func step(_ from: inout [MovieNote.Work], _ to: inout [MovieNote.Work]) {
         guard before == nil, progress == nil, let w = from.popLast() else { return }
         to.append(now); stageTouch = nil; lookTouch = nil; faceTouch = nil
-        face = w.face ?? faceBase; notes = w.notes ?? []; look = w.pointer; levels = Loudness.checked(w.sound, count: levels.count); tunes = w.tunes ?? []; effects = w.effects ?? []; effectLevel = w.effectLevel ?? 1; stage = w.stage ?? Stage(); panWork = w.pan ?? PanWork(); zoomOn = w.on; zooms = w.zooms; reel = Reel(duration: duration, clips: w.clips)
+        face = w.face ?? faceBase; notes = w.notes ?? []; look = w.pointer; levels = Loudness.checked(w.sound, count: levels.count); tunes = w.tunes ?? []; effects = w.effects ?? []; effectLevel = w.effectLevel ?? 1; says = w.says ?? []; sayLevel = w.sayLevel ?? 1; polished = w.raw != true; stage = w.stage ?? Stage(); panWork = w.pan ?? PanWork(); zoomOn = w.on; zooms = w.zooms; reel = Reel(duration: duration, clips: w.clips)
         settle()
         if pickedZoom == nil { picked = nil }
         if tune?.id != pickedTune { pickedTune = nil }
         if !effects.contains(where: { $0.id == pickedEffect }) { pickedEffect = nil }
+        if !says.contains(where: { $0.id == pickedSay }) { pickedSay = nil }
         if pickedPart == nil { pickedSpan = nil }
         if pickedWords == nil { pickedNote = nil }
         MovieNote.setWork(w, url)
@@ -88,7 +89,7 @@ extension MovieModel {
     }
     @discardableResult func addZoom(at t: Double, scale: Double = 2, center: CGPoint? = nil) -> UUID? {
         guard let j = gap(at: t) else { return nil }
-        let from = reel.source(j.lowerBound), g = from...max(from + 0.1, reel.source(j.upperBound, before: true))
+        let from = reel.source(j.lowerBound), g = from...max(from + 1e-7, reel.source(j.upperBound, before: true))
         // 가까이에 클릭이 있으면 그곳을, 없으면 가운데를 본다.
         let near = clicks.filter { g.contains($0.t) }.min { abs($0.t - t) < abs($1.t - t) }
         let c = center ?? near.map { CGPoint(x: $0.x, y: $0.y) } ?? CGPoint(x: 0.5, y: 0.5)
@@ -270,14 +271,14 @@ struct MovieStage: NSViewRepresentable {
         /// 글은 줌과 상관없이 화면에 붙어 있다.
         private func write() {
             let r = room; if words.frame != r { words.frame = r }
-            words.update(at: live ? max(0, model.player.currentTime().seconds) : model.reel.joined(model.time), view: seen, live: live, corner: clip.mask == nil ? clip.cornerRadius : 0, still: still)
+            words.update(at: live ? model.playhead : model.reel.joined(model.time), view: seen, live: live, corner: clip.mask == nil ? clip.cornerRadius : 0, still: still)
         }
         /// 멈춰 있을 때 글 상자가 놓인 자리.
         var noteSpot: CGRect? { model.playing || model.progress != nil ? nil : words.box.map { convert($0, from: words) } }
         private var live: Bool { model.playing && model.player.rate != 0 }
         private func follow() {
             let moved = settle()
-            let live = live, goal = model.view(live ? model.player.currentTime().seconds : model.reel.joined(model.time))
+            let live = live, goal = model.view(live ? model.playhead : model.reel.joined(model.time))
             guard goal != shown else { if moved { place() }; return }
             let k = still || last != nil || pinch != nil ? 1 : live ? 0.6 : 0.24
             func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { abs(b - a) < 0.0004 ? b : a + (b - a) * k }
@@ -286,14 +287,14 @@ struct MovieStage: NSViewRepresentable {
         }
         /// 포인터를 화면 위에 그린다.
         private func point() {
-            let show = bare ? model.show : nil, t = live ? model.reel.source(max(0, model.player.currentTime().seconds)) : model.time
+            let show = bare ? model.show : nil, t = live ? model.playheadSource : model.time
             let was = marks.arrow
             marks.update(show, at: t, view: seen, size: clip.bounds.size, scale: window?.backingScaleFactor ?? 2, outline: model.canSize && (over || pull != nil), trail: model.smoothing, still: still)
             if marks.arrow != was, model.side == .pointer, !live { window?.invalidateCursorRects(for: self) }
         }
         /// 얼굴을 화면 위에 얹는다. 끌고 있으면 손을 따라간다.
         private func sit() {
-            let u = live ? max(0, model.player.currentTime().seconds) : model.reel.joined(model.time)
+            let u = live ? model.playhead : model.reel.joined(model.time)
             // 끌고 있는 동안에는 옮긴 만큼을 처음 자리에 더한다.
             var hand = FaceLayers.Hand()
             if let g = seat, !g.sizing, g.moved { hand.moving = true; hand.offset = CGSize(width: g.by.width, height: -g.by.height) }

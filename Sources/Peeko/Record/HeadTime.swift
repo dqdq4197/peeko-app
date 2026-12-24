@@ -23,7 +23,7 @@ struct HeadTime: View {
     @LocalState private var over = false
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        let cuts = !model.playing && !held && model.canSplit && away == 0, now = MovieModel.clock(model.spot, fine: !model.playing)
+        let cuts = !model.playing && !held && model.take == nil && model.canSplit && away == 0, now = MovieModel.clock(model.spot, fine: !model.playing || model.take != nil)
         HStack(spacing: 0) {
             if away < 0 { Image(systemName: "chevron.left").font(.system(size: 9, weight: .bold)).padding(.leading, 9).padding(.trailing, -5) }
             Text(now).font(.system(size: 12, weight: .semibold).monospacedDigit()).fixedSize().padding(.leading, 10).padding(.trailing, cuts ? 7 : 10).frame(height: Self.height).contentShape(Rectangle())
@@ -43,7 +43,7 @@ struct HeadTime: View {
                 .transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.6, anchor: .leading)))
             }
         }
-        .foregroundStyle(Color.headText).background { Capsule().fill(Color.head).shadow(color: .black.opacity(0.3), radius: 2, y: 1) }
+        .foregroundStyle(model.take?.hot == true ? .white : Color.headText).background { Capsule().fill(model.take?.hot == true ? Color.take : .head).shadow(color: .black.opacity(0.3), radius: 2, y: 1) }
         .animation(still ? nil : .snappy(duration: 0.18), value: cuts).animation(still ? nil : .snappy(duration: 0.18), value: over)
     }
     private struct Press: ButtonStyle {
@@ -59,11 +59,11 @@ struct PlayButton: View {
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         Button { model.togglePlay() } label: {
-            Image(systemName: model.playing ? "pause.fill" : "play.fill").font(.system(size: 15, weight: .medium)).foregroundStyle(.primary.opacity(0.9))
-                .contentTransition(still ? .identity : .symbolEffect(.replace)).frame(width: Self.width, height: 48)
+            Image(systemName: model.take != nil ? "stop.fill" : model.playing ? "pause.fill" : "play.fill").font(.system(size: 15, weight: .medium)).foregroundStyle(model.take != nil ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(0.9)))
+                .contentTransition(still ? .identity : .symbolEffect(.replace)).frame(width: Self.width, height: 48).background(Color.take.opacity(model.take != nil ? 1 : 0), in: RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(Press(over: over)).onHover { over = $0 }.keyboardShortcut(.space, modifiers: [])
-        .help("재생/일시정지 (Space)\n한 장면씩 ← →, 1초씩 ⇧← ⇧→\n클릭한 때와 자른 곳으로 ↑ ↓\n고른 것 옮기기 ⌥← ⌥→").accessibilityLabel(model.playing ? "일시정지" : "재생")
+        .help("재생/일시정지 (Space)\n한 장면씩 ← →, 1초씩 ⇧← ⇧→\n클릭한 때와 자른 곳으로 ↑ ↓\n고른 것 옮기기 ⌥← ⌥→").accessibilityLabel(model.take != nil ? "녹음 멈추기" : model.playing ? "일시정지" : "재생")
         .animation(still ? nil : .snappy(duration: 0.18), value: model.playing)
     }
     private struct Press: ButtonStyle {
@@ -123,6 +123,8 @@ extension Color {
     static let head = pair(NSColor(white: 0.13, alpha: 1), .white), headText = pair(.white, NSColor(white: 0.13, alpha: 1)), headEdge = pair(NSColor(white: 1, alpha: 0.9), NSColor(white: 0, alpha: 0.35))
     /// 음악 추가 글자. 밝은 창에서는 더 짙게 쓴다.
     static let musicText = pair(NSColor(srgbRed: 0.03, green: 0.42, blue: 0.36, alpha: 1), NSColor(srgbRed: 0.31, green: 0.85, blue: 0.76, alpha: 1))
+    /// 목소리 글자.
+    static let sayText = pair(NSColor(srgbRed: 0.04, green: 0.34, blue: 0.5, alpha: 1), NSColor(srgbRed: 0.5, green: 0.82, blue: 0.95, alpha: 1))
     /// 줄어든 길이. 밝은 창에서는 노란 글자가 흐려 보여 더 짙게 쓴다.
     static let saved = pair(NSColor(srgbRed: 0.6, green: 0.4, blue: 0, alpha: 1), NSColor(srgbRed: 1, green: 0.79, blue: 0.2, alpha: 1))
 }

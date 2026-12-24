@@ -25,7 +25,7 @@ struct SideRail: View {
     static func middle(_ i: Int) -> CGFloat { top + CGFloat(i) * (cell + gap) + cell / 2 }
 
     var body: some View {
-        let all = model.sides, tip = preview ?? (model.progress != nil ? nil : pointing.tip)
+        let all = model.sides, tip = preview ?? (model.progress != nil || model.take != nil ? nil : pointing.tip)
         VStack(spacing: Self.gap) {
             ForEach(all, id: \.self) { s in SideButton(model: model, side: s) { pointing.press(s) }.disabled(model.progress != nil) }
             Spacer(minLength: 0)

@@ -3,6 +3,9 @@ import AVFoundation
 /// 남긴 조각 하나. 때는 원본 동영상에서 잰다.
 struct Clip: Codable, Equatable, Identifiable {
     static let shortest = 0.1, rates: [Double] = [1, 1.5, 2, 4]
+    /// 멈춘 장면은 이만큼의 원본을 아주 천천히 흘린 조각이다. 때를 옮기는 셈이 다른 조각과 같아 줌과 글, 포인터가 그대로 따라온다.
+    static let sliver = 1e-4, holds: ClosedRange<Double> = 0.2...600
+    var isHold: Bool { rate < 0.01 }
     var id = UUID()
     var start: Double, end: Double, rate = 1.0
     /// 빠르기를 반영한 길이.
@@ -23,9 +26,16 @@ struct Reel: Equatable {
     init(duration: Double, clips: [Clip]?) {
         self.init(duration: duration)
         guard let c = clips?.sorted(by: { $0.start < $1.start }), !c.isEmpty, c[0].start >= 0, c.last!.end <= duration + 0.01,
-              c.allSatisfy({ $0.end > $0.start && (0.25...8).contains($0.rate) }), zip(c, c.dropFirst()).allSatisfy({ $0.end <= $1.start + 1e-6 }) else { return }
+              c.allSatisfy({ $0.end > $0.start && ($0.isHold ? $0.rate > 0 && $0.length <= Self.longestHold : (0.25...8).contains($0.rate)) }), zip(c, c.dropFirst()).allSatisfy({ $0.end <= $1.start + 1e-6 }) else { return }
         self.clips = c
         self.clips[c.count - 1].end = min(duration, c.last!.end)
+        seal()
+    }
+    private static let longestHold = Clip.holds.upperBound + 1
+    /// 멈춘 장면이 끝에 오면 눈에 띄지 않을 만큼의 장면을 덧댄다. 앞뒤로 잘라 낸 곳을 되살릴 때 그 장면이 늘어난다.
+    private mutating func seal() {
+        if clips[0].isHold, clips[0].start > 1e-9 { clips.insert(Clip(start: max(0, clips[0].start - Clip.sliver * 2), end: clips[0].start), at: 0) }
+        if let l = clips.last, l.isHold, l.end < duration - 1e-9 { clips.append(Clip(start: l.end, end: min(duration, l.end + Clip.sliver * 2))) }
     }
 
     /// 앞뒤로 잘라 낸 곳까지 넣은 조각. 재생할 동영상은 이것으로 만들어, 양 끝을 당기는 동안에는 바뀌지 않는다.
@@ -62,7 +72,7 @@ struct Reel: Equatable {
         for i in z.stops.indices {
             z.stops[i].t = joined(z.stops[i].t)
             // 옮겨 가는 동안이 거의 다 지워졌으면 정해진 빠르기로 옮긴다.
-            if let w = z.stops[i].way { let a = joined(w.lowerBound), b = joined(w.upperBound); z.stops[i].way = b - a >= 0.15 ? a...b : nil }
+            if let w = z.stops[i].way { let a = joined(w.lowerBound), b = joined(w.upperBound); z.stops[i].way = b - a >= 0.15 ? a...min(b, a + max(0.15, w.upperBound - w.lowerBound)) : nil }
         }
         return z
     }
@@ -79,20 +89,42 @@ struct Reel: Equatable {
         right.id = UUID(); right.start = t; clips[i].end = t
         clips.insert(right, at: i + 1)
     }
-    mutating func remove(_ id: UUID) { if clips.count > 1 { clips.removeAll { $0.id == id } } }
+    mutating func remove(_ id: UUID) {
+        guard clips.count > 1, let i = clips.firstIndex(where: { $0.id == id }) else { return }
+        let c = clips.remove(at: i)
+        // 멈춤을 빼도 그 장면은 남는다.
+        if c.isHold {
+            if i > 0, !clips[i - 1].isHold, abs(clips[i - 1].end - c.start) < 1e-6 { clips[i - 1].end = c.end; join(i - 1) }
+            else if i < clips.count, !clips[i].isHold, abs(clips[i].start - c.end) < 1e-6 { clips[i].start = c.start }
+        }
+        seal()
+    }
+    /// 장면을 멈춰 둔다. 이미 멈춘 곳이면 그만큼 늘린다.
+    @discardableResult mutating func hold(at t: Double, _ seconds: Double) -> UUID? {
+        if let c = clips.first(where: { $0.isHold && t >= $0.start - 1e-9 && t <= $0.end + 1e-9 }) { setHold(c.id, c.length + seconds); return c.id }
+        guard let i = clips.firstIndex(where: { t >= $0.start - 1e-9 && t <= $0.end + 1e-9 }) else { return nil }
+        let c = clips[i], s = max(c.start, min(t, c.end - Clip.sliver)), e = min(c.end, s + Clip.sliver), made = Clip(start: s, end: e, rate: (e - s) / max(1e-3, seconds))
+        var parts = [made]
+        if s - c.start > 1e-6 { var l = c; l.end = s; parts.insert(l, at: 0) }
+        if c.end - e > 1e-6 { var r = c; r.start = e; if parts.count > 1 { r.id = UUID() }; parts.append(r) }
+        clips.replaceSubrange(i...i, with: parts)
+        seal()
+        return made.id
+    }
+    mutating func setHold(_ id: UUID, _ seconds: Double) { if let i = clips.firstIndex(where: { $0.id == id }), clips[i].isHold { clips[i].rate = (clips[i].end - clips[i].start) / min(Clip.holds.upperBound, max(1e-3, seconds)) } }
     /// i번째 조각 뒤에 지운 길이.
     func cut(after i: Int) -> Double { i + 1 < clips.count ? clips[i + 1].start - clips[i].end : 0 }
     mutating func restore(after i: Int) { if cut(after: i) > 0 { clips.insert(Clip(start: clips[i].end, end: clips[i + 1].start), at: i + 1) } }
     /// 나누기만 하고 지우지 않은 이음매를 다시 붙인다.
     func canJoin(_ i: Int) -> Bool { i >= 0 && i + 1 < clips.count && cut(after: i) < 1e-6 && clips[i].rate == clips[i + 1].rate }
     mutating func join(_ i: Int) { if canJoin(i) { clips[i].end = clips[i + 1].end; clips.remove(at: i + 1) } }
-    mutating func setRate(_ id: UUID, _ r: Double) { if let i = clips.firstIndex(where: { $0.id == id }) { clips[i].rate = r } }
+    mutating func setRate(_ id: UUID, _ r: Double) { if let i = clips.firstIndex(where: { $0.id == id }), !clips[i].isHold { clips[i].rate = r } }
     /// 첫 조각이나 끝 조각이 너무 짧아지지 않는 데까지만 당긴다.
-    mutating func setStart(_ t: Double) { clips[0].start = max(0, min(t, clips[0].end - min(0.2, clips[0].end - clips[0].start, duration))) }
-    mutating func setEnd(_ t: Double) { let i = clips.count - 1; clips[i].end = min(duration, max(t, clips[i].start + min(0.2, clips[i].end - clips[i].start, duration))) }
+    mutating func setStart(_ t: Double) { let c = clips[0]; clips[0].start = max(0, min(t, c.end - min(0.2, 0.2 * c.rate, c.end - c.start, duration))) }
+    mutating func setEnd(_ t: Double) { let i = clips.count - 1; clips[i].end = min(duration, max(t, clips[i].start + min(0.2, 0.2 * clips[i].rate, clips[i].end - clips[i].start, duration))) }
     /// 이 때의 앞이나 뒤를 통째로 버린다.
-    mutating func dropBefore(_ t: Double) { while clips.count > 1, clips[0].end <= t + 0.01 { clips.removeFirst() }; setStart(t) }
-    mutating func dropAfter(_ t: Double) { while clips.count > 1, clips.last!.start >= t - 0.01 { clips.removeLast() }; setEnd(t) }
+    mutating func dropBefore(_ t: Double) { while clips.count > 1, clips[0].end <= t + (clips[0].isHold ? 1e-9 : 0.01) { clips.removeFirst() }; setStart(t); seal() }
+    mutating func dropAfter(_ t: Double) { while clips.count > 1, clips.last!.start >= t - (clips.last!.isHold ? 1e-9 : 0.01) { clips.removeLast() }; setEnd(t); seal() }
 
     // MARK: 동영상
 
@@ -116,6 +148,13 @@ struct Reel: Equatable {
         for p in plan {
             let range = CMTimeRange(start: time(p.start), end: time(p.end))
             for (from, to) in made {
+                if p.isHold {
+                    // 멈춘 동안에는 녹화한 소리가 없다. 화면이 소리보다 먼저 끝났으면 마지막 장면을 쓴다.
+                    guard from.mediaType == .video else { continue }
+                    let last = CMTimeMaximum(from.timeRange.start, CMTimeMinimum(range.start, from.timeRange.end - range.duration))
+                    try to.insertTimeRange(CMTimeRange(start: last, duration: range.duration), of: from, at: at)
+                    continue
+                }
                 // 소리가 화면보다 짧을 수 있다. 있는 만큼만 넣는다.
                 let have = range.intersection(from.timeRange)
                 if have.duration > .zero { try to.insertTimeRange(have, of: from, at: at + (have.start - range.start)) }
@@ -137,7 +176,7 @@ struct Reel: Equatable {
         let made = try compose(tracks, plan.isEmpty ? [Clip(start: 0, end: try await asset.load(.duration).seconds)] : plan)
         if let music {
             var open: [String: (AVURLAsset, AVAssetTrack)] = [:]
-            for f in Set((music.music.map { [$0.file] } ?? []) + music.rows.joined().map(\.file)) { open[f] = try await Song.track(try Effect.url(f)) }
+            for f in Set((music.music.map { [$0.file] } ?? []) + (music.rows.joined() + music.voice).map(\.file)) { open[f] = try await Song.track(try Effect.url(f)) }
             try withExtendedLifetime(open) { try lay(music, { open[$0]?.1 }, into: made) }
         }
         return made

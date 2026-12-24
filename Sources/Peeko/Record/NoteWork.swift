@@ -74,7 +74,7 @@ extension MovieModel {
             var n = Note(start: reel.source(g.start), end: reel.source(g.end, before: true), style: .call, size: size), t = NoteTip()
             t.x = g.click.x; t.y = g.click.y; n.tip = t; n.step = true; n.y = n.style.rest
             return n
-        }.filter { $0.length > 0.1 }
+        }.filter { $0.length > 0 }
         guard let first = made.first else { return }
         edit { notes = (notes + made).sorted { $0.start < $1.start } }
         follow(.note); write(first.id)
@@ -101,13 +101,13 @@ extension MovieModel {
     /// 재생선 자리에 글을 넣고 바로 쓴다. 이미 글이 있으면 그것을 고친다.
     func insertNote() { insertNote(at: time) }
     func insertNote(at t: Double) {
-        guard progress == nil else { return }
+        guard progress == nil, take == nil else { return }
         finishWriting()
         stopPlaying()
         if let n = note(at: reel.joined(t)) { follow(.note); write(n.id); return }
         guard let g = noteGap(at: t) else { HUD.show("글을 넣을 자리가 좁습니다"); return }
         let from = reel.source(g.lowerBound), last = Self.lastNote
-        var n = Note(start: from, end: max(from + 0.1, reel.source(g.upperBound, before: true)), style: last.style, size: last.size)
+        var n = Note(start: from, end: max(from + 1e-7, reel.source(g.upperBound, before: true)), style: last.style, size: last.size)
         n.y = n.style.rest
         // 번호를 매기던 영상이면 새 말풍선도 이어서 매긴다.
         if n.style == .call { n.step = notes.contains(where: \.numbered) }
@@ -223,7 +223,7 @@ extension MovieModel {
         if let on = note(at: u) { u = on.end }
         guard u < reel.total - 0.05, let g = noteGap(at: reel.source(u)) else { HUD.show("글을 넣을 자리가 좁습니다"); return true }
         let end = min(g.lowerBound + max(Note.shortest, n.length), joinedNotes.map(\.start).filter { $0 >= g.lowerBound }.min() ?? reel.total)
-        n.id = UUID(); n.start = reel.source(g.lowerBound); n.end = max(n.start + 0.1, reel.source(end, before: true)); n = pointed(n)
+        n.id = UUID(); n.start = reel.source(g.lowerBound); n.end = max(n.start + 1e-7, reel.source(end, before: true)); n = pointed(n)
         edit { notes = (notes + [n]).sorted { $0.start < $1.start } }
         follow(.note); pickNote(n.id)
         return true

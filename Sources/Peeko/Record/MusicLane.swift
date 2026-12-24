@@ -66,7 +66,7 @@ struct MusicLane: View {
         .contextMenu {
             Button("음악 바꾸기…") { model.chooseMusic() }
             Toggle("영상 끝까지 반복", isOn: Binding(get: { t.loops }, set: { v in model.changeTune { $0.loops = v; $0.end = nil } })).disabled(s.seconds < 1)
-            if model.voice != nil { Toggle("말할 때 음악 작게", isOn: Binding(get: { t.ducks }, set: { v in model.changeTune { $0.ducks = v } })) }
+            if model.canHush { Toggle("말할 때 음악 작게", isOn: Binding(get: { t.ducks }, set: { v in model.changeTune { $0.ducks = v } })) }
             if s.seconds < Tune.effect { Button("효과음으로 쓰기") { model.useAsEffect(t) } }
             Divider()
             Button("음악 빼기", role: .destructive) { model.removeMusic() }
@@ -205,9 +205,9 @@ struct MusicRow: View {
                     FillSlider(name: "음악", value: Binding(get: { CGFloat(model.tune?.level ?? 0) }, set: { model.setMusicLevel(Double($0)) }), range: 0...2, normal: 1,
                                text: { "\(Int(($0 * 100).rounded()))%" }, held: { $0 ? model.beginEdit() : model.endEdit() }, tint: .music)
                 }
-                if model.voice != nil {
+                if model.canHush {
                     Toggle(isOn: Binding(get: { t.ducks }, set: { v in model.changeTune { $0.ducks = v } })) { Text("말할 때 음악 작게").frame(maxWidth: .infinity, alignment: .leading) }
-                        .toggleStyle(.switch).controlSize(.small).tint(.music).padding(.leading, 52).padding(.trailing, 6).frame(height: 28).help("마이크에 말소리가 있는 동안 음악을 줄입니다")
+                        .toggleStyle(.switch).controlSize(.small).tint(.music).padding(.leading, 52).padding(.trailing, 6).frame(height: 28).help("말소리가 있는 동안 음악을 줄입니다")
                 }
             } else {
                 Button { model.chooseMusic() } label: {
@@ -249,7 +249,7 @@ struct MusicDrop: DropDelegate {
     }
     /// 패널에서 마지막으로 끌기 시작한 효과음.
     @MainActor static var carried: URL?
-    func validateDrop(info: DropInfo) -> Bool { MainActor.assumeIsolated { model.progress == nil && Self.file != nil } }
+    func validateDrop(info: DropInfo) -> Bool { MainActor.assumeIsolated { model.progress == nil && model.take == nil && Self.file != nil } }
     func dropEntered(info: DropInfo) {
         MainActor.assumeIsolated {
             guard let f = Self.file else { return }

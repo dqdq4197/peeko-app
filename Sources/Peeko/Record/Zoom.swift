@@ -125,7 +125,7 @@ extension [Zoom] {
 
 /// 동영상 파일에 붙여 두는 정보. 이름을 바꾸거나 복사해도 따라가고, 내용은 건드리지 않는다.
 enum MovieNote {
-    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook?, sound: [Double]?, tunes: [Tune]?, effects: [Effect]?, effectLevel: Double?, face: FaceWork?, pan: PanWork?, notes: [Note]? }
+    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook?, sound: [Double]?, tunes: [Tune]?, effects: [Effect]?, effectLevel: Double?, face: FaceWork?, pan: PanWork?, notes: [Note]?, says: [Say]?, sayLevel: Double?, raw: Bool? }
     private static let clicks = "io.github.dqdq4197.peeko.clicks", work = "io.github.dqdq4197.peeko.zoom"
 
     static func clicks(_ url: URL) -> [ClickSpot] { read(url, clicks) ?? [] }
@@ -133,7 +133,7 @@ enum MovieNote {
     /// 손상된 값은 쓰지 않는다.
     static func work(_ url: URL, duration: Double) -> Work? {
         guard var w: Work = read(url, work) else { return nil }
-        w.zooms = w.zooms.filter { !$0.stops.isEmpty && $0.start >= 0 && $0.end <= duration + 0.01 && $0.length > 0.1 && $0.scale > 1 && $0.scale <= 10 }.sorted { $0.start < $1.start }
+        w.zooms = w.zooms.filter { !$0.stops.isEmpty && $0.start >= 0 && $0.end <= duration + 0.01 && $0.length > 0 && $0.scale > 1 && $0.scale <= 10 }.sorted { $0.start < $1.start }
         w.stage = w.stage?.checked()
         if let s = w.stage, s.backdrop == nil, s.fills == nil { w.stage?.ratio = nil }
         w.pointer = w.pointer?.checked()
@@ -141,6 +141,8 @@ enum MovieNote {
         w.pan = w.pan?.checked(duration)
         w.notes = w.notes.map { Note.checked($0, duration) }
         w.tunes = w.tunes?.compactMap { $0.checked() }
+        w.says = w.says?.compactMap { $0.checked(duration) }
+        if let v = w.sayLevel, !v.isFinite || !Loudness.range.contains(v) { w.sayLevel = nil }
         w.effects = w.effects?.compactMap { $0.checked(duration) }
         if let v = w.effectLevel, !v.isFinite || !Loudness.range.contains(v) { w.effectLevel = nil }
         // 배경 사진이 없는 다른 컴퓨터에서는 영상의 색으로 대신한다.
@@ -148,7 +150,7 @@ enum MovieNote {
         return w
     }
     /// 이 영상이 쓰는 음악과 효과음 파일들.
-    static func songs(_ url: URL) -> [String] { guard let w: Work = read(url, work) else { return [] }; return (w.tunes?.map(\.file) ?? []) + (w.effects?.map(\.file) ?? []) }
+    static func songs(_ url: URL) -> [String] { guard let w: Work = read(url, work) else { return [] }; return (w.tunes?.map(\.file) ?? []) + (w.effects?.map(\.file) ?? []) + (w.says?.flatMap { [$0.file, $0.clean].compactMap { $0 } } ?? []) }
     static func setWork(_ v: Work, _ url: URL) { write(url, work, v) }
 
     private static func read<T: Decodable>(_ url: URL, _ name: String) -> T? {

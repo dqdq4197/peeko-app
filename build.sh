@@ -23,7 +23,7 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSMicrophoneUsageDescription</key><string>녹화에 마이크 소리를 넣을 때만 사용합니다.</string>
+<key>NSMicrophoneUsageDescription</key><string>녹화에 마이크 소리를 넣거나 영상에 목소리를 입힐 때만 사용합니다.</string>
 <key>NSCameraUsageDescription</key><string>녹화에 내 모습을 함께 담을 때만 사용합니다.</string>
 <key>NSCameraUseContinuityCameraDeviceType</key><true/>
 <key>CFBundleURLTypes</key><array><dict>

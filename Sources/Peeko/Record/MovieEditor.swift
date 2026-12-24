@@ -44,7 +44,8 @@ final class MovieEditor: NSObject, NSWindowDelegate {
             guard let window, e.window === window else { return e }
             // 글을 쓰는 동안에는 글상자가 모두 받는다.
             if let pen = window.firstResponder as? NotePen { return pen.take(e) ? nil : e }
-            return MainActor.assumeIsolated { model?.arrow(e) == true || model?.noteKey(e) == true || model?.eraseKey(e) == true } ? nil : Self.latin(e)
+            if let model, MainActor.assumeIsolated({ model.take != nil }) { return MainActor.assumeIsolated { model.takeKey(Self.latin(e)) } ? nil : e }
+            return MainActor.assumeIsolated { (model?.arrow(e) == true || model?.noteKey(e) == true || model?.eraseKey(e) == true) } ? nil : Self.latin(e)
         }
     }
     /// 영상 말고 창이 쓰는 높이: 위 막대, 시간 줄, 맨 아래 줄.
@@ -69,7 +70,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
     private var keys: Any?
     /// 한글 입력 상태에서도 단축키가 듣도록, 글자 대신 누른 자리로 바꿔 준다.
     nonisolated static func latin(_ e: NSEvent) -> NSEvent {
-        guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty, let c = [UInt16(11): "b", 1: "s", 35: "p", 46: "m", 3: "f", 6: "z", 8: "c", 0: "a", 17: "t"][e.keyCode], e.characters?.first?.isASCII == false else { return e }
+        guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty, let c = [UInt16(11): "b", 1: "s", 4: "h", 9: "v", 35: "p", 46: "m", 3: "f", 6: "z", 8: "c", 0: "a", 17: "t"][e.keyCode], e.characters?.first?.isASCII == false else { return e }
         return NSEvent.keyEvent(with: .keyDown, location: e.locationInWindow, modifierFlags: e.modifierFlags, timestamp: e.timestamp, windowNumber: e.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: e.isARepeat, keyCode: e.keyCode) ?? e
     }
     func windowWillClose(_ notification: Notification) {
@@ -134,6 +135,15 @@ final class MovieModel: ObservableObject {
     @Published var effects: [Effect] = []
     @Published var effectLevel = 1.0 { didSet { if effectLevel != oldValue { if effectLevel > 0 { loudEffect = effectLevel }; hear() } } }
     private(set) var loudEffect = 1.0
+    /// 입힌 목소리와 그 크기, 다듬은 소리를 쓰는지.
+    @Published var says: [Say] = [] { didSet { if says != oldValue { hear() } } }
+    @Published var sayLevel = 1.0 { didSet { if sayLevel != oldValue { if sayLevel > 0 { loudSay = sayLevel }; hear() } } }
+    private(set) var loudSay = 1.0
+    @Published var polished = true
+    @Published var pickedSay: UUID? { didSet { if pickedSay != nil { alone(.say) } } }
+    /// 목소리를 녹음하는 동안의 모습.
+    @Published var take: Take?
+    var recital: Recital?
     /// 읽어 둔 곡. 뺀 음악을 되돌릴 때도 쓴다.
     var songs: [String: Song]
     /// 끌어 왔거나 읽고 있는 음악의 이름. 들어갈 자리를 미리 보여 준다.
@@ -234,6 +244,8 @@ final class MovieModel: ObservableObject {
         var note = MovieNote.work(url, duration: seconds), songs: [String: Song] = [:]
         for t in note?.tunes ?? [] { songs[t.file] = try? await Song.load(MusicStore.url(t.file)); MusicStore.touch(t.file) }
         if let t = note?.tunes, t.contains(where: { songs[$0.file] == nil }) { note?.tunes = t.filter { songs[$0.file] != nil }; HUD.show("넣었던 음악 파일을 찾을 수 없습니다") }
+        for f in Set((note?.says ?? []).flatMap { [$0.file, $0.clean].compactMap { $0 } }) { songs[f] = try? await Song.load(MusicStore.url(f)); MusicStore.touch(f) }
+        if let s = note?.says, s.contains(where: { songs[$0.file] == nil && $0.clean.flatMap { songs[$0] } == nil }) { note?.says = s.filter { songs[$0.file] != nil || $0.clean.flatMap { songs[$0] } != nil }; HUD.show("입혔던 목소리 파일을 찾을 수 없습니다") }
         for e in note?.effects ?? [] where songs[e.file] == nil { if let u = try? Effect.url(e.file) { songs[e.file] = try? await Song.load(u) }; if Chime.of(e.file) == nil { MusicStore.touch(e.file) } }
         if let e = note?.effects, e.contains(where: { songs[$0.file] == nil }) { note?.effects = e.filter { songs[$0.file] != nil }; HUD.show("넣었던 효과음 파일을 찾을 수 없습니다") }
         let m = MovieModel(url: url, asset: asset, duration: seconds, size: size, tracks: [track] + sounds, poster: poster, raw: raw, sounds: names(channels), voice: channels == [2, 1] ? 1 : channels == [1] ? 0 : nil, note: note, songs: songs)
@@ -256,6 +268,7 @@ final class MovieModel: ObservableObject {
         face = note?.face ?? faceBase; notes = note?.notes ?? []
         tunes = note?.tunes ?? []; if let v = tunes.first?.level, v > 0 { loudTune = v }
         effects = note?.effects ?? []; effectLevel = note?.effectLevel ?? 1; if effectLevel > 0 { loudEffect = effectLevel }
+        says = note?.says ?? []; sayLevel = note?.sayLevel ?? 1; if sayLevel > 0 { loudSay = sayLevel }; polished = note?.raw != true
         watch()
         refresh(); hear()
         if facePlayer == nil { seat() }
@@ -279,7 +292,7 @@ final class MovieModel: ObservableObject {
     private(set) var looked = false, listened = false
     private var hearing: Task<Void, Never>?
     /// 소리를 끄거나 켜면 멈춘 곳도 달라진다.
-    private func listen() { let next = calmMap?.spans(heard: levels.map { $0 > 0 }) ?? []; if next != calm { calm = next } }
+    private func listen() { let told = says.map { Calm(start: $0.at, end: reel.source(reel.joined($0.at) + $0.length)) }, next = (calmMap?.spans(heard: levels.map { $0 > 0 }) ?? []).filter { c in !told.contains { $0.start < c.end && $0.end > c.start } }; if next != calm { calm = next } }
     /// 조각이나 빠르기가 바뀌었으면 이은 동영상으로 바꿔 끼운다. 보이던 장면은 새 장면이 준비될 때까지 남는다.
     @discardableResult func refresh() -> Bool {
         let bare = clean || raw != nil && (remakes || side == .pointer || side == .face)
@@ -334,15 +347,21 @@ final class MovieModel: ObservableObject {
         var b = placed
         if b?.music != nil { guard let m = tune, let score else { return }; b?.music = .init(file: m.file, score: score, level: m.level) }
         b?.level = effectLevel
+        // 다시 녹음하는 동안에는 바뀔 말이 들리지 않게 한다.
+        b?.voiceLevel = take?.phase == .rolling ? 0 : sayLevel
         item.audioMix = Loudness.mix(item.asset.tracks(withMediaType: .audio), levels, music: b)
     }
+    /// 녹음을 시작하거나 끝낼 때 소리를 다시 맞춘다.
+    func hearTake() { hear() }
+    /// 녹음하는 동안의 재생 위치.
+    func show(_ t: Double) { if take != nil, time != t { time = t } }
     private func unwatch() { if let observer { player.removeTimeObserver(observer) }; observer = nil; rate = nil }
     private func watch() {
         player.actionAtItemEnd = .pause
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if !self.seeking { self.time = self.reel.source(max(0, t.seconds)) }
+                if !self.seeking, self.take == nil { self.time = self.reel.source(max(0, t.seconds)) }
             }
         }
         // 끝점에서 저절로 멈춘 것도 버튼에 반영한다. 알림은 다른 스레드에서 올 수 있다.
@@ -364,7 +383,7 @@ final class MovieModel: ObservableObject {
         }
     }
     func close() {
-        finishWriting(); endEdit()
+        recital?.cancel(); finishWriting(); endEdit()
         facePlayer?.pause()
         sharpening?.cancel(); tow.run(0) { _ in false }
         looking?.cancel(); hearing?.cancel(); adding?.cancel()
@@ -378,6 +397,7 @@ final class MovieModel: ObservableObject {
     // MARK: 재생
 
     func togglePlay() {
+        if take != nil { recital?.finish(); return }
         finishWriting()
         if playing { pause(); return }
         player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: trim.end, preferredTimescale: 600)
@@ -405,11 +425,13 @@ final class MovieModel: ObservableObject {
     }
     /// 끄는 중(beginEdit 뒤)에는 첫 조각 안에서만 당기고, 단추로 정하면 그 앞의 조각을 모두 버린다.
     func setStart(_ t: Double) {
+        guard take == nil else { return }
         pause()
         if before != nil { reel.setStart(t) } else { edit { reel.dropBefore(t) } }
         seek(reel.clips[0].start)
     }
     func setEnd(_ t: Double) {
+        guard take == nil else { return }
         pause()
         if before != nil { reel.setEnd(t) } else { edit { reel.dropAfter(t) } }
         seek(reel.clips.last!.end)
@@ -419,7 +441,7 @@ final class MovieModel: ObservableObject {
 
     // MARK: 내보내기
 
-    var changed: Bool { !reel.isWhole || quality != .original || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !activeZooms.isEmpty || dressed.backdrop != nil || !notes.isEmpty || remakes }
+    var changed: Bool { !reel.isWhole || quality != .original || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !says.isEmpty || !activeZooms.isEmpty || dressed.backdrop != nil || !notes.isEmpty || remakes }
 
     private func start(_ job: @escaping @MainActor () async throws -> Void) {
         guard progress == nil else { return }
@@ -490,7 +512,7 @@ struct MovieEditorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            toolbar
+            toolbar.disabled(model.take != nil).opacity(model.take == nil ? 1 : 0.45)
             Divider()
             HStack(spacing: 0) {
             // 패널은 바닥까지 내려온다. 시간 줄 위에만 두면 작은 화면에서 아래쪽이 가려진다.
@@ -538,6 +560,7 @@ struct MovieEditorView: View {
                     }
                 }
                 .animation(.easeOut(duration: 0.2), value: hintsNote)
+            .overlay { TakeStage(model: model) }
             Divider().opacity(desk ? 1 : 0)
             VStack(spacing: 12) {
                 HStack(alignment: .top, spacing: 10) {
@@ -549,9 +572,11 @@ struct MovieEditorView: View {
                         if model.showsSpans { FaceLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                         if model.zoomOn { ZoomLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                         if model.showsNotes { NoteLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
+                        if model.take != nil || !model.says.isEmpty { SayLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                         if model.tune != nil || model.incoming != nil && model.landing == nil { MusicLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                         if !model.effects.isEmpty || model.landing != nil { EffectLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                     }
+                    .allowsHitTesting(model.take == nil)
                     .modifier(StripEdges(model: model, width: strip))
                     .background { StripGestures(model: model).padding(.top, -Perch.room).padding(.bottom, -StripFoot.height) }
                     .padding(.bottom, StripFoot.height).overlay(alignment: .bottom) { StripFoot(model: model) }
@@ -560,7 +585,7 @@ struct MovieEditorView: View {
                 }
             }.padding(.horizontal, 14).padding(.top, 14 + Perch.room - 8).background { MovieKeys(model: model) }
             .animation(still ? nil : .snappy(duration: 0.24), value: [model.zoomOn, model.showsSpans, model.showsNotes])
-            .animation(still ? nil : .snappy(duration: 0.24), value: [model.tune != nil || model.incoming != nil && model.landing == nil, !model.effects.isEmpty || model.landing != nil])
+            .animation(still ? nil : .snappy(duration: 0.24), value: [model.take != nil || !model.says.isEmpty, model.tune != nil || model.incoming != nil && model.landing == nil, !model.effects.isEmpty || model.landing != nil])
             }
                 if let side = model.side {
                     // 다른 패널로 바꿀 때는 자리는 그대로 두고 내용만 겹치며 바뀐다.
@@ -591,7 +616,7 @@ struct MovieEditorView: View {
                 room?.window?.contentMinSize.width = MovieEditor.narrowest + (on ? PanelSize.width : 0)
                 if !on { room?.restore() }
             }
-            SideRail(model: model, preview: tip).zIndex(1)
+            SideRail(model: model, preview: tip).disabled(model.take != nil).opacity(model.take == nil ? 1 : 0.45).zIndex(1)
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))

@@ -25,21 +25,23 @@ struct Reach: Equatable {
 
 extension MovieModel {
     static let grip = MovieTimeline.grip
+    /// 줄에 다 담을 길이. 장면을 멈춰 원본보다 길어지면 그만큼 촘촘해진다.
+    private var whole: Double { max(duration, reel.total) }
     private func span(_ width: CGFloat) -> Double { Double(max(1, width - Self.grip * 2)) }
     /// 가장 많이 늘리면 1초가 240pt쯤 된다. 짧은 영상도 여덟 배까지는 늘어난다.
-    func furthest(_ width: CGFloat) -> Double { max(8, duration * 240 / span(width)) }
+    func furthest(_ width: CGFloat) -> Double { max(8, whole * 240 / span(width)) }
     /// 볼 수 있는 가장 뒤의 시작. 지워서 짧아졌으면 빈 곳까지 밀리지 않는다.
-    private func lastLead(_ scale: Double) -> Double { max(0, reel.total - duration / scale) }
+    private func lastLead(_ scale: Double) -> Double { max(0, reel.total - whole / scale) }
     func ruler(_ width: CGFloat) -> Ruler {
         let s = max(1, reach.scale)
-        return Ruler(width: width, grip: Self.grip, per: duration / s / span(width), lead: min(lastLead(s), max(0, reach.lead)))
+        return Ruler(width: width, grip: Self.grip, per: whole / s / span(width), lead: min(lastLead(s), max(0, reach.lead)))
     }
     /// 가리킨 곳의 때를 제자리에 둔 채 늘리거나 줄인다.
     func stretch(to scale: Double, at x: CGFloat, _ width: CGFloat) {
         let r = ruler(width), u = r.u(x)
         var s = min(furthest(width), max(1, scale))
         if s < 1.02 { s = 1 }
-        reach = Reach(scale: s, lead: min(lastLead(s), max(0, u - Double(x - Self.grip) * duration / s / span(width))))
+        reach = Reach(scale: s, lead: min(lastLead(s), max(0, u - Double(x - Self.grip) * whole / s / span(width))))
         sharpen(width)
     }
     /// 단추와 단축키. 재생선이 보이면 재생선을, 아니면 가운데를 붙잡는다.

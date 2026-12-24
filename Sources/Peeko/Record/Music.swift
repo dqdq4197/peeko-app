@@ -85,7 +85,7 @@ enum Speech {
     /// 이은 때로 옮긴다. 사이가 짧으면 음악이 출렁이지 않게 하나로 본다.
     static func joined(_ all: [Calm], _ reel: Reel) -> [Calm] {
         var out: [Calm] = [], k = 0
-        for r in reel.runs {
+        for r in reel.runs where !r.isHold {
             while k < all.count, all[k].end <= r.start { k += 1 }
             var i = k
             while i < all.count, all[i].start < r.end {
@@ -144,6 +144,8 @@ struct Song: @unchecked Sendable {
     let asset: AVURLAsset, track: AVAssetTrack, seconds: Double, wave: [Float]
     /// 소리가 나는 동안의 평균 크기(dB).
     let loud: Double
+    /// 말하는 동안(파일의 때). 입힌 목소리에만 쓴다.
+    var talk: [Calm] = []
 
     /// 읽기 전에 길이만 어림한다. 큰 파일은 볼 것도 없이 길다.
     static func isShort(_ url: URL) -> Bool {
@@ -177,7 +179,8 @@ struct Song: @unchecked Sendable {
         if n > 0 { power.append(sum / Double(n)) }
         let heard = power.filter { $0 > 1e-5 }, top = max(1e-4, power.sorted()[max(0, power.count * 98 / 100 - 1)].squareRoot())
         return Song(asset: a, track: t, seconds: t.timeRange.duration.seconds, wave: power.map { Float(min(1, $0.squareRoot() / top)) },
-                    loud: heard.isEmpty ? -60 : 10 * log10(heard.reduce(0, +) / Double(heard.count)))
+                    loud: heard.isEmpty ? -60 : 10 * log10(heard.reduce(0, +) / Double(heard.count)),
+                    talk: power.indices.filter { 10 * log10(power[$0] + 1e-10) > max(-50, 20 * log10(top) - 28) }.map { Calm(start: Double($0) * tick, end: Double($0 + 1) * tick) }.merged(0.5).filter { $0.length >= 0.2 })
     }
     /// 처음 크기. 다른 소리가 있으면 크게 녹음된 곡일수록 낮춰, 어느 곡을 넣어도 비슷하게 뒤에 깔린다.
     func fit(over sound: Bool) -> Double { sound ? (min(1, max(0.1, pow(10, (-22 - loud) / 20))) * 20).rounded() / 20 : 1 }
@@ -209,10 +212,8 @@ extension MovieModel {
     var score: Score? { tune.flatMap { t in songs[t.file].map { score(t, $0) } } }
     func score(_ t: Tune, _ s: Song) -> Score {
         let p = t.span(trim.length, s.seconds)
-        return Score(at: trim.start + p.from, length: max(0, p.to - p.from), seconds: s.seconds, fades: t.loops, speech: t.ducks && hushes ? Speech.joined(speech, reel) : [])
+        return Score(at: trim.start + p.from, length: max(0, p.to - p.from), seconds: s.seconds, fades: t.loops, speech: t.ducks ? talking : [])
     }
-    /// 말소리를 따로 녹음했고 끄지 않았을 때만 음악을 줄일 수 있다.
-    private var hushes: Bool { voice.map { levels.indices.contains($0) && levels[$0] > 0 } ?? false }
     /// 보관함 밖의 영상이면 넣은 소리를 정리하지 않는다.
     var keeps: Bool { url.deletingLastPathComponent().standardizedFileURL != Library.folder.standardizedFileURL }
     static func title(_ url: URL) -> String { url.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping }

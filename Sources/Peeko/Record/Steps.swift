@@ -31,7 +31,7 @@ extension MovieModel {
         let t = trim
         var all = reel.clips.dropFirst().map { reel.joined($0.start) } + clicks.filter { !reel.isCut($0.t) }.map { reel.joined($0.t) }
         if zoomOn { all += joinedZooms.map(\.start) }
-        all += joinedNotes.map(\.start)
+        all += joinedNotes.map(\.start) + spoken.map(\.at)
         all = [t.start] + all.filter { $0 > t.start + 0.02 && $0 < t.end - 0.02 }.sorted() + [t.end]
         // 거의 같은 때가 겹치면 한 번만 멈춘다.
         return all.reduce(into: []) { if let l = $0.last, $1 - l < 0.02 { return }; $0.append($1) }
@@ -48,15 +48,16 @@ extension MovieModel {
     }
 
     /// 고른 줌, 내 모습 구간, 효과음, 음악을 조금씩 옮긴다. 조각은 옮길 수 없다.
-    var canNudge: Bool { progress == nil && (pickedZoom != nil || pickedPart != nil || pickedWords != nil || pickedEffect != nil || pickedTune != nil && tune != nil) }
+    var canNudge: Bool { progress == nil && (pickedZoom != nil || pickedPart != nil || pickedWords != nil || pickedEffect != nil || pickedSay != nil || pickedTune != nil && tune != nil) }
     func nudge(_ seconds: Double) {
-        guard canNudge, before == nil, let id = pickedZoom?.id ?? pickedPart?.id ?? pickedWords?.id ?? pickedEffect ?? pickedTune else { return }
+        guard canNudge, before == nil, let id = pickedZoom?.id ?? pickedPart?.id ?? pickedWords?.id ?? pickedEffect ?? pickedSay ?? pickedTune else { return }
         stopPlaying()
         let go = { [self] in
             if let z = pickedZoom { drag(z, .whole, by: seconds) }
             else if let s = pickedPart { drag(s, .whole, by: seconds) }
             else if let n = pickedWords { drag(n, .whole, by: seconds) }
             else if let e = effects.first(where: { $0.id == pickedEffect }), let p = place(e) { moveEffect(e.id, to: p.at + seconds) }
+            else if let p = spoken.first(where: { $0.say.id == pickedSay }) { dragSay(p, .whole, by: seconds) }
             else if let t = tune, let s = songs[t.file] { let p = t.span(trim.length, s.seconds); dragMusic(.whole, t, a: p.from, b: p.to, by: seconds) }
         }
         let steps = done.count

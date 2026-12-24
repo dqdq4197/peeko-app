@@ -30,7 +30,7 @@ struct Note: Codable, Equatable, Identifiable {
     /// 깨졌거나 겹치는 글은 버린다.
     static func checked(_ all: [Note], _ duration: Double) -> [Note] {
         all.sorted { $0.start < $1.start }.reduce(into: []) { out, n in
-            guard n.start >= 0, n.end <= duration + 0.01, n.length > 0.1, n.start >= (out.last?.end ?? 0) - 1e-6, !n.blank, [n.x, n.y, n.size].allSatisfy(\.isFinite) else { return }
+            guard n.start >= 0, n.end <= duration + 0.01, n.length > 0, n.start >= (out.last?.end ?? 0) - 1e-6, !n.blank, [n.x, n.y, n.size].allSatisfy(\.isFinite) else { return }
             var n = n
             n.x = min(1, max(0, n.x)); n.y = min(1, max(0, n.y)); n.size = min(most, max(least, n.size)); n.text = String(n.text.prefix(longest))
             if n.style == .call || n.tip != nil { n.tip = n.tip?.checked ?? NoteTip() }
