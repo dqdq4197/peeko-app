@@ -6,6 +6,7 @@ final class Renderer {
     /// 덩어리마다 평균 낸 작은 이미지. 세기별로 한 번만 만든다.
     private var averaged: [String: CGImage] = [:]
     var edges: [String: Edge] = [:], blurred: [String: CGImage] = [:]
+    var thumbs: [String: CGImage] = [:]
     private(set) lazy var autoColors = Self.dominant(base)
     /// 합친 이미지의 빈 곳에 칠할 색. 원본 둘레에서 가장 흔한 색이다.
     private(set) lazy var gapColor: CGColor = { let e = edge(full, Drawing()); return e.transparent ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1) : e.color }()
@@ -118,7 +119,7 @@ final class Renderer {
         if d.backdrop != nil || l.shadow > 0 {
             ctx.saveGState()
             // 그림자는 변환을 따르지 않으므로 배율을 직접 곱하고, 뒤집힌 뷰에서도 같도록 방향을 두지 않는다.
-            ctx.setShadow(offset: .zero, blur: min(l.card.width, l.card.height) * 0.06 * hypot(ctx.ctm.a, ctx.ctm.b), color: CGColor(gray: 0, alpha: l.shadow))
+            ctx.setShadow(offset: .zero, blur: min(l.card.width, l.card.height) * Layout.shadowSize * hypot(ctx.ctm.a, ctx.ctm.b), color: CGColor(gray: 0, alpha: l.shadow))
             if edge?.transparent == true {   // 창 캡처는 자기 모양대로 그림자를 낸다.
                 ctx.beginTransparencyLayer(auxiliaryInfo: nil); ctx.clip(to: content); paintPaper(d, in: ctx); ctx.endTransparencyLayer()
             } else { ctx.addPath(card); ctx.setFillColor(edge?.color ?? CGColor(gray: 0, alpha: 1)); ctx.fillPath() }

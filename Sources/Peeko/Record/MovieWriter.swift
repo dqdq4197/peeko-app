@@ -104,7 +104,7 @@ final class MovieWriter {
 }
 
 enum GIF {
-    static func convert(_ movie: URL, to url: URL, fps: Double = 12, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = [], plan: [Clip] = []) async throws {
+    static func convert(_ movie: URL, to url: URL, fps: Double = 12, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = [], plan: [Clip] = [], plate: Plate? = nil) async throws {
         try await Task.detached(priority: .userInitiated) {
             let asset = try await Reel.asset(movie, plan)
             let full = try await asset.load(.duration).seconds
@@ -113,7 +113,7 @@ enum GIF {
             let gen = AVAssetImageGenerator(asset: asset)
             gen.appliesPreferredTrackTransform = true
             // 확대할 때는 원본 크기로 읽어야 흐려지지 않는다.
-            if zooms.isEmpty { gen.maximumSize = CGSize(width: maxWidth, height: 0) }
+            if zooms.isEmpty, plate == nil { gen.maximumSize = CGSize(width: maxWidth, height: 0) }
             let painter = CIContext()
             gen.requestedTimeToleranceBefore = .zero
             gen.requestedTimeToleranceAfter = .zero
@@ -126,7 +126,17 @@ enum GIF {
                 try Task.checkCancellation()
                 let t = from + Double(i) / fps
                 var image = try await gen.image(at: CMTime(seconds: t, preferredTimescale: 600)).image
-                if !zooms.isEmpty {
+                if let plate {
+                    guard let c = Renderer.bitmap(Int(plate.size.width), Int(plate.size.height)) else { throw CaptureError("배경을 만들지 못했습니다.") }
+                    let v = zooms.view(t), w = plate.card.width / v.width, h = plate.card.height / v.height
+                    c.interpolationQuality = .high
+                    c.saveGState(); c.clip(to: plate.card)
+                    c.draw(image, in: CGRect(x: plate.card.minX - v.minX * w, y: plate.card.minY - (1 - v.maxY) * h, width: w, height: h))
+                    c.restoreGState()
+                    c.draw(plate.image, in: CGRect(origin: .zero, size: plate.size))
+                    guard let made = c.makeImage() else { throw CaptureError("배경을 만들지 못했습니다.") }
+                    image = made
+                } else if !zooms.isEmpty {
                     let w = CGFloat(image.width), h = CGFloat(image.height), k = min(1, maxWidth / w), v = zooms.view(t)
                     let size = CGSize(width: (w * k).rounded(), height: (h * k).rounded()), r = CGRect(x: v.minX * w, y: v.minY * h, width: v.width * w, height: v.height * h)
                     guard let made = painter.createCGImage(ZoomPainter.picture(CIImage(cgImage: image), r, to: size), from: CGRect(origin: .zero, size: size)) else { throw CaptureError("확대한 화면을 만들지 못했습니다.") }

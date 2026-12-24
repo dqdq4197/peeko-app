@@ -40,7 +40,10 @@ private struct PopupWatch: ViewModifier {
 }
 extension View {
     func popup<C: View>(_ open: Binding<Bool>, _ edge: SwiftUI.Edge, _ editor: Editor, @ViewBuilder content: @escaping () -> C) -> some View {
-        popover(isPresented: open, arrowEdge: edge, content: content).modifier(PopupWatch(open: open, state: editor.popup))
+        popup(open, edge, editor.popup, content: content)
+    }
+    func popup<C: View>(_ open: Binding<Bool>, _ edge: SwiftUI.Edge, _ state: PopupState, @ViewBuilder content: @escaping () -> C) -> some View {
+        popover(isPresented: open, arrowEdge: edge, content: content).modifier(PopupWatch(open: open, state: state))
     }
 }
 

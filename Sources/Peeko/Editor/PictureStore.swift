@@ -84,6 +84,9 @@ final class PresetStore: ObservableObject {
     private let defaults: UserDefaults?
     @Published private var saved: Saved { didSet { if let d = try? JSONEncoder().encode(saved) { defaults?.set(d, forKey: Self.key) } } }
 
+    /// 여러 창이 한 모음을 함께 쓴다. 창마다 따로 두면 나중에 저장한 창이 다른 창에서 담은 것을 지운다.
+    static func of(_ d: UserDefaults?) -> PresetStore { d === UserDefaults.standard ? shared : PresetStore(defaults: d) }
+    private static let shared = PresetStore(defaults: .standard)
     init(defaults: UserDefaults?) {
         self.defaults = defaults
         var s = defaults?.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()

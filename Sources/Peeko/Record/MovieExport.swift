@@ -36,15 +36,23 @@ enum MovieExport {
         }
     }
 
+    /// 여백을 더해 너무 커지면 다른 기기에서 재생하지 못할 수 있다. 원본보다 작아지지는 않게 막는다.
+    static func limit(_ out: CGSize, source: CGSize) -> CGSize {
+        let k = min(1, max(4096, source.width, source.height) / max(out.width, out.height))
+        return k == 1 ? out : CGSize(width: out.width * k, height: out.height * k)
+    }
+
     /// 때마다 원본의 어디를 보여 줄지 정한다. 돌려서 보여 주는 동영상은 눈에 보이는 방향을 원본 방향으로 바꾼다.
     struct Camera: @unchecked Sendable {
         let zooms: [Zoom], natural: CGSize, transform: CGAffineTransform, painter: ZoomPainter
+        /// 배경이 있으면 화면을 바로 세워 그리므로 원본 방향으로 바꾸지 않는다.
+        var plate = false
         func view(_ t: Double) -> CGRect { zooms.view(t) }
         /// 원본에서 자를 화소 자리. 전부 보여 줄 때는 nil.
         func crop(_ t: Double) -> CGRect? {
-            let v = view(t)
+            let v = view(t), all = CGRect(origin: .zero, size: natural).applying(transform)
+            if plate { return CGRect(x: v.minX * all.width, y: v.minY * all.height, width: v.width * all.width, height: v.height * all.height) }
             guard v != .unit else { return nil }
-            let all = CGRect(origin: .zero, size: natural).applying(transform)
             return CGRect(x: all.minX + v.minX * all.width, y: all.minY + v.minY * all.height, width: v.width * all.width, height: v.height * all.height).applying(transform.inverted())
         }
     }
@@ -114,7 +122,7 @@ enum MovieExport {
         }
     }
 
-    static func run(_ source: URL, to url: URL, trim: Trim, quality: Quality, muted: Bool, zooms: [Zoom] = [], plan: [Clip] = [],
+    static func run(_ source: URL, to url: URL, trim: Trim, quality: Quality, muted: Bool, zooms: [Zoom] = [], plan: [Clip] = [], plate: Plate? = nil,
                     progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         guard let original = try await AVURLAsset(url: source).loadTracks(withMediaType: .video).first else { throw CaptureError("동영상이 아닙니다.") }
         let (natural, transform, rate) = try await original.load(.naturalSize, .preferredTransform, .estimatedDataRate)
@@ -123,7 +131,7 @@ enum MovieExport {
         // 빨리 감으면 장면이 촘촘해진다. 눈에 보이지 않는 장면까지 담지 않는다.
         let fps = plan.contains { $0.rate > 1 } ? min(60, quality.fps) : quality.fps
         let start = CMTime(seconds: trim.start, preferredTimescale: 600_000), end = CMTime(seconds: trim.end, preferredTimescale: 600_000)
-        let size = quality.size(natural)
+        let size = plate?.size ?? quality.size(natural)
 
         let reader = try AVAssetReader(asset: asset)
         reader.timeRange = CMTimeRange(start: start, end: end)
@@ -142,10 +150,10 @@ enum MovieExport {
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: quality.bitRate(size, source: Double(rate)),
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel]])
-        videoInput.transform = transform
+        videoInput.transform = plate == nil ? transform : .identity
         videoInput.expectsMediaDataInRealTime = false
         writer.add(videoInput)
-        let camera = zooms.isEmpty ? nil : Camera(zooms: zooms, natural: natural, transform: transform, painter: ZoomPainter(size: size))
+        let camera = zooms.isEmpty && plate == nil ? nil : Camera(zooms: zooms, natural: natural, transform: transform, painter: ZoomPainter(size: size, plate: plate, transform: transform), plate: plate != nil)
         let job = Job(reader: reader, writer: writer, video: video, videoInput: videoInput)
 
         let sounds = muted ? [] : try await asset.loadTracks(withMediaType: .audio)

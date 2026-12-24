@@ -8,7 +8,7 @@ enum BarTest {
         let e = Editor(image: base, scale: 1), c = CanvasView(editor: e), size = CGSize(width: 1040, height: 720)
         func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
         let red = CGColor(srgbRed: 0.95, green: 0.2, blue: 0.2, alpha: 1), zoom = NSHostingView(rootView: ZoomBar(editor: e, canvas: c)).fittingSize.width + 16
-        let narrow = size.width - BackdropPanel.width - 1, gap = BottomBars.gap
+        let narrow = size.width - PanelSize.width - 1, gap = BottomBars.gap
         // 배경 패널이 열린 채 표시를 고르면 확대 막대가 비켜 주고, 고르지 않았으면 함께 놓인다.
         let picked = narrow - gap * 2, plain = narrow - zoom - gap * 2, wide = size.width - zoom - gap * 2
         var over: [String] = [], widest = (0, ""), count = 0

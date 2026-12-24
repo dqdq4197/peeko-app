@@ -93,7 +93,7 @@ final class Editor: ObservableObject {
 
     init(image: CGImage, scale: CGFloat, defaults: UserDefaults? = nil) {
         renderer = Renderer(image); self.scale = scale; self.defaults = defaults
-        presets = PresetStore(defaults: defaults)
+        presets = PresetStore.of(defaults)
         exporter = Exporter(defaults: defaults)
         memory = defaults?.data(forKey: Self.memoryKey).flatMap { try? JSONDecoder().decode(Memory.self, from: $0) } ?? Memory()
         for list in [memory.color, memory.highlight] where list.count != 3 || !list.allSatisfy(\.isFinite) { memory = Memory() }
@@ -279,50 +279,7 @@ final class Editor: ObservableObject {
         if !showsBackdrop { stopPrivacy(); tool = .select; selected = nil }   // 두 막대가 함께 놓일 자리는 없다.
         showsBackdrop.toggle()
     }
-    /// 사진을 보관하고 배경으로 쓴다.
-    func usePicture(_ url: URL) {
-        Task {
-            guard let name = await Task.detached(operation: { PictureStore.add(url) }).value else { HUD.show("이 사진을 읽을 수 없습니다"); return }
-            pictures = PictureStore.all()
-            changeBackdrop { $0.stage.picture = name; $0.backdrop = Stage.picked }
-        }
-    }
-    @Published private(set) var pictures = PictureStore.all()
-    func removePicture(_ name: String) {
-        // 담아 둔 설정이 빈 배경이 되지 않게 한다.
-        if presets.presets.contains(where: { $0.stage.backdrop == Stage.picked && $0.stage.picture == name }) { HUD.show("내 설정에서 쓰는 사진입니다"); return }
-        PictureStore.remove(name)
-        pictures = PictureStore.all()
-    }
-
-    private var thumbs: [String: CGImage] = [:]
-    /// 배경만 작게. whole이면 지금 이미지를 올린 모습까지.
-    func thumb(_ stage: Stage, size: CGSize, whole: Bool = false) -> CGImage? {
-        var d = drawing
-        d.marks.removeAll { $0.tool != .image }
-        d.stage = stage
-        let content = "\(renderer.contentRect(d)) \(renderer.paperKey(d))"
-        let key = whole ? "\(stage) \(content)" : "\(stage.backdrop ?? -1) \(stage.picture ?? "") \(stage.solidColor) \(stage.backdrop == Stage.selfBlur ? "\(content)" : "")"
-        if let t = thumbs[key] { return t }
-        // 보관하는 그림이라 끄는 도중에 만들더라도 제대로 만든다.
-        let was = renderer.live
-        renderer.live = false
-        defer { renderer.live = was }
-        guard let c = Renderer.bitmap(Int(size.width * 2), Int(size.height * 2)) else { return nil }
-        let r = CGRect(x: 0, y: 0, width: size.width * 2, height: size.height * 2)
-        if whole {
-            let o = renderer.outputRect(d), k = min(r.width / o.width, r.height / o.height)
-            c.translateBy(x: r.midX - o.midX * k, y: r.midY - o.midY * k); c.scaleBy(x: k, y: k)
-            renderer.draw(d, in: c)
-        } else {
-            var s = stage
-            s.blur = 0
-            renderer.fill(s, of: d, in: r, c)
-        }
-        if thumbs.count > 80 { thumbs = [:] }
-        thumbs[key] = c.makeImage()
-        return thumbs[key]
-    }
+    @Published var pictures = PictureStore.all()
 
     // MARK: 실행 취소
 

@@ -4,6 +4,7 @@ import AVFoundation
 /// 화면 권한 없이 핵심 로직을 확인한다: Peeko --self-test [결과 폴더]
 enum SelfTest {
     static func run() async -> Bool {
+        await MainActor.run { MovieModel.defaults = nil }
         var failures = 0
         func check(_ name: String, _ ok: Bool, _ detail: String = "") {
             print("\(ok ? "PASS" : "FAIL")  \(name)  \(detail)")
@@ -20,6 +21,7 @@ enum SelfTest {
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "rewrite" { await RewriteTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "reel" { await ReelTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "pin" { await PinTest.run(image: pageImage(width: 640, height: 400), dir: dir, check: check); return failures == 0 }
+        if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "sheet" { await SheetTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "zoom" { await ZoomTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "pointer" { await PointerTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "turn" { await TurnTest.run(dir: dir, check: check); await ClipTest.run(dir: dir, check: check); return failures == 0 }
@@ -139,6 +141,7 @@ enum SelfTest {
             await MovieTest.run(movie: mov, dir: dir, check: check)
             await ZoomTest.run(dir: dir, check: check)
             await ReelTest.run(dir: dir, check: check)
+            await SheetTest.run(dir: dir, check: check)
             RecordTest.captions(check: check)
             await EditorTest.run(base: base, dir: dir, check: check)
             await GroupTest.run(base: base, dir: dir, check: check)

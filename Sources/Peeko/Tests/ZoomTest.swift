@@ -9,7 +9,7 @@ enum ZoomTest {
     static let clicks = [ClickSpot(t: 1.2, x: 0.2, y: 0.25), ClickSpot(t: 2.2, x: 0.8, y: 0.7), ClickSpot(t: 6.5, x: 0.02, y: 0.98)]
 
     /// 네 귀퉁이 색이 다르고 화면은 거의 멈춰 있는 8초짜리 동영상. 새 장면이 드물 때도 줌이 매끄러운지 본다.
-    private static func movie(_ url: URL, _ w: Int = 640, _ h: Int = 400) async throws {
+    static func movie(_ url: URL, _ w: Int = 640, _ h: Int = 400) async throws {
         let writer = try MovieWriter(url: url, width: w, height: h, fps: 60, tracks: [])
         for i in 0..<9 {
             var b: CVPixelBuffer?
@@ -93,7 +93,7 @@ enum ZoomTest {
         for _ in 0..<60 where MovieEditor.open[url] == nil { await nap(50) }
         guard let m = MovieEditor.open[url]?.model, let w = NSApp.windows.first(where: { $0.title == url.lastPathComponent }) else { check("편집 창", false, ""); return }
         await nap(900)
-        func find(_ v: NSView) -> MovieStage.Stage? { v as? MovieStage.Stage ?? v.subviews.lazy.compactMap { find($0) }.first }
+        func find(_ v: NSView) -> MovieStage.Screen? { v as? MovieStage.Screen ?? v.subviews.lazy.compactMap { find($0) }.first }
         guard let s = find(w.contentView!) else { check("미리보기", false, ""); return }
         func shot(_ n: String) async { do { try Library.writePNG(try await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 2), to: dir.appendingPathComponent("live-\(n).png"), scale: 2) } catch { check("찍기 \(n)", false, error.localizedDescription) } }
         await shot("off"); m.setZoom(true); await nap(400); await shot("on")
@@ -160,7 +160,7 @@ enum ZoomTest {
         check("빈 곳을 누르면 새 줌", m.zooms.count == 2 && m.picked == m.zooms[1].id && m.zooms[1].stops[0].x == clicks[2].x, "\(m.zooms.count)")
 
         // 미리보기를 끌고 벌리기
-        guard let s = find(host, MovieStage.Stage.self) else { check("미리보기", false, ""); return }
+        guard let s = find(host, MovieStage.Screen.self) else { check("미리보기", false, ""); return }
         m.edit { m.setScale(2.5) }; await nap(300)
         let old = m.zooms[1].stops[0], c = CGPoint(x: s.convert(s.bounds, to: nil).midX, y: s.convert(s.bounds, to: nil).midY)
         func hand(_ t: NSEvent.EventType, _ p: CGPoint) -> NSEvent { NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)! }

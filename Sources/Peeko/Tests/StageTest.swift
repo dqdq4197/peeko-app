@@ -139,7 +139,7 @@ enum StageTest {
         editor.toggleBackdrop()
         await settle()
         shot("empty")
-        check("배경 패널이 옆에 열림", editor.tool == .select && abs(before - canvas.bounds.width - BackdropPanel.width) < 1, "\(before) → \(canvas.bounds.width)")
+        check("배경 패널이 옆에 열림", editor.tool == .select && abs(before - canvas.bounds.width - PanelSize.width) < 1, "\(before) → \(canvas.bounds.width)")
         editor.changeBackdrop { $0.backdrop = 6 }
         await settle(); shot("fill")
         editor.presets.add(editor.drawing.stage)

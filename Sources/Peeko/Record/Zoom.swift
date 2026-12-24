@@ -80,7 +80,7 @@ extension [Zoom] {
 
 /// 동영상 파일에 붙여 두는 정보. 이름을 바꾸거나 복사해도 따라가고, 내용은 건드리지 않는다.
 enum MovieNote {
-    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]? }
+    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage? }
     private static let clicks = "io.github.dqdq4197.peeko.clicks", work = "io.github.dqdq4197.peeko.zoom"
 
     static func clicks(_ url: URL) -> [ClickSpot] { read(url, clicks) ?? [] }
@@ -89,6 +89,9 @@ enum MovieNote {
     static func work(_ url: URL, duration: Double) -> Work? {
         guard var w: Work = read(url, work) else { return nil }
         w.zooms = w.zooms.filter { !$0.stops.isEmpty && $0.start >= 0 && $0.end <= duration + 0.01 && $0.length > 0.1 && $0.scale > 1 && $0.scale <= 10 }.sorted { $0.start < $1.start }
+        w.stage = w.stage?.checked()
+        // 배경 사진이 없는 다른 컴퓨터에서는 영상의 색으로 대신한다.
+        if let s = w.stage, s.backdrop == Stage.picked, s.picture.flatMap(PictureStore.data) == nil { w.stage?.backdrop = Stage.autoColor; w.stage?.picture = nil }
         return w
     }
     static func setWork(_ v: Work, _ url: URL) { write(url, work, v) }
@@ -111,12 +114,21 @@ final class ZoomPainter: @unchecked Sendable {
     private let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
     private var pool: CVPixelBufferPool?
     let size: CGSize
-    init(size: CGSize) { self.size = size }
+    /// 배경이 있으면 화면을 그 자리에 놓고 배경으로 덮는다. 돌려서 보여 주는 동영상은 바로 세워 그린다.
+    private let plate: Plate?, cover: CIImage?, upright: CGAffineTransform
+    init(size: CGSize, plate: Plate? = nil, transform t: CGAffineTransform = .identity) {
+        self.size = size; self.plate = plate
+        cover = plate.map { CIImage(cgImage: $0.image, options: [.colorSpace: NSNull()]) }
+        // 동영상의 방향은 위에서 아래로, 여기 그림은 아래에서 위로 잰다.
+        upright = CGAffineTransform(a: t.a, b: -t.b, c: -t.c, d: t.d, tx: 0, ty: 0)
+    }
 
     /// 왼쪽 위에서 잰 화소 자리 r을 size로 키운 그림.
     static func picture(_ image: CIImage, _ r: CGRect, to size: CGSize) -> CIImage {
         let h = image.extent.height, k = size.height / r.height
         let moved = image.clampedToExtent().transformed(by: CGAffineTransform(translationX: -r.minX, y: -(h - r.maxY)))
+        // 크기가 같으면 손대지 않는다.
+        if r.size == size { return moved.cropped(to: CGRect(origin: .zero, size: size)) }
         // 글자가 뭉개지지 않게 선명하게 키우는 방식을 쓴다. 가로세로 비율이 조금 다르면 가로를 맞춘다.
         return moved.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: k, kCIInputAspectRatioKey: (size.width / r.width) / k])
             .cropped(to: CGRect(origin: .zero, size: size))
@@ -130,7 +142,13 @@ final class ZoomPainter: @unchecked Sendable {
         var out: CVPixelBuffer?
         guard let pool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out) == kCVReturnSuccess, let out else { return nil }
         CVBufferPropagateAttachments(source, out)
-        context.render(Self.picture(CIImage(cvPixelBuffer: source, options: [.colorSpace: NSNull()]), r, to: size), to: out, bounds: CGRect(origin: .zero, size: size), colorSpace: nil)
+        var image = CIImage(cvPixelBuffer: source, options: [.colorSpace: NSNull()])
+        if let plate, let cover {
+            if !upright.isIdentity { image = image.transformed(by: upright); image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY)) }
+            image = Self.picture(image, r, to: plate.card.size).transformed(by: CGAffineTransform(translationX: plate.card.minX, y: plate.card.minY))
+            image = cover.composited(over: image)
+        } else { image = Self.picture(image, r, to: size) }
+        context.render(image, to: out, bounds: CGRect(origin: .zero, size: size), colorSpace: nil)
         return out
     }
 }

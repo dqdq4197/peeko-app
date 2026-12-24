@@ -5,6 +5,8 @@ import AppKit
 final class PanelRoom {
     weak var window: NSWindow?
     weak var canvas: CanvasView?
+    /// 패널이 열리면 옆으로도 이만큼 넓힌다. 영상처럼 줄어들면 보기 어려운 것에 쓴다.
+    var wider: CGFloat = 0
     private var before: CGRect?, target: CGRect?
     private var open = false
     private var link: CADisplayLink?, goal: CGRect?, now = CGRect.zero
@@ -12,11 +14,12 @@ final class PanelRoom {
     private(set) var steps: [(at: Double, cost: Double)] = []
 
     /// 위쪽을 고정한 채 아래로 늘리고, 화면 아래에 닿으면 그만큼 위로 올린다. 이미 넉넉하면 nil.
-    nonisolated static func grown(_ frame: CGRect, to height: CGFloat, in visible: CGRect) -> CGRect? {
-        let area = visible.insetBy(dx: 0, dy: 8), h = min(height.rounded(.up), area.height)
-        guard h > frame.height + 1 else { return nil }
-        let top = min(frame.maxY, area.maxY)
-        return CGRect(x: frame.minX, y: max(area.minY, top - h), width: frame.width, height: h)
+    /// 옆으로는 오른쪽으로 넓히고, 화면 끝에 닿으면 왼쪽으로 옮긴다.
+    nonisolated static func grown(_ frame: CGRect, to height: CGFloat, width: CGFloat? = nil, in visible: CGRect) -> CGRect? {
+        let area = visible.insetBy(dx: 0, dy: 8), h = max(frame.height, min(height.rounded(.up), area.height)), w = max(frame.width, min(width ?? 0, area.width))
+        guard h > frame.height + 1 || w > frame.width + 1 else { return nil }
+        let top = min(frame.maxY, area.maxY), x = w > frame.width + 1 ? max(area.minX, min(frame.minX, area.maxX - w)) : frame.minX
+        return h > frame.height + 1 ? CGRect(x: x, y: max(area.minY, top - h), width: w, height: h) : CGRect(x: x, y: frame.minY, width: w, height: h)
     }
 
     /// 창 내용이 이 높이여야 패널이 다 보인다.
@@ -26,10 +29,10 @@ final class PanelRoom {
             guard let window, !window.styleMask.contains(.fullScreen), let visible = window.screen?.visibleFrame else { return }
             if open { guard untouched else { return } } else { open = true; before = nil; target = nil }
             let now = target ?? window.frame, need = height + window.frame.height - (window.contentView?.frame.height ?? window.frame.height)
-            guard let next = Self.grown(CGRect(origin: goal != nil ? now.origin : window.frame.origin, size: now.size), to: need, in: visible) else { return }
+            guard let next = Self.grown(CGRect(origin: goal != nil ? now.origin : window.frame.origin, size: now.size), to: need, width: wider > 0 ? (before ?? window.frame).width + wider : nil, in: visible) else { return }
             if before == nil { before = window.frame }
             target = next
-            move(window, to: next, panel: BackdropPanel.width)
+            move(window, to: next, panel: PanelSize.width)
         }
     }
     func restore() {

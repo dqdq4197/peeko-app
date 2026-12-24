@@ -53,6 +53,8 @@ struct Layout: Equatable {
     /// 왼쪽 아래, 오른쪽 아래, 오른쪽 위, 왼쪽 위 모서리의 반지름.
     var radii: [CGFloat] = [0, 0, 0, 0]
     var shadow: CGFloat = 0
+    /// 그림자가 번지는 폭. 이미지의 짧은 변에 대한 비율.
+    static let shadowSize: CGFloat = 0.06
 
     func toward(_ t: Layout, _ f: CGFloat) -> Layout {
         func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * f }
@@ -156,6 +158,34 @@ extension Renderer {
                       radii: [column == 0 || line == 2 ? 0 : r, column == 2 || line == 2 ? 0 : r, column == 2 || line == 0 ? 0 : r, column == 0 || line == 0 ? 0 : r], shadow: s.shadow)
     }
 
+    /// 배경만 작게. whole이면 지금 이미지를 올린 모습까지.
+    func thumb(_ drawing: Drawing, _ stage: Stage, size: CGSize, whole: Bool) -> CGImage? {
+        var d = drawing
+        d.marks.removeAll { $0.tool != .image }
+        d.stage = stage
+        let content = "\(contentRect(d)) \(paperKey(d))"
+        let key = whole ? "\(stage) \(content)" : "\(stage.backdrop ?? -1) \(stage.picture ?? "") \(stage.solidColor) \(stage.backdrop == Stage.selfBlur ? "\(content)" : "")"
+        if let t = thumbs[key] { return t }
+        // 보관하는 그림이라 끄는 도중에 만들더라도 제대로 만든다.
+        let was = live
+        live = false
+        defer { live = was }
+        guard let c = Renderer.bitmap(Int(size.width * 2), Int(size.height * 2)) else { return nil }
+        let r = CGRect(x: 0, y: 0, width: size.width * 2, height: size.height * 2)
+        if whole {
+            let o = outputRect(d), k = min(r.width / o.width, r.height / o.height)
+            c.translateBy(x: r.midX - o.midX * k, y: r.midY - o.midY * k); c.scaleBy(x: k, y: k)
+            draw(d, in: c)
+        } else {
+            var s = stage
+            s.blur = 0
+            fill(s, of: d, in: r, c)
+        }
+        if thumbs.count > 80 { thumbs = [:] }
+        thumbs[key] = c.makeImage()
+        return thumbs[key]
+    }
+
     /// 배경을 rect에 채운다.
     func fill(_ s: Stage, of d: Drawing, in rect: CGRect, _ ctx: CGContext) {
         guard let i = s.backdrop else { return }
@@ -172,7 +202,7 @@ extension Renderer {
         let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors as CFArray, locations: nil)!
         ctx.drawLinearGradient(gradient, start: CGPoint(x: rect.minX, y: rect.maxY), end: CGPoint(x: rect.maxX, y: rect.minY), options: [])
     }
-    private func picture(_ s: Stage, of d: Drawing) -> CGImage? {
+    func picture(_ s: Stage, of d: Drawing) -> CGImage? {
         if s.backdrop == Stage.selfBlur {
             let content = contentRect(d), key = "\(liveKey)self \(content) \(paperKey(d))", k = min(1, 240 / max(content.width, content.height))
             if let made = blurred[key] { return made }
@@ -230,4 +260,27 @@ extension Renderer {
         func color(_ h: CGFloat, _ s: CGFloat, _ b: CGFloat) -> CGColor { NSColor(hue: h, saturation: s, brightness: b, alpha: 1).usingColorSpace(.sRGB)!.cgColor }
         return [color(first, 0.62, 0.82), color(second, 0.45, 0.95)]
     }
+
+    /// 화면이 놓일 자리를 뚫어 둔 배경. 움직이는 화면 위에 덮으면 둥근 모서리와 그림자까지 한 번에 된다.
+    func plate(_ stage: Stage, size: CGSize, space: CGColorSpace) -> Plate? {
+        guard stage.backdrop != nil else { return nil }
+        var d = Drawing(); d.stage = stage
+        let l = layout(d), near = min(size.width / l.out.width, size.height / l.out.height)
+        // 짝수로 맞추느라 한두 화소 줄었을 뿐이면 화면은 원래 크기 그대로 둔다. 다시 줄이면 글자가 흐려진다.
+        let k = near > 0.998 && near < 1 ? 1 : near, w = min(size.width, (l.card.width * k).rounded()), h = min(size.height, (l.card.height * k).rounded())
+        func place(_ gap: CGFloat, _ all: CGFloat, _ room: CGFloat) -> CGFloat { all > 0 ? (room * gap / all).rounded() : 0 }
+        var p = Layout(out: CGRect(origin: .zero, size: size), card: .zero, radii: l.radii.map { $0 * k }, shadow: l.shadow)
+        p.card = CGRect(x: place(l.card.minX - l.out.minX, l.out.width - l.card.width, size.width - w), y: place(l.card.minY - l.out.minY, l.out.height - l.card.height, size.height - h), width: w, height: h)
+        guard let c = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        fill(stage, of: d, in: p.out, c)
+        c.saveGState()
+        c.setShadow(offset: .zero, blur: min(w, h) * Layout.shadowSize, color: CGColor(gray: 0, alpha: p.shadow))
+        c.addPath(p.cardPath); c.setFillColor(CGColor(gray: 0, alpha: 1)); c.fillPath()
+        c.restoreGState()
+        c.setBlendMode(.clear); c.addPath(p.cardPath); c.fillPath()
+        return c.makeImage().map { Plate(image: $0, size: size, card: p.card) }
+    }
 }
+
+/// 자리를 뚫어 둔 배경과 그 자리(왼쪽 아래 기준 화소).
+struct Plate: @unchecked Sendable { let image: CGImage, size: CGSize, card: CGRect }

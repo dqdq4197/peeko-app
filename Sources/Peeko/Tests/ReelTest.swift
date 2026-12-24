@@ -147,7 +147,7 @@ enum ReelTest {
         for _ in 0..<40 where m.thumbs.count < 12 { await nap(50) }
         func snap(_ n: String) { EditorTest.snapshot(host, dir.appendingPathComponent("reel-\(n).png")) }
         func find<T: NSView>(_ v: NSView, _ t: T.Type) -> T? { v as? T ?? v.subviews.lazy.compactMap { find($0, t) }.first }
-        guard let s = find(host, MovieStage.Stage.self) else { check("미리보기", false, ""); return }
+        guard let s = find(host, MovieStage.Screen.self) else { check("미리보기", false, ""); return }
         func ticks(_ n: Int) async { for _ in 0..<n { s.tick(); await nap(16) } }
         let shades = m.thumbs.map { Int(EditorTest.pixel($0, $0.width / 2, $0.height * 3 / 4)[0]) }
         check("썸네일이 그때의 장면", zip(shades, shades.dropFirst()).allSatisfy { $0 <= $1 } && Set(shades).count >= 9, "\(shades)")

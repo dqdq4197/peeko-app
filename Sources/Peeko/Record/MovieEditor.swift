@@ -12,7 +12,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
 
     private let window: NSWindow
     let model: MovieModel
-    private let bar = TitleBar()
+    private let bar = TitleBar(), room = PanelRoom()
 
     /// 열렸을 때만 opened를 부른다.
     static func open(_ url: URL, opened: @escaping () -> Void = {}) {
@@ -36,12 +36,21 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.contentMinSize = CGSize(width: 720, height: 380)
-        bar.attach(window, content: MovieEditorView(model: model, bar: bar))
+        bar.attach(window, content: MovieEditorView(model: model, bar: bar, room: room))
+        room.window = window; room.wider = PanelSize.width
         window.center()
         AppWindows.present(window)
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak window] e in e.window === window && window != nil ? Self.latin(e) : e }
+    }
+    private var keys: Any?
+    /// 한글 입력 상태에서도 단축키가 듣도록, 글자 대신 누른 자리로 바꿔 준다.
+    nonisolated static func latin(_ e: NSEvent) -> NSEvent {
+        guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty, let c = [UInt16(11): "b", 1: "s"][e.keyCode], e.characters?.first?.isASCII == false else { return e }
+        return NSEvent.keyEvent(with: .keyDown, location: e.locationInWindow, modifierFlags: e.modifierFlags, timestamp: e.timestamp, windowNumber: e.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: e.isARepeat, keyCode: e.keyCode) ?? e
     }
     func windowWillClose(_ notification: Notification) {
         bar.detach()
+        if let keys { NSEvent.removeMonitor(keys) }; keys = nil
         model.close()
         Self.open[model.url] = nil
         AppWindows.closed(window)
@@ -79,6 +88,15 @@ final class MovieModel: ObservableObject {
     @Published var done: [MovieNote.Work] = []
     @Published var undone: [MovieNote.Work] = []
     var before: MovieNote.Work?
+    /// 영상 뒤의 배경과 놓는 방식.
+    @Published var stage = Stage()
+    @Published var showsBackdrop = false
+    @Published var pictures = PictureStore.all()
+    let presets = PresetStore.of(MovieModel.defaults), popup = PopupState(), renderer: Renderer
+    /// 배경을 마지막으로 바꾼 때. 이어서 바꾸면 한 번에 취소된다.
+    var stageTouch: Date?
+    /// 점검할 때는 사용자의 설정을 건드리지 않는다.
+    static var defaults: UserDefaults? = .standard
     /// 마우스가 시간 줄 가까이에 있는지. 가위는 이때만 나온다.
     @Published var near = false
     private var observer: Any?
@@ -98,16 +116,18 @@ final class MovieModel: ObservableObject {
               let (natural, transform) = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
         let sounds = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
         for t in [track] + sounds { _ = try? await t.load(.timeRange, .preferredTransform) }
-        let r = CGRect(origin: .zero, size: natural).applying(transform)
-        return MovieModel(url: url, asset: asset, duration: seconds, size: CGSize(width: abs(r.width), height: abs(r.height)), tracks: [track] + sounds)
+        let r = CGRect(origin: .zero, size: natural).applying(transform), size = CGSize(width: abs(r.width).rounded(), height: abs(r.height).rounded())
+        let poster = await poster(asset, duration: seconds, size: size)
+        return MovieModel(url: url, asset: asset, duration: seconds, size: size, tracks: [track] + sounds, poster: poster)
     }
-    private init(url: URL, asset: AVURLAsset, duration: Double, size: CGSize, tracks: [AVAssetTrack]) {
+    private init(url: URL, asset: AVURLAsset, duration: Double, size: CGSize, tracks: [AVAssetTrack], poster: CGImage) {
+        renderer = Renderer(poster)
         self.url = url; self.size = size; hasSound = tracks.count > 1; self.tracks = tracks; self.asset = asset; self.duration = duration
         bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         let note = MovieNote.work(url, duration: duration)
         reel = Reel(duration: duration, clips: note?.clips)
         clicks = MovieNote.clicks(url)
-        if let w = note { zoomOn = w.on; zooms = w.zooms }
+        if let w = note { zoomOn = w.on; zooms = w.zooms; stage = w.stage ?? Stage() }
         player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         watch()
         refresh()
@@ -205,7 +225,7 @@ final class MovieModel: ObservableObject {
 
     // MARK: 내보내기
 
-    var changed: Bool { !reel.isWhole || quality != .original || (muted && hasSound) || !activeZooms.isEmpty }
+    var changed: Bool { !reel.isWhole || quality != .original || (muted && hasSound) || !activeZooms.isEmpty || stage.backdrop != nil }
 
     private func start(_ job: @escaping @MainActor () async throws -> Void) {
         guard progress == nil else { return }
@@ -225,7 +245,7 @@ final class MovieModel: ObservableObject {
         guard changed else { return url }
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: temp) }
-        try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, zooms: joinedZooms, plan: reel.plan) { [weak self] p in
+        try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, zooms: joinedZooms, plan: reel.plan, plate: plate()) { [weak self] p in
             Task { @MainActor in if self?.progress != nil { self?.progress = p } }
         }
         let out = Library.newURL("mov")
@@ -254,8 +274,8 @@ final class MovieModel: ObservableObject {
         start { [self] in
             let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).gif")
             defer { try? FileManager.default.removeItem(at: temp) }
-            let source = url, range = trim, zooms = joinedZooms, plan = reel.plan
-            let task = Task.detached { try await GIF.convert(source, to: temp, trim: range, zooms: zooms, plan: plan) }
+            let source = url, range = trim, zooms = joinedZooms, plan = reel.plan, plate = gifPlate()
+            let task = Task.detached { try await GIF.convert(source, to: temp, trim: range, zooms: zooms, plan: plan, plate: plate) }
             try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             let out = Library.newURL("gif")
             try FileManager.default.moveItem(at: temp, to: out)
@@ -267,12 +287,15 @@ final class MovieModel: ObservableObject {
 struct MovieEditorView: View {
     @ObservedObject var model: MovieModel
     @ObservedObject var bar = TitleBar()
+    var room: PanelRoom?
+    @LocalState private var foot: CGFloat = 170
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         VStack(spacing: 0) {
             toolbar
             Divider()
+            HStack(spacing: 0) {
             MovieStage(model: model, aiming: model.canAim).background(.black)
                 .overlay(alignment: .bottom) {
                     if model.canAim, !model.aimed {
@@ -282,6 +305,15 @@ struct MovieEditorView: View {
                     }
                 }
                 .animation(.easeOut(duration: 0.2), value: model.canAim && !model.aimed)
+                if model.showsBackdrop {
+                    BackdropPanel(editor: model, presets: model.presets, close: { model.toggleBackdrop() }, needs: { if model.showsBackdrop { room?.fit(content: $0 + 47 + foot) } })
+                        .disabled(model.progress != nil).transition(still ? .opacity : .move(edge: .trailing))
+                }
+            }
+            .clipped()
+            .animation(still ? .easeOut(duration: 0.12) : .snappy(duration: 0.3), value: model.showsBackdrop)
+            .onChange(of: model.showsBackdrop) { _, on in if !on { room?.restore() } }
+            Divider().opacity(model.showsBackdrop ? 1 : 0)
             VStack(spacing: 12) {
                 HStack(alignment: .top, spacing: 10) {
                     VStack(spacing: 8) {
@@ -306,6 +338,7 @@ struct MovieEditorView: View {
                     ZoomControls(model: model)
                 }
             }.padding(14).padding(.top, 14)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 }
             .onHover { model.near = $0 }
             .animation(still ? nil : .snappy(duration: 0.24), value: model.zoomOn)
         }
@@ -315,6 +348,7 @@ struct MovieEditorView: View {
     private var toolbar: some View {
         HStack(spacing: 4) {
             Spacer(minLength: 0)
+            BackdropButton(model: model).disabled(model.progress != nil).padding(.trailing, 4)
             Picker("화질", selection: $model.quality) { ForEach(MovieExport.Quality.allCases) { Text(label($0)).tag($0) } }
                 .labelsHidden().fixedSize().help("용량을 줄이려면 '작게'를 고르세요").padding(.trailing, 4)
             icon(model.muted ? "speaker.slash.fill" : "speaker.wave.2", on: model.muted) { model.muted.toggle() }
@@ -340,7 +374,7 @@ struct MovieEditorView: View {
         }.buttonStyle(BarButtonStyle(fill: on ? 0.09 : 0, tint: .primary))
     }
     private func label(_ q: MovieExport.Quality) -> String {
-        let s = q.size(model.size)
+        let s = model.frame(q)
         return "\(q.rawValue) (\(Int(s.width))×\(Int(s.height)))"
     }
     private func clock(_ t: Double) -> String { String(format: "%d:%04.1f", Int(t) / 60, t.truncatingRemainder(dividingBy: 60)) }

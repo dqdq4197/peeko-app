@@ -163,7 +163,7 @@ enum EditorTest {
         for v in [0.1, 0.15, 0.2] { editor.changeBackdrop { $0.padding = v } }
         let backed = editor.renderer.export(editor.drawing)!, pad = Int((CGFloat(max(base.width, base.height)) * 0.2).rounded())
         let panel = NSHostingView(rootView: BackdropPanel(editor: editor, presets: editor.presets).background(Color(nsColor: .windowBackgroundColor)))
-        panel.frame = CGRect(x: 0, y: 0, width: BackdropPanel.width, height: 860)
+        panel.frame = CGRect(x: 0, y: 0, width: PanelSize.width, height: 860)
         snapshot(panel, dir.appendingPathComponent("backdrop.png"))
         editor.undo()
         let edge = pixel(backed, 3, 3), corner = pixel(backed, pad + 1, pad + 1)
