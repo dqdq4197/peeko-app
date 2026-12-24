@@ -60,6 +60,18 @@ final class MovieModel: ObservableObject {
     @Published var muted = false { didSet { player.isMuted = muted } }
     /// 내보내는 중이면 0~1.
     @Published private(set) var progress: Double?
+    /// 녹화하면서 누른 곳. 다른 앱의 동영상에는 없다.
+    let clicks: [ClickSpot]
+    @Published var zoomOn = false
+    @Published var zooms: [Zoom] = []
+    @Published var picked: UUID?
+    /// 한 번 맞춰 보았으면 끌어 보라는 안내를 거둔다.
+    @Published var aimed = false
+    /// 줌 칸을 끌기 시작할 때의 재생 위치.
+    var anchor: Double?
+    @Published var done: [MovieNote.Work] = []
+    @Published var undone: [MovieNote.Work] = []
+    var before: MovieNote.Work?
     private var observer: Any?
     private var rate: NSKeyValueObservation?
     private var work: Task<Void, Never>?
@@ -81,6 +93,8 @@ final class MovieModel: ObservableObject {
         self.url = url; self.size = size; self.hasSound = hasSound
         bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         trim = Trim(duration: duration)
+        clicks = MovieNote.clicks(url)
+        if let w = MovieNote.work(url, duration: duration) { zoomOn = w.on; zooms = w.zooms }
         player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         player.actionAtItemEnd = .pause
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
@@ -106,6 +120,7 @@ final class MovieModel: ObservableObject {
         }
     }
     func close() {
+        endEdit()
         work?.cancel()
         pause()
         if let observer { player.removeTimeObserver(observer) }
@@ -140,11 +155,12 @@ final class MovieModel: ObservableObject {
     }
     func setStart(_ t: Double) { pause(); trim.setStart(t); seek(trim.start) }
     func setEnd(_ t: Double) { pause(); trim.setEnd(t); seek(trim.end) }
+    func stopPlaying() { if playing { pause() } }
     private func pause() { playAfterSeek = false; player.pause(); playing = false }
 
     // MARK: 내보내기
 
-    var changed: Bool { !trim.isFull || quality != .original || (muted && hasSound) }
+    var changed: Bool { !trim.isFull || quality != .original || (muted && hasSound) || !activeZooms.isEmpty }
 
     private func start(_ job: @escaping @MainActor () async throws -> Void) {
         guard progress == nil else { return }
@@ -164,7 +180,7 @@ final class MovieModel: ObservableObject {
         guard changed else { return url }
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: temp) }
-        try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted) { [weak self] p in
+        try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, zooms: activeZooms) { [weak self] p in
             Task { @MainActor in if self?.progress != nil { self?.progress = p } }
         }
         let out = Library.newURL("mov")
@@ -193,8 +209,8 @@ final class MovieModel: ObservableObject {
         start { [self] in
             let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).gif")
             defer { try? FileManager.default.removeItem(at: temp) }
-            let source = url, range = trim
-            let task = Task.detached { try await GIF.convert(source, to: temp, trim: range) }
+            let source = url, range = trim, zooms = activeZooms
+            let task = Task.detached { try await GIF.convert(source, to: temp, trim: range, zooms: zooms) }
             try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             let out = Library.newURL("gif")
             try FileManager.default.moveItem(at: temp, to: out)
@@ -203,34 +219,32 @@ final class MovieModel: ObservableObject {
     }
 }
 
-private struct PlayerView: NSViewRepresentable {
-    let player: AVPlayer
-    func makeNSView(context: Context) -> NSView {
-        let v = NSView(), layer = AVPlayerLayer(player: player)
-        layer.videoGravity = .resizeAspect
-        v.layer = layer
-        v.wantsLayer = true
-        return v
-    }
-    func updateNSView(_ view: NSView, context: Context) {}
-}
-
 struct MovieEditorView: View {
     @ObservedObject var model: MovieModel
     @ObservedObject var bar = TitleBar()
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         VStack(spacing: 0) {
             toolbar
             Divider()
-            PlayerView(player: model.player).background(.black)
-                .contentShape(Rectangle()).onTapGesture { model.togglePlay() }
-                .accessibilityElement().accessibilityLabel("동영상 미리 보기")
+            MovieStage(model: model, aiming: model.canAim).background(.black)
+                .overlay(alignment: .bottom) {
+                    if model.canAim, !model.aimed {
+                        Label("끌어서 보여 줄 곳 맞추기", systemImage: "hand.draw").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
+                            .padding(.horizontal, 12).frame(height: 30).background(.black.opacity(0.62), in: Capsule()).padding(.bottom, 14)
+                            .allowsHitTesting(false).transition(.opacity)
+                    }
+                }
+                .animation(.easeOut(duration: 0.2), value: model.canAim && !model.aimed)
             VStack(spacing: 12) {
-                HStack(spacing: 10) {
+                HStack(alignment: .top, spacing: 10) {
                     Button { model.togglePlay() } label: { Image(systemName: model.playing ? "pause.fill" : "play.fill").frame(width: 18, height: 18) }
-                        .keyboardShortcut(.space, modifiers: []).help("재생/일시정지 (Space)").accessibilityLabel(model.playing ? "일시정지" : "재생")
-                    MovieTimeline(model: model).frame(height: 48)
+                        .keyboardShortcut(.space, modifiers: []).help("재생/일시정지 (Space)").accessibilityLabel(model.playing ? "일시정지" : "재생").frame(height: 48)
+                    VStack(spacing: 8) {
+                        MovieTimeline(model: model).frame(height: 48)
+                        if model.zoomOn { ZoomLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
+                    }
                 }
                 HStack(spacing: 8) {
                     Text("\(clock(model.time))  /  \(clock(model.trim.length))").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
@@ -238,8 +252,10 @@ struct MovieEditorView: View {
                     Button("여기부터") { model.setStart(model.time) }.keyboardShortcut("[", modifiers: []).help("지금 위치를 시작점으로 ([)")
                     Button("여기까지") { model.setEnd(model.time) }.keyboardShortcut("]", modifiers: []).help("지금 위치를 끝점으로 (])")
                     Spacer(minLength: 0)
+                    ZoomControls(model: model)
                 }
             }.padding(14)
+            .animation(still ? nil : .snappy(duration: 0.24), value: model.zoomOn)
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }
@@ -283,7 +299,8 @@ private struct MovieTimeline: View {
     @ObservedObject var model: MovieModel
     @LocalState private var target: Target?
     private enum Target { case start, end, head }
-    private let grip: CGFloat = 12
+    static let grip: CGFloat = 12
+    private var grip: CGFloat { Self.grip }
 
     var body: some View {
         GeometryReader { g in
@@ -301,6 +318,12 @@ private struct MovieTimeline: View {
                 RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: 3).frame(width: b - a + grip * 2, height: h).offset(x: a - grip)
                 handle("chevron.compact.left", h).offset(x: a - grip)
                 handle("chevron.compact.right", h).offset(x: b)
+                if model.zoomOn {
+                    ForEach(model.clicks.indices, id: \.self) { i in
+                        Circle().fill(Color(red: 0.98, green: 0.76, blue: 0.18)).overlay(Circle().strokeBorder(.white, lineWidth: 1.5)).shadow(color: .black.opacity(0.35), radius: 1.5)
+                            .frame(width: 9, height: 9).offset(x: x(model.clicks[i].t) - 4.5, y: h / 2 - 4.5)
+                    }.transition(.opacity)
+                }
                 Capsule().fill(.white).frame(width: 3, height: h + 6).shadow(radius: 2).offset(x: x(model.time) - 1.5, y: -3)
             }
             .contentShape(Rectangle())

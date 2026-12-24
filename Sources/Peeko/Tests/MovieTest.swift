@@ -69,7 +69,8 @@ enum MovieTest {
             try? await Task.sleep(for: .milliseconds(250))
             EditorTest.snapshot(host, dir.appendingPathComponent("movie-\(mode).png"))
         }
-        func playerLayer(_ v: NSView) -> AVPlayerLayer? { v.layer as? AVPlayerLayer ?? v.subviews.lazy.compactMap(playerLayer).first }
+        func film(_ l: CALayer?) -> AVPlayerLayer? { l as? AVPlayerLayer ?? (l?.sublayers ?? []).lazy.compactMap(film).first }
+        func playerLayer(_ v: NSView) -> AVPlayerLayer? { film(v.layer) }
         let layer = playerLayer(host)
         check("동영상 미리 보기", layer?.isReadyForDisplay == true && (layer?.videoRect.width ?? 0) > 200, "\(layer?.videoRect ?? .zero)")
         model.setEnd(1.6); model.muted = true

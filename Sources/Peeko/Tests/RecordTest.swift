@@ -201,6 +201,7 @@ enum RecordTest {
         try? await Task.sleep(for: .milliseconds(500))
         at = CGPoint(x: rect.minX + 100, y: rect.minY + 200)
         overlay.down(at: CGPoint(x: rect.minX + 100, y: rect.minY + 200))
+        r.note(CGPoint(x: rect.minX + 100, y: rect.minY + 200), at: ProcessInfo.processInfo.systemUptime)
         overlay.key(KeyCombo(6, .command), characters: "z")
         try? await Task.sleep(for: .milliseconds(800))
         overlay.up()
@@ -211,6 +212,8 @@ enum RecordTest {
         do {
             let asset = AVURLAsset(url: url), seconds = try await asset.load(.duration).seconds
             check("다시 녹화한 길이", seconds > 2 && seconds < 4, String(format: "%.2f초", seconds))
+            let spots = MovieNote.clicks(url)
+            check("누른 때와 자리가 영상에 적힘", spots.count >= 1 && abs(spots[0].x - 0.25) < 0.01 && abs(spots[0].y - 1.0 / 3) < 0.01 && spots[0].t > 0.2 && spots[0].t < 1.2, "\(spots)")
             let gen = AVAssetImageGenerator(asset: asset)
             gen.requestedTimeToleranceBefore = .zero; gen.requestedTimeToleranceAfter = .zero
             func frame(_ t: Double) async throws -> CGImage { try await gen.image(at: CMTime(seconds: t, preferredTimescale: 600)).image }

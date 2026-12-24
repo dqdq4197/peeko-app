@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
 
@@ -13,7 +14,7 @@ final class MovieWriter {
     private var lastTime = CMTime.invalid
     private var started = false
     private var pausedAt: CMTime?
-    private var offset = CMTime.zero
+    private var offset = CMTime.zero, origin = CMTime.zero
 
     init(url: URL, width: Int, height: Int, fps: Int, tracks: [Track]) throws {
         writer = try AVAssetWriter(url: url, fileType: .mov)
@@ -50,7 +51,7 @@ final class MovieWriter {
     func appendVideo(_ buffer: CVPixelBuffer, at time: CMTime) {
         guard pausedAt == nil else { return }
         let t = time - offset
-        if !started { writer.startSession(atSourceTime: t); started = true }
+        if !started { writer.startSession(atSourceTime: t); started = true; origin = t }
         guard !lastTime.isValid || t > lastTime else { return }
         lastBuffer = buffer
         if video.isReadyForMoreMediaData, adaptor.append(buffer, withPresentationTime: t) { lastTime = t }
@@ -74,6 +75,9 @@ final class MovieWriter {
         let t = time - CMTime(value: 3, timescale: 10)
         if (t - offset - lastTime).seconds >= 1 { appendVideo(b, at: t) }
     }
+
+    /// 영상의 처음에서 잰 때. 아직 시작하지 않았거나 멈춰 있으면 nil.
+    func position(_ time: CMTime) -> Double? { started && pausedAt == nil ? max(0, (time - offset - origin).seconds) : nil }
 
     func pause(at time: CMTime) { if pausedAt == nil { pausedAt = time } }
     func resume(at time: CMTime) {
@@ -100,7 +104,7 @@ final class MovieWriter {
 }
 
 enum GIF {
-    static func convert(_ movie: URL, to url: URL, fps: Double = 12, maxWidth: CGFloat = 960, trim: Trim? = nil) async throws {
+    static func convert(_ movie: URL, to url: URL, fps: Double = 12, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = []) async throws {
         try await Task.detached(priority: .userInitiated) {
             let asset = AVURLAsset(url: movie)
             let full = try await asset.load(.duration).seconds
@@ -108,7 +112,9 @@ enum GIF {
             let count = max(1, Int(seconds * fps + 0.001))
             let gen = AVAssetImageGenerator(asset: asset)
             gen.appliesPreferredTrackTransform = true
-            gen.maximumSize = CGSize(width: maxWidth, height: 0)
+            // 확대할 때는 원본 크기로 읽어야 흐려지지 않는다.
+            if zooms.isEmpty { gen.maximumSize = CGSize(width: maxWidth, height: 0) }
+            let painter = CIContext()
             gen.requestedTimeToleranceBefore = .zero
             gen.requestedTimeToleranceAfter = .zero
             guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, count, nil)
@@ -118,7 +124,14 @@ enum GIF {
             let frame = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFUnclampedDelayTime: 1 / fps]] as CFDictionary
             for i in 0..<count {
                 try Task.checkCancellation()
-                let image = try await gen.image(at: CMTime(seconds: from + Double(i) / fps, preferredTimescale: 600)).image
+                let t = from + Double(i) / fps
+                var image = try await gen.image(at: CMTime(seconds: t, preferredTimescale: 600)).image
+                if !zooms.isEmpty {
+                    let w = CGFloat(image.width), h = CGFloat(image.height), k = min(1, maxWidth / w), v = zooms.view(t)
+                    let size = CGSize(width: (w * k).rounded(), height: (h * k).rounded()), r = CGRect(x: v.minX * w, y: v.minY * h, width: v.width * w, height: v.height * h)
+                    guard let made = painter.createCGImage(ZoomPainter.picture(CIImage(cgImage: image), r, to: size), from: CGRect(origin: .zero, size: size)) else { throw CaptureError("확대한 화면을 만들지 못했습니다.") }
+                    image = made
+                }
                 CGImageDestinationAddImage(dest, image, frame)
             }
             guard CGImageDestinationFinalize(dest) else { throw CaptureError("GIF 저장에 실패했습니다.") }

@@ -6,6 +6,8 @@ import SwiftUI
 private final class StreamSink: NSObject, SCStreamOutput, SCStreamDelegate {
     let queue = DispatchQueue(label: "peeko.recorder")
     let writer: MovieWriter
+    /// 누른 때와 자리. queue에서만 만진다.
+    var clicks: [ClickSpot] = []
     var onError: ((Error) -> Void)?
     private var reported = false
     init(writer: MovieWriter) { self.writer = writer }
@@ -56,6 +58,7 @@ final class Recorder: ObservableObject {
     private var before = 0.0, since: Double?
     private var activity: NSObjectProtocol?
     private var warned = false, nextLook = 5
+    private var watch: [Any] = [], pressed: CGPoint?
 
     private init(rect: CGRect, screen: NSScreen, options: RecordOptions, custom: URL?) {
         self.rect = rect; self.screen = screen; self.options = options; self.custom = custom
@@ -156,6 +159,7 @@ final class Recorder: ObservableObject {
         self.stream = stream
         self.sink = sink
         ready = true
+        watchClicks()
         marks?.set(.active)   // 실제로 녹화가 시작된 순간
         since = CACurrentMediaTime()
         // 뒤에 있는 앱이라고 macOS가 타이머를 늦추지 않게 한다.
@@ -163,6 +167,27 @@ final class Recorder: ObservableObject {
         let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.count() } }
         RunLoop.main.add(t, forMode: .common)
         timer = t
+    }
+
+    /// 편집할 때 누른 곳으로 다가갈 수 있게 적어 둔다. 강조를 꺼도 적는다. 우리 조작 막대를 누른 것은 오지 않는다.
+    private func watchClicks() {
+        func on(_ mask: NSEvent.EventTypeMask, _ run: @escaping @MainActor (Recorder, NSEvent) -> Void) {
+            if let m = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] e in MainActor.assumeIsolated { if let self { run(self, e) } } }) { watch.append(m) }
+        }
+        on([.leftMouseDown, .rightMouseDown]) { $0.note(NSEvent.mouseLocation, at: $1.timestamp) }
+        on(.leftMouseUp) { $0.release(NSEvent.mouseLocation, at: $1.timestamp) }
+    }
+    func note(_ p: CGPoint, at time: TimeInterval) {
+        pressed = rect.contains(p) ? p : nil
+        guard rect.contains(p), let sink else { return }
+        let x = (p.x - rect.minX) / rect.width, y = (rect.maxY - p.y) / rect.height, now = CMTime(seconds: time, preferredTimescale: 1_000_000)
+        sink.queue.async { if let t = sink.writer.position(now) { sink.clicks.append(ClickSpot(t: t, x: x, y: y)) } }
+    }
+    /// 끌어다 놓았으면 놓은 자리도 보여 줄 곳이다.
+    func release(_ p: CGPoint, at time: TimeInterval) {
+        guard let from = pressed else { return }
+        if hypot(p.x - from.x, p.y - from.y) > 24 { note(p, at: time) }
+        pressed = nil
     }
 
     /// 타이머가 늦거나 빠져도 틀리지 않게 시계로 잰다.
@@ -205,6 +230,7 @@ final class Recorder: ObservableObject {
             try await finish()
             if options.gif { await makeGIF() } else if custom == nil { QuickAccess.shared.show(url) }
         } catch {
+            defer { sink.map { s in MovieNote.setClicks(s.queue.sync { s.clicks }, url) } }
             // 마무리하지 못했어도 그때까지 적힌 만큼은 살린다.
             guard let s = await Rescue.repair(url) else { HUD.show("녹화 저장 실패: \(error.localizedDescription)"); return }
             if custom == nil { QuickAccess.shared.show(url) }
@@ -252,10 +278,12 @@ final class Recorder: ObservableObject {
         await withCheckedContinuation { c in sink.queue.async { c.resume() } }
         defer { Rescue.end(url) }
         try await sink.writer.finish(at: end)
+        MovieNote.setClicks(sink.queue.sync { sink.clicks }, url)
     }
 
     private func close() {
         timer?.invalidate()
+        watch.forEach(NSEvent.removeMonitor); watch = []
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
         marks?.close()

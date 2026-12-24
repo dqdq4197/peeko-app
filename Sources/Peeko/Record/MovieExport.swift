@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 
 /// 남길 구간. 시작과 끝이 뒤집히거나 너무 짧아지지 않게 한다.
 struct Trim: Equatable {
@@ -35,6 +36,19 @@ enum MovieExport {
         }
     }
 
+    /// 때마다 원본의 어디를 보여 줄지 정한다. 돌려서 보여 주는 동영상은 눈에 보이는 방향을 원본 방향으로 바꾼다.
+    struct Camera: @unchecked Sendable {
+        let zooms: [Zoom], natural: CGSize, transform: CGAffineTransform, painter: ZoomPainter
+        func view(_ t: Double) -> CGRect { zooms.view(t) }
+        /// 원본에서 자를 화소 자리. 전부 보여 줄 때는 nil.
+        func crop(_ t: Double) -> CGRect? {
+            let v = view(t)
+            guard v != .unit else { return nil }
+            let all = CGRect(origin: .zero, size: natural).applying(transform)
+            return CGRect(x: all.minX + v.minX * all.width, y: all.minY + v.minY * all.height, width: v.width * all.width, height: v.height * all.height).applying(transform.inverted())
+        }
+    }
+
     private final class Job: @unchecked Sendable {
         let reader: AVAssetReader, writer: AVAssetWriter, video: AVAssetReaderOutput, videoInput: AVAssetWriterInput
         let adaptor: AVAssetWriterInputPixelBufferAdaptor
@@ -49,20 +63,35 @@ enum MovieExport {
                 try await Task.sleep(for: .milliseconds(3))
             }
         }
-        func copyVideo(start: CMTime, length: Double, fps: Int, progress: @Sendable (Double) -> Void) async throws {
+        func copyVideo(start: CMTime, length: Double, fps: Int, camera: Camera?, progress: @Sendable (Double) -> Void) async throws {
             var pending: (slot: Int, buffer: CVPixelBuffer)?
+            let from = start.seconds, step = max(1, fps / 60)
             func put(_ slot: Int, _ buffer: CVPixelBuffer) async throws {
                 try await wait(videoInput)
+                var buffer = buffer
+                if let camera, let r = camera.crop(from + Double(slot) / Double(fps)) {
+                    guard let made = autoreleasepool(invoking: { camera.painter.paint(buffer, r) }) else { throw CaptureError("확대한 화면을 만들지 못했습니다.") }
+                    buffer = made
+                }
                 let t = start + CMTime(value: CMTimeValue(slot), timescale: CMTimeScale(fps))
                 guard adaptor.append(buffer, withPresentationTime: t) else { throw writer.error ?? CaptureError("화면을 쓰지 못했습니다.") }
                 progress(min(1, Double(slot) / Double(fps) / length))
+            }
+            /// 화면이 멈춰 새 장면이 없어도, 다가가거나 돌아오는 동안은 사이를 채워야 매끄럽다.
+            func fill(_ p: (slot: Int, buffer: CVPixelBuffer), to end: Int) async throws {
+                guard let camera else { return }
+                var shown = camera.view(from + Double(p.slot) / Double(fps))
+                for slot in stride(from: p.slot + step, to: end, by: step) {
+                    let v = camera.view(from + Double(slot) / Double(fps))
+                    if v != shown { try Task.checkCancellation(); try await put(slot, p.buffer); shown = v }
+                }
             }
             // 한 칸에 여러 프레임이 오면 마지막 것만 남긴다. 화면이 멈추기 직전의 모습을 잃지 않는다.
             while let sample = video.copyNextSampleBuffer() {
                 try Task.checkCancellation()
                 guard let buffer = sample.imageBuffer else { continue }
                 let slot = max(0, Int(((sample.presentationTimeStamp - start).seconds * Double(fps) + 0.01).rounded(.down)))
-                if let p = pending, slot > p.slot { try await put(p.slot, p.buffer) }
+                if let p = pending, slot > p.slot { try await put(p.slot, p.buffer); try await fill(p, to: slot) }
                 pending = (max(slot, pending?.slot ?? 0), buffer)
             }
             if reader.status == .failed { throw reader.error ?? CaptureError("동영상을 읽지 못했습니다.") }
@@ -70,6 +99,7 @@ enum MovieExport {
             try await put(p.slot, p.buffer)
             // 끝까지 길이가 유지되도록 마지막 화면을 한 번 더 넣는다.
             let last = Int(length * Double(fps)) - 1
+            try await fill(p, to: last)
             if last > p.slot { try await put(last, p.buffer) }
             videoInput.markAsFinished()
         }
@@ -84,7 +114,7 @@ enum MovieExport {
         }
     }
 
-    static func run(_ source: URL, to url: URL, trim: Trim, quality: Quality, muted: Bool,
+    static func run(_ source: URL, to url: URL, trim: Trim, quality: Quality, muted: Bool, zooms: [Zoom] = [],
                     progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         let asset = AVURLAsset(url: source)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw CaptureError("동영상이 아닙니다.") }
@@ -112,6 +142,7 @@ enum MovieExport {
         videoInput.transform = transform
         videoInput.expectsMediaDataInRealTime = false
         writer.add(videoInput)
+        let camera = zooms.isEmpty ? nil : Camera(zooms: zooms, natural: natural, transform: transform, painter: ZoomPainter(size: size))
         let job = Job(reader: reader, writer: writer, video: video, videoInput: videoInput)
 
         let sounds = muted ? [] : try await asset.loadTracks(withMediaType: .audio)
@@ -133,7 +164,7 @@ enum MovieExport {
         writer.startSession(atSourceTime: start)
         do {
             try await withThrowingTaskGroup(of: Void.self) { g in
-                g.addTask { try await job.copyVideo(start: start, length: trim.length, fps: quality.fps, progress: progress) }
+                g.addTask { try await job.copyVideo(start: start, length: trim.length, fps: quality.fps, camera: camera, progress: progress) }
                 g.addTask { try await job.copyAudio() }
                 try await g.waitForAll()
             }

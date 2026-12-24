@@ -1,0 +1,360 @@
+import AVFoundation
+import AppKit
+import SwiftUI
+
+extension Color { static let zoom = Color(red: 0.49, green: 0.34, blue: 0.9) }
+
+/// 줌을 고치는 일. 끌거나 벌리는 동안의 변화는 한 번의 취소로 되돌린다.
+extension MovieModel {
+    var activeZooms: [Zoom] { zoomOn ? zooms : [] }
+    var pickedZoom: Zoom? { zoomOn ? zooms.first { $0.id == picked } : nil }
+    /// 미리보기를 끌어 보여 줄 곳을 맞출 수 있는지.
+    var canAim: Bool { !playing && progress == nil && pickedZoom.map { time >= $0.start && time <= $0.end } == true }
+    /// 클릭한 곳대로의 줌에서 달라졌는지.
+    var strayed: Bool {
+        let a = Zoom.auto(clicks, duration: trim.duration)
+        return a.count != zooms.count || zip(a, zooms).contains { $0.start != $1.start || $0.end != $1.end || $0.scale != $1.scale || $0.stops != $1.stops }
+    }
+
+    func beginEdit() { if before == nil { before = .init(on: zoomOn, zooms: zooms) } }
+    func endEdit() {
+        guard let b = before else { return }
+        before = nil
+        let now = MovieNote.Work(on: zoomOn, zooms: zooms)
+        guard b != now else { return }
+        undone = []; done.append(b)
+        MovieNote.setWork(now, url)
+    }
+    func edit(_ run: () -> Void) { beginEdit(); run(); endEdit() }
+    var canUndo: Bool { !done.isEmpty }
+    var canRedo: Bool { !undone.isEmpty }
+    func undo() { step(&done, &undone) }
+    func redo() { step(&undone, &done) }
+    private func step(_ from: inout [MovieNote.Work], _ to: inout [MovieNote.Work]) {
+        guard before == nil, progress == nil, let w = from.popLast() else { return }
+        to.append(.init(on: zoomOn, zooms: zooms))
+        zoomOn = w.on; zooms = w.zooms
+        if pickedZoom == nil { picked = nil }
+        MovieNote.setWork(w, url)
+    }
+
+    /// 처음 켜면 클릭한 곳에 줌을 놓는다. 끄면 고친 것은 그대로 두고 쓰지만 않는다.
+    func setZoom(_ on: Bool) {
+        edit { zoomOn = on; if on, zooms.isEmpty { zooms = Zoom.auto(clicks, duration: trim.duration) } }
+        if !on { picked = nil }
+    }
+    func resetZooms() { edit { zooms = Zoom.auto(clicks, duration: trim.duration) }; picked = nil }
+
+    /// 고른 줌이 보이게 재생 위치도 그 안으로 옮긴다.
+    func pick(_ id: UUID?) {
+        picked = id
+        if let z = pickedZoom { hold(z) }
+    }
+    /// 다 다가간 때로 옮긴다.
+    func hold(_ z: Zoom) {
+        guard !z.held.contains(time) else { return }
+        stopPlaying()
+        seek(min(z.held.upperBound, max(z.held.lowerBound, time)))
+    }
+    @discardableResult func addZoom(at t: Double, scale: Double = 2, center: CGPoint? = nil) -> UUID? {
+        guard let g = zooms.gap(at: t, duration: trim.duration) else { return nil }
+        // 가까이에 클릭이 있으면 그곳을, 없으면 가운데를 본다.
+        let near = clicks.filter { g.contains($0.t) }.min { abs($0.t - t) < abs($1.t - t) }
+        let c = center ?? near.map { CGPoint(x: $0.x, y: $0.y) } ?? CGPoint(x: 0.5, y: 0.5)
+        let z = Zoom(start: g.lowerBound, end: g.upperBound, scale: scale, stops: [.init(t: g.lowerBound, x: c.x, y: c.y)])
+        zooms = (zooms + [z]).sorted { $0.start < $1.start }
+        return z.id
+    }
+    func removePicked() {
+        guard let p = picked, progress == nil else { return }
+        edit { zooms.removeAll { $0.id == p } }
+        picked = nil
+    }
+    func setScale(_ s: Double) { guard let i = index(picked) else { return }; zooms[i].scale = min(Zoom.scales.upperBound, max(Zoom.scales.lowerBound, s)) }
+
+    enum Part { case start, end, whole }
+    /// 이웃한 줌과 겹치지 않는 데까지만 바꾼다. from은 끌기 시작할 때의 줌.
+    func drag(_ from: Zoom, _ part: Part, by d: Double) {
+        guard let i = index(from.id) else { return }
+        let lo = i > 0 ? zooms[i - 1].end : 0, hi = i + 1 < zooms.count ? zooms[i + 1].start : trim.duration
+        var z = from
+        switch part {
+        case .whole: z.shift(min(hi - from.end, max(lo - from.start, d)))
+        case .start: z.start = min(from.end - Zoom.shortest, max(lo, from.start + d))
+        case .end: z.end = max(from.start + Zoom.shortest, min(hi, from.end + d))
+        }
+        zooms[i] = z
+    }
+    /// 보이는 화면을 끈 만큼(보이는 크기의 비율) 보여 줄 곳을 옮긴다.
+    func aim(_ dx: Double, _ dy: Double) {
+        guard let i = index(picked) else { return }
+        let n = zooms[i].stop(at: time), v = zooms[i].view(time), half = 0.5 / zooms[i].scale
+        func moved(_ c: Double, _ d: Double, _ w: Double) -> Double { min(1 - half, max(half, min(1 - half, max(half, c)) - d * w)) }
+        zooms[i].stops[n].x = moved(zooms[i].stops[n].x, dx, v.width)
+        zooms[i].stops[n].y = moved(zooms[i].stops[n].y, dy, v.height)
+    }
+    private func index(_ id: UUID?) -> Int? { id.flatMap { id in zooms.firstIndex { $0.id == id } } }
+}
+
+/// 동영상 미리보기. 줌을 그대로 보여 주고, 끌어서 보여 줄 곳을, 두 손가락으로 벌려 배율을 바꾼다.
+struct MovieStage: NSViewRepresentable {
+    let model: MovieModel
+    /// 상태가 바뀌면 커서를 다시 정한다.
+    let aiming: Bool
+    func makeNSView(context: Context) -> Stage { Stage(model) }
+    func updateNSView(_ v: Stage, context: Context) { if v.aiming != aiming { v.aiming = aiming; v.window?.invalidateCursorRects(for: v) } }
+    static func dismantleNSView(_ v: Stage, coordinator: ()) { v.stop() }
+
+    final class Stage: NSView {
+        private let model: MovieModel, clip = CALayer(), film: AVPlayerLayer
+        private var ticker: FrameTicker?
+        private(set) var shown = CGRect.unit
+        var aiming = false
+        private var last: CGPoint?, moved = false, pinch: Double?
+        init(_ model: MovieModel) {
+            self.model = model; film = AVPlayerLayer(player: model.player)
+            super.init(frame: .zero)
+            wantsLayer = true
+            clip.masksToBounds = true
+            film.videoGravity = .resize; film.anchorPoint = .zero
+            clip.addSublayer(film); layer?.addSublayer(clip)
+            setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("동영상 미리 보기")
+        }
+        required init?(coder: NSCoder) { fatalError() }
+        override func viewDidMoveToWindow() { stop(); if window != nil { ticker = FrameTicker(self) { [weak self] in self?.tick() } } }
+        func stop() { ticker?.stop(); ticker = nil }
+        /// 영상이 놓인 자리.
+        var room: CGRect { AVMakeRect(aspectRatio: model.size, insideRect: bounds) }
+        override func layout() { super.layout(); place() }
+        private func place() {
+            let r = room, s = 1 / shown.width
+            guard r.width > 0 else { return }
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            clip.frame = r
+            film.bounds = CGRect(origin: .zero, size: r.size)
+            film.position = CGPoint(x: -shown.minX * s * r.width, y: -(1 - shown.maxY) * s * r.height)
+            film.transform = CATransform3DMakeScale(s, s, 1)
+            CATransaction.commit()
+        }
+        private var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+        /// 재생 중에는 때에 맞춰, 멈춘 채 배율이나 자리를 바꾸면 부드럽게 따라간다.
+        func tick() {
+            let live = model.playing && model.player.rate != 0, goal = model.activeZooms.view(live ? model.player.currentTime().seconds : model.time)
+            guard goal != shown else { return }
+            let k = still || last != nil || pinch != nil ? 1 : live ? 0.6 : 0.24
+            func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { abs(b - a) < 0.0004 ? b : a + (b - a) * k }
+            shown = CGRect(x: mix(shown.minX, goal.minX), y: mix(shown.minY, goal.minY), width: mix(shown.width, goal.width), height: mix(shown.height, goal.height))
+            place()
+        }
+
+        // MARK: 손
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func resetCursorRects() { if aiming { addCursorRect(room, cursor: last == nil ? .openHand : .closedHand) } }
+        override func accessibilityPerformPress() -> Bool { model.togglePlay(); return true }
+        override func mouseDown(with e: NSEvent) { last = e.locationInWindow; moved = false }
+        override func mouseDragged(with e: NSEvent) {
+            guard let l = last, room.width > 0 else { return }
+            let p = e.locationInWindow, dx = p.x - l.x, dy = p.y - l.y
+            if !moved {
+                guard model.canAim, hypot(dx, dy) > 3 else { return }
+                moved = true; model.beginEdit(); NSCursor.closedHand.set()
+                if let z = model.pickedZoom { model.hold(z) }
+            }
+            last = p
+            model.aim(dx / room.width, -dy / room.height)
+            model.aimed = true
+        }
+        override func mouseUp(with e: NSEvent) {
+            defer { last = nil; window?.invalidateCursorRects(for: self) }
+            if moved { model.endEdit(); NSCursor.openHand.set() } else if last != nil { model.togglePlay() }
+        }
+        override func magnify(with e: NSEvent) { magnify(e.magnification, e.phase, at: convert(e.locationInWindow, from: nil)) }
+        /// 줌이 없는 때에 벌리면 그 자리에 줌이 생기고, 다 오므리면 사라진다.
+        func magnify(_ d: CGFloat, _ phase: NSEvent.Phase, at p: CGPoint) {
+            guard model.progress == nil else { return }
+            if phase == .began || phase == .mayBegin { return start() }
+            if phase == .ended || phase == .cancelled { return finish() }
+            if pinch == nil { start() }
+            if model.pickedZoom == nil || !(model.pickedZoom!.start...model.pickedZoom!.end).contains(model.time) {
+                if let z = model.activeZooms.first(where: { model.time >= $0.start && model.time <= $0.end }) { model.pick(z.id); pinch = z.scale }
+                else {
+                    guard d > 0, room.contains(p) else { return }
+                    if !model.zoomOn { model.zoomOn = true }
+                    let c = CGPoint(x: (p.x - room.minX) / room.width, y: (room.maxY - p.y) / room.height)
+                    guard let id = model.addZoom(at: model.time, scale: Zoom.scales.lowerBound, center: c) else { return }
+                    model.pick(id); pinch = 1.1
+                }
+            }
+            pinch = min(Zoom.scales.upperBound, max(0.9, (pinch ?? 1) * (1 + d)))
+            model.setScale(pinch!)
+        }
+        private func start() { model.stopPlaying(); model.beginEdit(); pinch = model.pickedZoom?.scale ?? 1 }
+        private func finish() {
+            if let p = pinch, p < 1.08, model.pickedZoom != nil { model.zooms.removeAll { $0.id == model.picked }; model.picked = nil }
+            pinch = nil; model.endEdit()
+        }
+    }
+}
+
+/// 시간 줄 아래의 줌 칸. 끌어 옮기고, 끝을 당겨 길이를 바꾸고, 빈 곳을 누르면 새로 놓는다.
+struct ZoomLane: View {
+    static let height: CGFloat = 26
+    @ObservedObject var model: MovieModel
+    let grip: CGFloat
+    @LocalState private var drag: (zoom: Zoom, part: MovieModel.Part)?
+    @LocalState private var moved = false
+    @LocalState private var hover: CGFloat?
+    @LocalState private var snapped: Double?
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        GeometryReader { g in
+            let span = max(1, g.size.width - grip * 2), per = model.trim.duration / span
+            let x = { (t: Double) in grip + CGFloat(t / per) }
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.06)).frame(width: span).offset(x: grip)
+                if model.zooms.isEmpty {
+                    Text("눌러서 줌을 넣거나, 영상 위에서 두 손가락으로 벌리세요").font(.system(size: 11)).foregroundStyle(.secondary)
+                        .frame(width: span, height: Self.height).offset(x: grip).opacity(hover == nil ? 1 : 0)
+                }
+                if drag == nil, let h = hover, let gap = model.zooms.gap(at: time(h, per), duration: model.trim.duration) {
+                    let w = CGFloat((gap.upperBound - gap.lowerBound) / per)
+                    RoundedRectangle(cornerRadius: 7).strokeBorder(Color.zoom.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                        .background(Color.zoom.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.zoom))
+                        .frame(width: w).offset(x: x(gap.lowerBound)).allowsHitTesting(false).transition(.opacity)
+                }
+                ForEach(model.zooms) { z in
+                    block(z, CGFloat(z.length / per)).offset(x: x(z.start))
+                        .transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                }
+            }
+            .frame(height: Self.height).contentShape(Rectangle())
+            .onContinuousHover { p in
+                if case let .active(at) = p { hover = at.x; cursor(part(at.x, x)?.part) } else { hover = nil; NSCursor.arrow.set() }
+            }
+            .gesture(DragGesture(minimumDistance: 0).onChanged { change($0, per, x) }.onEnded { finish($0, per) })
+            .animation(still ? nil : .snappy(duration: 0.22), value: model.zooms.map(\.id))
+            .animation(.easeOut(duration: 0.12), value: hover == nil)
+        }
+        .frame(height: Self.height).disabled(model.progress != nil)
+    }
+    private func time(_ x: CGFloat, _ per: Double) -> Double { min(model.trim.duration, max(0, Double(x - grip) * per)) }
+
+    private func block(_ z: Zoom, _ w: CGFloat) -> some View {
+        let on = z.id == model.picked, now = model.time >= z.start && model.time <= z.end, over = hover.map { _ in drag?.zoom.id == z.id } ?? false
+        return RoundedRectangle(cornerRadius: 7).fill(Color.zoom.opacity(on || now ? 1 : 0.62))
+            .overlay {
+                HStack(spacing: 0) {
+                    edge; Spacer(minLength: 0)
+                    if w > 46 { Text(Self.name(z.scale)).font(.system(size: 11, weight: .semibold).monospacedDigit()).contentTransition(still ? .identity : .numericText()).fixedSize() }
+                    Spacer(minLength: 0); edge
+                }.foregroundStyle(.white).padding(.horizontal, 5)
+            }
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.primary.opacity(on ? 0.9 : 0), lineWidth: 2))
+            .frame(width: max(8, w), height: Self.height)
+            .scaleEffect(y: over && !still ? 1.08 : 1)
+            .animation(.easeOut(duration: 0.15), value: on || now).animation(.snappy(duration: 0.18), value: over).animation(.snappy(duration: 0.18), value: z.scale)
+            .contextMenu {
+                ForEach([1.5, 2, 2.5, 3], id: \.self) { s in Button(Self.name(s)) { model.pick(z.id); model.edit { model.setScale(s) } } }
+                Divider()
+                Button("줌 지우기", role: .destructive) { model.picked = z.id; model.removePicked() }
+            }
+            .accessibilityElement().accessibilityLabel("줌 \(Self.name(z.scale))").accessibilityValue(String(format: "%.1f초부터 %.1f초까지", z.start, z.end))
+            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityAction { model.pick(z.id) }
+            .accessibilityAction(named: "지우기") { model.picked = z.id; model.removePicked() }
+    }
+    private var edge: some View { Capsule().fill(.white.opacity(0.6)).frame(width: 2, height: 11) }
+    static func name(_ s: Double) -> String { let r = (s * 10).rounded() / 10; return r == r.rounded() ? "\(Int(r))배" : String(format: "%.1f배", r) }
+
+    /// 그 자리의 줌과 잡은 곳. 짧은 칸에서도 가운데를 잡을 수 있게 끝의 폭을 줄인다.
+    private func part(_ p: CGFloat, _ x: (Double) -> CGFloat) -> (zoom: Zoom, part: MovieModel.Part)? {
+        for z in model.zooms {
+            let a = x(z.start), b = x(z.end), e = min(9, (b - a) / 4)
+            if p >= a - 3, p <= b + 3 { return (z, p < a + e ? .start : p > b - e ? .end : .whole) }
+        }
+        return nil
+    }
+    private func cursor(_ p: MovieModel.Part?) {
+        guard drag == nil else { return }
+        switch p { case .start, .end: NSCursor.resizeLeftRight.set(); case .whole: NSCursor.openHand.set(); case nil: NSCursor.pointingHand.set() }
+    }
+    private func change(_ v: DragGesture.Value, _ per: Double, _ x: (Double) -> CGFloat) {
+        if drag == nil, !moved {
+            guard let hit = part(v.startLocation.x, x) else { return }
+            drag = hit
+            if model.picked != hit.zoom.id { model.picked = hit.zoom.id }
+        }
+        guard let d = drag else { return }
+        if !moved {
+            guard abs(v.translation.width) > 3 else { return }
+            moved = true; model.stopPlaying(); model.beginEdit()
+            if d.part == .whole { NSCursor.closedHand.set() }
+        }
+        var by = Double(v.translation.width) * per
+        // 재생 위치, 클릭한 때, 자른 끝에 가까우면 붙는다.
+        let ends = d.part == .end ? [d.zoom.end] : d.part == .start ? [d.zoom.start] : [d.zoom.start, d.zoom.end]
+        let marks = [model.anchor ?? model.time, model.trim.start, model.trim.end] + model.clicks.map(\.t)
+        var best: (gap: Double, mark: Double)?
+        for e in ends { for m in marks { let gap = m - (e + by); if abs(gap) < 5 * per, abs(gap) < abs(best?.gap ?? .infinity) { best = (gap, m) } } }
+        if let b = best { by += b.gap; if snapped != b.mark { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) } }
+        snapped = best?.mark
+        if model.anchor == nil { model.anchor = model.time }
+        model.drag(d.zoom, d.part, by: by)
+        // 바꾸는 끝의 장면을 보여 준다.
+        if let z = model.pickedZoom, d.part != .whole { model.seek(d.part == .start ? z.start : z.end) }
+    }
+    private func finish(_ v: DragGesture.Value, _ per: Double) {
+        if let d = drag {
+            if moved { model.endEdit(); if let z = model.pickedZoom { model.hold(z) } } else { model.pick(d.zoom.id) }
+        } else if abs(v.translation.width) < 4 {
+            var id: UUID?
+            model.edit { id = model.addZoom(at: time(v.startLocation.x, per)) }
+            if let id { model.pick(id) } else { model.picked = nil }
+        }
+        drag = nil; moved = false; snapped = nil; model.anchor = nil
+    }
+}
+
+/// 고른 줌의 배율과 지우기. 고른 것이 없으면 클릭한 곳대로 되돌리는 단추.
+struct ZoomControls: View {
+    @ObservedObject var model: MovieModel
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        HStack(spacing: 8) {
+            if let z = model.pickedZoom {
+                HStack(spacing: 2) {
+                    ForEach([1.5, 2, 2.5], id: \.self) { s in
+                        let on = abs(z.scale - s) < 0.05
+                        Button { model.edit { model.setScale(s) } } label: {
+                            Text(ZoomLane.name(s)).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(on ? Color.white : .primary.opacity(0.75)).frame(width: 44, height: 24)
+                                .background(Color.zoom.opacity(on ? 1 : 0), in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
+                        }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                    Button { model.removePicked() } label: { Image(systemName: "trash").font(.system(size: 12, weight: .medium)).frame(width: 30, height: 24).contentShape(Rectangle()) }
+                        .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("줌 지우기 (Delete)").accessibilityLabel("줌 지우기")
+                }.transition(.opacity.combined(with: .offset(x: still ? 0 : 8)))
+            } else if model.zoomOn, !model.clicks.isEmpty, model.strayed {
+                Button { model.resetZooms() } label: { Label("클릭한 곳대로", systemImage: "arrow.counterclockwise").font(.system(size: 11.5, weight: .medium)).padding(.horizontal, 8).frame(height: 24).contentShape(Rectangle()) }
+                    .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("녹화하면서 클릭한 곳에 줌을 다시 놓기").transition(.opacity)
+            }
+            Toggle("줌인", isOn: Binding(get: { model.zoomOn }, set: { model.setZoom($0) })).toggleStyle(.switch).controlSize(.small).tint(.zoom).font(.callout).fixedSize()
+                .help(model.clicks.isEmpty ? "원하는 곳을 크게 보여 줍니다" : "클릭한 곳으로 화면이 다가갔다 돌아옵니다")
+        }
+        .disabled(model.progress != nil)
+        .animation(still ? nil : .snappy(duration: 0.2), value: model.picked).animation(still ? nil : .snappy(duration: 0.2), value: model.zoomOn)
+        .background { keys }
+    }
+    @ViewBuilder private var keys: some View {
+        Group {
+            Button("") { model.undo() }.keyboardShortcut("z").disabled(!model.canUndo)
+            Button("") { model.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!model.canRedo)
+            if model.pickedZoom != nil, model.progress == nil {
+                Button("") { model.removePicked() }.keyboardShortcut(.delete, modifiers: [])
+                Button("") { model.picked = nil }.keyboardShortcut(.escape, modifiers: [])
+            }
+        }.opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+    }
+}

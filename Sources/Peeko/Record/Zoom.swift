@@ -1,0 +1,136 @@
+import CoreImage
+import CoreVideo
+import Foundation
+
+/// 녹화하면서 누른 때와 자리. 자리는 화면의 왼쪽 위에서 잰 비율(0~1)이다.
+struct ClickSpot: Codable, Equatable { var t: Double, x: Double, y: Double }
+
+/// 화면이 다가갔다 돌아오는 한 구간.
+struct Zoom: Codable, Equatable, Identifiable {
+    /// 이때까지 이 자리를 가운데로 보여 준다.
+    struct Stop: Codable, Equatable { var t: Double, x: Double, y: Double }
+    static let shortest = 0.6, scales: ClosedRange<Double> = 1.2...4
+    var id = UUID()
+    var start: Double, end: Double, scale = 2.0
+    /// 하나 이상. 때 순서대로 둔다.
+    var stops: [Stop]
+    var length: Double { end - start }
+    /// 다가가고 돌아오는 데 걸리는 시간. 짧은 구간에서는 줄인다.
+    var rise: Double { min(0.75, length * 0.4) }
+    var fall: Double { min(0.85, length * 0.4) }
+    /// 다 다가가 있는 때.
+    var held: ClosedRange<Double> { (start + rise)...(end - fall) }
+
+    static func ease(_ x: Double) -> Double { let k = min(1, max(0, x)); return k * k * k * (k * (k * 6 - 15) + 10) }
+
+    /// t에 가운데로 둘 자리. 다음 자리로는 그때에 맞춰 도착하도록 미리 떠난다.
+    func center(_ t: Double) -> CGPoint {
+        var p = CGPoint(x: stops[0].x, y: stops[0].y)
+        for (a, b) in zip(stops, stops.dropFirst()) {
+            let time = min(0.7, max(0.15, (b.t - a.t) * 0.85)), k = Self.ease((t - (b.t - time)) / time)
+            if k <= 0 { break }
+            p.x += (b.x - p.x) * k; p.y += (b.y - p.y) * k
+        }
+        return p
+    }
+    /// t에 보일 곳(0~1, 왼쪽 위 기준).
+    func view(_ t: Double) -> CGRect {
+        let k = min(Self.ease((t - start) / rise), Self.ease((end - t) / fall))
+        guard k > 0, scale > 1 else { return .unit }
+        // 배율은 곱으로 늘려야 다가가는 빠르기가 고르게 느껴진다. 화면 가장자리 밖은 보이지 않게 한다.
+        let s = pow(scale, k), c = center(t)
+        func edge(_ c: Double) -> Double { min(1, max(0, (c * scale - 0.5) / (scale - 1))) * (1 - 1 / s) }
+        return CGRect(x: edge(c.x), y: edge(c.y), width: 1 / s, height: 1 / s)
+    }
+    /// 지금 보이는 자리의 정거장.
+    func stop(at t: Double) -> Int { stops.lastIndex { $0.t <= t + 0.01 } ?? 0 }
+    mutating func shift(_ d: Double) { start += d; end += d; for i in stops.indices { stops[i].t += d } }
+
+    /// 클릭에서 줌을 만든다. 누르기 전에 다가가 있고, 가까이 이어지는 클릭은 나갔다 오지 않고 옆으로 옮겨 간다.
+    static func auto(_ clicks: [ClickSpot], duration: Double) -> [Zoom] {
+        var out: [Zoom] = []
+        for c in clicks.sorted(by: { $0.t < $1.t }) where c.t >= 0 && c.t <= duration {
+            let from = max(0, c.t - 1), to = min(duration, c.t + 2.1)
+            if var z = out.last, from < z.end + 0.9 {
+                z.end = max(z.end, to)
+                // 이미 잘 보이는 곳을 누르면 화면을 흔들지 않는다.
+                let last = z.stops.last!, near = 0.32 / z.scale
+                func seen(_ v: Double, _ c: Double) -> Bool { abs(v - min(1 - 0.5 / z.scale, max(0.5 / z.scale, c))) <= near }
+                if !(seen(c.x, last.x) && seen(c.y, last.y)) { z.stops.append(Stop(t: c.t - 0.12, x: c.x, y: c.y)) }
+                out[out.count - 1] = z
+            } else if to - from >= shortest { out.append(Zoom(start: from, end: to, stops: [Stop(t: c.t, x: c.x, y: c.y)])) }
+        }
+        return out
+    }
+}
+
+extension CGRect { static let unit = CGRect(x: 0, y: 0, width: 1, height: 1) }
+
+extension [Zoom] {
+    func view(_ t: Double) -> CGRect { first { t >= $0.start && t <= $0.end }?.view(t) ?? .unit }
+    /// t에 새 줌을 넣을 수 있는 빈 자리. 좁으면 nil.
+    func gap(at t: Double, duration: Double, length: Double = 2.4) -> ClosedRange<Double>? {
+        guard !contains(where: { t >= $0.start && t <= $0.end }) else { return nil }
+        let lo = map(\.end).filter { $0 <= t }.max() ?? 0, hi = map(\.start).filter { $0 >= t }.min() ?? duration
+        guard hi - lo >= Zoom.shortest else { return nil }
+        let n = Swift.min(length, hi - lo), a = Swift.min(hi - n, Swift.max(lo, t - n / 2))
+        return a...(a + n)
+    }
+}
+
+/// 동영상 파일에 붙여 두는 정보. 이름을 바꾸거나 복사해도 따라가고, 내용은 건드리지 않는다.
+enum MovieNote {
+    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [] }
+    private static let clicks = "io.github.dqdq4197.peeko.clicks", work = "io.github.dqdq4197.peeko.zoom"
+
+    static func clicks(_ url: URL) -> [ClickSpot] { read(url, clicks) ?? [] }
+    static func setClicks(_ v: [ClickSpot], _ url: URL) { if !v.isEmpty { write(url, clicks, v) } }
+    /// 손상된 값은 쓰지 않는다.
+    static func work(_ url: URL, duration: Double) -> Work? {
+        guard var w: Work = read(url, work) else { return nil }
+        w.zooms = w.zooms.filter { !$0.stops.isEmpty && $0.start >= 0 && $0.end <= duration + 0.01 && $0.length > 0.1 && $0.scale > 1 && $0.scale <= 10 }.sorted { $0.start < $1.start }
+        return w
+    }
+    static func setWork(_ v: Work, _ url: URL) { write(url, work, v) }
+
+    private static func read<T: Decodable>(_ url: URL, _ name: String) -> T? {
+        let n = getxattr(url.path, name, nil, 0, 0, 0)
+        guard n > 0 else { return nil }
+        var d = Data(count: n)
+        guard d.withUnsafeMutableBytes({ getxattr(url.path, name, $0.baseAddress, n, 0, 0) }) == n else { return nil }
+        return try? JSONDecoder().decode(T.self, from: d)
+    }
+    private static func write<T: Encodable>(_ url: URL, _ name: String, _ v: T) {
+        guard let d = try? JSONEncoder().encode(v) else { return }
+        if d.withUnsafeBytes({ setxattr(url.path, name, $0.baseAddress, d.count, 0, 0) }) != 0 { NSLog("동영상에 정보를 붙이지 못했습니다: %d", errno) }
+    }
+}
+
+/// 장면에서 보일 곳만 잘라 화면 크기로 키운다.
+final class ZoomPainter: @unchecked Sendable {
+    private let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
+    private var pool: CVPixelBufferPool?
+    let size: CGSize
+    init(size: CGSize) { self.size = size }
+
+    /// 왼쪽 위에서 잰 화소 자리 r을 size로 키운 그림.
+    static func picture(_ image: CIImage, _ r: CGRect, to size: CGSize) -> CIImage {
+        let h = image.extent.height, k = size.height / r.height
+        let moved = image.clampedToExtent().transformed(by: CGAffineTransform(translationX: -r.minX, y: -(h - r.maxY)))
+        // 글자가 뭉개지지 않게 선명하게 키우는 방식을 쓴다. 가로세로 비율이 조금 다르면 가로를 맞춘다.
+        return moved.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: k, kCIInputAspectRatioKey: (size.width / r.width) / k])
+            .cropped(to: CGRect(origin: .zero, size: size))
+    }
+    func paint(_ source: CVPixelBuffer, _ r: CGRect) -> CVPixelBuffer? {
+        if pool == nil {
+            let a: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: CVPixelBufferGetPixelFormatType(source), kCVPixelBufferWidthKey as String: Int(size.width),
+                                    kCVPixelBufferHeightKey as String: Int(size.height), kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
+            CVPixelBufferPoolCreate(nil, nil, a as CFDictionary, &pool)
+        }
+        var out: CVPixelBuffer?
+        guard let pool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out) == kCVReturnSuccess, let out else { return nil }
+        CVBufferPropagateAttachments(source, out)
+        context.render(Self.picture(CIImage(cvPixelBuffer: source, options: [.colorSpace: NSNull()]), r, to: size), to: out, bounds: CGRect(origin: .zero, size: size), colorSpace: nil)
+        return out
+    }
+}
