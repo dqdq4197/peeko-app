@@ -63,7 +63,7 @@ struct PlayButton: View {
                 .contentTransition(still ? .identity : .symbolEffect(.replace)).frame(width: Self.width, height: 48)
         }
         .buttonStyle(Press(over: over)).onHover { over = $0 }.keyboardShortcut(.space, modifiers: [])
-        .help("재생/일시정지 (Space)").accessibilityLabel(model.playing ? "일시정지" : "재생")
+        .help("재생/일시정지 (Space)\n한 장면씩 ← →, 1초씩 ⇧← ⇧→\n클릭한 때와 자른 곳으로 ↑ ↓\n고른 것 옮기기 ⌥← ⌥→").accessibilityLabel(model.playing ? "일시정지" : "재생")
         .animation(still ? nil : .snappy(duration: 0.18), value: model.playing)
     }
     private struct Press: ButtonStyle {

@@ -229,6 +229,15 @@ enum ReelTest {
         MovieEditor.open(url)
         for _ in 0..<SelfTest.patient(60) where MovieEditor.open[url] == nil { await nap(50) }
         guard let m = MovieEditor.open[url]?.model, let w = NSApp.windows.first(where: { $0.title == url.lastPathComponent }) else { check("편집 창", false, ""); return }
+        // 처음 크기와 실제 창에서의 화살표
+        let fit = MovieEditor.opening(m.size, in: NSScreen.main!.visibleFrame.size, kept: MovieEditor.kept), got = w.contentView!.frame.size
+        check("정한 크기로 열림", abs(fit.width - got.width) < 1 && abs(fit.height - got.height) < 1 && w.screen!.visibleFrame.contains(w.frame), "\(got) \(m.size)")
+        func arrow(_ code: UInt16, _ c: Int, _ f: NSEvent.ModifierFlags = []) async {
+            let c = String(UnicodeScalar(c)!)
+            NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f.union([.numericPad, .function]), timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)!); await nap(150)
+        }
+        let t0 = m.time; await arrow(124, 0xF703, .shift); await arrow(124, 0xF703); let t1 = m.time; m.seek(t0); await nap(200)
+        check("창에서 화살표가 들음", abs(t1 - t0 - 1 - m.beat) < 0.02, "\(t0) \(t1) \(m.beat)")
         await nap(900); m.muted = true
         func shot() async -> CGImage? { try? await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 1) }
         func save(_ n: String) async { if let i = await shot() { try? Library.writePNG(i, to: dir.appendingPathComponent("live-\(n).png"), scale: 1) } }
@@ -258,7 +267,7 @@ enum ReelTest {
         func photo(_ n: String) async { if let i = try? await Capture.image(ofWindow: CGWindowID(v.windowNumber), scale: 2) { try? Library.writePNG(i, to: dir.appendingPathComponent("calm-\(n).png"), scale: 2) } }
         await photo("offer"); q.pointsCalm = true; await nap(300); await photo("hover"); q.pointsCalm = false
         for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            v.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: v.frame.width - SideRail.width - 14 - 12 - 130, y: 14 + ZoomLane.height + 8 + 48 + Perch.room - HeadTime.height / 2), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: v.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); await nap(30)
+            v.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: v.frame.width - SideRail.width - 14 - 12 - 130, y: StripFoot.height + ZoomLane.height + 8 + 48 + Perch.room - HeadTime.height / 2), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: v.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); await nap(30)
         }
         await nap(700); await photo("sped")
         check("실제 창에서 제안을 누르면 빨라짐", q.reel.clips.filter { $0.rate == 4 }.count == 2 && q.idle.isEmpty, "\(q.reel.total)")
@@ -290,7 +299,7 @@ enum ReelTest {
         m.setZoom(true); m.seek(4); await nap(350); snap("scissors")
         // 시간 줄은 재생 단추와 간격(10) 오른쪽, 손잡이(12) 안쪽이다.
         var per: Double { 10 / (((m.side == nil ? 900 : 900 - PanelSize.width) - SideRail.width) - 14 - 12 - left) }
-        let left: CGFloat = 14 + PlayButton.width + 10 + 12, y: CGFloat = 14 + 26 + 8 + 24
+        let left: CGFloat = 14 + PlayButton.width + 10 + 12, y: CGFloat = StripFoot.height + 26 + 8 + 24
         func x(_ u: Double) -> CGFloat { left + CGFloat(u) / per }
         func mouse(_ t: NSEvent.EventType, _ px: CGFloat, _ py: CGFloat) { w.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: px, y: py), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
         func click(_ px: CGFloat, _ py: CGFloat) async { mouse(.leftMouseDown, px, py); await nap(20); mouse(.leftMouseUp, px, py); await nap(380) }

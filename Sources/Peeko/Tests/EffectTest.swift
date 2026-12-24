@@ -96,19 +96,19 @@ enum EffectTest {
         for _ in 0..<SelfTest.patient(100) where m.thumbs.count < 12 { await nap(30) }
         func snap(_ n: String) { EditorTest.snapshot(host, dir.appendingPathComponent("effect-\(n).png")) }
         var per: Double { 10 / (((m.side == nil ? 900 : 900 - PanelSize.width) - SideRail.width) - 14 - 12 - left) }
-        let left: CGFloat = 14 + PlayButton.width + 10 + 12, y: CGFloat = 14 + 13
+        let left: CGFloat = 14 + PlayButton.width + 10 + 12, y: CGFloat = StripFoot.height + 13
         func x(_ u: Double) -> CGFloat { left + CGFloat(u) / per }
-        // 패널에서 시간 줄로 끌기. 줄이 생기기 전이라 시간 줄 위(아래에서 50~98pt)를 가리킨다.
+        // 패널에서 시간 줄로 끌기. 줄이 생기기 전이라 시간 줄 위(아래에서 60~108pt)를 가리킨다.
         check("시간 줄의 자리를 앎", abs(m.strip.minX - (left - 12)) < 1 && abs(m.strip.maxX - (886 - SideRail.width)) < 1, "\(m.strip)")
         let board = NSPasteboard.withUniqueName(), usual = MusicDrop.board; MusicDrop.board = board; defer { MusicDrop.board = usual; board.releaseGlobally() }; board.clearContents(); board.writeObjects([try Chime.ding.url() as NSURL])
-        let drag = FakeDrag(board, CGPoint(x: x(7), y: 74))
+        let drag = FakeDrag(board, CGPoint(x: x(7), y: 84))
         func target(_ v: NSView) -> NSView? { v.registeredDraggedTypes.isEmpty ? v.subviews.lazy.compactMap(target).first : v }
         guard let d = target(host).map({ $0 as NSDraggingDestination }) else { check("끌어 놓을 곳", false, ""); return }
         _ = d.draggingEntered?(drag); _ = d.draggingUpdated?(drag); await nap(300)
         check("가리킨 때에 자리가 보임", m.landing.map { abs($0.at - 7) < 0.05 && abs($0.length - 1.6) < 0.05 } == true && m.incoming == "딩동" && m.tune == nil, "\(m.landing?.at ?? -1)"); snap("drop")
-        drag.spot = CGPoint(x: x(2.54), y: 74); _ = d.draggingUpdated?(drag); check("클릭한 때에 붙음", m.landing?.at == 2.5, "\(m.landing?.at ?? -1)")
+        drag.spot = CGPoint(x: x(2.54), y: 84); _ = d.draggingUpdated?(drag); check("클릭한 때에 붙음", m.landing?.at == 2.5, "\(m.landing?.at ?? -1)")
         drag.spot = CGPoint(x: 450, y: 450); _ = d.draggingUpdated?(drag); check("영상 위에서는 재생선 자리", m.landing?.at == 0, "\(m.landing?.at ?? -1)")
-        drag.spot = CGPoint(x: x(2.54), y: 74); _ = d.draggingUpdated?(drag); _ = d.prepareForDragOperation?(drag); _ = d.performDragOperation?(drag); d.concludeDragOperation?(drag); await settle(m, 1); board.clearContents()
+        drag.spot = CGPoint(x: x(2.54), y: 84); _ = d.draggingUpdated?(drag); _ = d.prepareForDragOperation?(drag); _ = d.performDragOperation?(drag); d.concludeDragOperation?(drag); await settle(m, 1); board.clearContents()
         check("놓으면 그 자리에 들어감", m.effects.first.map { $0.at == 2.5 && $0.file == "peeko-ding" } == true && m.landing == nil && m.incoming == nil && !m.pulling, "\(m.effects.first?.at ?? -1)")
         for (c, t) in [(Chime.click, 0.6), (.whoosh, 5.0), (.tada, 6.5), (.sparkle, 7.2)] { m.addEffect(c, at: t); await settle(m, m.effects.count + 1) }
         for _ in 0..<SelfTest.patient(100) where m.effects.count < 5 { await nap(20) }

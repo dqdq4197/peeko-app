@@ -28,9 +28,8 @@ final class MovieEditor: NSObject, NSWindowDelegate {
 
     private init(_ model: MovieModel) {
         self.model = model
-        let visible = NSScreen.main!.visibleFrame, k = min(1, 900 / max(1, model.size.width), 520 / max(1, model.size.height))
-        window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: min(visible.width * 0.9, max(720, model.size.width * k + SideRail.width)),
-                                              height: min(visible.height * 0.9, max(240, model.size.height * k) + 154)),
+        let first = Self.opening(model.size, in: NSScreen.main!.visibleFrame.size, kept: Self.kept)
+        window = NSWindow(contentRect: CGRect(origin: .zero, size: first),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
         window.title = model.url.lastPathComponent
@@ -41,7 +40,29 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         room.window = window; room.wider = PanelSize.width
         window.center()
         AppWindows.present(window)
-        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak window] e in e.window === window && window != nil ? Self.latin(e) : e }
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak window, weak model] e in
+            guard let window, e.window === window else { return e }
+            return MainActor.assumeIsolated { model?.arrow(e) == true } ? nil : Self.latin(e)
+        }
+    }
+    /// 영상 말고 창이 쓰는 높이: 위 막대, 시간 줄, 맨 아래 줄.
+    static let chrome: CGFloat = 164
+    /// 처음 열 때의 크기. 옆 패널이 열려도 화면을 넘지 않게 자리를 남긴다. 직접 바꾼 크기가 있으면 그대로 쓴다.
+    static func opening(_ film: CGSize, in screen: CGSize, kept: CGSize?) -> CGSize {
+        let top = CGSize(width: screen.width - 24, height: screen.height * 0.94)
+        if let kept { return CGSize(width: min(top.width, max(narrowest, kept.width)), height: min(top.height, max(380, kept.height))) }
+        let w = min(1200, top.width - SideRail.width - PanelSize.width), h = min(750, top.height - chrome), k = min(1, w / max(1, film.width), h / max(1, film.height))
+        return CGSize(width: min(top.width, max(narrowest, film.width * k + SideRail.width)), height: min(top.height, max(240, film.height * k) + chrome))
+    }
+    private static let keptKey = "movieWindow"
+    static var kept: CGSize? {
+        get { (MovieModel.defaults?.array(forKey: keptKey) as? [Double]).flatMap { $0.count == 2 && $0.allSatisfy { $0 > 0 } ? CGSize(width: $0[0], height: $0[1]) : nil } }
+        set { MovieModel.defaults?.set(newValue.map { [Double($0.width), Double($0.height)] }, forKey: keptKey) }
+    }
+    /// 끌어서 바꾼 크기만 기억한다. 패널이 넓힌 만큼은 뺀다.
+    func windowDidEndLiveResize(_ notification: Notification) {
+        guard !window.styleMask.contains(.fullScreen), let s = window.contentView?.frame.size else { return }
+        Self.kept = CGSize(width: s.width - (model.side == nil ? 0 : PanelSize.width), height: s.height)
     }
     private var keys: Any?
     /// 한글 입력 상태에서도 단축키가 듣도록, 글자 대신 누른 자리로 바꿔 준다.
@@ -110,6 +131,10 @@ final class MovieModel: ObservableObject {
     /// 끌어 온 효과음이 들어갈 자리(이은 때)와 길이. 없으면 음악이다.
     @Published var landing: Landing?
     struct Landing: Equatable { var at: Double, length: Double }
+    /// 한 장면의 길이. 화살표로 옮길 때 쓴다.
+    private(set) var beat = 1.0 / 60
+    /// 고른 것을 화살표로 마지막에 옮긴 때와 그것. 이어서 누르면 한 번에 취소된다.
+    var nudged: (at: Date, id: UUID)?
     /// 시간 줄을 늘려 보는 정도와 자리.
     @Published var reach = Reach()
     let tow = Tow()
@@ -181,7 +206,7 @@ final class MovieModel: ObservableObject {
         let asset = AVURLAsset(url: url)
         guard let seconds = try? await asset.load(.duration).seconds, seconds.isFinite, seconds > 0,
               let track = try? await asset.loadTracks(withMediaType: .video).first,
-              let (natural, transform) = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
+              let (natural, transform) = try? await track.load(.naturalSize, .preferredTransform), let least = try? await track.load(.minFrameDuration).seconds else { return nil }
         let sounds = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
         for t in [track] + sounds { _ = try? await t.load(.timeRange, .preferredTransform) }
         let r = CGRect(origin: .zero, size: natural).applying(transform), size = CGSize(width: abs(r.width).rounded(), height: abs(r.height).rounded())
@@ -194,7 +219,9 @@ final class MovieModel: ObservableObject {
         if let t = note?.tunes, t.contains(where: { songs[$0.file] == nil }) { note?.tunes = t.filter { songs[$0.file] != nil }; HUD.show("넣었던 음악 파일을 찾을 수 없습니다") }
         for e in note?.effects ?? [] where songs[e.file] == nil { if let u = try? Effect.url(e.file) { songs[e.file] = try? await Song.load(u) }; if Chime.of(e.file) == nil { MusicStore.touch(e.file) } }
         if let e = note?.effects, e.contains(where: { songs[$0.file] == nil }) { note?.effects = e.filter { songs[$0.file] != nil }; HUD.show("넣었던 효과음 파일을 찾을 수 없습니다") }
-        return MovieModel(url: url, asset: asset, duration: seconds, size: size, tracks: [track] + sounds, poster: poster, raw: raw, sounds: names(channels), voice: channels == [2, 1] ? 1 : channels == [1] ? 0 : nil, note: note, songs: songs)
+        let m = MovieModel(url: url, asset: asset, duration: seconds, size: size, tracks: [track] + sounds, poster: poster, raw: raw, sounds: names(channels), voice: channels == [2, 1] ? 1 : channels == [1] ? 0 : nil, note: note, songs: songs)
+        if least.isFinite, least > 0 { m.beat = min(0.1, max(1 / 60, least)) }
+        return m
     }
     private init(url: URL, asset: AVURLAsset, duration: Double, size: CGSize, tracks: [AVAssetTrack], poster: CGImage, raw: PointerRaw?, sounds: [String], voice: Int?, note: MovieNote.Work?, songs: [String: Song]) {
         self.voice = voice; self.songs = songs
@@ -477,7 +504,7 @@ struct MovieEditorView: View {
             Divider().opacity(desk ? 1 : 0)
             VStack(spacing: 12) {
                 HStack(alignment: .top, spacing: 10) {
-                    PlayButton(model: model).overlay(alignment: .topLeading) { StretchButtons(model: model).offset(y: -Perch.room) }.zIndex(1)
+                    PlayButton(model: model).zIndex(1)
                     VStack(spacing: 8) {
                         MovieTimeline(model: model).frame(height: 48)
                             .background(alignment: .top) { TimeInfo(model: model, grip: MovieTimeline.grip) }
@@ -488,8 +515,8 @@ struct MovieEditorView: View {
                         if !model.effects.isEmpty || model.landing != nil { EffectLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                     }
                     .modifier(StripEdges(model: model, width: strip))
-                    .background { StripGestures(model: model).padding(.top, -Perch.room).padding(.bottom, -StripMap.height) }
-                    .padding(.bottom, StripMap.height).overlay(alignment: .bottom) { StripMap(model: model) }
+                    .background { StripGestures(model: model).padding(.top, -Perch.room).padding(.bottom, -StripFoot.height) }
+                    .padding(.bottom, StripFoot.height).overlay(alignment: .bottom) { StripFoot(model: model) }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { strip = $0; model.sharpen($0) }
                     .onChange(of: model.time) { old, new in model.chase(old, new, strip) }
                 }

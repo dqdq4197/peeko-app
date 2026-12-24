@@ -171,7 +171,7 @@ enum FaceTest {
         let playing = m.playing; mouse(.leftMouseDown, CGPoint(x: spot().midX, y: spot().midY)); mouse(.leftMouseUp, CGPoint(x: spot().midX, y: spot().midY)); await nap(100); check("얼굴을 눌러도 재생되지 않음", !playing && !m.playing && m.done.count == 2, "")
         m.undo(); m.undo(); check("한 번씩 되돌아옴", m.face == m.faceBase, "")
         // 줄
-        let left: CGFloat = 14 + PlayButton.width + 10 + 12, per = 8 / (1000 - SideRail.width - PanelSize.width - 14 - 12 - left), y: CGFloat = 14 + 13
+        let left: CGFloat = 14 + PlayButton.width + 10 + 12, per = 8 / (1000 - SideRail.width - PanelSize.width - 14 - 12 - left), y: CGFloat = StripFoot.height + 13
         func lane(_ u: Double) -> CGPoint { s.convert(CGPoint(x: left + CGFloat(u / per), y: y), from: nil) }
         func click(_ p: CGPoint) async { mouse(.leftMouseDown, p); await nap(20); mouse(.leftMouseUp, p); await nap(400) }
         await click(lane(0.5)); check("줄을 누르면 크게 구간", m.pickedPart.map { $0.kind == .big && $0.start == 0 && abs($0.end - 2.4) < 0.05 } == true, "\(m.pickedPart?.start ?? -1) \(m.pickedPart?.end ?? -1)")
