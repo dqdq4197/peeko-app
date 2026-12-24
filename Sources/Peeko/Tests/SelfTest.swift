@@ -12,6 +12,12 @@ enum SelfTest {
     /// 될 때까지 기다리는 횟수. 되면 바로 넘어가므로 느린 컴퓨터에서만 오래 기다린다.
     nonisolated static func patient(_ n: Int) -> Int { virtual ? n * 10 : n }
 
+    /// 글자 찾기가 끝나기를 기다린다. macOS의 글자 인식은 코어 수만큼 한꺼번에 돌면 서로 기다리다 영영 멈춘다.
+    /// 코어가 셋뿐인 GitHub의 Mac에서는 편집기 셋이 겹치기만 해도 그렇다.
+    @MainActor static func reading(_ e: Editor) async {
+        for _ in 0..<patient(200) where e.textLines == nil { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+
     static func run() async -> Bool {
         // 중간에 멈춰도 어디까지 했는지 남게 한다.
         setvbuf(stdout, nil, _IONBF, 0)

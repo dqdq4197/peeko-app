@@ -92,8 +92,10 @@ enum PaletteTest {
         let big = e.newMark(.zero).fontSize
         e.tool = .arrow; let kept = e.thickness == arrow
         e.tool = .text; let back = e.textSize
+        await SelfTest.reading(e)
         let again = Editor(image: plain, scale: 2, defaults: d); again.tool = .arrow; again.tool = .text
         check("글자 크기를 pt로 고르고 기억하기", first == 24 && big == 192 && kept && back == 96 && again.textSize == 96, "처음 \(first), 96pt는 \(big)픽셀, 다시 \(back)·\(again.textSize)")
+        await SelfTest.reading(again)
         e.textSize = 3; let low = e.textSize; e.textSize = 999; let high = e.textSize
         e.textSize = 27; e.stepTextSize(true); let up = e.textSize; e.stepTextSize(false); e.stepTextSize(false)
         check("크기 범위와 [ ] 단계", low == 8 && high == 200 && up == 28 && e.textSize == 20, "\(low), \(high), \(up), \(e.textSize)")
