@@ -184,9 +184,9 @@ enum ScrollTest {
             let t = Date(); _ = st.add(c.data!.assumingMemoryBound(to: UInt8.self), rowBytes: c.bytesPerRow); ms.append(Date().timeIntervalSince(t) * 1000); y += 73
         }
         let mid = ms.sorted()[ms.count / 2]
-        check("큰 화면에서도 한 장을 금방 이어 붙임", st.totalHeight == H + 73 * 23 && mid < 16, String(format: "가운데 %.1f 최대 %.1f ms", mid, ms.max()!))
+        check("큰 화면에서도 한 장을 금방 이어 붙임", st.totalHeight == H + 73 * 23 && mid < SelfTest.slack(16), String(format: "가운데 %.1f 최대 %.1f ms", mid, ms.max()!))
         let t = Date(), i = st.preview(width: 232, height: 640)
-        check("미리보기도 금방", i != nil && Date().timeIntervalSince(t) < 0.02, String(format: "%.1f ms", Date().timeIntervalSince(t) * 1000))
+        check("미리보기도 금방", i != nil && Date().timeIntervalSince(t) < SelfTest.slack(0.02), String(format: "%.1f ms", Date().timeIntervalSince(t) * 1000))
         let m = ScrollCapture(rect: CGRect(x: 300, y: 300, width: 600, height: 336), screen: NSScreen.screens[0])
         let L = ScrollCapture.length
         check("길이 안내: 넘었을 때와 거의 찼을 때", L(16_384, 60_000) == .fine && L(16_385, 60_000) == .long && L(50_999, 60_000) == .long && L(51_000, 60_000) == .nearly(9000) && L(16_700, 19_531) == .nearly(2831), "")
@@ -333,7 +333,7 @@ enum ScrollTest {
             try? await Task.sleep(for: .milliseconds(150))
             if let f = try? await Capture.image(of: screen, rect: rect.insetBy(dx: -2, dy: -2).intersection(screen.frame)) { try? Library.writePNG(f, to: dir.appendingPathComponent("screen-\(name).png"), scale: k) }
             ScrollCapture.stop()
-            for _ in 0..<60 where !done { try? await Task.sleep(for: .milliseconds(50)) }
+            for _ in 0..<SelfTest.patient(60) where !done { try? await Task.sleep(for: .milliseconds(50)) }
             guard let image else { note("FAIL \(name): 결과 없음"); return }
             try? Library.writePNG(image, to: dir.appendingPathComponent("live-\(name).png"), scale: k)
             var s = Scene(name: name, path: reach?() ?? [0, deepest]); s.left = 240; s.skip = [CGRect(x: w - 34, y: 0, width: 34, height: long)]

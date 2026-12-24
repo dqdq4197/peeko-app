@@ -81,7 +81,7 @@ enum TryTest {
             check("다른 프로그램이 복사(\(kind))", tool(path, [kind, dir.appendingPathComponent("시험-C-작게.png").path]) && MarkClip.ready(on: general) == nil, "표시 대신 이미지를 넣을 차례")
             let e = load("시험-A-원본.png"), c = CanvasView(editor: e)
             let took = c.paste(asImage: false)
-            for _ in 0..<100 where e.drawing.marks.isEmpty { await nap(20) }
+            for _ in 0..<SelfTest.patient(100) where e.drawing.marks.isEmpty { await nap(20) }
             check("그것을 Peeko에 붙여넣기(\(kind))", took && e.drawing.marks.map(\.tool) == [.image], "\(e.drawing.marks.map(\.tool)) \(e.drawing.marks.first?.rect.size ?? .zero)")
         }
         // 같은 파일을 여러 번: 어쩌다 한 번 안 되는 일이 없는지
@@ -89,7 +89,7 @@ enum TryTest {
         for i in 0..<20 {
             _ = tool(path, ["fileurl", dir.appendingPathComponent("시험-C-작게.png").path])
             let e = load("시험-A-원본.png"), c = CanvasView(editor: e), began = Date(), took = c.paste(asImage: false), types = general.types?.map(\.rawValue) ?? []
-            for _ in 0..<50 where e.drawing.marks.isEmpty { await nap(20) }
+            for _ in 0..<SelfTest.patient(50) where e.drawing.marks.isEmpty { await nap(20) }
             if e.drawing.marks.isEmpty { missed.append("\(i): 받음 \(took), \(types), \(Int(Date().timeIntervalSince(began) * 1000))ms") }
         }
         check("파일 붙여넣기 20번", missed.isEmpty, "실패 \(missed)")

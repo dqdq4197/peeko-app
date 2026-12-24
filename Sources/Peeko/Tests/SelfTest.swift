@@ -5,7 +5,12 @@ import AVFoundation
 enum SelfTest {
     static var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     /// 가상 컴퓨터인지. 그래픽 가속이 없어 빠르기를 같은 기준으로 재지 않는다.
-    static let virtual: Bool = { var v: Int32 = 0, n = MemoryLayout<Int32>.size; return sysctlbyname("kern.hv_vmm_present", &v, &n, nil, 0) == 0 && v == 1 }()
+    static let virtual: Bool = ProcessInfo.processInfo.environment["PEEKO_SLOW"] != nil || { var v: Int32 = 0, n = MemoryLayout<Int32>.size; return sysctlbyname("kern.hv_vmm_present", &v, &n, nil, 0) == 0 && v == 1 }()
+
+    /// 빠르기 기준. 느린 컴퓨터에서는 크게 느려진 것만 잡는다.
+    nonisolated static func slack(_ limit: Double) -> Double { virtual ? limit * 5 : limit }
+    /// 될 때까지 기다리는 횟수. 되면 바로 넘어가므로 느린 컴퓨터에서만 오래 기다린다.
+    nonisolated static func patient(_ n: Int) -> Int { virtual ? n * 10 : n }
 
     static func run() async -> Bool {
         // 중간에 멈춰도 어디까지 했는지 남게 한다.

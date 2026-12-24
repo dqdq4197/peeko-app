@@ -470,7 +470,7 @@ enum EditorTest {
         // 형광펜: 글자 줄, 자유롭게, 상자
         editor.selected = nil
         editor.tool = .highlight
-        for _ in 0..<100 where editor.textLines == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<SelfTest.patient(100) where editor.textLines == nil { try? await Task.sleep(for: .milliseconds(100)) }
         let found = editor.textLines?.lines ?? []
         check("글자 줄 찾기", found.count >= 10, "\(found.count)줄")
         let left = found.filter { $0[0].minX < 40 && $0[0].midY < 520 }.sorted { $0[0].midY > $1[0].midY }

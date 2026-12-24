@@ -72,7 +72,7 @@ enum PrivacyTest {
         w.setContentSize(size)
         func settle(_ ms: Int = 80) async { host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(ms)) }
         func shot(_ n: String) async { await settle(450); EditorTest.snapshot(host, dir.appendingPathComponent("privacy-\(n).png")) }
-        func found() async { for _ in 0..<200 where e.privacy?.looking == true { try? await Task.sleep(for: .milliseconds(50)) } }
+        func found() async { for _ in 0..<SelfTest.patient(200) where e.privacy?.looking == true { try? await Task.sleep(for: .milliseconds(50)) } }
         func click(_ p: CGPoint) {
             for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 let v = NSEvent.mouseEvent(with: t, location: c.convert(p.applying(c.transform), to: nil), modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!

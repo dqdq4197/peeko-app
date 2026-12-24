@@ -31,7 +31,7 @@ enum RecordTest {
     private static func bar(_ rect: CGRect, on screen: NSScreen, dir: URL, check: (String, Bool, String) -> Void) async {
         async let picked = SelectionOverlay.pick(.record, hint: "점검", initial: rect)
         var found: (NSWindow, SelectionView)?
-        for _ in 0..<50 where found == nil {
+        for _ in 0..<SelfTest.patient(50) where found == nil {
             try? await Task.sleep(for: .milliseconds(100))
             for w in NSApp.windows { if let v = w.contentView as? SelectionView, !v.selection.isEmpty { found = (w, v) } }
         }
@@ -122,7 +122,7 @@ enum RecordTest {
         v1.recording.ratioIndex = 2
         let area = v1.selection
         key(w1, 36, "\r")
-        for _ in 0..<30 where HotKeys.shared.escape == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<SelfTest.patient(30) where HotKeys.shared.escape == nil { try? await Task.sleep(for: .milliseconds(100)) }
         SelectionTest.pressEscape()
         guard let (w2, v2) = await view() else { check("Esc로 앵글 화면 복귀", false, "돌아온 화면 없음"); return }
         check("Esc로 앵글 화면 복귀", v2.selection == area && v2.recording.ratioIndex == 2 && Recorder.current == nil && !ended, "\(v2.selection)")
@@ -130,7 +130,7 @@ enum RecordTest {
         try? await Task.sleep(for: .milliseconds(200))
         let stayed = !ended
         key(w2, 53, "\u{1b}")
-        for _ in 0..<20 where !ended { try? await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<SelfTest.patient(20) where !ended { try? await Task.sleep(for: .milliseconds(50)) }
         check("한 번 더 누르면 종료", stayed && ended && Recorder.current == nil && !FileManager.default.fileExists(atPath: url.path), "")
         RecordBarModel.lastRatio = 0
     }

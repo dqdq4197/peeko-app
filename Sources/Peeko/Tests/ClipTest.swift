@@ -75,12 +75,12 @@ enum ClipTest {
         a.pick([a.drawing.marks[0].id]); copy(a)
         let one = canvas.paste(asImage: false) && k.drawing.marks.map(\.tool) == [.rect]
         let two = canvas.paste(asImage: true)
-        for _ in 0..<100 where k.drawing.marks.count < 2 { try? await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<SelfTest.patient(100) where k.drawing.marks.count < 2 { try? await Task.sleep(for: .milliseconds(20)) }
         check("⌘V는 표시, ⇧⌘V는 이미지", one && two && k.drawing.marks.map(\.tool) == [.rect, .image], "\(k.drawing.marks.map(\.tool))")
         pb.clearContents(); pb.setData(Project.png(TurnTest.picture(80, 60))!, forType: .png)
         let l = editor(600, 400), other = CanvasView(editor: l); other.board = pb
         _ = other.paste(asImage: false)
-        for _ in 0..<100 where l.drawing.marks.isEmpty { try? await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<SelfTest.patient(100) where l.drawing.marks.isEmpty { try? await Task.sleep(for: .milliseconds(20)) }
         check("그 뒤에 다른 이미지를 복사하면 그 이미지", l.drawing.marks.map(\.tool) == [.image], "\(l.drawing.marks.map(\.tool))")
         a.selected = nil; copy(a)
         check("고른 것이 없으면 이미지만", MarkClip.ready(on: pb) == nil && pb.types?.allSatisfy { !$0.rawValue.contains("peeko") } == true, "")

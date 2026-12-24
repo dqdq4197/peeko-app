@@ -108,7 +108,7 @@ enum TurnTest {
         var big = Drawing(); big.turn = .right
         _ = huge.base(big)
         let ms = Date().timeIntervalSince(began) * 1000
-        check("5K 이미지 돌리기", ms < 250, String(format: "%.0f ms", ms))
+        check("5K 이미지 돌리기", ms < SelfTest.slack(250), String(format: "%.0f ms", ms))
     }
 
     // MARK: 편집
@@ -209,7 +209,7 @@ enum TurnTest {
         s.send(.mail) { closed += 1 }
         let waits = s.waiting == .mail
         s.send(.airdrop) { closed += 1 }   // 기다리는 동안의 두 번째 누름은 받지 않는다.
-        for _ in 0..<200 where sent.isEmpty { try? await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<SelfTest.patient(200) where sent.isEmpty { try? await Task.sleep(for: .milliseconds(20)) }
         let i = sent.first.flatMap { CGImageSourceCreateWithURL($0.1 as CFURL, nil) }.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
         check("고른 형식과 크기로 한 번만 보냄", waits && sent.count == 1 && closed == 1 && sent.first?.0 == .mail && sent.first?.1.lastPathComponent == "공유 점검.jpg" && i?.width == 300 && s.waiting == nil, "\(sent.first?.1.lastPathComponent ?? "-") \(i?.width ?? 0)")
         x.options.percent = 100
@@ -252,7 +252,7 @@ enum TurnTest {
         func watch(_ name: String, _ shot: String, _ change: () -> Void) async {
             let t = Date(), n = c.drawn
             change()
-            for _ in 0..<40 where c.spin == nil { await nap(4) }
+            for _ in 0..<SelfTest.patient(40) where c.spin == nil { await nap(4) }
             let moved = c.spin != nil
             var k = 0
             while c.spin != nil, Date().timeIntervalSince(t) < 2 { k += 1; if k == 8 { EditorTest.snapshot(w.contentView!, dir.appendingPathComponent("live-turn-\(shot).png")) }; await nap(8) }

@@ -115,7 +115,7 @@ enum ReelTest {
         let url = dir.appendingPathComponent("reel-live.mov")
         do { try await movie(url) } catch { check("동영상", false, "\(error)"); return }
         MovieEditor.open(url)
-        for _ in 0..<60 where MovieEditor.open[url] == nil { await nap(50) }
+        for _ in 0..<SelfTest.patient(60) where MovieEditor.open[url] == nil { await nap(50) }
         guard let m = MovieEditor.open[url]?.model, let w = NSApp.windows.first(where: { $0.title == url.lastPathComponent }) else { check("편집 창", false, ""); return }
         await nap(900); m.muted = true
         func shot() async -> CGImage? { try? await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 1) }
@@ -144,7 +144,7 @@ enum ReelTest {
         let host = FirstMouseHost(rootView: MovieEditorView(model: m)), w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 900, height: 700), styleMask: .borderless, backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false; w.contentView = host; w.appearance = NSAppearance(named: .darkAqua); w.orderFrontRegardless()
         defer { w.close(); m.close(); MovieModel.knowsSplit = knew }
-        for _ in 0..<40 where m.thumbs.count < 12 { await nap(50) }
+        for _ in 0..<SelfTest.patient(40) where m.thumbs.count < 12 { await nap(50) }
         func snap(_ n: String) { EditorTest.snapshot(host, dir.appendingPathComponent("reel-\(n).png")) }
         func find<T: NSView>(_ v: NSView, _ t: T.Type) -> T? { v as? T ?? v.subviews.lazy.compactMap { find($0, t) }.first }
         guard let s = find(host, MovieStage.Screen.self) else { check("미리보기", false, ""); return }

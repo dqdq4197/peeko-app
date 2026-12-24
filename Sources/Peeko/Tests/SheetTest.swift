@@ -62,7 +62,7 @@ enum SheetTest {
                 try await MovieExport.run(large, to: out, trim: Trim(duration: 8), quality: .original, muted: true, zooms: Zoom.auto(ZoomTest.clicks, duration: 8), plate: p)
                 let took = Date().timeIntervalSince(began), a = AVURLAsset(url: out), reader = try AVAssetReader(asset: a), o = AVAssetReaderTrackOutput(track: try await a.loadTracks(withMediaType: .video)[0], outputSettings: nil)
                 reader.add(o); reader.startReading(); var n = 0; while let s = o.copyNextSampleBuffer() { n += CMSampleBufferGetNumSamples(s) }
-                check("큰 영상도 화소 그대로, 금방 저장", p.card.size == b.size && took / Double(max(1, n)) < (SelfTest.virtual ? 0.25 : 0.05), "\(p.size), \(n)장에 \(String(format: "%.1f초", took))"); b.close()
+                check("큰 영상도 화소 그대로, 금방 저장", p.card.size == b.size && took / Double(max(1, n)) < SelfTest.slack(0.05), "\(p.size), \(n)장에 \(String(format: "%.1f초", took))"); b.close()
             } else { check("큰 영상도 화소 그대로, 금방 저장", false, "") }
             // 돌려 찍은 동영상
             let source = AVURLAsset(url: url), mix = AVMutableComposition(), track = mix.addMutableTrack(withMediaType: .video, preferredTrackID: 1)!
@@ -88,7 +88,7 @@ enum SheetTest {
         let host = FirstMouseHost(rootView: MovieEditorView(model: m)), w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1000, height: 860), styleMask: .borderless, backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false; w.contentView = host; w.appearance = NSAppearance(named: .darkAqua); w.orderFrontRegardless()
         defer { w.close(); m.close() }
-        for _ in 0..<40 where m.thumbs.count < 12 { await nap(50) }
+        for _ in 0..<SelfTest.patient(40) where m.thumbs.count < 12 { await nap(50) }
         func snap(_ n: String) { EditorTest.snapshot(host, dir.appendingPathComponent("sheet-\(n).png")) }
         func find<T: NSView>(_ v: NSView, _ t: T.Type) -> T? { v as? T ?? v.subviews.lazy.compactMap { find($0, t) }.first }
         guard let s = find(host, MovieStage.Screen.self) else { check("미리보기", false, ""); return }
@@ -151,7 +151,7 @@ enum SheetTest {
         let url = dir.appendingPathComponent("sheet-live.mov"); try? FileManager.default.removeItem(at: url); try? FileManager.default.copyItem(at: movie, to: url)
         MovieNote.setWork(.init(), url); MovieNote.setClicks([ClickSpot(t: 1.3, x: 0.25, y: 0.33)], url)
         MovieEditor.open(url)
-        for _ in 0..<60 where MovieEditor.open[url] == nil { await nap(50) }
+        for _ in 0..<SelfTest.patient(60) where MovieEditor.open[url] == nil { await nap(50) }
         guard let m = MovieEditor.open[url]?.model, let w = NSApp.windows.first(where: { $0.title == url.lastPathComponent }) else { check("편집 창", false, ""); return }
         await nap(900)
         func find(_ v: NSView) -> MovieStage.Screen? { v as? MovieStage.Screen ?? v.subviews.lazy.compactMap { find($0) }.first }

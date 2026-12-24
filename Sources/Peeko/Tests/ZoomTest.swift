@@ -90,7 +90,7 @@ enum ZoomTest {
         let url = dir.appendingPathComponent("zoom-live.mov"); try? FileManager.default.removeItem(at: url); try? FileManager.default.copyItem(at: movie, to: url)
         MovieNote.setWork(.init(), url); MovieNote.setClicks([ClickSpot(t: 1.3, x: 0.25, y: 0.33)], url)
         MovieEditor.open(url)
-        for _ in 0..<60 where MovieEditor.open[url] == nil { await nap(50) }
+        for _ in 0..<SelfTest.patient(60) where MovieEditor.open[url] == nil { await nap(50) }
         guard let m = MovieEditor.open[url]?.model, let w = NSApp.windows.first(where: { $0.title == url.lastPathComponent }) else { check("편집 창", false, ""); return }
         await nap(900)
         func find(_ v: NSView) -> MovieStage.Screen? { v as? MovieStage.Screen ?? v.subviews.lazy.compactMap { find($0) }.first }
@@ -116,7 +116,7 @@ enum ZoomTest {
         guard let m = await MovieModel.load(url) else { check("줌 편집 창", false, ""); return }
         let host = FirstMouseHost(rootView: MovieEditorView(model: m)), w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 900, height: 700), styleMask: .borderless, backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false; w.contentView = host; w.appearance = NSAppearance(named: .aqua); w.orderFrontRegardless()
-        for _ in 0..<40 where m.thumbs.count < 12 { await nap(50) }
+        for _ in 0..<SelfTest.patient(40) where m.thumbs.count < 12 { await nap(50) }
         func snap(_ n: String) { EditorTest.snapshot(host, dir.appendingPathComponent("zoom-\(n).png")) }
         check("처음에는 꺼져 있음", !m.zoomOn && !m.changed && m.clicks == clicks, "")
         m.setZoom(true); await nap(350); snap("on")
@@ -180,7 +180,7 @@ enum ZoomTest {
         // 화면 밖 창에는 화면 갱신 신호가 오지 않아 직접 부른다.
         func ticks(_ n: Int) async { for _ in 0..<n { s.tick(); await nap(16) } }
         m.resetZooms(); m.seek(0.1); await ticks(40); let wide = s.shown.width
-        m.togglePlay(); await ticks(85); let close = s.shown.width; m.togglePlay()
+        m.togglePlay(); await ticks(85); for _ in 0..<SelfTest.patient(1) where s.shown.width >= 0.6 && m.playing { await ticks(15) }; let close = s.shown.width; m.togglePlay()
         check("재생하면 미리보기가 다가감", wide == 1 && close < 0.6, String(format: "%.2f → %.2f", wide, close))
         w.appearance = NSAppearance(named: .darkAqua); m.pick(m.zooms[0].id); await nap(400); snap("dark")
         let kept = m.zooms; w.close(); m.close()

@@ -63,7 +63,7 @@ enum RewriteTest {
             }
         }
         func double(_ p: CGPoint) async { for n in 1...2 { mouse(.leftMouseDown, p, n); mouse(.leftMouseUp, p, n); await nap(90) }; await nap(350) }
-        key("t", 17); for _ in 0..<100 where e.textLines == nil { await nap(50) }
+        key("t", 17); for _ in 0..<SelfTest.patient(100) where e.textLines == nil { await nap(50) }
         let spot = CGPoint(x: 420, y: band(1).minY + 52)   // 48,900
         check("T로 텍스트 도구", e.tool == .text, "\(e.tool)")
         await double(spot)
@@ -95,7 +95,7 @@ enum RewriteTest {
         let e = Editor(image: shot, scale: 1, defaults: store)
         let start = Date()
         e.tool = .text
-        for _ in 0..<200 where e.textLines == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<SelfTest.patient(200) where e.textLines == nil { try? await Task.sleep(for: .milliseconds(50)) }
         print("INFO  글자 찾기 \(Int(Date().timeIntervalSince(start) * 1000)) ms")
 
         var made: [Mark?] = [], slowest = 0.0
@@ -116,7 +116,7 @@ enum RewriteTest {
                   "크기 \(m.fontSize)/\(r.size) 굵기 \(m.heft ?? 9)/\(r.weight.rawValue) 서체 \(m.font) 읽음 '\(m.text)'")
             check("다시 써도 원래 자리: \(r.text)", s.mean < was.mean * 0.35, String(format: "%.2f / %.2f", s.mean, was.mean))
         }
-        check("바탕 되살리기가 빠름", slowest < 0.15, "\(Int(slowest * 1000)) ms")
+        check("바탕 되살리기가 빠름", slowest < SelfTest.slack(0.15), "\(Int(slowest * 1000)) ms")
         guard let first = made[0], let button = made[6] else { return }
 
         // 실제 창에서
@@ -200,7 +200,7 @@ enum RewriteTest {
         }
         do {
             let e = Editor(image: badges(true), scale: 1, defaults: store), flat = bytes(badges(false)); e.tool = .text
-            for _ in 0..<200 where e.textLines == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            for _ in 0..<SelfTest.patient(200) where e.textLines == nil { try? await Task.sleep(for: .milliseconds(50)) }
             var gone = Drawing(), found: [String] = []
             for x in [90, 262, 475, 735] as [CGFloat] { if let p = e.phrase(at: P(x, 100)), var m = e.rewritten(p) { found.append(m.text); m.text = ""; gone.marks.append(m) } }
             let image = e.renderer.export(gone)!, most = zip(bytes(image), flat).map { abs(Int($0) - Int($1)) }.max()!
@@ -213,7 +213,7 @@ enum RewriteTest {
             guard let image = (NSImage(contentsOf: dir.appendingPathComponent("settings-card-\(name).png"))?.representations.first as? NSBitmapImageRep)?.cgImage else { continue }
             let e = Editor(image: image, scale: 2)
             e.tool = .text
-            for _ in 0..<200 where e.textLines == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            for _ in 0..<SelfTest.patient(200) where e.textLines == nil { try? await Task.sleep(for: .milliseconds(50)) }
             var gone = Drawing(), same = Drawing(), tried = 0
             for words in e.textLines?.lines ?? [] { for r in words {
                 guard let p = e.phrase(at: P(r.midX, r.midY)), !same.marks.contains(where: { $0.patch!.rect.contains(P(r.midX, r.midY)) }) else { continue }

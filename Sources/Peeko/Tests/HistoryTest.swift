@@ -137,7 +137,7 @@ enum HistoryTest {
         try? Library.writePNG(page([("처음 문단", 0.02), ("마지막 문단", 0.98)], size: CGSize(width: 1000, height: 6000)), to: long, scale: 1)
         let model = HistoryModel(folder: media)
         model.text.sync(model.items)
-        for _ in 0..<150 where model.text.left > 0 { try? await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<SelfTest.patient(150) where model.text.left > 0 { try? await Task.sleep(for: .milliseconds(100)) }
         func find(_ q: String) -> [String] { model.query = TextQuery(q); return model.sections().flatMap(\.items).map(\.url.lastPathComponent) }
         check("그림 속 글자로 찾기", find("영수증") == ["a.png"] && find("report") == ["b.png"] && find("마지막 문단") == ["long.png"] && find("없는말").isEmpty, "남은 것 \(model.text.left)")
         let top = model.text.boxes(a, TextQuery("영수증")), low = model.text.boxes(long, TextQuery("마지막"))
@@ -244,7 +244,7 @@ enum HistoryTest {
         await key(6, "z", .command); await wait(1200)
         check("⌘Z로 되돌리기", FileManager.default.fileExists(atPath: gone.path) && names() == ["3"], "\(names())")
         // 찾기
-        for _ in 0..<150 where c.model.text.left > 0 { await wait(100) }
+        for _ in 0..<SelfTest.patient(150) where c.model.text.left > 0 { await wait(100) }
         await key(3, "f", .command); await wait(300)
         let field = c.search.searchField, editor = field.currentEditor() as? NSTextView
         check("⌘F로 검색 칸", editor != nil && w.firstResponder === editor, "")

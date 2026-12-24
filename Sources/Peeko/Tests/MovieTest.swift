@@ -52,7 +52,7 @@ enum MovieTest {
         } catch { check("동영상 자르기", false, "\(error)") }
 
         guard let model = await MovieModel.load(movie) else { check("동영상 편집 창", false, "열지 못함"); return }
-        for _ in 0..<40 where model.thumbs.count < 12 { try? await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<SelfTest.patient(40) where model.thumbs.count < 12 { try? await Task.sleep(for: .milliseconds(50)) }
         let same = try? await model.export()
         check("바꾸지 않은 동영상은 원본 그대로", same == movie && !model.changed, "")
         model.setStart(1); model.setEnd(3); model.seek(2)

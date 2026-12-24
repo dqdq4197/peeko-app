@@ -55,7 +55,7 @@ enum LensTest {
         let edge = Renderer(dot).export(cut)!, eb = bytes(edge)
         check("잘라 낸 곳은 비치지 않음", edge.width == 570 && !stride(from: 0, to: eb.count, by: 4).contains { eb[$0] > 200 && eb[$0 + 1] < 60 }, "\(edge.width)")
         d.marks = (0..<12).map { lens(CGRect(x: 400 + $0 * 6, y: 300, width: 400, height: 200)) }
-        var t = Date(); let many = Renderer(dot).export(d); check("겹친 돋보기 12개도 금방", many != nil && Date().timeIntervalSince(t) < 2, "\(Int(Date().timeIntervalSince(t) * 1000)) ms")
+        var t = Date(); let many = Renderer(dot).export(d); check("겹친 돋보기 12개도 금방", many != nil && Date().timeIntervalSince(t) < SelfTest.slack(2), "\(Int(Date().timeIntervalSince(t) * 1000)) ms")
         // 투명한 곳
         let clear = Renderer.bitmap(400, 300)!; clear.setFillColor(rgb(1, 0, 0)); clear.fill(CGRect(x: 190, y: 140, width: 20, height: 20))
         var td = Drawing(); td.marks = [lens(CGRect(x: 100, y: 75, width: 200, height: 150))]

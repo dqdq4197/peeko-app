@@ -98,7 +98,7 @@ enum SelectionTest {
                 modifierFlags: [], timestamp: 0, windowNumber: p2.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!)
         }
         let cost = Date().timeIntervalSince(start) / 200 * 1000
-        check("돋보기 갱신 속도", cost < 4, String(format: "%.2fms", cost))
+        check("돋보기 갱신 속도", cost < SelfTest.slack(4), String(format: "%.2fms", cost))
         try? await Task.sleep(for: .milliseconds(150))
         snapshot(v2, dir.appendingPathComponent("adjust.png"))
         send(p2, .leftMouseDown, v2.selection.midX, v2.selection.midY, clicks: 2)
@@ -306,7 +306,7 @@ enum SelectionTest {
             let before = Set(NSApp.windows.map(\.windowNumber))
             async let made = Actions.pick(then: next)
             var found: (NSWindow, SelectionView)?
-            for _ in 0..<50 where found == nil {
+            for _ in 0..<SelfTest.patient(50) where found == nil {
                 try? await Task.sleep(for: .milliseconds(100))
                 for w in NSApp.windows { if let v = w.contentView as? SelectionView, w.frame == screen.frame { found = (w, v) } }
             }
