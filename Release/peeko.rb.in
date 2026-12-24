@@ -2,7 +2,7 @@ cask "peeko" do
   version "@VERSION@"
   sha256 "@SHA256@"
 
-  url "https://github.com/dqdq4197/homebrew-tap/releases/download/peeko-#{version}/Peeko-#{version}.zip"
+  url "https://github.com/dqdq4197/peeko/releases/download/v#{version}/Peeko-#{version}.zip"
   name "Peeko"
   desc "Menu bar screen capture, recording and annotation app"
   homepage "https://github.com/dqdq4197/peeko"

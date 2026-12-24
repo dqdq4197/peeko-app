@@ -1,0 +1,15 @@
+name: 이런 게 있으면 좋겠어요
+description: 새 기능이나 더 편해질 점을 알려 주세요
+labels: [enhancement]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: 무엇을 하고 싶으세요?
+      description: 어떤 때에 필요한지도 함께 적어 주시면 큰 도움이 됩니다.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: 지금은 어떻게 하고 계세요?

@@ -1,5 +1,5 @@
 # Actions 화면의 Run workflow 단추로 배포한다. 게시할 버전을 적으면 그 태그를 빌드, 점검, 서명, 공증해
-# homebrew-tap에 게시한다. 비워 두면 게시만 빼고 똑같이 해서, 비밀 값이 아직 쓸 수 있는지까지 미리 본다.
+# peeko에 게시하고 homebrew-tap을 고친다. 비워 두면 게시만 빼고 똑같이 해서, 비밀 값이 아직 쓸 수 있는지까지 미리 본다.
 # 단추를 누르는 것이 배포 승인이다.
 # 무료 요금제의 private 저장소에서도 되도록 환경(environment) 승인 대신 이 방식을 쓴다.
 name: 배포
@@ -39,12 +39,14 @@ jobs:
         if: inputs.version
         run: Release/check.sh "v$VERSION"
       # 올리지 않고 쓰기 권한만 본다. 토큰이 만료됐으면 오래 걸리는 빌드 전에 멈춘다.
-      - name: homebrew-tap 토큰 확인
+      - name: 게시할 저장소의 토큰 확인
         env:
           GH_TOKEN: ${{ secrets.TAP_TOKEN }}
         run: |
-          git clone -q -c credential.helper= -c 'credential.helper=!gh auth git-credential' https://github.com/dqdq4197/homebrew-tap.git "$RUNNER_TEMP/tap-check"
-          git -C "$RUNNER_TEMP/tap-check" push --dry-run origin HEAD:main
+          for r in peeko homebrew-tap; do
+            git clone -q -c credential.helper= -c 'credential.helper=!gh auth git-credential' "https://github.com/dqdq4197/$r.git" "$RUNNER_TEMP/check-$r"
+            git -C "$RUNNER_TEMP/check-$r" push --dry-run origin HEAD:main
+          done
       - name: 빌드
         run: Release/release.sh --dry-run
       - name: 자동 점검
