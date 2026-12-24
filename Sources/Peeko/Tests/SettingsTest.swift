@@ -89,7 +89,7 @@ enum SettingsTest {
             w.contentView = host
             w.orderFrontRegardless()
             try? await Task.sleep(for: .milliseconds(250))
-            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            if let rep = EditorTest.sharp(host) {
                 host.cacheDisplay(in: host.bounds, to: rep)
                 let tone = brightness(rep)
                 check("설정 창 \(i.title) \(mode)", mode == "dark" ? tone < 0.35 : tone > 0.75, String(format: "밝기 %.2f", tone))

@@ -654,6 +654,14 @@ enum EditorTest {
         let p = c.data!.assumingMemoryBound(to: UInt8.self)
         return [p[0], p[1], p[2], p[3]]
     }
+    /// 화면이 1배인 Mac에서도 Retina처럼 2배로 그린 그림. 글자의 자리를 화소로 재는 점검에 쓴다.
+    static func sharp(_ view: NSView, by k: CGFloat = 2) -> NSBitmapImageRep? {
+        guard SelfTest.virtual || (view.window?.backingScaleFactor ?? 2) < 2 else { return view.bitmapImageRepForCachingDisplay(in: view.bounds) }
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * k), pixelsHigh: Int(view.bounds.height * k), bitsPerSample: 8, samplesPerPixel: 4,
+                                   hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        rep?.size = view.bounds.size
+        return rep
+    }
     static func snapshot(_ view: NSView, _ url: URL) {
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
