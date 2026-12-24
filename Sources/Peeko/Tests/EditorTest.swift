@@ -241,6 +241,7 @@ enum EditorTest {
         first.tool = .highlight
         let yellow = first.markColor.components!
         first.tool = .text; first.thickness = 9
+        await SelfTest.reading(first)
         first.tool = .rect; first.thickness = 3; first.color = Color(red: 0, green: 0, blue: 1); first.filled = true
         let second = Editor(image: base, scale: 1, defaults: store)
         let kind = second.tool, size3 = second.thickness, blue = second.markColor.components!, full = second.filled
@@ -250,6 +251,7 @@ enum EditorTest {
         check("모양 기억", kind == .rect && size3 == 3 && size9 == 9 && full && blue[2] > 0.99 && blue[0] < 0.01
               && yellow[1] > 0.8 && zip(yellow, second.markColor.components!).allSatisfy { abs($0 - $1) < 0.01 }, "\(kind) \(size3) \(size9)")
 
+        await SelfTest.reading(second)
         await reuse(dir: dir, check: check)
         await styles(editor, canvas, host, dir: dir, event: { event($0, $1, $2, clicks: $3) }, drag: { drag($0, $1, $2) }, check: check)
         editor.drawing = kept; editor.selected = nil; editor.chosenNumber = nil
@@ -345,6 +347,7 @@ enum EditorTest {
 
         // 글을 더블클릭해서 고치기
         e.tool = .text; click(P(100, 550)); c.field?.string = "고칠 글"; c.commitText()
+        await SelfTest.reading(e)
         let word = marks.last!, on = P(word.textBox.midX, word.textBox.midY)
         e.tool = .arrow
         click(on); let chosen = e.selected == word.id

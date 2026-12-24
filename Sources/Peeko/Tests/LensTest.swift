@@ -132,7 +132,7 @@ enum LensTest {
         func mid(_ a: [Double]) -> Double { a.sorted()[a.count / 2] }
         let extra = mid(moveMs) - mid(plainMs), rest = mid(stillMs) - mid(plainMs)
         // 그래픽 가속이 없는 가상 Mac은 모두 느리므로, 돋보기 없이 그리는 시간에도 견준다.
-        check("끄는 동안 돋보기 셈", extra < max(25, mid(plainMs) * 0.6), String(format: "바탕 %.1f, 끌 때 +%.1f, 멈췄을 때 +%.1f ms", mid(plainMs), extra, rest))
+        check("끄는 동안 돋보기 셈", extra < max(SelfTest.slack(25), mid(plainMs) * 0.6), String(format: "바탕 %.1f, 끌 때 +%.1f, 멈췄을 때 +%.1f ms", mid(plainMs), extra, rest))
         w.close()
     }
 }
