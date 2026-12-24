@@ -4,11 +4,10 @@ import AppKit
 @MainActor
 enum TitleBarTest {
     static func run(dir: URL, movie: URL) async {
-        // 실제 편집 창은 사용자의 설정을 쓴다. 점검하며 누른 것이 남지 않게 되돌린다.
-        let d = UserDefaults.standard, keys = ["editorStyle", RecentColors.key], mine = keys.map { d.object(forKey: $0) }
+        // 도중에 멈추거나 꺼져도 사용자의 설정이 바뀌지 않게 따로 둔 보관함을 쓴다.
+        let suite = "peeko-bar-test-\(getpid())"; Editor.store = UserDefaults(suiteName: suite)!; MovieModel.defaults = Editor.store
         await look(dir: dir, movie: movie)
-        for (k, v) in zip(keys, mine) { if let v { d.set(v, forKey: k) } else { d.removeObject(forKey: k) } }
-        d.synchronize()
+        Editor.store.removePersistentDomain(forName: suite)
     }
     private static func look(dir: URL, movie: URL) async {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -79,6 +78,9 @@ enum TitleBarTest {
         // 색 팝업을 실제로 띄우고, 이미지 밖으로 나간 표시를 본다.
         editor.tool = .arrow; await wait(500)
         func press(_ x: CGFloat, _ y: CGFloat) {
+            // 막대 밖의 이미지를 누르면 글 입력이 시작되어 마우스를 뗄 때까지 멈춘다.
+            let root = image.contentView!, at = root.superview!.convert(CGPoint(x: x, y: y), from: nil), on = root.hitTest(at)
+            if on is CanvasView || on is NSTextView { return }
             for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 image.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: image.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
             }

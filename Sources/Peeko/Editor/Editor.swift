@@ -26,6 +26,8 @@ final class Editor: ObservableObject {
         var dashes: Set<String>?
     }
     private static let memoryKey = "editorStyle"
+    /// 편집 창이 쓰는 보관함. 점검할 때는 사용자의 설정을 건드리지 않게 바꿔 끼운다.
+    nonisolated(unsafe) static var store = UserDefaults.standard
     private let defaults: UserDefaults?
     private var memory: Memory { didSet { if let d = try? JSONEncoder().encode(memory) { defaults?.set(d, forKey: Self.memoryKey) } } }
 

@@ -31,7 +31,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     }
 
     private init(image: CGImage, scale: CGFloat, title: String, drawing: Drawing = Drawing(), fresh: Bool = false) {
-        editor = Editor(image: image, scale: scale, defaults: .standard)
+        editor = Editor(image: image, scale: scale, defaults: Editor.store)
         editor.drawing = drawing
         // 처음 여는 이미지에는 정해 둔 배경을 입힌다. 직접 바꾼 것이 아니므로 닫을 때 저장할지 묻지 않는다.
         if fresh, let auto = editor.presets.auto { editor.drawing.stage = auto.stage }

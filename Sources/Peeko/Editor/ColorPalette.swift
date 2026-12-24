@@ -68,7 +68,7 @@ struct ColorPalette: View {
     private static let rainbow = (0...6).map { HSB(h: CGFloat($0) / 6, s: 1, b: 1).color }
 
     /// 최근 색을 처음부터 넣어 두어, 열리는 동안 팝업 크기가 바뀌지 않게 한다.
-    init(color: Binding<Color>, recent: RecentColors = RecentColors(defaults: .standard)) {
+    init(color: Binding<Color>, recent: RecentColors = RecentColors(defaults: Editor.store)) {
         _color = color; self.recent = recent
         _shown = LocalState(initialValue: recent.all)
         _mine = LocalState(initialValue: SavedColors(defaults: recent.defaults).all)
