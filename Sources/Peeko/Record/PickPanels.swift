@@ -15,15 +15,16 @@ extension MovieModel {
     func open(_ s: Side?) {
         popup.close()
         smoothing = false
+        if s != .note { finishWriting() }
         side = s
         renew()
     }
     /// 고른 것이 하나라도 있는지.
-    var hasPick: Bool { pickedZoom != nil || pickedClip != nil || pickedTune != nil || pickedEffect != nil || pickedSpan != nil }
-    func dropPick() { picked = nil; pickedClip = nil; pickedTune = nil; pickedEffect = nil; pickedSpan = nil }
+    var hasPick: Bool { pickedZoom != nil || pickedClip != nil || pickedTune != nil || pickedEffect != nil || pickedSpan != nil || pickedWords != nil }
+    func dropPick() { picked = nil; pickedClip = nil; pickedTune = nil; pickedEffect = nil; pickedSpan = nil; pickedNote = nil }
     func removePick() {
         if pickedZoom != nil { removePicked() } else if let c = pickedClip { removeClip(c) } else if pickedTune != nil { removeMusic() }
-        else if let e = pickedEffect { removeEffect(e) } else if pickedPart != nil { removeSpan() }
+        else if let e = pickedEffect { removeEffect(e) } else if pickedPart != nil { removeSpan() } else if pickedWords != nil { removeNote() }
     }
     /// 고른 줌이 지금 보여 주는 자리의 가운데를 옮긴다(0~1, 왼쪽 위 기준).
     func aim(to p: CGPoint) {
@@ -43,6 +44,7 @@ struct MovieKeys: View {
             key("z", .command) { model.undo() }.disabled(!model.canUndo)
             key("z", [.command, .shift]) { model.redo() }.disabled(!model.canRedo)
             key("s") { model.split() }.disabled(!model.canSplit)
+            key("t") { model.insertNote() }.disabled(!free)
             // 손잡이를 당기는 것과 같은 일이라 단추로는 두지 않는다.
             key("=", .command) { model.stretchMore() }.disabled(!free)
             key("+", .command) { model.stretchMore() }.disabled(!free)

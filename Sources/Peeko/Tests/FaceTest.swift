@@ -138,7 +138,7 @@ enum FaceTest {
         guard let z = await MovieModel.load(url) else { return }
         z.edit { z.zoomOn = true; z.zooms = [Zoom(start: 1, end: 5, stops: [.init(t: 1, x: 0.5, y: 0.5)])] }; check("줌만 켜도 얼굴은 따로 얹음", z.clean && z.faceFilm != nil && z.pointerFilm != nil, ""); z.undo(); z.close()
         let plain = dir.appendingPathComponent("face-none.mov"); try? FileManager.default.removeItem(at: plain); try await ZoomTest.movie(plain)
-        let q = await MovieModel.load(plain); check("카메라 없이 녹화했으면 아무것도 나오지 않음", q?.sides == [.backdrop, .pointer, .zoom, .clip, .sound] && q?.showsSpans == false && q?.facePlayer == nil, ""); q?.close()
+        let q = await MovieModel.load(plain); check("카메라 없이 녹화했으면 아무것도 나오지 않음", q?.sides == [.backdrop, .pointer, .zoom, .note, .clip, .sound] && q?.showsSpans == false && q?.facePlayer == nil, ""); q?.close()
     }
 
     private static func window(_ dir: URL, _ check: (String, Bool, String) -> Void) async throws {

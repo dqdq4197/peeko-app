@@ -37,11 +37,11 @@ struct PointerFilm: Sendable {
 
 extension MovieModel {
     enum Side: CaseIterable {
-        case backdrop, pointer, zoom, clip, face, sound
-        var title: String { switch self { case .backdrop: "배경"; case .pointer: "포인터"; case .face: "내 모습"; case .zoom: "줌"; case .clip: "조각"; case .sound: "소리" } }
-        var hint: String { switch self { case .backdrop: "배경과 여백"; case .pointer: "포인터 크기와 강조"; case .face: "내 모습의 자리와 모양"; case .zoom: "줌"; case .clip: "조각의 빠르기"; case .sound: "소리, 음악, 효과음" } }
-        var symbol: String { switch self { case .backdrop: "photo.artframe"; case .pointer: "cursorarrow"; case .face: "person.crop.circle"; case .zoom: "plus.magnifyingglass"; case .clip: "film"; case .sound: "speaker.wave.2" } }
-        var key: Character { switch self { case .backdrop: "b"; case .pointer: "p"; case .face: "f"; case .zoom: "z"; case .clip: "c"; case .sound: "a" } }
+        case backdrop, pointer, zoom, note, clip, face, sound
+        var title: String { switch self { case .backdrop: "배경"; case .pointer: "포인터"; case .face: "내 모습"; case .zoom: "줌"; case .note: "글"; case .clip: "조각"; case .sound: "소리" } }
+        var hint: String { switch self { case .backdrop: "배경과 여백"; case .pointer: "포인터 크기와 강조"; case .face: "내 모습의 자리와 모양"; case .zoom: "줌"; case .note: "설명 글"; case .clip: "조각의 빠르기"; case .sound: "소리, 음악, 효과음" } }
+        var symbol: String { switch self { case .backdrop: "photo.artframe"; case .pointer: "cursorarrow"; case .face: "person.crop.circle"; case .zoom: "plus.magnifyingglass"; case .note: "textformat"; case .clip: "film"; case .sound: "speaker.wave.2" } }
+        var key: Character { switch self { case .backdrop: "b"; case .pointer: "p"; case .face: "f"; case .zoom: "z"; case .note: "t"; case .clip: "c"; case .sound: "a" } }
     }
     /// 카메라를 켜고 녹화한 영상에만 '내 모습'이 있다. 나머지는 늘 같은 자리에 있어야 손이 기억한다.
     var sides: [Side] { Side.allCases.filter { $0 != .face || raw?.face != nil } }

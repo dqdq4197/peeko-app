@@ -125,7 +125,7 @@ extension [Zoom] {
 
 /// 동영상 파일에 붙여 두는 정보. 이름을 바꾸거나 복사해도 따라가고, 내용은 건드리지 않는다.
 enum MovieNote {
-    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook?, sound: [Double]?, tunes: [Tune]?, effects: [Effect]?, effectLevel: Double?, face: FaceWork?, pan: PanWork? }
+    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook?, sound: [Double]?, tunes: [Tune]?, effects: [Effect]?, effectLevel: Double?, face: FaceWork?, pan: PanWork?, notes: [Note]? }
     private static let clicks = "io.github.dqdq4197.peeko.clicks", work = "io.github.dqdq4197.peeko.zoom"
 
     static func clicks(_ url: URL) -> [ClickSpot] { read(url, clicks) ?? [] }
@@ -139,6 +139,7 @@ enum MovieNote {
         w.pointer = w.pointer?.checked()
         w.face = w.face?.checked(duration)
         w.pan = w.pan?.checked(duration)
+        w.notes = w.notes.map { Note.checked($0, duration) }
         w.tunes = w.tunes?.compactMap { $0.checked() }
         w.effects = w.effects?.compactMap { $0.checked(duration) }
         if let v = w.effectLevel, !v.isFinite || !Loudness.range.contains(v) { w.effectLevel = nil }
@@ -196,7 +197,7 @@ final class ZoomPainter: @unchecked Sendable {
             .cropped(to: CGRect(origin: .zero, size: size))
     }
     /// mark는 화면 위에 얹을 그림과 자리(화면의 왼쪽 위 기준), face는 그 위에 얹을 얼굴. 배경 아래, 줌 위에 놓인다.
-    func paint(_ source: CVPixelBuffer, _ r: CGRect, _ mark: (image: CGImage, frame: CGRect)? = nil, face: CIImage? = nil) -> CVPixelBuffer? {
+    func paint(_ source: CVPixelBuffer, _ r: CGRect, _ mark: (image: CGImage, frame: CGRect)? = nil, face: CIImage? = nil, notes: ((CIImage) -> CIImage)? = nil) -> CVPixelBuffer? {
         if pool == nil {
             let a: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: CVPixelBufferGetPixelFormatType(source), kCVPixelBufferWidthKey as String: Int(size.width),
                                     kCVPixelBufferHeightKey as String: Int(size.height), kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
@@ -209,7 +210,8 @@ final class ZoomPainter: @unchecked Sendable {
         func marked(_ i: CIImage) -> CIImage {
             var i = i
             if let mark { i = CIImage(cgImage: mark.image, options: [.colorSpace: NSNull()]).transformed(by: CGAffineTransform(translationX: mark.frame.minX, y: card.height - mark.frame.maxY)).composited(over: i) }
-            return face.map { $0.composited(over: i) } ?? i
+            if let face { i = face.composited(over: i) }
+            return notes?(i) ?? i
         }
         if let plate, let cover {
             if !upright.isIdentity { image = image.transformed(by: upright); image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY)) }

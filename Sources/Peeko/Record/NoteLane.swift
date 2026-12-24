@@ -1,0 +1,229 @@
+import AppKit
+import SwiftUI
+
+/// 설명 글의 줄. 끌어 옮기고, 끝을 당겨 길이를 바꾸고, 빈 곳을 누르면 새로 쓴다.
+struct NoteLane: View {
+    static let height: CGFloat = 26
+    @ObservedObject var model: MovieModel
+    let grip: CGFloat
+    @LocalState private var held: (note: Note, part: MovieModel.Part)?
+    @LocalState private var moved = false
+    @LocalState private var hover: CGFloat?
+    @LocalState private var stuck: Double?
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        GeometryReader { g in
+            let span = max(1, g.size.width - grip * 2), ruler = model.ruler(g.size.width), per = ruler.per
+            let x = { (t: Double) in ruler.x(model.reel.joined(t)) }
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.06)).frame(width: span).offset(x: grip)
+                if model.notes.isEmpty {
+                    HStack(spacing: 4) { Image(systemName: "textformat").font(.system(size: 10.5, weight: .medium)); Text("여기를 눌러 글 넣기").font(.system(size: 11)) }.foregroundStyle(.secondary)
+                        .frame(width: span, height: Self.height).offset(x: grip).opacity(hover == nil ? 1 : 0)
+                }
+                if held == nil, let h = hover, let t = time(h, ruler), let gap = model.noteGap(at: t) {
+                    RoundedRectangle(cornerRadius: 7).strokeBorder(Color.note.opacity(0.85), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                        .background(Color.note.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.noteText))
+                        .frame(width: CGFloat((gap.upperBound - gap.lowerBound) / per)).offset(x: ruler.x(gap.lowerBound)).allowsHitTesting(false).transition(.opacity)
+                }
+                ForEach(model.notes.filter { model.joined($0).length >= 0.3 }) { n in
+                    if let r = ruler.cut(x(n.start), x(n.end)) { block(n, r.w).offset(x: r.x).transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity)) }
+                }
+            }
+            .frame(width: g.size.width, height: Self.height, alignment: .topLeading).contentShape(Rectangle())
+            .onContinuousHover { p in
+                if case let .active(at) = p { hover = at.x; cursor(part(at.x, x)?.part) } else { hover = nil; NSCursor.arrow.set() }
+            }
+            .gesture(DragGesture(minimumDistance: 0).onChanged { change($0, g.size.width) }.onEnded { finish($0, ruler) })
+            .animation(still ? nil : .snappy(duration: 0.22), value: model.notes.map(\.id))
+            .animation(still ? nil : .snappy(duration: 0.28), value: model.reel.clips.map { [$0.id.hashValue, $0.rate.hashValue] })
+            .animation(.easeOut(duration: 0.12), value: hover == nil)
+        }
+        .frame(height: Self.height).disabled(model.progress != nil)
+        .accessibilityAction(named: "재생 위치에 글 넣기") { model.insertNote() }
+    }
+    private func time(_ x: CGFloat, _ ruler: Ruler) -> Double? {
+        let u = ruler.u(x), per = ruler.per
+        if abs(u - model.reel.joined(model.time)) < 7 * per { return model.time }
+        return u > model.reel.total + 6 * per ? nil : model.reel.source(max(0, u))
+    }
+    private func block(_ n: Note, _ w: CGFloat) -> some View {
+        let on = n.id == model.pickedNote, now = model.time >= n.start && model.time <= n.end, words = n.text.replacingOccurrences(of: "\n", with: " ")
+        return RoundedRectangle(cornerRadius: 7).fill(Color.note.opacity(on || now ? 1 : 0.72))
+            .overlay {
+                HStack(spacing: 6) {
+                    edge
+                    if w > 40 { Text(words.isEmpty ? "새 글" : words).font(.system(size: 11, weight: .semibold)).lineLimit(1).truncationMode(.tail).opacity(words.isEmpty ? 0.7 : 1).frame(maxWidth: .infinity, alignment: .leading) } else { Spacer(minLength: 0) }
+                    edge
+                }.foregroundStyle(.white).padding(.horizontal, 5)
+            }
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.primary.opacity(on ? 0.9 : 0), lineWidth: 2))
+            .frame(width: max(8, w), height: Self.height)
+            .animation(.easeOut(duration: 0.15), value: on || now)
+            .contextMenu {
+                Button("글 고치기") { model.write(n.id) }
+                Button("복사") { model.pickNote(n.id); model.copyNote() }
+                Divider()
+                ForEach(Note.Style.allCases, id: \.self) { s in Button(s.name) { model.pickNote(n.id); model.setNote(s) } }
+                Divider()
+                Button("글 지우기", role: .destructive) { model.pickedNote = n.id; model.removeNote() }
+            }
+            .accessibilityElement().accessibilityLabel("설명 글 \(words)").accessibilityValue(String(format: "%.1f초부터 %.1f초까지", n.start, n.end))
+            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityAction { model.pickNote(n.id) }
+            .accessibilityAction(named: "고치기") { model.write(n.id) }
+            .accessibilityAction(named: "지우기") { model.pickedNote = n.id; model.removeNote() }
+    }
+    private var edge: some View { Capsule().fill(.white.opacity(0.6)).frame(width: 2, height: 11) }
+
+    private func part(_ p: CGFloat, _ x: (Double) -> CGFloat) -> (note: Note, part: MovieModel.Part)? {
+        for n in model.notes where model.joined(n).length >= 0.3 {
+            let a = x(n.start), b = x(n.end), e = min(9, (b - a) / 4)
+            if p >= a - 1, p <= b + 1 { return (n, p < a + e ? .start : p > b - e ? .end : .whole) }
+        }
+        return nil
+    }
+    private func cursor(_ p: MovieModel.Part?) {
+        guard held == nil else { return }
+        switch p { case .start, .end: NSCursor.resizeLeftRight.set(); case .whole: NSCursor.openHand.set(); case nil: NSCursor.pointingHand.set() }
+    }
+    private func change(_ v: DragGesture.Value, _ width: CGFloat) {
+        let ruler = model.ruler(width), per = ruler.per, x = { (t: Double) in ruler.x(model.reel.joined(t)) }
+        if held == nil, !moved {
+            guard var hit = part(v.startLocation.x, x) else { return }
+            // 쓰던 글이면 먼저 담는다. 비어서 사라졌으면 잡을 것이 없다.
+            if model.writing != nil { model.finishWriting(); guard let n = model.notes.first(where: { $0.id == hit.note.id }) else { return }; hit.note = n }
+            held = hit
+            if model.pickedNote != hit.note.id { model.pickedNote = hit.note.id }
+        }
+        guard let d = held else { return }
+        if !moved {
+            guard abs(v.translation.width) > 3 else { return }
+            moved = true; model.stopPlaying(); model.beginEdit(); model.anchor = model.time
+            if d.part == .whole { NSCursor.closedHand.set() }
+        }
+        defer { model.pull(v.location.x, moved: v.translation.width, width) { change(v, width) } }
+        var by = Double(v.translation.width + model.tow.slid) * per
+        // 재생하던 자리, 자른 끝, 클릭한 때, 이웃한 글, 줌의 끝에 가까우면 붙는다.
+        let j = model.joined(d.note), ends = d.part == .end ? [j.end] : d.part == .start ? [j.start] : [j.start, j.end]
+        var marks = [model.reel.joined(model.anchor ?? model.time), model.trim.start, model.trim.end] + model.clicks.map { model.reel.joined($0.t) }
+        for n in model.joinedNotes where n.id != d.note.id { marks += [n.start, n.end] }
+        for z in model.joinedZooms { marks += [z.start, z.end] }
+        var best: (gap: Double, mark: Double)?
+        for e in ends { for m in marks { let gap = m - (e + by); if abs(gap) < 5 * per, abs(gap) < abs(best?.gap ?? .infinity) { best = (gap, m) } } }
+        if let b = best { by += b.gap; if stuck != b.mark { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) } }
+        stuck = best?.mark
+        model.drag(d.note, d.part, by: by)
+        if let n = model.pickedWords, d.part != .whole { model.seek(d.part == .start ? n.start : n.end) }
+    }
+    private func finish(_ v: DragGesture.Value, _ ruler: Ruler) {
+        model.letGo()
+        if let d = held {
+            if moved { model.endEdit() }
+            model.pickNote(d.note.id)
+        } else if abs(v.translation.width) < 4 {
+            if model.writing != nil { model.finishWriting() }
+            else if let t = time(v.startLocation.x, ruler), model.noteGap(at: t) != nil { model.insertNote(at: t) } else { model.pickedNote = nil }
+        }
+        held = nil; moved = false; stuck = nil; model.anchor = nil
+        if model.pickedWords != nil { model.follow(.note) }
+    }
+}
+
+struct NotePanel: View {
+    @ObservedObject var model: MovieModel
+    var close: () -> Void = {}, needs: (CGFloat) -> Void = { _ in }
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        SidePanel(title: "글", key: "", close: close, needs: needs) { EmptyView() } content: {
+            VStack(alignment: .leading, spacing: 14) {
+                if let n = model.pickedWords { picked(n).transition(.opacity) } else { idle.transition(.opacity) }
+            }.font(.system(size: 12.5))
+        }
+        .animation(still ? nil : .easeOut(duration: 0.16), value: model.pickedWords == nil)
+    }
+    @ViewBuilder private func picked(_ n: Note) -> some View {
+        PanelSection("모양") {
+            HStack(spacing: 6) { ForEach(Note.Style.allCases, id: \.self) { card($0, on: n.style == $0) } }
+            PanelChoice(name: "크기", all: Note.sizes, value: n.size, tint: .note, title: Note.name) { model.setNote(size: $0) }
+            PanelHint(Note.sizes.contains(n.size) ? "영상 위에서 모서리를 끌어 크기를 바꿀 수도 있습니다." : "지금 크기 \(Int((n.size * 100).rounded()))%. 영상 위에서 모서리를 끌어 바꿉니다.")
+        }
+        PanelSection("자리") {
+            HStack(spacing: 10) {
+                SeatGrid(x: n.x, y: n.y) { x, y in model.changeNote { $0.x = x; $0.y = y } }
+                PanelHint("크기나 내용을 바꿔도 맞춘 자리는 그대로입니다.")
+            }
+        }
+        PanelSection("단축키") {
+            HStack(spacing: 5) { ForEach(["⌘", "⇧", "⌥", "⌃", "⏎"], id: \.self) { KeyButton(name: $0) { k in model.typeKey(k) } } }
+            PanelHint("⌘C나 cmd+C처럼 적으면 자판 모양으로 바뀝니다.")
+        }
+        PanelButton(title: "이 글 지우기", symbol: "trash", key: "⌫") { model.removeNote() }
+    }
+    private var idle: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            PanelHint(model.notes.isEmpty ? "영상 위에 짧은 설명을 얹습니다. 화면이 확대되어도 글은 그 자리에 있습니다." : "분홍색 칸을 누르면 모양을, 영상 위의 글을 누르면 내용을 고칠 수 있습니다.")
+            PanelButton(title: "재생선 자리에 글 넣기", symbol: "plus", key: "T", tint: .noteText) { model.insertNote() }
+        }
+    }
+    /// 작은 화면에 그 모양을 놓아 보인다.
+    private func card(_ s: Note.Style, on: Bool) -> some View {
+        Button { model.setNote(s) } label: {
+            VStack(spacing: 5) {
+                RoundedRectangle(cornerRadius: 5).fill(Color(white: s == .title ? 0.3 : 0.62)).frame(height: 38)
+                    .overlay(alignment: s == .title ? .center : .bottom) {
+                        switch s {
+                        case .pill: Text("글").font(.system(size: 9, weight: .semibold)).padding(.horizontal, 10).frame(height: 15).background(Color(white: 0.16), in: Capsule()).padding(.bottom, 5)
+                        case .title: Text("글").font(.system(size: 18, weight: .bold))
+                        case .sub: Text("글").font(.system(size: 9, weight: .semibold)).padding(.horizontal, 12).frame(height: 13).background(.black, in: RoundedRectangle(cornerRadius: 2)).padding(.bottom, 4)
+                        }
+                    }.foregroundStyle(.white)
+                Text(s.name).font(.system(size: 11.5, weight: .medium)).opacity(on ? 1 : 0.7)
+            }
+            .padding(5).frame(maxWidth: .infinity)
+            .background(on ? Color.note.opacity(0.16) : .primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.note, lineWidth: 2).opacity(on ? 1 : 0)).contentShape(Rectangle())
+        }
+        .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).accessibilityLabel("모양 \(s.name)").accessibilityAddTraits(on ? .isSelected : []).animation(still ? nil : .easeOut(duration: 0.15), value: on)
+    }
+}
+
+/// 작은 화면의 아홉 곳. 누르면 글이 그 자리에 맞춰진다.
+private struct SeatGrid: View {
+    let x: Double, y: Double, pick: (Double, Double) -> Void
+    @LocalState private var over: Int?
+    @Environment(\.accessibilityReduceMotion) private var still
+    private static let spots: [Double] = [0, 0.5, 1], across = ["왼쪽", "가운데", "오른쪽"], down = ["위", "가운데", "아래"]
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<3, id: \.self) { r in
+                HStack(spacing: 0) {
+                    ForEach(0..<3, id: \.self) { c in
+                        let on = x == Self.spots[c] && y == Self.spots[r], i = r * 3 + c
+                        Button { pick(Self.spots[c], Self.spots[r]) } label: {
+                            Capsule().fill(on ? Color.note : .primary.opacity(over == i ? 0.55 : 0.22)).frame(width: on || over == i ? 18 : 6, height: 6)
+                                .frame(width: 30, height: 19).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).onHover { if $0 { over = i } else if over == i { over = nil } }
+                        .help(r == 1 && c == 1 ? "한가운데" : "\(Self.down[r]) \(Self.across[c])").accessibilityLabel("자리 \(Self.down[r]) \(Self.across[c])").accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+            }
+        }
+        .padding(3).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .animation(still ? nil : .snappy(duration: 0.18), value: over).animation(still ? nil : .snappy(duration: 0.2), value: [x, y])
+    }
+}
+
+/// 쓰던 자리에 단축키 기호를 넣는 자판.
+private struct KeyButton: View {
+    let name: String, press: (String) -> Void
+    @LocalState private var over = false
+    var body: some View {
+        Button { press(name) } label: {
+            Text(name).font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity).frame(height: 28)
+                .background(.primary.opacity(over ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
+        }.buttonStyle(.plain).onHover { over = $0 }.animation(.easeOut(duration: 0.12), value: over).help("쓰던 자리에 \(name) 넣기").accessibilityLabel("\(name) 넣기")
+    }
+}

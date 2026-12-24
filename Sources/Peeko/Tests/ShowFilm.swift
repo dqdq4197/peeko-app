@@ -5,7 +5,7 @@ import SwiftUI
 
 /// 기능 소개 영상을 찍는다. 진짜 편집 창을 열어 누르고 끌면서 그 창만 녹화한 뒤, Peeko로 배경과 포인터를 입혀 저장한다.
 /// 사용자의 포인터는 움직이지 않고, 자료와 설정도 폴더 안에서만 쓴다.
-/// open -n -W Peeko.app --args --show-film <폴더> <화면 그림 폴더> <fill, zoom, pointer>
+/// open -n -W Peeko.app --args --show-film <폴더> <화면 그림 폴더> <fill, zoom, pointer, note>
 @MainActor
 enum ShowFilm {
     /// 창을 찍어 파일로 남긴다.
@@ -69,6 +69,12 @@ enum ShowFilm {
     /// 창의 자리와 자주 하는 동작.
     @MainActor private struct Stagehand {
         let m: MovieModel, hand: Hand, W: CGFloat, H: CGFloat, w: NSWindow, say: (String) -> Void
+        /// 글의 오른쪽 아래 모서리. 창의 왼쪽 위에서 잰다.
+        var corner: CGPoint? {
+            func find(_ v: NSView) -> MovieStage.Screen? { v as? MovieStage.Screen ?? v.subviews.lazy.compactMap { find($0) }.first }
+            guard let v = w.contentView.flatMap(find), let r = v.noteSpot else { return nil }
+            let k = (r.height / 2 + 4) * 0.293, p = v.convert(CGPoint(x: r.maxX + 4 - k, y: v.isFlipped ? r.maxY + 4 - k : r.minY - 4 + k), to: nil); return CGPoint(x: p.x, y: H - p.y)
+        }
         /// 재생 단추의 가운데. 아래에 줄이 생기면 그만큼 올라간다.
         func playPoint(_ lanes: CGFloat = 0) -> CGPoint { CGPoint(x: 30, y: H - 48 - lanes) }
         func play(until t: Double, lanes: CGFloat = 0) async {
@@ -80,6 +86,22 @@ enum ShowFilm {
         func drag(_ a: CGPoint, _ b: CGPoint, _ seconds: Double) async {
             await hand.go(a, 0.8); await hand.wait(0.15); hand.press(); await hand.go(b, seconds, bend: 0); await hand.wait(0.15); hand.lift(); await hand.wait(0.6)
         }
+        /// 진짜 자판처럼 이 앱의 창에 글쇠를 보낸다.
+        func key(_ s: String, _ code: UInt16, _ f: NSEvent.ModifierFlags = []) async {
+            for t in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code) { NSApp.postEvent(e, atStart: false) }; await hand.wait(0.04) }
+        }
+        /// 한글은 입력기처럼 자모를 모아 가며 쓴다.
+        func write(_ text: String) async {
+            guard let pen = m.pen else { say("글상자 없음"); return }
+            let first = Array("ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"), none = NSRange(location: NSNotFound, length: 0)
+            for c in text {
+                if let v = c.unicodeScalars.first?.value, (0xAC00...0xD7A3).contains(v) {
+                    let n = Int(v - 0xAC00), open = String(UnicodeScalar(UInt32(0xAC00 + n - n % 28))!)
+                    for p in [String(first[n / 588]), open] + (n % 28 > 0 ? [String(c)] : []) { pen.setMarkedText(p, selectedRange: NSRange(location: 1, length: 0), replacementRange: none); await hand.wait(0.045) }
+                    pen.insertText(String(c), replacementRange: none)
+                } else { pen.insertText(String(c), replacementRange: none); await hand.wait(0.09) }
+            }
+        }
         func shot(_ dir: URL, _ n: String) async { if let i = try? await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 1) { try? Library.writePNG(i, to: dir.appendingPathComponent("look-\(n).png"), scale: 1) } }
     }
 
@@ -89,6 +111,7 @@ enum ShowFilm {
         case "fill": await shoot(dir, frames, fill)
         case "zoom": await shoot(dir, frames, look ? zoomLook(dir) : zoom)
         case "pointer": await shoot(dir, frames, look ? pointerLook(dir) : pointer)
+        case "note": await shoot(dir, frames, look ? noteLook(dir) : note)
         default: break
         }
     }
@@ -139,8 +162,34 @@ enum ShowFilm {
         })
     }
 
+    /// T를 눌러 바로 쓰고, 끌어 옮기고, 칸을 늘린다.
+    private static var note: Story {
+        Story(color: 2, begin: { $0.seek(3.4); $0.open(.note) }, play: { s in
+            let hand = s.hand, lane: CGFloat = 34
+            await hand.go(CGPoint(x: 520, y: 640), 0.6); await hand.wait(0.3)
+            await s.key("t", 17); await hand.wait(0.8); await s.write("주문을 누르면 자세히 보여요"); await hand.wait(0.4); await s.key("\r", 36); await hand.wait(0.7)
+            await s.play(until: 6.6, lanes: lane); await s.stop()
+            await s.key("t", 17); await hand.wait(0.6); await s.write("⌘⏎로 바로 보냄 처리"); await hand.wait(0.3); await s.key("\r", 36); await hand.wait(0.8); s.say("글 \(s.m.notes.map(\.text))")
+            // 잡아서 위 가운데로 옮긴다.
+            let mid = CGPoint(x: (s.W - 44 - 272) / 2, y: 0)
+            await s.drag(CGPoint(x: mid.x + 20, y: 655), CGPoint(x: mid.x + 24, y: 108), 1.3); s.say("옮긴 자리 \(s.m.pickedWords.map { "\($0.x) \($0.y)" } ?? "")")
+            if let c = s.corner { await s.drag(c, CGPoint(x: c.x + 62, y: c.y + 22), 0.9) }
+            await hand.wait(0.3); s.say("크기 \(s.m.pickedWords?.size ?? 0)")
+            await s.play(until: 9.6, lanes: lane)
+        })
+    }
+    private static func noteLook(_ dir: URL) -> Story {
+        Story(begin: { $0.seek(4.6) }, play: { s in
+            await s.key("t", 17); await s.hand.wait(0.8); s.say("쓰기 \(s.m.writing != nil) 글상자 \(s.m.pen != nil)"); await s.shot(dir, "a")
+            await s.write("주문을 누르면 ⌘⏎로 완료"); await s.hand.wait(0.3); await s.shot(dir, "b"); await s.key("\r", 36); await s.hand.wait(0.6); s.say("글 \(s.m.notes.map(\.text)) 쓰는 중 \(s.m.writing != nil)"); await s.shot(dir, "c")
+            s.m.setNote(.title); await s.hand.wait(0.6); await s.shot(dir, "d"); s.m.setNote(.sub); await s.hand.wait(0.6); await s.shot(dir, "e"); s.m.setNote(.pill)
+            await s.key("c", 8, .command); s.m.seek(8.2); await s.key("v", 9, .command); await s.hand.wait(0.6); s.say("붙인 뒤 \(s.m.notes.count)"); await s.shot(dir, "f")
+            await s.key("\u{7f}", 51); await s.hand.wait(0.5); s.say("지운 뒤 \(s.m.notes.count)"); s.m.seek(5); await s.key(" ", 49); await s.hand.wait(0.6); s.say("재생 \(s.m.playing)"); await s.shot(dir, "g"); s.m.stopPlaying()
+        })
+    }
+
     private static func shoot(_ dir: URL, _ frames: URL, _ story: Story) async {
-        MovieModel.defaults = nil; MusicStore.folder = dir.appendingPathComponent("music", isDirectory: true)
+        MovieModel.defaults = nil; MovieModel.board = NSPasteboard(name: .init("peeko-film")); MusicStore.folder = dir.appendingPathComponent("music", isDirectory: true)
         PictureStore.folder = dir.appendingPathComponent("pictures", isDirectory: true) // 사용자가 넣어 둔 사진이 찍히지 않게
         RawStore.folder = dir.appendingPathComponent("originals", isDirectory: true); try? FileManager.default.removeItem(at: RawStore.folder)
         var log: [String] = []
@@ -169,7 +218,7 @@ enum ShowFilm {
             if ProcessInfo.processInfo.arguments.contains("--look") { try await stream.stopCapture(); say("완성"); return }
             let stop = hand.now; try await stream.stopCapture(); try await cam.writer.finish(at: CMTime(seconds: stop, preferredTimescale: 600)); say("장면 \(cam.frames), 끝 창 \(w.frame.size)")
             let t0 = cam.first!.seconds
-            try await MovieExport.run(url, to: dir.appendingPathComponent("result.mov"), trim: m.trim, quality: .original, muted: true, zooms: m.joinedZooms, pan: m.pan, plan: m.reel.plan, plate: m.plate(), pointer: m.pointerFilm)
+            try await MovieExport.run(url, to: dir.appendingPathComponent("result.mov"), trim: m.trim, quality: .original, muted: true, zooms: m.joinedZooms, pan: m.pan, plan: m.reel.plan, plate: m.plate(), pointer: m.pointerFilm, notes: m.noteFilm(card: m.plate()?.card.size ?? m.frame(.original), space: ZoomPainter.film))
             w.close()
 
             // 찍은 창에 배경과 포인터를 입힌다.

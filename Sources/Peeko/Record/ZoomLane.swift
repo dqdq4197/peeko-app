@@ -26,7 +26,7 @@ extension MovieModel {
         return z.paced(clicks) { show.place($0).map { CGPoint(x: $0.x / w, y: $0.y / h) } }
     }
     func paced(_ z: Zoom) -> Zoom { paced.first { $0.id == z.id } ?? z }
-    private var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips, stage: stage == Stage() ? nil : stage, pointer: look, sound: levels.contains { $0 != 1 } ? levels : nil, tunes: tunes.isEmpty ? nil : tunes, effects: effects.isEmpty ? nil : effects, effectLevel: effectLevel == 1 ? nil : effectLevel, face: face == faceBase ? nil : face, pan: panWork == PanWork() ? nil : panWork) }
+    private var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips, stage: stage == Stage() ? nil : stage, pointer: look, sound: levels.contains { $0 != 1 } ? levels : nil, tunes: tunes.isEmpty ? nil : tunes, effects: effects.isEmpty ? nil : effects, effectLevel: effectLevel == 1 ? nil : effectLevel, face: face == faceBase ? nil : face, pan: panWork == PanWork() ? nil : panWork, notes: notes.isEmpty ? nil : notes) }
     func keep() { MovieNote.setWork(now, url) }
     var pickedZoom: Zoom? { zoomOn ? zooms.first { $0.id == picked } : nil }
     /// 미리보기를 끌어 보여 줄 곳을 맞출 수 있는지.
@@ -37,7 +37,7 @@ extension MovieModel {
         return a.count != zooms.count || zip(a, zooms).contains { $0.start != $1.start || $0.end != $1.end || $0.scale != $1.scale || $0.stops != $1.stops }
     }
 
-    func beginEdit() { if before == nil { before = now } }
+    func beginEdit() { finishWriting(); if before == nil { before = now } }
     func endEdit() {
         guard let b = before else { return }
         before = nil; stageTouch = nil; lookTouch = nil; faceTouch = nil
@@ -57,12 +57,13 @@ extension MovieModel {
     private func step(_ from: inout [MovieNote.Work], _ to: inout [MovieNote.Work]) {
         guard before == nil, progress == nil, let w = from.popLast() else { return }
         to.append(now); stageTouch = nil; lookTouch = nil; faceTouch = nil
-        face = w.face ?? faceBase; look = w.pointer; levels = Loudness.checked(w.sound, count: levels.count); tunes = w.tunes ?? []; effects = w.effects ?? []; effectLevel = w.effectLevel ?? 1; stage = w.stage ?? Stage(); panWork = w.pan ?? PanWork(); zoomOn = w.on; zooms = w.zooms; reel = Reel(duration: duration, clips: w.clips)
+        face = w.face ?? faceBase; notes = w.notes ?? []; look = w.pointer; levels = Loudness.checked(w.sound, count: levels.count); tunes = w.tunes ?? []; effects = w.effects ?? []; effectLevel = w.effectLevel ?? 1; stage = w.stage ?? Stage(); panWork = w.pan ?? PanWork(); zoomOn = w.on; zooms = w.zooms; reel = Reel(duration: duration, clips: w.clips)
         settle()
         if pickedZoom == nil { picked = nil }
         if tune?.id != pickedTune { pickedTune = nil }
         if !effects.contains(where: { $0.id == pickedEffect }) { pickedEffect = nil }
         if pickedPart == nil { pickedSpan = nil }
+        if pickedWords == nil { pickedNote = nil }
         MovieNote.setWork(w, url)
     }
 
@@ -146,7 +147,11 @@ struct MovieStage: NSViewRepresentable {
     static func dismantleNSView(_ v: Screen, coordinator: ()) { v.stop() }
 
     final class Screen: NSView {
-        private let model: MovieModel, clip = CALayer(), sheet = CALayer(), backdrop = BackdropLayers(), cut = CAShapeLayer(), marks = PointerLayers(), ghost = GhostLayer(), person = FaceLayers()
+        private let model: MovieModel, clip = CALayer(), sheet = CALayer(), backdrop = BackdropLayers(), cut = CAShapeLayer(), marks = PointerLayers(), ghost = GhostLayer(), person = FaceLayers(), words: NoteStage
+        /// 글을 잡고 있는 손. from은 누른 곳, at은 글 상자의 처음 가운데.
+        private var hold: (id: UUID, from: CGPoint, at: CGPoint, moved: Bool)?
+        /// 글의 모서리를 잡고 있는 손. rest는 움직이지 않는 곳, from은 누른 곳.
+        private var tug: (rest: CGPoint, from: CGPoint, size: Double, moved: Bool)?
         /// 지금 보이는 자리. 배경을 바꾸면 새 자리로 부드럽게 옮겨 간다. air는 배경이 있을 때 둘레에 두는 틈.
         private(set) var spot: Layout, air: CGFloat
         /// old는 이은 동영상을 바꿔 끼우는 동안 보이던 장면.
@@ -164,7 +169,7 @@ struct MovieStage: NSViewRepresentable {
         private func hand(_ on: Bool) { if on { NSCursor.openHand.set() } else if handed { NSCursor.arrow.set() }; handed = on }
         private var last: CGPoint?, moved = false, sliding = false, pinch: Double?
         init(_ model: MovieModel) {
-            self.model = model; film = AVPlayerLayer(player: model.player); bare = model.clean
+            self.model = model; film = AVPlayerLayer(player: model.player); bare = model.clean; words = NoteStage(model)
             spot = model.layout; air = model.dressed.backdrop == nil ? 0 : 1
             super.init(frame: .zero)
             wantsLayer = true; layer?.masksToBounds = true; layer?.addSublayer(ghost.layer)
@@ -173,7 +178,7 @@ struct MovieStage: NSViewRepresentable {
             clip.addSublayer(marks.layer); clip.addSublayer(person.layer)
             sheet.masksToBounds = true
             for l in [backdrop.back, backdrop.shade, clip] { sheet.addSublayer(l) }
-            layer?.addSublayer(sheet)
+            layer?.addSublayer(sheet); addSubview(words)
             setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("동영상 미리 보기")
         }
         required init?(coder: NSCoder) { fatalError() }
@@ -261,7 +266,14 @@ struct MovieStage: NSViewRepresentable {
         private var tint: Stage?, ticked = 0.0, warm = 0.0
         private var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
         /// 재생 중에는 때에 맞춰, 멈춘 채 배율이나 자리를 바꾸면 부드럽게 따라간다.
-        func tick() { model.pair(); swap(); follow(); beyond(); point(); sit() }
+        func tick() { model.pair(); swap(); follow(); beyond(); point(); sit(); write() }
+        /// 글은 줌과 상관없이 화면에 붙어 있다.
+        private func write() {
+            let r = room; if words.frame != r { words.frame = r }
+            words.update(at: live ? max(0, model.player.currentTime().seconds) : model.reel.joined(model.time), live: live, corner: clip.mask == nil ? clip.cornerRadius : 0, still: still)
+        }
+        /// 멈춰 있을 때 글 상자가 놓인 자리.
+        var noteSpot: CGRect? { model.playing || model.progress != nil ? nil : words.box.map { convert($0, from: words) } }
         private var live: Bool { model.playing && model.player.rate != 0 }
         private func follow() {
             let moved = settle()
@@ -306,6 +318,11 @@ struct MovieStage: NSViewRepresentable {
         }
         /// 잡아서 크기를 바꿀 수 있는 자리. 작은 포인터도 잡기 쉽게 조금 넓다.
         private var grab: CGRect? { model.canSize ? marks.arrow.map { $0.insetBy(dx: -6, dy: -6).offsetBy(dx: room.minX, dy: room.minY) } : nil }
+        /// 모서리마다 기운 화살표.
+        private static func slant(_ corner: Int) -> NSCursor {
+            guard #available(macOS 15, *) else { return .crosshair }
+            return .frameResize(position: [.topLeft, .topRight, .bottomLeft, .bottomRight][corner], directions: .all)
+        }
         private static let sizing: NSCursor = { if #available(macOS 15, *) { return .frameResize(position: .bottomRight, directions: .all) } else { return .openHand } }()
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
@@ -314,10 +331,11 @@ struct MovieStage: NSViewRepresentable {
         }
         override func mouseMoved(with e: NSEvent) {
             let p = convert(e.locationInWindow, from: nil)
-            over = grab?.contains(p) == true
-            hand(aiming && room.contains(p) && !over && faceSpot?.contains(p) != true && knob?.contains(p) != true)
+            over = grab?.contains(p) == true; words.over = noteSpot?.contains(p) == true
+            if noteSpot != nil, let g = words.grip(words.convert(p, from: self)) { words.over = true; Self.slant(g).set(); handed = true; return }
+            hand(words.over || aiming && room.contains(p) && !over && faceSpot?.contains(p) != true && knob?.contains(p) != true)
         }
-        override func mouseExited(with e: NSEvent) { over = false; hand(false) }
+        override func mouseExited(with e: NSEvent) { over = false; words.over = false; hand(false) }
 
         // MARK: 손
 
@@ -341,6 +359,15 @@ struct MovieStage: NSViewRepresentable {
         }
         override func accessibilityPerformPress() -> Bool { model.togglePlay(); return true }
         override func mouseDown(with e: NSEvent) {
+            let spot = convert(e.locationInWindow, from: nil)
+            // 글을 쓰다가 밖을 누르면 담기만 한다.
+            if model.writing != nil { model.finishWriting(); return }
+            if noteSpot != nil, let n = model.pickedWords, words.grip(words.convert(spot, from: self)) != nil, let rest = words.anchor(n) {
+                tug = (rest, words.convert(spot, from: self), n.size, false); return
+            }
+            if let r = noteSpot, r.insetBy(dx: -4, dy: -4).contains(spot), let n = model.note(at: model.reel.joined(model.time)) {
+                hold = (n.id, e.locationInWindow, words.convert(CGPoint(x: r.midX, y: r.midY), from: self), false); return
+            }
             if let g = grab, g.contains(convert(e.locationInWindow, from: nil)) {
                 if e.clickCount == 2 { pull = nil; model.changeLook { $0.size = model.base.size }; return }
                 pull = (model.shownLook.size, e.locationInWindow); model.beginEdit(); return
@@ -354,6 +381,23 @@ struct MovieStage: NSViewRepresentable {
             last = e.locationInWindow; moved = false
         }
         override func mouseDragged(with e: NSEvent) {
+            if var g = tug {
+                let p = words.convert(convert(e.locationInWindow, from: nil), from: self), a = CGVector(dx: g.from.x - g.rest.x, dy: g.from.y - g.rest.y), b = CGVector(dx: p.x - g.rest.x, dy: p.y - g.rest.y)
+                if !g.moved { guard hypot(p.x - g.from.x, p.y - g.from.y) > 2 else { return }; g.moved = true; tug = g; model.beginEdit(); model.noted = true }
+                // 맞춰 둔 가운데와 끝은 크기가 바뀌어도 그대로임을 보여 준다.
+                if let n = model.pickedWords { words.guides = ([0, 0.5, 1].contains(n.x) ? n.x : nil, [0, 0.5, 1].contains(n.y) ? n.y : nil) }
+                model.stretchNote(g.size * max(0.05, (a.dx * b.dx + a.dy * b.dy) / max(1, a.dx * a.dx + a.dy * a.dy)))
+                return
+            }
+            if var h = hold {
+                let dx = e.locationInWindow.x - h.from.x, dy = h.from.y - e.locationInWindow.y
+                if !h.moved { guard hypot(dx, dy) > 3 else { return }; h.moved = true; hold = h; model.pickedNote = h.id; model.beginEdit(); model.noted = true; NSCursor.closedHand.set() }
+                let to = words.land(CGPoint(x: h.at.x + dx, y: h.at.y + dy)), was = words.guides
+                if to.guides.0 != nil && to.guides.0 != was.x || to.guides.1 != nil && to.guides.1 != was.y { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+                words.guides = (to.guides.0, to.guides.1)
+                model.changeNote { $0.x = to.x; $0.y = to.y }
+                return
+            }
             if let p = pull {
                 // 오른쪽 아래로 끌면 커진다. 작은 그림이라 손보다 천천히 커져야 원하는 크기에 멈출 수 있다.
                 let d = (e.locationInWindow.x - p.from.x) - (e.locationInWindow.y - p.from.y)
@@ -383,6 +427,12 @@ struct MovieStage: NSViewRepresentable {
             model.aimed = true
         }
         override func mouseUp(with e: NSEvent) {
+            if let g = tug { tug = nil; words.guides = (nil, nil); if g.moved { model.endEdit() }; return }
+            if let h = hold {
+                hold = nil; words.guides = (nil, nil)
+                if h.moved { model.endEdit(); NSCursor.openHand.set() } else { model.write(h.id) }
+                model.follow(.note); return
+            }
             if pull != nil { pull = nil; model.endEdit(); window?.invalidateCursorRects(for: self); return }
             if let s = seat {
                 seat = nil

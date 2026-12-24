@@ -296,4 +296,8 @@ extension Renderer {
 }
 
 /// 자리를 뚫어 둔 배경과 그 자리(왼쪽 아래 기준 화소).
-struct Plate: @unchecked Sendable { let image: CGImage, size: CGSize, card: CGRect }
+struct Plate: @unchecked Sendable {
+    let image: CGImage, size: CGSize, card: CGRect
+    /// 배경 없이 화면만 바로 세워 놓을 때 쓴다.
+    static func clear(_ size: CGSize) -> Plate? { Renderer.bitmap(1, 1)?.makeImage().map { Plate(image: $0, size: size, card: CGRect(origin: .zero, size: size)) } }
+}

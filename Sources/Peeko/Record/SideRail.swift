@@ -56,6 +56,8 @@ private struct RailTip: View {
     var body: some View {
         HStack(spacing: 7) {
             Text(side.title)
+            // 글의 단축키는 패널을 여는 대신 바로 글을 넣는다.
+            if side == .note { Text("넣기").opacity(0.75).padding(.leading, 5) }
             key(String(side.key).uppercased())
             if side == .sound, model.audible {
                 Text(model.muted ? "켜기" : "끄기").opacity(0.75).padding(.leading, 5)

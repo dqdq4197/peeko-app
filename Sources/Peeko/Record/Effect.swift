@@ -64,7 +64,7 @@ enum Listen {
 }
 
 extension MovieModel {
-    enum Mark { case zoom, clip, tune, effect, span }
+    enum Mark { case zoom, clip, tune, effect, span, note }
     /// 한 번에 하나만 고른다.
     func alone(_ m: Mark) {
         if m != .zoom, picked != nil { picked = nil }
@@ -72,6 +72,7 @@ extension MovieModel {
         if m != .tune, pickedTune != nil { pickedTune = nil }
         if m != .effect, pickedEffect != nil { pickedEffect = nil }
         if m != .span, pickedSpan != nil { pickedSpan = nil }
+        if m != .note, pickedNote != nil { pickedNote = nil }
     }
     /// 이은 때에서 효과음이 울리는 자리. 잘라 낸 장면의 것은 없다.
     func place(_ e: Effect) -> (at: Double, length: Double)? {
