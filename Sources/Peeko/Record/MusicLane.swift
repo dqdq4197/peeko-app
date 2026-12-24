@@ -146,6 +146,7 @@ struct MusicLane: View {
     }
     private func finish(_ v: DragGesture.Value) {
         if held != nil { if moved { model.endEdit() } } else if abs(v.translation.width) < 4 { model.pickedTune = nil }
+        if model.pickedTune != nil { model.follow(.sound) }
         held = nil; moved = false; snapped = nil; NSCursor.arrow.set()
     }
 }
@@ -177,31 +178,6 @@ struct MusicWave: View, Equatable {
             var t = seconds
             while t < score.length - 0.05, seconds / per > 6 { let x = CGFloat(t / per); if x > skip { c.fill(Path(CGRect(x: x - skip - 0.75, y: 0, width: 1.5, height: size.height)), with: .color(.black.opacity(0.55))) }; t += seconds }
         }.allowsHitTesting(false).accessibilityHidden(true)
-    }
-}
-
-/// 고른 음악의 길이와 빼기.
-struct MusicControls: View {
-    @ObservedObject var model: MovieModel
-    @Environment(\.accessibilityReduceMotion) private var still
-    var body: some View {
-        HStack(spacing: 2) {
-            if let t = model.tune, t.id == model.pickedTune, let s = model.score {
-                Text("음악 \(MovieModel.whole(s.length))").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary).fixedSize().padding(.trailing, 3)
-                Button { model.removeMusic() } label: { Image(systemName: "trash").font(.system(size: 12, weight: .medium)).frame(width: 30, height: 24).contentShape(Rectangle()) }
-                    .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("음악 빼기 (Delete)").accessibilityLabel("음악 빼기")
-                Divider().frame(height: 16).padding(.horizontal, 6)
-            }
-        }
-        .transition(.opacity).disabled(model.progress != nil).animation(still ? nil : .snappy(duration: 0.2), value: model.pickedTune)
-        .background {
-            if model.tune != nil, model.tune?.id == model.pickedTune, model.progress == nil {
-                Group {
-                    Button("") { model.removeMusic() }.keyboardShortcut(.delete, modifiers: [])
-                    Button("") { model.pickedTune = nil }.keyboardShortcut(.escape, modifiers: [])
-                }.opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
-            }
-        }
     }
 }
 

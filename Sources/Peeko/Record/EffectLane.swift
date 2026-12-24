@@ -121,6 +121,7 @@ struct EffectLane: View {
     private func finish(_ v: DragGesture.Value) {
         if let h = held { if moved { model.endEdit() } else if let e = model.effects.first(where: { $0.id == h.id }) { Listen.play(e.file, model.effectLevel) } }
         else if abs(v.translation.width) < 4 { model.pickedEffect = nil }
+        if model.pickedEffect != nil { model.follow(.sound) }
         held = nil; moved = false; stuck = nil; NSCursor.arrow.set()
     }
 }
@@ -139,36 +140,6 @@ struct EffectWave: View, Equatable {
             }
             c.fill(p, with: .color(.white.opacity(0.85)))
         }.allowsHitTesting(false).accessibilityHidden(true)
-    }
-}
-
-/// 고른 효과음의 이름과 듣기, 빼기.
-struct EffectControls: View {
-    @ObservedObject var model: MovieModel
-    @Environment(\.accessibilityReduceMotion) private var still
-    private var e: Effect? { model.effects.first { $0.id == model.pickedEffect } }
-    var body: some View {
-        HStack(spacing: 2) {
-            if let e {
-                Text(e.name).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).frame(maxWidth: 130, alignment: .trailing).fixedSize(horizontal: e.name.count < 12, vertical: true).padding(.trailing, 3)
-                button("play.fill", "들어 보기") { Listen.play(e.file, model.effectLevel) }
-                button("trash", "효과음 빼기 (Delete)") { model.removeEffect(e.id) }
-                Divider().frame(height: 16).padding(.horizontal, 6)
-            }
-        }
-        .transition(.opacity).disabled(model.progress != nil).animation(still ? nil : .snappy(duration: 0.2), value: model.pickedEffect)
-        .background {
-            if let e, model.progress == nil {
-                Group {
-                    Button("") { model.removeEffect(e.id) }.keyboardShortcut(.delete, modifiers: [])
-                    Button("") { model.pickedEffect = nil }.keyboardShortcut(.escape, modifiers: [])
-                }.opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
-            }
-        }
-    }
-    private func button(_ symbol: String, _ help: String, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) { Image(systemName: symbol).font(.system(size: 12, weight: .medium)).frame(width: 30, height: 24).contentShape(Rectangle()) }
-            .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help(help).accessibilityLabel(help)
     }
 }
 
@@ -227,22 +198,6 @@ struct ChimePicker: View {
     }
 }
 
-/// 끌고 있는 동안 패널을 비켜 준다. 작은 창에서는 패널이 시간 줄을 가리기 때문이다. 놓으면 돌아온다.
-@MainActor
-enum Veil {
-    static func hide(_ w: NSWindow, held: @escaping () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }) {
-        guard !w.ignoresMouseEvents else { return }
-        w.ignoresMouseEvents = true
-        fade(w, 0)
-        Task {
-            while held() { try? await Task.sleep(for: .milliseconds(40)) }
-            w.ignoresMouseEvents = false
-            fade(w, 1)
-        }
-    }
-    private static func fade(_ w: NSWindow, _ a: CGFloat) { NSAnimationContext.runAnimationGroup { $0.duration = 0.16; w.animator().alphaValue = a } }
-}
-
 struct ChimeChip: View {
     @ObservedObject var model: MovieModel
     let chime: Chime
@@ -265,7 +220,6 @@ struct ChimeChip: View {
         .onDrag {
             guard let u = try? chime.url() else { return NSItemProvider() }
             MusicDrop.carried = u
-            if let w = NSApp.currentEvent?.window, w.parent != nil { Veil.hide(w) }
             return NSItemProvider(object: u as NSURL)
         } preview: {
             Text(chime.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, 12).frame(height: 28).background(Color.effect, in: Capsule())

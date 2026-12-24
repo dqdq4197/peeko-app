@@ -150,7 +150,7 @@ struct CalmButton: View {
     @ObservedObject var model: MovieModel
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        let c = model.idle, on = !c.isEmpty && model.pickedClip == nil && model.picked == nil && model.pickedTune == nil && model.pickedEffect == nil && model.progress == nil
+        let c = model.idle, on = !c.isEmpty && model.progress == nil && !model.playing
         ZStack {
             if on {
                 let gain = MovieModel.seconds(MovieModel.saved(c))

@@ -178,7 +178,8 @@ enum MusicTest {
         await add(m, calm); m.setMusicLevel(0.8); m.setZoom(true); await nap(500); snap("dark")
         w.appearance = NSAppearance(named: .aqua); await nap(300); snap("light"); w.appearance = NSAppearance(named: .darkAqua)
         // 아래 여백 14, 단추 줄 24, 간격 12 위가 음악 줄이다.
-        let left: CGFloat = 14 + 44 + 10 + 12, per = 10 / (900 - 14 - 12 - left), y: CGFloat = 14 + 24 + 12 + 17
+        var per: Double { 10 / ((m.side == nil ? 900 : 900 - PanelSize.width) - 14 - 12 - left) }
+        let left: CGFloat = 14 + 44 + 10 + 12, y: CGFloat = 14 + 17
         func x(_ u: Double) -> CGFloat { left + CGFloat(u) / per }
         func mouse(_ t: NSEvent.EventType, _ px: CGFloat, _ py: CGFloat) { w.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: px, y: py), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
         func pull(_ a: CGFloat, _ b: CGFloat, _ name: String) async {
@@ -201,7 +202,7 @@ enum MusicTest {
         let near = m.zooms.first; m.edit { m.zooms = [] }; m.insertZoom(); check("재생선 가까이를 누르면 재생선에 맞음", near != nil && near?.start == m.zooms.first?.start, "\(near?.start ?? -1)"); await nap(300); snap("zoom")
         for (n, on) in [("panel", true), ("panel-add", false)] {
             if !on { m.removeMusic() }
-            let p = NSHostingView(rootView: SoundPanel(model: m).background(Color(nsColor: .windowBackgroundColor))); p.appearance = NSAppearance(named: .darkAqua); p.frame = CGRect(origin: .zero, size: p.fittingSize); await nap(150); EditorTest.snapshot(p, dir.appendingPathComponent("music-\(n).png"))
+            let p = NSHostingView(rootView: SoundPanel(model: m).frame(width: 252).padding(10).background(Color(nsColor: .windowBackgroundColor))); p.appearance = NSAppearance(named: .darkAqua); p.frame = CGRect(origin: .zero, size: p.fittingSize); await nap(150); EditorTest.snapshot(p, dir.appendingPathComponent("music-\(n).png"))
         }
         // 물결은 들리는 크기와 같게 낮아진다.
         m.undo(); m.changeTune { $0.start = 0; $0.end = nil }

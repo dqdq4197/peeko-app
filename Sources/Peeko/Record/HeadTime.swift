@@ -92,7 +92,6 @@ struct TotalTime: View {
     var body: some View {
         let t = model.trim.length
         HStack(spacing: 6) {
-            Divider().frame(height: 14).padding(.trailing, 4)
             // 끝을 당기는 동안에는 소수점을 늘 적어 옆의 단추가 흔들리지 않게 한다.
             Text("전체 \(model.before == nil ? MovieModel.whole(t) : MovieModel.seconds(t))").contentTransition(still ? .identity : .numericText(value: t))
             if let cut { Text("−\(MovieModel.seconds(cut))").foregroundStyle(Color.saved).transition(.opacity.combined(with: .offset(x: still ? 0 : -6))) }

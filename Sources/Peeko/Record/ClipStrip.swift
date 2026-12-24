@@ -6,7 +6,7 @@ extension Color { static let clip = Color(red: 1, green: 0.79, blue: 0.2) }
 /// 조각을 나누고 지우고 빨리 감는 일.
 extension MovieModel {
     var canSplit: Bool { progress == nil && reel.canSplit(time) }
-    func split() { guard canSplit else { return }; stopPlaying(); edit { reel.split(time) } }
+    func split() { guard canSplit else { return }; stopPlaying(); hushed = false; edit { reel.split(time) } }
     func pickClip(_ id: UUID?) { pickedClip = id }
     var canRemoveClip: Bool { progress == nil && reel.clips.count > 1 }
     func removeClip(_ id: UUID) { if canRemoveClip { stopPlaying(); edit { reel.remove(id) } } }
@@ -77,6 +77,7 @@ struct MovieTimeline: View {
                     // 조각이 하나뿐일 때는 위치만 옮긴다.
                     let t = reel.source(Double((v.startLocation.x - grip)) * per)
                     model.pickClip(reel.index(at: t).map { reel.clips[$0].id })
+                    if model.pickedClip != nil { model.follow(.clip) }
                 } else { model.endEdit() }
                 target = nil; snapped = nil; NSCursor.arrow.set()
             })
@@ -196,41 +197,3 @@ struct MovieTimeline: View {
     }
 }
 
-/// 고른 조각의 빠르기와 지우기.
-struct ClipControls: View {
-    @ObservedObject var model: MovieModel
-    @Environment(\.accessibilityReduceMotion) private var still
-    private var clip: Clip? { model.reel.clips.first { $0.id == model.pickedClip } }
-    var body: some View {
-        HStack(spacing: 2) {
-            if let c = clip {
-                Text("조각 \(MovieModel.seconds(c.length)) · 빠르기").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary).contentTransition(still ? .identity : .numericText()).padding(.trailing, 5)
-                ForEach(Clip.rates, id: \.self) { r in
-                    let on = c.rate == r
-                    Button { model.setRate(c.id, r) } label: {
-                        Text(ZoomLane.name(r)).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(on ? Color.black : .primary.opacity(0.75)).frame(width: 42, height: 24)
-                            .background(Color.clip.opacity(on ? 1 : 0), in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
-                    }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("\(ZoomLane.name(r)) 빠르기로").accessibilityLabel("빠르기 \(ZoomLane.name(r))").accessibilityAddTraits(on ? .isSelected : [])
-                }
-                Button { model.removeClip(c.id) } label: { Image(systemName: "trash").font(.system(size: 12, weight: .medium)).frame(width: 30, height: 24).contentShape(Rectangle()) }
-                    .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).disabled(!model.canRemoveClip).help("조각 지우기 (Delete)").accessibilityLabel("조각 지우기")
-                Divider().frame(height: 16).padding(.horizontal, 6)
-            }
-        }
-        .fixedSize().transition(.opacity)
-        .disabled(model.progress != nil)
-        .animation(still ? nil : .snappy(duration: 0.2), value: model.pickedClip)
-        .background {
-            Group {
-                Button("") { model.split() }.keyboardShortcut("s", modifiers: []).disabled(!model.canSplit)
-                // 손잡이를 당기는 것과 같은 일이라 단추로는 두지 않는다.
-                Button("") { model.setStart(model.time) }.keyboardShortcut("[", modifiers: []).disabled(model.progress != nil)
-                Button("") { model.setEnd(model.time) }.keyboardShortcut("]", modifiers: []).disabled(model.progress != nil)
-                if let c = clip, model.progress == nil {
-                    Button("") { model.removeClip(c.id) }.keyboardShortcut(.delete, modifiers: [])
-                    Button("") { model.pickClip(nil) }.keyboardShortcut(.escape, modifiers: [])
-                }
-            }.opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
-        }
-    }
-}

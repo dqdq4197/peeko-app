@@ -20,7 +20,7 @@ extension MovieModel {
         pacing = (now, smooth, to)
         return to
     }
-    private func paced(_ z: Zoom) -> Zoom { paced.first { $0.id == z.id } ?? z }
+    func paced(_ z: Zoom) -> Zoom { paced.first { $0.id == z.id } ?? z }
     private var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips, stage: stage == Stage() ? nil : stage, pointer: look, sound: levels.contains { $0 != 1 } ? levels : nil, tunes: tunes.isEmpty ? nil : tunes, effects: effects.isEmpty ? nil : effects, effectLevel: effectLevel == 1 ? nil : effectLevel, face: face == faceBase ? nil : face) }
     func keep() { MovieNote.setWork(now, url) }
     var pickedZoom: Zoom? { zoomOn ? zooms.first { $0.id == picked } : nil }
@@ -393,6 +393,8 @@ struct MovieStage: NSViewRepresentable {
         private func finish() {
             if let p = pinch, p < 1.08, model.pickedZoom != nil { model.zooms.removeAll { $0.id == model.picked }; model.picked = nil }
             pinch = nil; model.endEdit()
+            // 영상 위에서 바로 맞추는 중이니, 패널은 열려 있을 때만 따라온다.
+            if model.pickedZoom != nil, model.side != nil { model.follow(.zoom) }
         }
     }
 }
@@ -525,47 +527,7 @@ struct ZoomLane: View {
             if let id { model.pick(id) } else { model.picked = nil }
         }
         drag = nil; moved = false; snapped = nil; model.anchor = nil
+        if model.pickedZoom != nil { model.follow(.zoom) }
     }
 }
 
-/// 고른 줌의 배율과 지우기. 고른 것이 없으면 클릭한 곳대로 되돌리는 단추.
-struct ZoomControls: View {
-    @ObservedObject var model: MovieModel
-    @Environment(\.accessibilityReduceMotion) private var still
-    var body: some View {
-        HStack(spacing: 8) {
-            if let z = model.pickedZoom {
-                HStack(spacing: 2) {
-                    Text("줌 \(MovieModel.seconds(model.reel.joined(z).length)) · 확대").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary).fixedSize().padding(.trailing, 5)
-                    ForEach([1.5, 2, 2.5], id: \.self) { s in
-                        let on = abs(z.scale - s) < 0.05
-                        Button { model.edit { model.setScale(s) } } label: {
-                            Text(ZoomLane.name(s)).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(on ? Color.white : .primary.opacity(0.75)).frame(width: 44, height: 24)
-                                .background(Color.zoom.opacity(on ? 1 : 0), in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
-                        }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).accessibilityAddTraits(on ? .isSelected : [])
-                    }
-                    Button { model.removePicked() } label: { Image(systemName: "trash").font(.system(size: 12, weight: .medium)).frame(width: 30, height: 24).contentShape(Rectangle()) }
-                        .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("줌 지우기 (Delete)").accessibilityLabel("줌 지우기")
-                }.transition(.opacity.combined(with: .offset(x: still ? 0 : 8)))
-            } else if model.pickedClip == nil, model.pickedTune == nil, model.pickedEffect == nil, model.pickedSpan == nil, model.zoomOn, !model.clicks.isEmpty, model.strayed {
-                Button { model.resetZooms() } label: { Label("클릭한 곳대로", systemImage: "arrow.counterclockwise").font(.system(size: 11.5, weight: .medium)).padding(.horizontal, 8).frame(height: 24).contentShape(Rectangle()) }
-                    .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("녹화하면서 클릭한 곳에 줌을 다시 놓기").transition(.opacity)
-            }
-            Toggle("줌인", isOn: Binding(get: { model.zoomOn }, set: { model.setZoom($0) })).toggleStyle(.switch).controlSize(.small).tint(.zoom).font(.callout).fixedSize()
-                .help(model.clicks.isEmpty ? "원하는 곳을 크게 보여 줍니다" : "클릭한 곳으로 화면이 다가갔다 돌아옵니다")
-        }
-        .disabled(model.progress != nil)
-        .animation(still ? nil : .snappy(duration: 0.2), value: model.picked).animation(still ? nil : .snappy(duration: 0.2), value: model.zoomOn)
-        .background { keys }
-    }
-    @ViewBuilder private var keys: some View {
-        Group {
-            Button("") { model.undo() }.keyboardShortcut("z").disabled(!model.canUndo)
-            Button("") { model.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!model.canRedo)
-            if model.pickedZoom != nil, model.progress == nil {
-                Button("") { model.removePicked() }.keyboardShortcut(.delete, modifiers: [])
-                Button("") { model.picked = nil }.keyboardShortcut(.escape, modifiers: [])
-            }
-        }.opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
-    }
-}

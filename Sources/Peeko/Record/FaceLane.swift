@@ -127,6 +127,7 @@ struct FaceLane: View {
             if let t = time(v.startLocation.x, per), model.spanGap(at: t) != nil { model.addSpan(at: t) } else { model.pickedSpan = nil }
         }
         held = nil; moved = false; stuck = nil; model.anchor = nil
+        if model.pickedPart != nil { model.follow(.face) }
     }
 }
 
@@ -139,34 +140,3 @@ private struct Hatch: Shape {
     }
 }
 
-/// 고른 구간을 크게와 숨기기 사이에서 바꾸고 지운다.
-struct FaceControls: View {
-    @ObservedObject var model: MovieModel
-    @Environment(\.accessibilityReduceMotion) private var still
-    var body: some View {
-        HStack(spacing: 2) {
-            if let s = model.pickedPart, model.showsSpans {
-                Text("내 모습 \(MovieModel.seconds(model.joined(s).length))").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary).fixedSize().padding(.trailing, 5)
-                ForEach(FaceSpan.Kind.allCases, id: \.self) { k in
-                    let on = s.kind == k
-                    Button { model.setSpan(k) } label: {
-                        Text(k.title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(on ? Color.white : .primary.opacity(0.75)).frame(width: 52, height: 24)
-                            .background(Color.face.opacity(on ? 1 : 0), in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
-                    }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help(k == .big ? "이 구간에서 내 모습으로 화면을 채웁니다" : "이 구간에서 내 모습을 감춥니다").accessibilityAddTraits(on ? .isSelected : [])
-                }
-                Button { model.removeSpan() } label: { Image(systemName: "trash").font(.system(size: 12, weight: .medium)).frame(width: 30, height: 24).contentShape(Rectangle()) }
-                    .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("구간 지우기 (Delete)").accessibilityLabel("구간 지우기")
-                Divider().frame(height: 16).padding(.horizontal, 6)
-            }
-        }
-        .transition(.opacity).disabled(model.progress != nil).animation(still ? nil : .snappy(duration: 0.2), value: model.pickedSpan)
-        .background {
-            if model.pickedPart != nil, model.progress == nil {
-                Group {
-                    Button("") { model.removeSpan() }.keyboardShortcut(.delete, modifiers: [])
-                    Button("") { model.pickedSpan = nil }.keyboardShortcut(.escape, modifiers: [])
-                }.opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
-            }
-        }
-    }
-}

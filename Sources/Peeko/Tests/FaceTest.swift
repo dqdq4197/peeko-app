@@ -138,7 +138,7 @@ enum FaceTest {
         guard let z = await MovieModel.load(url) else { return }
         z.edit { z.zoomOn = true; z.zooms = [Zoom(start: 1, end: 5, stops: [.init(t: 1, x: 0.5, y: 0.5)])] }; check("줌만 켜도 얼굴은 따로 얹음", z.clean && z.faceFilm != nil && z.pointerFilm != nil, ""); z.undo(); z.close()
         let plain = dir.appendingPathComponent("face-none.mov"); try? FileManager.default.removeItem(at: plain); try await ZoomTest.movie(plain)
-        let q = await MovieModel.load(plain); check("카메라 없이 녹화했으면 아무것도 나오지 않음", q?.sides == [.backdrop, .pointer] && q?.showsSpans == false && q?.facePlayer == nil, ""); q?.close()
+        let q = await MovieModel.load(plain); check("카메라 없이 녹화했으면 아무것도 나오지 않음", q?.sides == [.backdrop, .pointer, .zoom, .sound] && q?.showsSpans == false && q?.facePlayer == nil, ""); q?.close()
     }
 
     private static func window(_ dir: URL, _ check: (String, Bool, String) -> Void) async throws {
@@ -171,7 +171,7 @@ enum FaceTest {
         let playing = m.playing; mouse(.leftMouseDown, CGPoint(x: spot().midX, y: spot().midY)); mouse(.leftMouseUp, CGPoint(x: spot().midX, y: spot().midY)); await nap(100); check("얼굴을 눌러도 재생되지 않음", !playing && !m.playing && m.done.count == 2, "")
         m.undo(); m.undo(); check("한 번씩 되돌아옴", m.face == m.faceBase, "")
         // 줄
-        let left: CGFloat = 14 + 44 + 10 + 12, per = 8 / (1000 - PanelSize.width - 14 - 12 - left), y: CGFloat = 14 + 24 + 12 + 13
+        let left: CGFloat = 14 + 44 + 10 + 12, per = 8 / (1000 - PanelSize.width - 14 - 12 - left), y: CGFloat = 14 + 13
         func lane(_ u: Double) -> CGPoint { s.convert(CGPoint(x: left + CGFloat(u / per), y: y), from: nil) }
         func click(_ p: CGPoint) async { mouse(.leftMouseDown, p); await nap(20); mouse(.leftMouseUp, p); await nap(400) }
         await click(lane(0.5)); check("줄을 누르면 크게 구간", m.pickedPart.map { $0.kind == .big && $0.start == 0 && abs($0.end - 2.4) < 0.05 } == true, "\(m.pickedPart?.start ?? -1) \(m.pickedPart?.end ?? -1)")

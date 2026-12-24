@@ -93,7 +93,7 @@ enum ReelTest {
             m.silence(1); let only = m.levels; let again = await MovieModel.load(url)
             check("다시 열어도 소리 크기 그대로", only == [0.25, 0] && again?.levels == only, "\(again?.levels ?? [])"); again?.silence(1)
             check("다시 연 뒤에 켜면 녹음한 크기", again?.levels == [0.25, 1], "\(again?.levels ?? [])"); again?.close()
-            let host = NSHostingView(rootView: SoundPanel(model: m).background(Color(nsColor: .windowBackgroundColor))); host.frame = CGRect(origin: .zero, size: host.fittingSize)
+            let host = NSHostingView(rootView: SoundPanel(model: m).frame(width: 252).padding(10).background(Color(nsColor: .windowBackgroundColor))); host.frame = CGRect(origin: .zero, size: host.fittingSize)
             await nap(200); EditorTest.snapshot(host, dir.appendingPathComponent("sound-panel.png"))
             while m.canUndo { m.undo() }
             check("모두 되돌리면 녹음한 그대로", m.levels == [1, 1] && !m.changed && m.player.currentItem?.audioMix == nil, "\(m.levels)"); m.close()
@@ -258,7 +258,7 @@ enum ReelTest {
         func photo(_ n: String) async { if let i = try? await Capture.image(ofWindow: CGWindowID(v.windowNumber), scale: 2) { try? Library.writePNG(i, to: dir.appendingPathComponent("calm-\(n).png"), scale: 2) } }
         await photo("offer"); q.pointsCalm = true; await nap(300); await photo("hover"); q.pointsCalm = false
         for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            v.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: 190, y: 26), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: v.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); await nap(30)
+            v.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: v.frame.width - 14 - 12 - 130, y: 14 + ZoomLane.height + 8 + 48 + Perch.room - HeadTime.height / 2), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: v.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); await nap(30)
         }
         await nap(700); await photo("sped")
         check("실제 창에서 제안을 누르면 빨라짐", q.reel.clips.filter { $0.rate == 4 }.count == 2 && q.idle.isEmpty, "\(q.reel.total)")
@@ -289,7 +289,8 @@ enum ReelTest {
         check("썸네일이 그때의 장면", zip(shades, shades.dropFirst()).allSatisfy { $0 <= $1 } && Set(shades).count >= 9, "\(shades)")
         m.setZoom(true); m.seek(4); await nap(350); snap("scissors")
         // 시간 줄은 재생 단추(44)와 간격(10) 오른쪽, 손잡이(12) 안쪽이다.
-        let left: CGFloat = 14 + 44 + 10 + 12, per = 10 / (900 - 14 - 12 - left), y: CGFloat = 14 + 24 + 12 + 26 + 8 + 24
+        var per: Double { 10 / ((m.side == nil ? 900 : 900 - PanelSize.width) - 14 - 12 - left) }
+        let left: CGFloat = 14 + 44 + 10 + 12, y: CGFloat = 14 + 26 + 8 + 24
         func x(_ u: Double) -> CGFloat { left + CGFloat(u) / per }
         func mouse(_ t: NSEvent.EventType, _ px: CGFloat, _ py: CGFloat) { w.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: px, y: py), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
         func click(_ px: CGFloat, _ py: CGFloat) async { mouse(.leftMouseDown, px, py); await nap(20); mouse(.leftMouseUp, px, py); await nap(380) }
@@ -320,6 +321,9 @@ enum ReelTest {
         guard m.reel.clips.count == 3 else { return }
         await click(x(5.5), y); snap("picked")
         check("누르면 조각을 고름", m.pickedClip == m.reel.clips[1].id && m.picked == nil, "")
+        check("고르면 조각 패널이 따라옴", m.side == .clip, ""); m.toggle(.clip); await nap(400)
+        await click(x(5.6), y); check("직접 닫은 조각 패널은 필름을 눌러도 닫힌 채", m.side == nil && m.pickedClip != nil, "")
+        m.toggle(.clip); await nap(400)
         let old = m.player; await ticks(3)
         await key("\u{8}", 51); await ticks(30); snap("cut")
         check("Delete로 지우고 뒤가 당겨짐", m.reel.clips.count == 2 && abs(m.reel.total - 7) < 0.02 && m.player !== old && m.pickedClip == nil, "\(m.reel.total)")

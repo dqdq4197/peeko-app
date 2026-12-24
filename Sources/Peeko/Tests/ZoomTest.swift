@@ -181,7 +181,7 @@ enum ZoomTest {
         let y = ys.isEmpty ? laneY : ys[ys.count / 2], xs = (64..<900).map { CGFloat($0) }.filter { purple($0, y) } // 왼쪽의 보라색 '줌' 단추는 뺀다
         guard let x1 = xs.last, let x0 = xs.first, xs.count > 200 else { check("줌 칸이 보임", false, "\(ys.count) \(xs.count) \(span)"); w.close(); m.close(); return }
         // 첫 줌의 시작 0.2초, 마지막 줌의 끝 8초로 자를 만든다.
-        let per = (m.zooms[1].end - m.zooms[0].start) / Double(x1 - x0), at = { (t: Double) in x0 + CGFloat((t - 0.2) / per) }
+        let at = { (t: Double) in 80 + CGFloat(t / m.duration) * ((m.side == nil ? 900 : 900 - PanelSize.width) - 26 - 80) }
         func mouse(_ type: NSEvent.EventType, _ x: CGFloat) {
             let e = NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
             w.sendEvent(e)
@@ -189,6 +189,12 @@ enum ZoomTest {
         func drag(_ a: CGFloat, _ b: CGFloat) async { mouse(.leftMouseDown, a); await nap(20); for i in 1...8 { mouse(.leftMouseDragged, a + (b - a) * CGFloat(i) / 8); await nap(16) }; mouse(.leftMouseUp, b); await nap(120) }
         mouse(.leftMouseDown, at(2)); await nap(20); mouse(.leftMouseUp, at(2)); await nap(400)
         check("누르면 골라지고 그 장면으로 감", m.picked == m.zooms[0].id && m.zooms[0].held.contains(m.time) && m.canAim, String(format: "%.2f초", m.time)); snap("picked")
+        check("고르면 줌 패널이 따라옴", m.side == .zoom, "")
+        let was = m.zooms[0], had = m.done.count
+        m.beginEdit(); m.aim(to: CGPoint(x: 0.7, y: 0.4)); m.aim(to: CGPoint(x: 2, y: -1)); m.endEdit(); let n = m.paced(m.zooms[0]).stop(at: m.time)
+        check("작은 화면에서 옮긴 자리도 영상 안에 머묾", abs(m.zooms[0].stops[n].x - (1 - 0.5 / was.scale)) < 1e-6 && abs(m.zooms[0].stops[n].y - 0.5 / was.scale) < 1e-6 && m.done.count == had + 1, "")
+        m.undo(); m.pick(m.zooms[0].id); check("되돌리면 자리도 돌아옴", m.zooms[0].stops == was.stops, "")
+        m.toggle(.zoom); await nap(200); m.pick(m.zooms[0].id); check("닫은 패널은 저절로 열리지 않음", m.side == nil && m.picked != nil, "")
         let first = m.zooms[0]
         await drag(at(first.end) - 3, at(first.end + 0.5) - 3)
         check("끝을 당겨 길이 바꾸기", abs(m.zooms[0].end - first.end - 0.5) < 0.12 && m.zooms[0].start == first.start, String(format: "%.2f → %.2f", first.end, m.zooms[0].end))

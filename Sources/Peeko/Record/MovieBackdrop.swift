@@ -79,23 +79,28 @@ final class BackdropLayers {
     func clear() { drawn = nil; back.contents = nil }
 }
 
-/// 옆 패널을 여는 단추. 열려 있거나 쓰고 있으면 색이 들어온다.
+/// 옆 패널을 여는 단추. 열려 있거나 쓰고 있으면 색이 들어온다. 이름은 올렸을 때와 패널 머리에 나온다.
 struct SideButton: View {
     @ObservedObject var model: MovieModel
     let side: MovieModel.Side
     var body: some View {
-        let open = model.side == side, on = open || { switch side { case .backdrop: model.stage.backdrop != nil; case .pointer: model.look != nil; case .face: model.face != model.faceBase } }()
+        let open = model.side == side, on = open || used
         Button { model.toggle(side) } label: {
-            HStack(spacing: 5) { Image(systemName: side.symbol).font(.system(size: 13, weight: .medium)); Text(side.title).font(.system(size: 12, weight: .semibold)) }
-                .foregroundStyle(on ? Color.accentColor : .primary.opacity(0.8)).padding(.horizontal, 9).frame(height: 28).contentShape(Rectangle())
+            Image(systemName: side == .sound ? Loudness.symbol(model.loudest) : side.symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(on ? Color.accentColor : .primary.opacity(0.8))
+                .contentTransition(.symbolEffect(.replace)).frame(width: 32, height: 28).contentShape(Rectangle())
         }
         .buttonStyle(BarButtonStyle(fill: open ? 0.09 : 0, tint: .primary)).keyboardShortcut(KeyEquivalent(side.key), modifiers: [])
-        .background {
-            // 고른 줌이나 조각이 있으면 Esc는 그것을 먼저 놓는다.
-            if open, model.pickedZoom == nil, model.pickedClip == nil, model.pickedTune == nil, model.pickedEffect == nil, model.pickedSpan == nil, model.progress == nil {
-                Button("") { model.toggle(side) }.keyboardShortcut(.escape, modifiers: []).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
-            }
+        .help("\(side.hint) (\(side.key.uppercased()))\(side == .sound && model.audible ? ". M으로 끄고 켭니다" : "")")
+        .accessibilityLabel(side.hint).accessibilityValue(side != .sound ? "" : !model.audible ? "소리 없음" : model.muted ? "꺼짐" : "켜짐").accessibilityAddTraits(open ? .isSelected : [])
+    }
+    private var used: Bool {
+        switch side {
+        case .backdrop: model.stage.backdrop != nil
+        case .pointer: model.look != nil
+        case .face: model.face != model.faceBase
+        case .zoom: model.zoomOn
+        case .clip: false
+        case .sound: model.levels.contains { $0 != 1 } || model.tune != nil || !model.effects.isEmpty
         }
-        .help("\(side.hint) (\(side.key.uppercased()))").accessibilityLabel(side.hint).accessibilityAddTraits(open ? .isSelected : [])
     }
 }

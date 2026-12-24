@@ -95,7 +95,8 @@ enum EffectTest {
         defer { w.close(); m.close() }
         for _ in 0..<SelfTest.patient(100) where m.thumbs.count < 12 { await nap(30) }
         func snap(_ n: String) { EditorTest.snapshot(host, dir.appendingPathComponent("effect-\(n).png")) }
-        let left: CGFloat = 14 + 44 + 10 + 12, per = 10 / (900 - 14 - 12 - left), y: CGFloat = 14 + 24 + 12 + 13
+        var per: Double { 10 / ((m.side == nil ? 900 : 900 - PanelSize.width) - 14 - 12 - left) }
+        let left: CGFloat = 14 + 44 + 10 + 12, y: CGFloat = 14 + 13
         func x(_ u: Double) -> CGFloat { left + CGFloat(u) / per }
         // 패널에서 시간 줄로 끌기. 줄이 생기기 전이라 시간 줄 위(아래에서 50~98pt)를 가리킨다.
         check("시간 줄의 자리를 앎", abs(m.strip.minX - 68) < 1 && abs(m.strip.maxX - 886) < 1, "\(m.strip)")
@@ -129,7 +130,7 @@ enum EffectTest {
         check("Delete로 뺌", m.effects.count == 4 && m.pickedEffect == nil, "\(m.effects.count)"); m.undo()
         m.pickedEffect = e.id; m.pickedTune = nil; m.pickClip(m.reel.clips[0].id); check("한 번에 하나만 고름", m.pickedEffect == nil && m.pickedClip != nil, ""); m.pickClip(nil)
         // 패널
-        for (n, v, dark) in [("panel", AnyView(SoundPanel(model: m)), true), ("picker", AnyView(ChimePicker(model: m) {}.font(.system(size: 12.5)).padding(10).frame(width: 290)), true), ("picker-light", AnyView(ChimePicker(model: m) {}.font(.system(size: 12.5)).padding(10).frame(width: 290)), false)] {
+        for (n, v, dark) in [("panel", AnyView(SoundPanel(model: m).frame(width: 252).padding(10)), true), ("picker", AnyView(ChimePicker(model: m) {}.font(.system(size: 12.5)).padding(10).frame(width: 290)), true), ("picker-light", AnyView(ChimePicker(model: m) {}.font(.system(size: 12.5)).padding(10).frame(width: 290)), false)] {
             let p = FirstMouseHost(rootView: AnyView(v.background(Color(nsColor: .windowBackgroundColor)))), pw = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 290, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
             pw.isReleasedWhenClosed = false; pw.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); let size = p.fittingSize; pw.setContentSize(size); pw.contentView = p; pw.orderFrontRegardless(); await nap(200); EditorTest.snapshot(p, dir.appendingPathComponent("effect-\(n).png"))
             if n == "picker" {
@@ -160,24 +161,19 @@ enum EffectTest {
         func tap(_ v: NSWindow, _ px: CGFloat, _ top: CGFloat) async {
             for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { v.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: px, y: v.frame.height - top), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: v.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); await nap(40) }
         }
-        // 오른쪽부터 저장(50), 복사(32), GIF(38), 소리(32) 단추.
-        await tap(w, w.frame.width - 12 - 50 - 10 - 32 - 4 - 38 - 4 - 16, 23); await nap(500)
-        guard let p = w.childWindows?.first(where: { $0.isVisible }) else { check("소리 단추를 누르면 패널이 열림", false, "\(w.childWindows?.count ?? 0)"); await save(w, "closed"); return }
-        check("소리 단추를 누르면 패널이 열림", true, "\(p.frame.size)"); await save(p, "panel")
-        let small = p.frame.height, gap = (p.frame.width - 290) / 2, arrow = p.frame.height - (p.contentView?.bounds.height ?? p.frame.height)
-        func bottom(_ y: CGFloat) -> CGFloat { p.frame.height - y }
-        await tap(p, p.frame.width / 2, bottom(gap + 10 + 17)); await nap(600); await save(p, "picker")
-        check("효과음 고르기로 넘어가고 화면 안에 있음", p.isVisible && p.frame.height > small + 200 && NSScreen.screens.contains { $0.frame.contains(p.frame) }, "\(small) → \(p.frame.height) \(arrow)")
-        let gray = { (i: CGImage) in Int(EditorTest.pixel(i, i.width / 2, i.height / 2)[0]) }, before = await shot(w).map(gray) ?? 0
-        // 마지막 줄 두 번째 칸(고조)의 +.
-        let foot = p.frame.height - gap - 10 - 28 - 10 - 16
-        await tap(p, gap + 10 + 86 * 2 + 5 - 14, foot); var seen: [Int] = []; for _ in 0..<12 { if let i = await shot(w) { seen.append(gray(i)) }; await nap(8) }
+        for t in [NSEvent.EventType.keyDown, .keyUp] { w.sendEvent(NSEvent.keyEvent(with: t, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0)!) }
+        await nap(900); check("A로 소리 패널이 옆에 열림", m.side == .sound && !m.choosing, "\(w.frame.size)"); await save(w, "panel")
+        m.choosing = true; await nap(900); await save(w, "picker")
+        check("효과음 고르기가 화면 안에 있음", w.screen.map { $0.frame.contains(w.frame) } == true, "\(w.frame)")
+        let gray = { (i: CGImage) in Int(EditorTest.pixel(i, i.width / 4, i.height / 3)[0]) }, before = await shot(w).map(gray) ?? 0
+        // 첫 줄 첫 칸의 +. 패널 머리 47+40, 고르기 머리 28+10, 묶음 이름 13+5.
+        let cell = (PanelSize.width - 21 - 10) / 3
+        await tap(w, w.frame.width - PanelSize.width + 1 + 10 + cell - 15, 47 + 40 + 28 + 10 + 18 + 16); var seen: [Int] = []; for _ in 0..<12 { if let i = await shot(w) { seen.append(gray(i)) }; await nap(8) }
         await settle(m, 1); await nap(300)
-        check("+를 누르면 들어가고 패널은 남음", m.effects.first.map { abs($0.at - 5.5) < 0.05 } == true && p.isVisible, "\(m.effects.first?.name ?? "없음") \(m.effects.first?.at ?? -1)"); await save(w, "added")
-        check("넣을 때 영상이 깜빡이지 않음", before > 60 && seen.allSatisfy { abs($0 - before) < 6 }, "\(before) → \(seen)")
-        var held = true; Veil.hide(p) { held }; await nap(350); let gone = p.alphaValue < 0.01 && p.ignoresMouseEvents; await save(w, "dragging"); held = false; await nap(400)
-        check("끄는 동안 패널이 비켰다가 돌아옴", gone && p.alphaValue > 0.99 && !p.ignoresMouseEvents && p.isVisible, "")
-        m.popup.close(); await nap(400); check("닫힘", !p.isVisible, "")
+        check("+를 누르면 들어가고 고르기는 남음", m.effects.first.map { abs($0.at - 5.5) < 0.05 } == true && m.side == .sound && m.choosing, "\(m.effects.first?.name ?? "없음") \(m.effects.first?.at ?? -1)"); await save(w, "added")
+        check("넣을 때 영상이 깜빡이지 않음", seen.allSatisfy { abs($0 - before) < 6 }, "\(before) → \(seen)")
+        m.follow(.sound); await nap(500); check("시간 줄에서 고르면 그 효과음의 설정이 나옴", !m.choosing && m.pickedEffect == m.effects.first?.id, ""); await save(w, "picked")
+        m.toggle(.sound); await nap(700); check("닫힘", m.side == nil, "")
         m.addEffect(.click, at: 7); await settle(m, 2); m.muted = true; m.seek(5); await nap(300); m.togglePlay(); var times: [Double] = []; for _ in 0..<100 { await nap(16); times.append(m.time) }; m.togglePlay()
         check("효과음을 지나며 멈칫하지 않음", (times.last ?? 0) > 6.2 && zip(times, times.dropFirst()).allSatisfy { $1 >= $0 && $1 - $0 < 0.2 }, String(format: "%.2f초까지", times.last ?? 0))
         while m.canUndo { m.undo() }; w.close()

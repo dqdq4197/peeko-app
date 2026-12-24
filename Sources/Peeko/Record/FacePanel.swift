@@ -14,7 +14,7 @@ struct FacePanel: View {
         SidePanel(title: "내 모습", key: "F", close: close, needs: needs) { EmptyView() } content: {
             VStack(alignment: .leading, spacing: 14) {
                 PanelRow("영상에 보이기") { toggle("영상에 내 모습 보이기", \.shown) }
-                if look.shown { sections.transition(.opacity) }
+                if look.shown { PickedSpan(model: model); sections.transition(.opacity) }
             }.font(.system(size: 12.5))
         }
         .animation(still ? nil : .snappy(duration: 0.22), value: look.shown)

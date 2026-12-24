@@ -30,7 +30,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         self.model = model
         let visible = NSScreen.main!.visibleFrame, k = min(1, 900 / max(1, model.size.width), 520 / max(1, model.size.height))
         window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: min(visible.width * 0.9, max(720, model.size.width * k)),
-                                              height: min(visible.height * 0.9, max(240, model.size.height * k) + 190)),
+                                              height: min(visible.height * 0.9, max(240, model.size.height * k) + 154)),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
         window.title = model.url.lastPathComponent
@@ -46,7 +46,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
     private var keys: Any?
     /// 한글 입력 상태에서도 단축키가 듣도록, 글자 대신 누른 자리로 바꿔 준다.
     nonisolated static func latin(_ e: NSEvent) -> NSEvent {
-        guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty, let c = [UInt16(11): "b", 1: "s", 35: "p", 46: "m", 3: "f"][e.keyCode], e.characters?.first?.isASCII == false else { return e }
+        guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty, let c = [UInt16(11): "b", 1: "s", 35: "p", 46: "m", 3: "f", 6: "z", 8: "c", 0: "a"][e.keyCode], e.characters?.first?.isASCII == false else { return e }
         return NSEvent.keyEvent(with: .keyDown, location: e.locationInWindow, modifierFlags: e.modifierFlags, timestamp: e.timestamp, windowNumber: e.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: e.isARepeat, keyCode: e.keyCode) ?? e
     }
     func windowWillClose(_ notification: Notification) {
@@ -131,6 +131,10 @@ final class MovieModel: ObservableObject {
     @Published var stage = Stage()
     /// 옆에 열린 패널. 한 번에 하나만 연다.
     @Published var side: Side?
+    /// 조각 패널을 직접 닫았는지.
+    var hushed = false
+    /// 소리 패널에서 효과음을 고르고 있는지.
+    @Published var choosing = false
     var showsBackdrop: Bool { side == .backdrop }
     /// 고친 포인터. 녹화한 그대로면 nil.
     @Published var look: PointerLook?
@@ -466,6 +470,7 @@ struct MovieEditorView: View {
                     PlayButton(model: model)
                     VStack(spacing: 8) {
                         MovieTimeline(model: model).frame(height: 48)
+                            .background(alignment: .top) { TimeInfo(model: model, grip: MovieTimeline.grip) }
                             .background { GeometryReader { g in Color.clear.onAppear { model.strip = g.frame(in: .named("movie")) }.onChange(of: g.frame(in: .named("movie"))) { _, r in model.strip = r } } }
                         if model.showsSpans { FaceLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                         if model.zoomOn { ZoomLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
@@ -473,17 +478,7 @@ struct MovieEditorView: View {
                         if !model.effects.isEmpty || model.landing != nil { EffectLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                     }
                 }
-                HStack(spacing: 8) {
-                    CalmButton(model: model)
-                    Spacer(minLength: 0)
-                    ClipControls(model: model)
-                    MusicControls(model: model)
-                    EffectControls(model: model)
-                    FaceControls(model: model)
-                    ZoomControls(model: model)
-                    TotalTime(model: model)
-                }.padding(.leading, 54 + MovieTimeline.grip).padding(.trailing, MovieTimeline.grip).frame(height: 24)
-            }.padding(14).padding(.top, Perch.room - 8)
+            }.padding(14).padding(.top, Perch.room - 8).background { MovieKeys(model: model) }
             .animation(still ? nil : .snappy(duration: 0.24), value: [model.zoomOn, model.showsSpans])
             .animation(still ? nil : .snappy(duration: 0.24), value: [model.tune != nil || model.incoming != nil && model.landing == nil, !model.effects.isEmpty || model.landing != nil])
             }
@@ -495,6 +490,12 @@ struct MovieEditorView: View {
                             BackdropPanel(editor: model, presets: model.presets, close: { model.toggle(.backdrop) }, needs: { if model.side == .backdrop { room?.fit(content: $0 + 47) } }).transition(.opacity)
                         case .pointer:
                             PointerPanel(model: model, close: { model.toggle(.pointer) }, needs: { if model.side == .pointer { room?.fit(content: $0 + 47) } }).transition(.opacity)
+                        case .zoom:
+                            ZoomPanel(model: model, close: { model.toggle(.zoom) }, needs: { if model.side == .zoom { room?.fit(content: $0 + 47) } }).transition(.opacity)
+                        case .clip:
+                            ClipPanel(model: model, close: { model.toggle(.clip) }, needs: { if model.side == .clip { room?.fit(content: $0 + 47) } }).transition(.opacity)
+                        case .sound:
+                            SoundSide(model: model, close: { model.toggle(.sound) }, needs: { if model.side == .sound { room?.fit(content: $0 + 47) } }).transition(.opacity)
                         case .face:
                             FacePanel(model: model, close: { model.toggle(.face) }, needs: { if model.side == .face { room?.fit(content: $0 + 47) } }).transition(.opacity)
                         }
@@ -525,7 +526,6 @@ struct MovieEditorView: View {
             Spacer().frame(width: 4)
             Picker("화질", selection: $model.quality) { ForEach(MovieExport.Quality.allCases) { Text(label($0)).tag($0) } }
                 .labelsHidden().fixedSize().help("용량을 줄이려면 '작게'를 고르세요").padding(.trailing, 4)
-            SoundButton(model: model)
             if let p = model.progress {
                 ProgressView(value: p > 0 ? p : nil).frame(width: 110).padding(.horizontal, 6)
                 Button("취소") { model.cancel() }.keyboardShortcut(.cancelAction)
