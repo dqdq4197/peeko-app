@@ -270,7 +270,7 @@ struct MovieStage: NSViewRepresentable {
         /// 글은 줌과 상관없이 화면에 붙어 있다.
         private func write() {
             let r = room; if words.frame != r { words.frame = r }
-            words.update(at: live ? max(0, model.player.currentTime().seconds) : model.reel.joined(model.time), live: live, corner: clip.mask == nil ? clip.cornerRadius : 0, still: still)
+            words.update(at: live ? max(0, model.player.currentTime().seconds) : model.reel.joined(model.time), view: seen, live: live, corner: clip.mask == nil ? clip.cornerRadius : 0, still: still)
         }
         /// 멈춰 있을 때 글 상자가 놓인 자리.
         var noteSpot: CGRect? { model.playing || model.progress != nil ? nil : words.box.map { convert($0, from: words) } }
@@ -332,6 +332,7 @@ struct MovieStage: NSViewRepresentable {
         override func mouseMoved(with e: NSEvent) {
             let p = convert(e.locationInWindow, from: nil)
             over = grab?.contains(p) == true; words.over = noteSpot?.contains(p) == true
+            if noteSpot != nil, words.pinned(words.convert(p, from: self)) { words.over = true; NSCursor.openHand.set(); handed = true; return }
             if noteSpot != nil, let g = words.grip(words.convert(p, from: self)) { words.over = true; Self.slant(g).set(); handed = true; return }
             hand(words.over || aiming && room.contains(p) && !over && faceSpot?.contains(p) != true && knob?.contains(p) != true)
         }
@@ -362,6 +363,9 @@ struct MovieStage: NSViewRepresentable {
             let spot = convert(e.locationInWindow, from: nil)
             // 글을 쓰다가 밖을 누르면 담기만 한다.
             if model.writing != nil { model.finishWriting(); return }
+            if noteSpot != nil, let c = words.call, words.pinned(words.convert(spot, from: self)) {
+                aim = (words.convert(spot, from: self), c.at, c.tip.glued ? nil : words.box, false); NSCursor.closedHand.set(); return
+            }
             if noteSpot != nil, let n = model.pickedWords, words.grip(words.convert(spot, from: self)) != nil, let rest = words.anchor(n) {
                 tug = (rest, words.convert(spot, from: self), n.size, false); return
             }
@@ -380,7 +384,15 @@ struct MovieStage: NSViewRepresentable {
             if faceSpot?.contains(p) == true { seat = (false, e.locationInWindow, .zero, model.face.look.size, false); NSCursor.closedHand.set(); return }
             last = e.locationInWindow; moved = false
         }
+        /// 말풍선이 가리킬 곳을 끄는 손.
+        private var aim: (from: CGPoint, at: CGPoint, rest: CGRect?, moved: Bool)?
         override func mouseDragged(with e: NSEvent) {
+            if var a = aim {
+                let p = words.convert(convert(e.locationInWindow, from: nil), from: self)
+                if !a.moved { guard hypot(p.x - a.from.x, p.y - a.from.y) > 2 else { return }; a.moved = true; aim = a; model.beginEdit(); model.noted = true }
+                if let t = words.point(CGPoint(x: a.at.x + p.x - a.from.x, y: a.at.y + p.y - a.from.y), rest: a.rest) { model.changeNote { $0.tip = t } }
+                return
+            }
             if var g = tug {
                 let p = words.convert(convert(e.locationInWindow, from: nil), from: self), a = CGVector(dx: g.from.x - g.rest.x, dy: g.from.y - g.rest.y), b = CGVector(dx: p.x - g.rest.x, dy: p.y - g.rest.y)
                 if !g.moved { guard hypot(p.x - g.from.x, p.y - g.from.y) > 2 else { return }; g.moved = true; tug = g; model.beginEdit(); model.noted = true }
@@ -392,6 +404,12 @@ struct MovieStage: NSViewRepresentable {
             if var h = hold {
                 let dx = e.locationInWindow.x - h.from.x, dy = h.from.y - e.locationInWindow.y
                 if !h.moved { guard hypot(dx, dy) > 3 else { return }; h.moved = true; hold = h; model.pickedNote = h.id; model.beginEdit(); model.noted = true; NSCursor.closedHand.set() }
+                if let was = words.call?.tip {
+                    guard let t = words.carry(CGPoint(x: h.at.x + dx, y: h.at.y + dy)) else { return }
+                    if t.glued && !was.glued || t.slide == 0 && was.slide != 0 { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+                    model.changeNote { $0.tip = t }
+                    return
+                }
                 let to = words.land(CGPoint(x: h.at.x + dx, y: h.at.y + dy)), was = words.guides
                 if to.guides.0 != nil && to.guides.0 != was.x || to.guides.1 != nil && to.guides.1 != was.y { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
                 words.guides = (to.guides.0, to.guides.1)
@@ -427,6 +445,7 @@ struct MovieStage: NSViewRepresentable {
             model.aimed = true
         }
         override func mouseUp(with e: NSEvent) {
+            if let a = aim { aim = nil; if a.moved { model.endEdit() }; NSCursor.openHand.set(); return }
             if let g = tug { tug = nil; words.guides = (nil, nil); if g.moved { model.endEdit() }; return }
             if let h = hold {
                 hold = nil; words.guides = (nil, nil)

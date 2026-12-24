@@ -5,8 +5,8 @@ import CoreText
 /// 영상 위에 얹는 설명 글. 때는 원본의 때로 잰다.
 struct Note: Codable, Equatable, Identifiable {
     enum Style: String, Codable, CaseIterable {
-        case pill, title, sub
-        var name: String { switch self { case .pill: "알약"; case .title: "제목"; case .sub: "자막" } }
+        case pill, call, title, sub
+        var name: String { switch self { case .pill: "알약"; case .call: "말풍선"; case .title: "제목"; case .sub: "자막" } }
         /// 처음 놓이는 높이. 0은 위 끝, 1은 아래 끝이다.
         var rest: Double { self == .title ? 0.5 : 1 }
     }
@@ -16,14 +16,24 @@ struct Note: Codable, Equatable, Identifiable {
     var start: Double, end: Double, text = "", style = Style.pill, size = 1.0
     /// 가운데의 자리(0~1, 왼쪽 위 기준). 끝에 붙이면 0이나 1로 두어, 글이 길어져도 끝에 붙어 있다.
     var x = 0.5, y = 1.0
+    /// 말풍선이 가리키는 곳과, 번호를 붙일지.
+    var tip: NoteTip?, step: Bool?
     var length: Double { end - start }
+    var numbered: Bool { style == .call && step == true }
+    /// 번호만 있는 말풍선은 글이 없어도 된다.
+    var blank: Bool { text.isEmpty && !numbered }
+    /// 나오는 차례대로 매긴 번호.
+    static func numbers(_ all: [Note]) -> [UUID: Int] {
+        Dictionary(uniqueKeysWithValues: all.filter(\.numbered).sorted { $0.start < $1.start }.enumerated().map { ($1.id, $0 + 1) })
+    }
 
     /// 깨졌거나 겹치는 글은 버린다.
     static func checked(_ all: [Note], _ duration: Double) -> [Note] {
         all.sorted { $0.start < $1.start }.reduce(into: []) { out, n in
-            guard n.start >= 0, n.end <= duration + 0.01, n.length > 0.1, n.start >= (out.last?.end ?? 0) - 1e-6, !n.text.isEmpty, [n.x, n.y, n.size].allSatisfy(\.isFinite) else { return }
+            guard n.start >= 0, n.end <= duration + 0.01, n.length > 0.1, n.start >= (out.last?.end ?? 0) - 1e-6, !n.blank, [n.x, n.y, n.size].allSatisfy(\.isFinite) else { return }
             var n = n
             n.x = min(1, max(0, n.x)); n.y = min(1, max(0, n.y)); n.size = min(most, max(least, n.size)); n.text = String(n.text.prefix(longest))
+            if n.style == .call || n.tip != nil { n.tip = n.tip?.checked ?? NoteTip() }
             out.append(n)
         }
     }
@@ -61,6 +71,14 @@ enum NoteRun: Equatable {
 /// 글 하나를 놓을 화면에 맞춰 짠 모습. 미리보기와 저장, GIF가 이것 하나를 쓴다.
 struct NoteArt {
     let style: Note.Style, font: CGFloat, card: CGSize
+    /// 글 앞에 붙는 번호.
+    var step: Int?
+    /// 번호만 있고 글이 없다.
+    private(set) var alone = false
+    var badge: CGFloat { step == nil || style != .call ? 0 : font * 1.26 }
+    /// 번호 때문에 글이 오른쪽으로 밀린 만큼.
+    var lead: CGFloat { badge == 0 || alone ? 0 : badge + font * 0.42 - trim }
+    private var trim: CGFloat { font * 0.4 }
     private(set) var lines: [[NoteRun]] = []
     /// 글 상자의 크기.
     private(set) var box = CGSize.zero
@@ -70,20 +88,21 @@ struct NoteArt {
     static func margin(_ card: CGSize) -> CGFloat { unit(card) * 4 }
     static func font(_ s: Note.Style, _ size: Double, _ card: CGSize) -> CGFloat { unit(card) * size * (s == .title ? 5.8 : 2.8) }
     static func face(_ s: Note.Style, _ size: CGFloat) -> NSFont { .systemFont(ofSize: size, weight: s == .title ? .bold : .semibold) }
-    var pad: CGSize { switch style { case .pill: CGSize(width: font * 1.05, height: font * 0.52); case .title: CGSize(width: font * 0.2, height: font * 0.1); case .sub: CGSize(width: font * 0.6, height: font * 0.3) } }
+    var pad: CGSize { switch style { case .pill: CGSize(width: font * 1.05, height: font * 0.52); case .call: CGSize(width: font * 0.95, height: font * 0.5); case .title: CGSize(width: font * 0.2, height: font * 0.1); case .sub: CGSize(width: font * 0.6, height: font * 0.3) } }
     var tall: CGFloat { font * 1.32 }
-    var widest: CGFloat { max(1, min(card.width - Self.margin(card) * 2, card.width * 0.84) - pad.width * 2) }
+    var widest: CGFloat { max(1, min(card.width - Self.margin(card) * 2, card.width * 0.84, style == .call ? Self.unit(card) * 58 : .infinity) - pad.width * 2 - lead) }
     var radius: CGFloat { style == .pill ? tall / 2 + pad.height : font * 0.28 }
 
-    init(style: Note.Style, font: CGFloat, card: CGSize) { self.style = style; self.font = font; self.card = card }
-    init(_ n: Note, card: CGSize) {
-        var a = NoteArt(style: n.style, font: Self.font(n.style, n.size, card), card: card)
+    init(style: Note.Style, font: CGFloat, card: CGSize, step: Int? = nil) { self.style = style; self.font = font; self.card = card; self.step = step }
+    init(_ n: Note, card: CGSize, step: Int? = nil) {
+        var a = NoteArt(style: n.style, font: Self.font(n.style, n.size, card), card: card, step: step)
+        a.alone = a.badge > 0 && n.text.isEmpty
         a.fit(n.text)
         // 너무 길어 화면을 넘으면 들어갈 때까지 줄인다.
-        for _ in 0..<20 where a.box.height > card.height - Self.margin(card) * 2 { a = NoteArt(style: n.style, font: a.font * 0.9, card: card); a.fit(n.text) }
+        for _ in 0..<20 where a.box.height > card.height - Self.margin(card) * 2 { a = NoteArt(style: n.style, font: a.font * 0.9, card: card, step: step); a.fit(n.text) }
         self = a
     }
-    mutating func size(for text: CGSize) { box = CGSize(width: text.width + pad.width * 2, height: text.height + pad.height * 2) }
+    mutating func size(for text: CGSize) { box = alone ? CGSize(width: tall + pad.height * 2, height: tall + pad.height * 2) : CGSize(width: text.width + pad.width * 2 + lead, height: text.height + pad.height * 2) }
 
     // MARK: 줄 나누기
 
@@ -169,7 +188,8 @@ struct NoteArt {
     /// 그림자가 번질 자리.
     var bleed: CGFloat { style == .title ? ceil(font * 0.4) : 1 }
     /// 글자와 바탕. 알약의 유리는 뒤 화면이 있어야 하므로 따로 만든다.
-    func draw(space: CGColorSpace, scale k: CGFloat = 1) -> CGImage? {
+    /// 쓰는 동안에는 글 대신 번호만 그린다.
+    func draw(space: CGColorSpace, scale k: CGFloat = 1, words: Bool = true) -> CGImage? {
         let w = Int(ceil((box.width + bleed * 2) * k)), h = Int(ceil((box.height + bleed * 2) * k))
         guard w > 0, h > 0, w < 16000, h < 16000, let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
         c.scaleBy(x: k, y: k); c.translateBy(x: bleed, y: bleed)
@@ -178,8 +198,16 @@ struct NoteArt {
         if style == .pill { let t = max(1, font * 0.035); c.addPath(FaceReader.path(r.insetBy(dx: t / 2, dy: t / 2), radius)); c.setStrokeColor(CGColor(gray: 1, alpha: 0.16)); c.setLineWidth(t); c.strokePath() }
         if style == .title { c.setShadow(offset: CGSize(width: 0, height: -font * 0.03 * k), blur: font * 0.28 * k, color: CGColor(gray: 0, alpha: 0.55)) }
         let f = Self.face(style, font), up = (tall - (f.ascender - f.descender)) / 2 - f.descender
+        if badge > 0, let step {
+            let y = box.height - pad.height - tall / 2, x = alone ? box.width / 2 : pad.width - trim + badge / 2, r = badge / 2
+            c.setFillColor(CGColor(gray: 0.97, alpha: 1)); c.fillEllipse(in: CGRect(x: x - r, y: y - r, width: badge, height: badge))
+            let l = line("\(step)", font * (step > 9 ? 0.66 : 0.78), NSColor(white: 0.13, alpha: 1)), b = CTLineGetBoundsWithOptions(l, .useGlyphPathBounds)
+            c.textPosition = CGPoint(x: x - b.midX, y: y - b.midY); CTLineDraw(l, c)
+        }
+        guard words else { return c.makeImage() }
         for (i, runs) in lines.enumerated() {
-            var x = (box.width - width(runs)) / 2
+            // 번호 옆의 여러 줄은 왼쪽을 맞춘다.
+            var x = lead > 0 ? pad.width + lead : (box.width - width(runs)) / 2
             let base = box.height - pad.height - tall * CGFloat(i + 1) + up, mid = base + f.capHeight / 2
             for (j, r) in runs.enumerated() {
                 switch r {
@@ -211,18 +239,20 @@ struct NoteFilm: @unchecked Sendable {
     static let rise = 0.38, fall = 0.24, dim = 0.46
     /// 나타나고 사라지는 정도. drop은 제자리에서 아래로 내려온 만큼(0~1).
     struct Beat: Equatable { var id: UUID, alpha: Double, drop: Double }
-    private struct Item { let id: UUID, start: Double, end: Double, style: Note.Style, box: CGRect, bleed: CGFloat, image: CGImage, mask: CGImage? }
+    private struct Item { let id: UUID, start: Double, end: Double, style: Note.Style, box: CGRect, bleed: CGFloat, image: CGImage, mask: CGImage?, art: NoteArt, tip: NoteTip? }
     let card: CGSize
+    private let space: CGColorSpace
     private let items: [Item], context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
 
     /// notes는 이은 때로 옮긴 것.
     init?(_ notes: [Note], card: CGSize, space: CGColorSpace) {
-        self.card = card
+        self.card = card; self.space = space
+        let steps = Note.numbers(notes)
         items = notes.compactMap { n in
-            let a = NoteArt(n, card: card)
-            guard !n.text.isEmpty, let image = a.draw(space: space) else { return nil }
+            let a = NoteArt(n, card: card, step: steps[n.id])
+            guard !n.blank, let image = a.draw(space: space) else { return nil }
             let r = a.frame(n.x, n.y).integral, box = CGRect(origin: r.origin, size: a.box)
-            return Item(id: n.id, start: n.start, end: n.end, style: n.style, box: box, bleed: a.bleed, image: image, mask: n.style == .pill ? Self.mask(box.size, a.radius) : nil)
+            return Item(id: n.id, start: n.start, end: n.end, style: n.style, box: box, bleed: a.bleed, image: image, mask: n.style == .pill ? Self.mask(box.size, a.radius) : nil, art: a, tip: n.style == .call ? n.tip ?? NoteTip() : nil)
         }
         if items.isEmpty { return nil }
     }
@@ -239,12 +269,25 @@ struct NoteFilm: @unchecked Sendable {
     func beat(_ t: Double) -> Beat? { items.last { t >= $0.start && t < $0.end }.flatMap { Self.beat($0.id, $0.start, $0.end, t) } }
 
     /// 왼쪽 아래가 0인 화면 그림에 얹는다.
-    func lay(_ t: Double, over under: CIImage) -> CIImage {
+    /// view는 그때 보이는 원본의 자리. 말풍선이 가리키는 곳을 찾는 데 쓴다.
+    func lay(_ t: Double, view: CGRect = .unit, over under: CIImage) -> CIImage {
         guard let b = beat(t), b.alpha > 0.002, let i = items.first(where: { $0.id == b.id }) else { return under }
-        let u = NoteArt.unit(card), all = CGRect(origin: .zero, size: card), a = CGFloat(b.alpha)
+        let u = NoteArt.unit(card), all = CGRect(origin: .zero, size: card), a = CGFloat(b.alpha), sunk = b.drop
         let r = CGRect(x: i.box.minX, y: card.height - i.box.maxY - CGFloat(b.drop) * u * 1.6, width: i.box.width, height: i.box.height)
         func fade(_ c: CIImage) -> CIImage { a > 0.998 ? c : c.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: a), "inputGVector": CIVector(x: 0, y: a), "inputBVector": CIVector(x: 0, y: 0, z: a), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: a)]) }
         var out = under
+        if let tip = i.tip {
+            let q = tip.point(view, card), s = i.art.seat(tip, q, sides: [tip.side]), shape = i.art.shape(s.rect, s.side, q), b = shape.bounds, down = CGFloat(sunk) * u * 1.6
+            /// 그림의 왼쪽 위 자리를 아래에서 잰 자리로 바꾼다.
+            func put(_ c: CGImage, _ r: CGRect) -> CIImage { fade(CIImage(cgImage: c, options: [.colorSpace: NSNull()]).transformed(by: CGAffineTransform(translationX: r.minX, y: card.height - r.maxY - down))) }
+            if let m = shape.mask(b) {
+                let near = CGRect(x: b.minX, y: card.height - b.maxY - down, width: b.width, height: b.height).integral
+                let glass = under.clampedToExtent().cropped(to: near.insetBy(dx: -u * 6, dy: -u * 6)).clampedToExtent().applyingGaussianBlur(sigma: u * 1.5).applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.35]).cropped(to: near)
+                out = glass.applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: put(m, b)]).composited(over: out)
+            }
+            if let c = shape.draw(space: space, scale: 1, dark: NoteStage.dark) { out = put(c, b).composited(over: out) }
+            return put(i.image, CGRect(origin: s.rect.origin, size: i.art.box).insetBy(dx: -i.bleed, dy: -i.bleed)).composited(over: out).cropped(to: all)
+        }
         if i.style == .title { out = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: Self.dim * a)).cropped(to: all).composited(over: out) }
         if let m = i.mask {
             let near = r.insetBy(dx: -u * 6, dy: -u * 6).integral
@@ -257,9 +300,9 @@ struct NoteFilm: @unchecked Sendable {
         return fade(CIImage(cgImage: i.image, options: [.colorSpace: NSNull()]).transformed(by: CGAffineTransform(translationX: r.minX - i.bleed, y: r.minY - i.bleed))).composited(over: out).cropped(to: all)
     }
     /// GIF의 한 장면에 얹는다. at은 화면이 놓인 자리.
-    func paint(_ t: Double, at: CGRect, _ c: CGContext) {
+    func paint(_ t: Double, view: CGRect = .unit, at: CGRect, _ c: CGContext) {
         guard beat(t) != nil, let now = c.makeImage()?.cropping(to: CGRect(x: at.minX, y: CGFloat(c.height) - at.maxY, width: at.width, height: at.height)) else { return }
-        let made = lay(t, over: CIImage(cgImage: now, options: [.colorSpace: NSNull()]))
+        let made = lay(t, view: view, over: CIImage(cgImage: now, options: [.colorSpace: NSNull()]))
         guard let m = context.createCGImage(made, from: CGRect(origin: .zero, size: at.size), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) else { return }
         c.draw(m, in: at)
     }

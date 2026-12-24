@@ -50,12 +50,13 @@ struct NoteLane: View {
         return u > model.reel.total + 6 * per ? nil : model.reel.source(max(0, u))
     }
     private func block(_ n: Note, _ w: CGFloat) -> some View {
-        let on = n.id == model.pickedNote, now = model.time >= n.start && model.time <= n.end, words = n.text.replacingOccurrences(of: "\n", with: " ")
+        let on = n.id == model.pickedNote, now = model.time >= n.start && model.time <= n.end, words = n.text.replacingOccurrences(of: "\n", with: " "), step = model.steps[n.id]
         return RoundedRectangle(cornerRadius: 7).fill(Color.note.opacity(on || now ? 1 : 0.72))
             .overlay {
                 HStack(spacing: 6) {
                     edge
-                    if w > 40 { Text(words.isEmpty ? "새 글" : words).font(.system(size: 11, weight: .semibold)).lineLimit(1).truncationMode(.tail).opacity(words.isEmpty ? 0.7 : 1).frame(maxWidth: .infinity, alignment: .leading) } else { Spacer(minLength: 0) }
+                    if let step, w > 26 { Text("\(step)").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.note).frame(width: 15, height: 15).background(.white, in: Circle()) }
+                    if w > (step == nil ? 40 : 62) { Text(words.isEmpty ? step == nil ? "새 글" : "설명 쓰기" : words).font(.system(size: 11, weight: .semibold)).lineLimit(1).truncationMode(.tail).opacity(words.isEmpty ? 0.7 : 1).frame(maxWidth: .infinity, alignment: .leading) } else { Spacer(minLength: 0) }
                     edge
                 }.foregroundStyle(.white).padding(.horizontal, 5)
             }
@@ -70,7 +71,7 @@ struct NoteLane: View {
                 Divider()
                 Button("글 지우기", role: .destructive) { model.pickedNote = n.id; model.removeNote() }
             }
-            .accessibilityElement().accessibilityLabel("설명 글 \(words)").accessibilityValue(String(format: "%.1f초부터 %.1f초까지", n.start, n.end))
+            .accessibilityElement().accessibilityLabel(step.map { "\($0)번 설명 \(words)" } ?? "설명 글 \(words)").accessibilityValue(String(format: "%.1f초부터 %.1f초까지", n.start, n.end))
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityAction { model.pickNote(n.id) }
             .accessibilityAction(named: "고치기") { model.write(n.id) }
             .accessibilityAction(named: "지우기") { model.pickedNote = n.id; model.removeNote() }
@@ -149,12 +150,20 @@ struct NotePanel: View {
             PanelChoice(name: "크기", all: Note.sizes, value: n.size, tint: .note, title: Note.name) { model.setNote(size: $0) }
             PanelHint(Note.sizes.contains(n.size) ? "영상 위에서 모서리를 끌어 크기를 바꿀 수도 있습니다." : "지금 크기 \(Int((n.size * 100).rounded()))%. 영상 위에서 모서리를 끌어 바꿉니다.")
         }
-        PanelSection("자리") {
+        if n.style == .call {
+            PanelSection("말풍선") {
+                PanelRow("번호 붙이기", note: n.numbered ? model.steps[n.id].map { "\($0)번째 단계입니다. 순서가 바뀌면 다시 매깁니다" } ?? "" : "나오는 차례대로 매깁니다") {
+                    Toggle("", isOn: Binding(get: { n.numbered }, set: { v in model.changeNote { $0.step = v } })).toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                }.disabled(n.text.isEmpty && n.numbered)
+                if model.nearClick != nil { PanelButton(title: "클릭한 곳 가리키기", symbol: "cursorarrow.click") { model.aimClick() } }
+                PanelHint("영상 위의 분홍 점을 끌면 가리킬 곳이, 상자를 끌면 자리가 바뀝니다. 멀리 두면 가는 선으로 이어집니다.")
+            }
+        } else { PanelSection("자리") {
             HStack(spacing: 10) {
                 SeatGrid(x: n.x, y: n.y) { x, y in model.changeNote { $0.x = x; $0.y = y } }
                 PanelHint("크기나 내용을 바꿔도 맞춘 자리는 그대로입니다.")
             }
-        }
+        } }
         PanelSection("단축키") {
             HStack(spacing: 5) { ForEach(["⌘", "⇧", "⌥", "⌃", "⏎"], id: \.self) { KeyButton(name: $0) { k in model.typeKey(k) } } }
             PanelHint("⌘C나 cmd+C처럼 적으면 자판 모양으로 바뀝니다.")
@@ -165,6 +174,11 @@ struct NotePanel: View {
         VStack(alignment: .leading, spacing: 10) {
             PanelHint(model.notes.isEmpty ? "영상 위에 짧은 설명을 얹습니다. 화면이 확대되어도 글은 그 자리에 있습니다." : "분홍색 칸을 누르면 모양을, 영상 위의 글을 누르면 내용을 고칠 수 있습니다.")
             PanelButton(title: "재생선 자리에 글 넣기", symbol: "plus", key: "T", tint: .noteText) { model.insertNote() }
+            let n = model.stepGaps.count
+            if n > 0 {
+                PanelButton(title: "클릭한 곳마다 번호 붙이기 (\(n)곳)", symbol: "list.number") { model.numberClicks() }
+                PanelHint("클릭한 순서대로 번호가 붙습니다. Tab을 누르면 다음 번호로 넘어갑니다.")
+            }
         }
     }
     /// 작은 화면에 그 모양을 놓아 보인다.
@@ -175,6 +189,11 @@ struct NotePanel: View {
                     .overlay(alignment: s == .title ? .center : .bottom) {
                         switch s {
                         case .pill: Text("글").font(.system(size: 9, weight: .semibold)).padding(.horizontal, 10).frame(height: 15).background(Color(white: 0.16), in: Capsule()).padding(.bottom, 5)
+                        case .call:
+                            VStack(spacing: 0) {
+                                Text("글").font(.system(size: 9, weight: .semibold)).padding(.horizontal, 9).frame(height: 15).background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 5))
+                                Path { p in p.move(to: CGPoint(x: 0, y: 0)); p.addQuadCurve(to: CGPoint(x: 5, y: 5), control: CGPoint(x: 3.5, y: 1)); p.addQuadCurve(to: CGPoint(x: 10, y: 0), control: CGPoint(x: 6.5, y: 1)) }.fill(Color(white: 0.16)).frame(width: 10, height: 5)
+                            }.padding(.bottom, 8)
                         case .title: Text("글").font(.system(size: 18, weight: .bold))
                         case .sub: Text("글").font(.system(size: 9, weight: .semibold)).padding(.horizontal, 12).frame(height: 13).background(.black, in: RoundedRectangle(cornerRadius: 2)).padding(.bottom, 4)
                         }

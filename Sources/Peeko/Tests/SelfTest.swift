@@ -42,6 +42,7 @@ enum SelfTest {
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "rewrite" { await RewriteTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "fill" { await FillTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "note" { await NoteTest.run(dir: dir, check: check); return failures == 0 }
+        if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "call" { await CallTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "stretch" { await StretchTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "reel" { await ReelTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "camera" { await CameraTest.run(dir: dir, check: check); return failures == 0 }
@@ -176,6 +177,7 @@ enum SelfTest {
             await StretchTest.run(dir: dir, check: check)
             await FillTest.run(dir: dir, check: check)
             await NoteTest.run(dir: dir, check: check)
+            await CallTest.run(dir: dir, check: check)
             await MusicTest.run(dir: dir, check: check)
             await EffectTest.run(dir: dir, check: check)
             await SheetTest.run(dir: dir, check: check)

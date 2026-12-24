@@ -89,7 +89,7 @@ enum MovieExport {
                 var buffer = buffer
                 let now = from + Double(slot) / Double(fps)
                 if let camera, let r = camera.crop(now) {
-                    guard let made = autoreleasepool(invoking: { camera.painter.paint(buffer, r, camera.mark(now), face: camera.person(now), notes: camera.notes.map { n in { n.lay(now, over: $0) } }) }) else { throw CaptureError("확대한 화면을 만들지 못했습니다.") }
+                    guard let made = autoreleasepool(invoking: { camera.painter.paint(buffer, r, camera.mark(now), face: camera.person(now), notes: camera.notes.map { n in { n.lay(now, view: camera.view(now), over: $0) } }) }) else { throw CaptureError("확대한 화면을 만들지 못했습니다.") }
                     buffer = made
                 }
                 let t = start + CMTime(value: CMTimeValue(slot), timescale: CMTimeScale(fps))

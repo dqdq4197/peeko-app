@@ -13,7 +13,81 @@ extension MovieModel {
     var joinedNotes: [Note] { notes.map(joined).filter { $0.length >= 0.3 } }
     /// 이은 때 u에 보이는 글.
     func note(at u: Double) -> Note? { joinedNotes.last { u >= $0.start - 0.001 && u < $0.end || u <= $0.end && $0.end >= reel.total - 0.02 && u >= $0.start } }
-    func noteFilm(card: CGSize, space: CGColorSpace) -> NoteFilm? { notes.isEmpty ? nil : NoteFilm(joinedNotes, card: card, space: space) }
+    func noteFilm(card: CGSize, space: CGColorSpace) -> NoteFilm? {
+        notes.isEmpty ? nil : NoteFilm(joinedNotes.map { n in
+            guard n.style == .call else { return n }
+            var n = n; n.tip = NoteArt(n, card: card, step: steps[n.id]).settle(n.tip ?? NoteTip(), views(joined: n)); return n
+        }, card: card, space: space)
+    }
+
+    // MARK: 말풍선
+
+    /// 보이는 말풍선에 매긴 번호.
+    var steps: [UUID: Int] { Note.numbers(joinedNotes) }
+    /// 글이 보이는 동안의 화면 몇 장.
+    func views(_ n: Note) -> [CGRect] { views(joined: joined(n)) }
+    private func views(joined n: Note) -> [CGRect] { [0.12, 0.5, 0.9].map { view(n.start + n.length * $0) } }
+    /// 원본의 때 a부터 b 사이에 가리킬 만한 곳. 클릭한 곳, 포인터가 있던 곳, 화면 가운데 차례로 찾는다.
+    func target(_ a: Double, _ b: Double) -> (x: Double, y: Double, click: Bool) {
+        if let c = clicks.filter({ $0.t >= a - 0.7 && $0.t <= b && !reel.isCut($0.t) }).min(by: { abs($0.t - a) < abs($1.t - a) }) { return (c.x, c.y, true) }
+        if let s = show, let p = s.place((a + min(b, a + 1)) / 2), s.track.width > 0, s.track.height > 0 { return (min(1, max(0, p.x / s.track.width)), min(1, max(0, p.y / s.track.height)), false) }
+        let v = view(reel.joined(a)); return (v.midX, v.midY, false)
+    }
+    /// 말풍선인데 가리킬 곳이 없으면 정해 준다.
+    private func pointed(_ n: Note) -> Note {
+        guard n.style == .call, n.tip == nil else { return n }
+        var n = n, t = NoteTip(); let p = target(n.start, n.end)
+        t.x = p.x; t.y = p.y; n.tip = t
+        return n
+    }
+    /// 고른 말풍선 무렵에 클릭한 곳이 있고, 지금은 다른 곳을 가리키면 그 클릭.
+    var nearClick: (x: Double, y: Double)? {
+        guard let n = pickedWords, n.style == .call, let t = n.tip else { return nil }
+        let p = target(n.start, n.end)
+        return p.click && hypot(p.x - t.x, p.y - t.y) > 0.004 ? (p.x, p.y) : nil
+    }
+    func aimClick() { if let p = nearClick { changeNote { $0.tip?.x = p.x; $0.tip?.y = p.y } } }
+    /// 번호를 붙일 클릭마다의 자리(이은 때). 누르기 조금 전에 나타나 다음 번호 앞까지 보인다.
+    var stepGaps: [(click: ClickSpot, start: Double, end: Double)] {
+        var spots: [(c: ClickSpot, u: Double)] = []
+        for c in clicks.sorted(by: { $0.t < $1.t }) where !reel.isCut(c.t) {
+            let u = reel.joined(c.t)
+            // 두 번 누른 것은 하나로 센다.
+            if let l = spots.last, u - l.u < Note.shortest + 0.1 { continue }
+            spots.append((c, u))
+        }
+        let own = joinedNotes; var out: [(click: ClickSpot, start: Double, end: Double)] = []
+        for (i, s) in spots.enumerated() {
+            guard !own.contains(where: { s.u >= $0.start - 0.05 && s.u < $0.end }) else { continue }
+            let before = max(out.last?.end ?? 0, own.map(\.end).filter { $0 <= s.u }.max() ?? 0), start = max(before, s.u - 0.6)
+            let next = min(i + 1 < spots.count ? max(s.u + 0.1, spots[i + 1].u - 0.6) : .infinity, own.map(\.start).filter { $0 > s.u }.min() ?? .infinity, reel.total), end = min(next, start + Note.usual)
+            if end - start >= Note.shortest { out.append((s.c, start, end)) }
+        }
+        return out
+    }
+    /// 클릭한 곳마다 번호를 붙이고 첫 번호부터 쓴다.
+    func numberClicks() {
+        guard progress == nil else { return }
+        finishWriting(); stopPlaying()
+        let size = Self.lastNote.style == .call ? Self.lastNote.size : 1
+        let made = stepGaps.map { g -> Note in
+            var n = Note(start: reel.source(g.start), end: reel.source(g.end, before: true), style: .call, size: size), t = NoteTip()
+            t.x = g.click.x; t.y = g.click.y; n.tip = t; n.step = true; n.y = n.style.rest
+            return n
+        }.filter { $0.length > 0.1 }
+        guard let first = made.first else { return }
+        edit { notes = (notes + made).sorted { $0.start < $1.start } }
+        follow(.note); write(first.id)
+    }
+    /// 쓰던 글을 담고 앞이나 뒤의 글로 넘어간다. 번호는 번호끼리 넘어간다.
+    func writeNext(_ d: Int) {
+        guard let id = writing, let now = notes.first(where: { $0.id == id }) else { return }
+        let all = joinedNotes.filter { $0.numbered == now.numbered }, i = all.firstIndex { $0.id == id }
+        let to = i.flatMap { all.indices.contains($0 + d) ? all[$0 + d].id : nil }
+        finishWriting()
+        if let to { write(to) }
+    }
+
 
     /// 새 글이 들어갈 자리(이은 때). t에서 시작하고, 뒤가 좁으면 앞으로 당긴다.
     func noteGap(at t: Double) -> ClosedRange<Double>? {
@@ -35,6 +109,9 @@ extension MovieModel {
         let from = reel.source(g.lowerBound), last = Self.lastNote
         var n = Note(start: from, end: max(from + 0.1, reel.source(g.upperBound, before: true)), style: last.style, size: last.size)
         n.y = n.style.rest
+        // 번호를 매기던 영상이면 새 말풍선도 이어서 매긴다.
+        if n.style == .call { n.step = notes.contains(where: \.numbered) }
+        n = pointed(n)
         follow(.note); beginEdit()
         notes = (notes + [n]).sorted { $0.start < $1.start }
         pickedNote = n.id; writing = n.id
@@ -64,7 +141,7 @@ extension MovieModel {
         writing = nil
         if let i = notes.firstIndex(where: { $0.id == id }) {
             notes[i].text = notes[i].text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if notes[i].text.isEmpty { notes.remove(at: i); if pickedNote == id { pickedNote = nil } }
+            if notes[i].blank { notes.remove(at: i); if pickedNote == id { pickedNote = nil } }
         }
         endEdit()
     }
@@ -78,7 +155,7 @@ extension MovieModel {
     }
     /// 직접 옮기지 않았으면 모양에 어울리는 자리로 함께 옮긴다.
     func setNote(_ s: Note.Style) {
-        changeNote { n in if n.x == 0.5, n.y == n.style.rest { n.y = s.rest }; n.style = s }
+        changeNote { n in if n.x == 0.5, n.y == n.style.rest { n.y = s.rest }; n.style = s; n = self.pointed(n) }
         remember()
     }
     func setNote(size: Double) { changeNote { $0.size = size }; remember() }
@@ -146,7 +223,7 @@ extension MovieModel {
         if let on = note(at: u) { u = on.end }
         guard u < reel.total - 0.05, let g = noteGap(at: reel.source(u)) else { HUD.show("글을 넣을 자리가 좁습니다"); return true }
         let end = min(g.lowerBound + max(Note.shortest, n.length), joinedNotes.map(\.start).filter { $0 >= g.lowerBound }.min() ?? reel.total)
-        n.id = UUID(); n.start = reel.source(g.lowerBound); n.end = max(n.start + 0.1, reel.source(end, before: true))
+        n.id = UUID(); n.start = reel.source(g.lowerBound); n.end = max(n.start + 0.1, reel.source(end, before: true)); n = pointed(n)
         edit { notes = (notes + [n]).sorted { $0.start < $1.start } }
         follow(.note); pickNote(n.id)
         return true

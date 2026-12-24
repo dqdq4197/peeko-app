@@ -5,7 +5,7 @@ import SwiftUI
 
 /// 기능 소개 영상을 찍는다. 진짜 편집 창을 열어 누르고 끌면서 그 창만 녹화한 뒤, Peeko로 배경과 포인터를 입혀 저장한다.
 /// 사용자의 포인터는 움직이지 않고, 자료와 설정도 폴더 안에서만 쓴다.
-/// open -n -W Peeko.app --args --show-film <폴더> <화면 그림 폴더> <fill, zoom, pointer, note>
+/// open -n -W Peeko.app --args --show-film <폴더> <화면 그림 폴더> <fill, zoom, pointer, note, call>
 @MainActor
 enum ShowFilm {
     /// 창을 찍어 파일로 남긴다.
@@ -68,12 +68,18 @@ enum ShowFilm {
     }
     /// 창의 자리와 자주 하는 동작.
     @MainActor private struct Stagehand {
-        let m: MovieModel, hand: Hand, W: CGFloat, H: CGFloat, w: NSWindow, say: (String) -> Void
+        let m: MovieModel, dir: URL, hand: Hand, W: CGFloat, H: CGFloat, w: NSWindow, say: (String) -> Void
         /// 글의 오른쪽 아래 모서리. 창의 왼쪽 위에서 잰다.
         var corner: CGPoint? {
             func find(_ v: NSView) -> MovieStage.Screen? { v as? MovieStage.Screen ?? v.subviews.lazy.compactMap { find($0) }.first }
             guard let v = w.contentView.flatMap(find), let r = v.noteSpot else { return nil }
             let k = (r.height / 2 + 4) * 0.293, p = v.convert(CGPoint(x: r.maxX + 4 - k, y: v.isFlipped ? r.maxY + 4 - k : r.minY - 4 + k), to: nil); return CGPoint(x: p.x, y: H - p.y)
+        }
+        /// 글 상자의 가운데. 창의 왼쪽 위에서 잰다.
+        var middle: CGPoint? {
+            func find(_ v: NSView) -> MovieStage.Screen? { v as? MovieStage.Screen ?? v.subviews.lazy.compactMap { find($0) }.first }
+            guard let v = w.contentView.flatMap(find), let r = v.noteSpot else { return nil }
+            let p = v.convert(CGPoint(x: r.midX, y: r.midY), to: nil); return CGPoint(x: p.x, y: H - p.y)
         }
         /// 재생 단추의 가운데. 아래에 줄이 생기면 그만큼 올라간다.
         func playPoint(_ lanes: CGFloat = 0) -> CGPoint { CGPoint(x: 30, y: H - 48 - lanes) }
@@ -111,6 +117,7 @@ enum ShowFilm {
         case "fill": await shoot(dir, frames, fill)
         case "zoom": await shoot(dir, frames, look ? zoomLook(dir) : zoom)
         case "pointer": await shoot(dir, frames, look ? pointerLook(dir) : pointer)
+        case "call": await shoot(dir, frames, call)
         case "note": await shoot(dir, frames, look ? noteLook(dir) : note)
         default: break
         }
@@ -178,6 +185,23 @@ enum ShowFilm {
             await s.play(until: 9.6, lanes: lane)
         })
     }
+    /// 클릭한 곳마다 번호를 붙이고 Tab으로 이어 쓴 뒤, 하나를 멀리 끌어 선으로 잇는다.
+    private static var call: Story {
+        Story(color: 3, begin: { $0.seek(0.6); $0.open(.note) }, play: { s in
+            let hand = s.hand, lane: CGFloat = 34
+            await hand.click(CGPoint(x: s.W - 190, y: 186), 1); await hand.wait(0.8); s.say("번호 \(s.m.steps.count)"); await s.shot(s.dir, "a")
+            for (i, t) in ["이번 주로 바꾸고", "보낼 주문을 누르고", "보냄으로 바꾸면", "끝! 창을 닫습니다"].enumerated() {
+                await s.write(t); await hand.wait(0.3); if i == 0 { await s.shot(s.dir, "b") }
+                if i < 3 { await s.key("\t", 48) } else { await s.key("\r", 36) }
+                await hand.wait(0.45)
+            }
+            s.say("글 \(s.m.notes.map(\.text))"); await s.shot(s.dir, "c")
+            await hand.click(CGPoint(x: 440, y: s.H - 38), 0.8); await hand.wait(0.5); s.say("고른 글 \(s.m.pickedWords?.text ?? "없음")"); await s.shot(s.dir, "d")
+            if let c = s.middle { await s.drag(c, CGPoint(x: c.x + 330, y: c.y - 215), 1.5); await s.shot(s.dir, "e") }; s.say("자리 \(s.m.pickedWords?.tip.map { "\($0)" } ?? "")")
+            await hand.click(CGPoint(x: 245, y: s.H - 38), 0.8); await hand.wait(0.3)
+            await s.play(until: 9.6, lanes: lane)
+        })
+    }
     private static func noteLook(_ dir: URL) -> Story {
         Story(begin: { $0.seek(4.6) }, play: { s in
             await s.key("t", 17); await s.hand.wait(0.8); s.say("쓰기 \(s.m.writing != nil) 글상자 \(s.m.pen != nil)"); await s.shot(dir, "a")
@@ -214,7 +238,7 @@ enum ShowFilm {
 
             let hand = Hand(w, CGPoint(x: W * 0.52, y: H * 0.5)); hand.spots.append(.init(t: hand.now, x: hand.at.x, y: hand.at.y, shape: 0))
             await hand.wait(0.7)
-            await story.play(Stagehand(m: m, hand: hand, W: W, H: H, w: w, say: say))
+            await story.play(Stagehand(m: m, dir: dir, hand: hand, W: W, H: H, w: w, say: say))
             if ProcessInfo.processInfo.arguments.contains("--look") { try await stream.stopCapture(); say("완성"); return }
             let stop = hand.now; try await stream.stopCapture(); try await cam.writer.finish(at: CMTime(seconds: stop, preferredTimescale: 600)); say("장면 \(cam.frames), 끝 창 \(w.frame.size)")
             let t0 = cam.first!.seconds
