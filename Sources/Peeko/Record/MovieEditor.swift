@@ -46,7 +46,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
     private var keys: Any?
     /// 한글 입력 상태에서도 단축키가 듣도록, 글자 대신 누른 자리로 바꿔 준다.
     nonisolated static func latin(_ e: NSEvent) -> NSEvent {
-        guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty, let c = [UInt16(11): "b", 1: "s", 35: "p", 46: "m"][e.keyCode], e.characters?.first?.isASCII == false else { return e }
+        guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty, let c = [UInt16(11): "b", 1: "s", 35: "p", 46: "m", 3: "f"][e.keyCode], e.characters?.first?.isASCII == false else { return e }
         return NSEvent.keyEvent(with: .keyDown, location: e.locationInWindow, modifierFlags: e.modifierFlags, timestamp: e.timestamp, windowNumber: e.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: e.isARepeat, keyCode: e.keyCode) ?? e
     }
     func windowWillClose(_ notification: Notification) {
@@ -88,6 +88,14 @@ final class MovieModel: ObservableObject {
     @Published var pickedClip: UUID? { didSet { if pickedClip != nil { alone(.clip) } } }
     @Published var pickedTune: UUID? { didSet { if pickedTune != nil { alone(.tune) } } }
     @Published var pickedEffect: UUID? { didSet { if pickedEffect != nil { alone(.effect) } } }
+    @Published var pickedSpan: UUID? { didSet { if pickedSpan != nil { alone(.span) } } }
+    /// 내 모습의 자리와 모양, 크게 보이거나 숨는 구간.
+    @Published var face = FaceWork()
+    var faceTouch: Date?
+    /// 얼굴을 끌어 보았으면 안내를 거둔다.
+    @Published var seated = false
+    /// 얼굴 영상은 따로 재생하며 화면에 맞춘다.
+    private(set) var facePlayer: AVPlayer?
     /// 얹은 음악. 나중에 여러 소리를 담을 수 있게 목록으로 둔다.
     @Published var tunes: [Tune] = [] { didSet { if tunes != oldValue { if let v = tune?.level, v > 0 { loudTune = v }; hear() } } }
     private(set) var loudTune = 0.6
@@ -190,10 +198,12 @@ final class MovieModel: ObservableObject {
         clicks = MovieNote.clicks(url)
         if let w = note { zoomOn = w.on; zooms = w.zooms; stage = w.stage ?? Stage(); if raw != nil { look = w.pointer } }
         player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+        face = note?.face ?? faceBase
         tunes = note?.tunes ?? []; if let v = tunes.first?.level, v > 0 { loudTune = v }
         effects = note?.effects ?? []; effectLevel = note?.effectLevel ?? 1; if effectLevel > 0 { loudEffect = effectLevel }
         watch()
         refresh(); hear()
+        if facePlayer == nil { seat() }
         if trim.start > 0 { seek(reel.clips[0].start) }
         let moves = (raw?.track.spots.map(\.t) ?? []) + clicks.map(\.t), screen = raw?.screen
         looking = Task { [weak self] in
@@ -217,7 +227,7 @@ final class MovieModel: ObservableObject {
     private func listen() { let next = calmMap?.spans(heard: levels.map { $0 > 0 }) ?? []; if next != calm { calm = next } }
     /// 조각이나 빠르기가 바뀌었으면 이은 동영상으로 바꿔 끼운다. 보이던 장면은 새 장면이 준비될 때까지 남는다.
     @discardableResult func refresh() -> Bool {
-        let bare = clean || raw != nil && (look != nil || side == .pointer)
+        let bare = clean || raw != nil && (remakes || side == .pointer || side == .face)
         let sound = backing
         guard bare != clean || !(sound ?? Backing()).fits(placed ?? Backing()) || reel.plan.map({ [$0.start, $0.end, $0.rate] }) != plan.map({ [$0.start, $0.end, $0.rate] }) else { return false }
         let next = reel.plan, from = bare ? [raw!.video] + tracks.dropFirst() : tracks
@@ -228,8 +238,10 @@ final class MovieModel: ObservableObject {
             return film
         }
         guard let film = try? build() else { HUD.show("동영상을 이을 수 없습니다"); return false }
+        let cut = next != plan
         plan = next; clean = bare; placed = sound
         pause(); unwatch()
+        if cut || facePlayer == nil { seat() }
         let item = AVPlayerItem(asset: film)
         item.audioTimePitchAlgorithm = .spectral
         player = AVPlayer(playerItem: item)
@@ -237,6 +249,28 @@ final class MovieModel: ObservableObject {
         hear()
         return true
     }
+    /// 얼굴 영상도 같은 조각으로 이어 둔다.
+    private func seat() {
+        guard let f = raw?.face, let film = plan.isEmpty ? f.asset : try? Reel.compose([f.video], plan) else { return }
+        let p = AVPlayer(playerItem: AVPlayerItem(asset: film))
+        p.isMuted = true; p.actionAtItemEnd = .pause; p.automaticallyWaitsToMinimizeStalling = false
+        facePlayer?.pause(); facePlayer = p
+    }
+    /// 화면과 얼굴의 때를 맞춘다. 재생 중에는 어긋난 만큼만 바로잡는다.
+    func pair() {
+        guard let f = facePlayer else { return }
+        guard playing, player.rate != 0, player.timeControlStatus == .playing else { if f.rate != 0 { f.pause() }; return }
+        let now = player.currentTime(), host = CMClockGetTime(CMClockGetHostTimeClock())
+        guard f.rate == 0 || abs(f.currentTime().seconds - now.seconds) > 0.045 else { return }
+        // 얼굴 영상이 먼저 끝났으면 마지막 장면에 둔다.
+        if let d = f.currentItem?.duration.seconds, d.isFinite, now.seconds >= d - 0.05 { return }
+        guard host.seconds - paired > 0.25 else { return }
+        paired = host.seconds
+        f.setRate(1, time: now, atHostTime: host)
+    }
+    private var paired = 0.0
+    /// 화면을 기다리게 하지 않고 얼굴도 그때로 옮긴다.
+    private func turn(to u: Double) { facePlayer?.seek(to: CMTime(seconds: u, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
     /// 재생 중에 바꿔도 바로 들린다.
     private func hear() {
         listen()
@@ -276,6 +310,7 @@ final class MovieModel: ObservableObject {
     }
     func close() {
         endEdit()
+        facePlayer?.pause()
         looking?.cancel(); hearing?.cancel(); adding?.cancel()
         work?.cancel()
         pause()
@@ -304,6 +339,7 @@ final class MovieModel: ObservableObject {
         Task {
             while let next = wanted {
                 wanted = nil
+                turn(to: next)
                 await player.seek(to: CMTime(seconds: next, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
             }
             seeking = false
@@ -326,7 +362,7 @@ final class MovieModel: ObservableObject {
 
     // MARK: 내보내기
 
-    var changed: Bool { !reel.isWhole || quality != .original || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !activeZooms.isEmpty || stage.backdrop != nil || look != nil }
+    var changed: Bool { !reel.isWhole || quality != .original || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !activeZooms.isEmpty || stage.backdrop != nil || remakes }
 
     private func start(_ job: @escaping @MainActor () async throws -> Void) {
         guard progress == nil else { return }
@@ -346,7 +382,7 @@ final class MovieModel: ObservableObject {
         guard changed else { return url }
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: temp) }
-        try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, levels: levels, zooms: joinedZooms, plan: reel.plan, plate: plate(), pointer: pointerFilm, music: backing) { [weak self] p in
+        try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, levels: levels, zooms: joinedZooms, plan: reel.plan, plate: plate(), pointer: pointerFilm, face: faceFilm, music: backing) { [weak self] p in
             Task { @MainActor in if self?.progress != nil { self?.progress = p } }
         }
         let out = Library.newURL("mov")
@@ -375,8 +411,8 @@ final class MovieModel: ObservableObject {
         start { [self] in
             let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).gif")
             defer { try? FileManager.default.removeItem(at: temp) }
-            let source = url, range = trim, zooms = joinedZooms, plan = reel.plan, plate = gifPlate(), pointer = pointerFilm
-            let task = Task.detached { try await GIF.convert(source, to: temp, trim: range, zooms: zooms, plan: plan, plate: plate, pointer: pointer) }
+            let source = url, range = trim, zooms = joinedZooms, plan = reel.plan, plate = gifPlate(), pointer = pointerFilm, face = faceFilm
+            let task = Task.detached { try await GIF.convert(source, to: temp, trim: range, zooms: zooms, plan: plan, plate: plate, pointer: pointer, face: face) }
             try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             let out = Library.newURL("gif")
             try FileManager.default.moveItem(at: temp, to: out)
@@ -416,6 +452,14 @@ struct MovieEditorView: View {
                     }
                 }
                 .animation(.easeOut(duration: 0.2), value: model.canSize && !model.sized)
+                .overlay(alignment: .top) {
+                    if model.canSeat, !model.seated {
+                        Label("얼굴을 끌면 다른 구석으로 옮겨집니다", systemImage: "hand.draw").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
+                            .padding(.horizontal, 12).frame(height: 30).background(.black.opacity(0.62), in: Capsule()).padding(.top, 14)
+                            .allowsHitTesting(false).transition(.opacity)
+                    }
+                }
+                .animation(.easeOut(duration: 0.2), value: model.canSeat && !model.seated)
             Divider().opacity(desk ? 1 : 0)
             VStack(spacing: 12) {
                 HStack(alignment: .top, spacing: 10) {
@@ -423,6 +467,7 @@ struct MovieEditorView: View {
                     VStack(spacing: 8) {
                         MovieTimeline(model: model).frame(height: 48)
                             .background { GeometryReader { g in Color.clear.onAppear { model.strip = g.frame(in: .named("movie")) }.onChange(of: g.frame(in: .named("movie"))) { _, r in model.strip = r } } }
+                        if model.showsSpans { FaceLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                         if model.zoomOn { ZoomLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                         if model.tune != nil || model.incoming != nil && model.landing == nil { MusicLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                         if !model.effects.isEmpty || model.landing != nil { EffectLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
@@ -434,11 +479,12 @@ struct MovieEditorView: View {
                     ClipControls(model: model)
                     MusicControls(model: model)
                     EffectControls(model: model)
+                    FaceControls(model: model)
                     ZoomControls(model: model)
                     TotalTime(model: model)
                 }.padding(.leading, 54 + MovieTimeline.grip).padding(.trailing, MovieTimeline.grip).frame(height: 24)
             }.padding(14).padding(.top, Perch.room - 8)
-            .animation(still ? nil : .snappy(duration: 0.24), value: model.zoomOn)
+            .animation(still ? nil : .snappy(duration: 0.24), value: [model.zoomOn, model.showsSpans])
             .animation(still ? nil : .snappy(duration: 0.24), value: [model.tune != nil || model.incoming != nil && model.landing == nil, !model.effects.isEmpty || model.landing != nil])
             }
                 if let side = model.side {
@@ -449,6 +495,8 @@ struct MovieEditorView: View {
                             BackdropPanel(editor: model, presets: model.presets, close: { model.toggle(.backdrop) }, needs: { if model.side == .backdrop { room?.fit(content: $0 + 47) } }).transition(.opacity)
                         case .pointer:
                             PointerPanel(model: model, close: { model.toggle(.pointer) }, needs: { if model.side == .pointer { room?.fit(content: $0 + 47) } }).transition(.opacity)
+                        case .face:
+                            FacePanel(model: model, close: { model.toggle(.face) }, needs: { if model.side == .face { room?.fit(content: $0 + 47) } }).transition(.opacity)
                         }
                     }.disabled(model.progress != nil).transition(still ? .opacity : .move(edge: .trailing))
                 }
@@ -473,7 +521,7 @@ struct MovieEditorView: View {
     private var toolbar: some View {
         HStack(spacing: 4) {
             Spacer(minLength: 0)
-            ForEach(MovieModel.Side.allCases, id: \.self) { SideButton(model: model, side: $0).disabled(model.progress != nil) }
+            ForEach(model.sides, id: \.self) { SideButton(model: model, side: $0).disabled(model.progress != nil) }
             Spacer().frame(width: 4)
             Picker("화질", selection: $model.quality) { ForEach(MovieExport.Quality.allCases) { Text(label($0)).tag($0) } }
                 .labelsHidden().fixedSize().help("용량을 줄이려면 '작게'를 고르세요").padding(.trailing, 4)

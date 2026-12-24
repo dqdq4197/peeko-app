@@ -17,7 +17,7 @@ extension MovieModel: BackdropHost {
         s = fitted(s)
         guard s != stage else { return }
         if let t = stageTouch, Date().timeIntervalSince(t) < 0.8, before == nil, !done.isEmpty { stage = s; undone = []; keep() } else { edit { stage = s } }
-        stageTouch = Date(); lookTouch = nil
+        stageTouch = Date(); lookTouch = nil; faceTouch = nil
         presets.remember(s)
     }
     func toggleBackdrop() { toggle(.backdrop) }
@@ -84,7 +84,7 @@ struct SideButton: View {
     @ObservedObject var model: MovieModel
     let side: MovieModel.Side
     var body: some View {
-        let open = model.side == side, on = open || (side == .backdrop ? model.stage.backdrop != nil : model.look != nil)
+        let open = model.side == side, on = open || { switch side { case .backdrop: model.stage.backdrop != nil; case .pointer: model.look != nil; case .face: model.face != model.faceBase } }()
         Button { model.toggle(side) } label: {
             HStack(spacing: 5) { Image(systemName: side.symbol).font(.system(size: 13, weight: .medium)); Text(side.title).font(.system(size: 12, weight: .semibold)) }
                 .foregroundStyle(on ? Color.accentColor : .primary.opacity(0.8)).padding(.horizontal, 9).frame(height: 28).contentShape(Rectangle())
@@ -92,7 +92,7 @@ struct SideButton: View {
         .buttonStyle(BarButtonStyle(fill: open ? 0.09 : 0, tint: .primary)).keyboardShortcut(KeyEquivalent(side.key), modifiers: [])
         .background {
             // 고른 줌이나 조각이 있으면 Esc는 그것을 먼저 놓는다.
-            if open, model.pickedZoom == nil, model.pickedClip == nil, model.pickedTune == nil, model.pickedEffect == nil, model.progress == nil {
+            if open, model.pickedZoom == nil, model.pickedClip == nil, model.pickedTune == nil, model.pickedEffect == nil, model.pickedSpan == nil, model.progress == nil {
                 Button("") { model.toggle(side) }.keyboardShortcut(.escape, modifiers: []).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
             }
         }

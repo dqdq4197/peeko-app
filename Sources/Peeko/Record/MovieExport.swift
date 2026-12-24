@@ -48,18 +48,20 @@ enum MovieExport {
         /// 배경이 있으면 화면을 바로 세워 그리므로 원본 방향으로 바꾸지 않는다.
         var plate = false
         var pointer: PointerFilm?
+        var face: FaceReader?
         /// 화면이 멈춰 있어도 새로 그려야 하는지 가린다.
-        struct Moment: Equatable { var view: CGRect, scene: PointerShow.Scene? }
-        func moment(_ t: Double) -> Moment { Moment(view: view(t), scene: pointer?.scene(t)) }
+        struct Moment: Equatable { var view: CGRect, scene: PointerShow.Scene?, beat: Int? }
+        func moment(_ t: Double) -> Moment { Moment(view: view(t), scene: pointer?.scene(t), beat: face?.beat(t, view: view(t))) }
         func mark(_ t: Double) -> (image: CGImage, frame: CGRect)? {
             pointer?.draw(t, view: view(t), card: painter.card, space: ZoomPainter.film)
         }
+        func person(_ t: Double) -> CIImage? { face?.layer(t, view: view(t), card: painter.card) }
         func view(_ t: Double) -> CGRect { zooms.view(t) }
         /// 원본에서 자를 화소 자리. 전부 보여 줄 때는 nil.
         func crop(_ t: Double) -> CGRect? {
             let v = view(t), all = CGRect(origin: .zero, size: natural).applying(transform)
             if plate { return CGRect(x: v.minX * all.width, y: v.minY * all.height, width: v.width * all.width, height: v.height * all.height) }
-            guard v != .unit || pointer != nil else { return nil }
+            guard v != .unit || pointer != nil || face != nil else { return nil }
             return CGRect(x: all.minX + v.minX * all.width, y: all.minY + v.minY * all.height, width: v.width * all.width, height: v.height * all.height).applying(transform.inverted())
         }
     }
@@ -86,7 +88,7 @@ enum MovieExport {
                 var buffer = buffer
                 let now = from + Double(slot) / Double(fps)
                 if let camera, let r = camera.crop(now) {
-                    guard let made = autoreleasepool(invoking: { camera.painter.paint(buffer, r, camera.mark(now)) }) else { throw CaptureError("확대한 화면을 만들지 못했습니다.") }
+                    guard let made = autoreleasepool(invoking: { camera.painter.paint(buffer, r, camera.mark(now), face: camera.person(now)) }) else { throw CaptureError("확대한 화면을 만들지 못했습니다.") }
                     buffer = made
                 }
                 let t = start + CMTime(value: CMTimeValue(slot), timescale: CMTimeScale(fps))
@@ -130,7 +132,7 @@ enum MovieExport {
         }
     }
 
-    static func run(_ source: URL, to url: URL, trim: Trim, quality: Quality, muted: Bool, levels: [Double] = [], zooms: [Zoom] = [], plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, music: Backing? = nil,
+    static func run(_ source: URL, to url: URL, trim: Trim, quality: Quality, muted: Bool, levels: [Double] = [], zooms: [Zoom] = [], plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, face: FaceFilm? = nil, music: Backing? = nil,
                     progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         guard let original = try await AVURLAsset(url: source).loadTracks(withMediaType: .video).first else { throw CaptureError("동영상이 아닙니다.") }
         let (natural, transform, rate) = try await original.load(.naturalSize, .preferredTransform, .estimatedDataRate)
@@ -161,7 +163,7 @@ enum MovieExport {
         videoInput.transform = plate == nil ? transform : .identity
         videoInput.expectsMediaDataInRealTime = false
         writer.add(videoInput)
-        let camera = zooms.isEmpty && plate == nil && pointer == nil ? nil : Camera(zooms: zooms, natural: natural, transform: transform, painter: ZoomPainter(size: size, plate: plate, transform: transform), plate: plate != nil, pointer: pointer)
+        let camera = zooms.isEmpty && plate == nil && pointer == nil && face == nil ? nil : Camera(zooms: zooms, natural: natural, transform: transform, painter: ZoomPainter(size: size, plate: plate, transform: transform), plate: plate != nil, pointer: pointer, face: try await face?.open(trim))
         let job = Job(reader: reader, writer: writer, video: video, videoInput: videoInput)
 
         let sounds = muted ? [] : try await asset.loadTracks(withMediaType: .audio)

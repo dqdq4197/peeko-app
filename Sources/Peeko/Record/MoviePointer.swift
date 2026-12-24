@@ -7,6 +7,8 @@ struct PointerRaw: @unchecked Sendable {
     let screen: URL, asset: AVURLAsset, video: AVAssetTrack, track: PointerTrack, images: [CGImage?]
     /// 편집하는 동안 이 원본을 지우지 않게 붙잡아 둔다.
     var hold: RawHold? = nil
+    /// 함께 녹화한 내 모습.
+    var face: FaceRaw? = nil
     static func load(_ movie: URL) async -> PointerRaw? {
         guard let r = RawStore.find(movie), let track = RawStore.track(r), !track.spots.isEmpty else { return nil }
         let hold = RawHold(r), screen = r.screen
@@ -15,7 +17,7 @@ struct PointerRaw: @unchecked Sendable {
         let asset = AVURLAsset(url: screen)
         guard let video = try? await asset.loadTracks(withMediaType: .video).first, (try? await video.load(.timeRange, .preferredTransform)) != nil else { return nil }
         let images = track.shapes.map { s in CGImageSourceCreateWithData(s.png as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) } }
-        return PointerRaw(screen: screen, asset: asset, video: video, track: track, images: images, hold: hold)
+        return PointerRaw(screen: screen, asset: asset, video: video, track: track, images: images, hold: hold, face: await FaceRaw.load(r))
     }
 }
 
@@ -35,12 +37,14 @@ struct PointerFilm: Sendable {
 
 extension MovieModel {
     enum Side: CaseIterable {
-        case backdrop, pointer
-        var title: String { self == .backdrop ? "배경" : "포인터" }
-        var hint: String { self == .backdrop ? "배경과 여백" : "포인터 크기와 강조" }
-        var symbol: String { self == .backdrop ? "photo.artframe" : "cursorarrow" }
-        var key: Character { self == .backdrop ? "b" : "p" }
+        case backdrop, pointer, face
+        var title: String { switch self { case .backdrop: "배경"; case .pointer: "포인터"; case .face: "내 모습" } }
+        var hint: String { switch self { case .backdrop: "배경과 여백"; case .pointer: "포인터 크기와 강조"; case .face: "내 모습의 자리와 모양" } }
+        var symbol: String { switch self { case .backdrop: "photo.artframe"; case .pointer: "cursorarrow"; case .face: "person.crop.circle" } }
+        var key: Character { switch self { case .backdrop: "b"; case .pointer: "p"; case .face: "f" } }
     }
+    /// 카메라를 켜고 녹화한 영상에만 '내 모습'이 있다.
+    var sides: [Side] { raw?.face == nil ? [.backdrop, .pointer] : Side.allCases }
     func toggle(_ s: Side) {
         popup.close()
         smoothing = false
@@ -51,9 +55,9 @@ extension MovieModel {
     var base: PointerLook { raw?.track.look ?? PointerLook(PointerStyle.load(Self.defaults ?? .standard)) }
     var shownLook: PointerLook { look ?? base }
     var show: PointerShow? { raw.map { PointerShow(track: $0.track, images: $0.images, look: shownLook) } }
-    /// 포인터를 고쳤을 때만 원본으로 다시 만든다.
+    /// 포인터나 얼굴을 고쳤을 때만 원본으로 다시 만든다.
     var pointerFilm: PointerFilm? {
-        guard look != nil, let raw, let show else { return nil }
+        guard remakes, let raw, let show else { return nil }
         return PointerFilm(show: show, screen: raw.screen, reel: Reel(duration: duration, clips: reel.runs))
     }
     /// 화면 속 포인터를 잡아 크기를 바꿀 수 있는지.
@@ -69,11 +73,11 @@ extension MovieModel {
         if before != nil { look = next }
         else if let t = lookTouch, Date().timeIntervalSince(t) < 0.8, !done.isEmpty { look = next; undone = []; keep() }
         else { edit { look = next } }
-        lookTouch = Date(); stageTouch = nil
+        lookTouch = Date(); stageTouch = nil; faceTouch = nil
         renew()
     }
     /// 재생할 화면을 바꿔야 하면 보던 자리와 재생을 이어 간다.
-    private func renew() {
+    func renew() {
         let was = playing, old = player
         refresh()
         guard player !== old else { return }

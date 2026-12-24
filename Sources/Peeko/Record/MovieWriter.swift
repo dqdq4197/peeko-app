@@ -119,7 +119,7 @@ final class MovieWriter {
 }
 
 enum GIF {
-    static func convert(_ movie: URL, to url: URL, fps: Double = 12, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = [], plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil) async throws {
+    static func convert(_ movie: URL, to url: URL, fps: Double = 12, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = [], plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, face: FaceFilm? = nil) async throws {
         try await Task.detached(priority: .userInitiated) {
             let asset = try await Reel.asset(movie, plan, screen: pointer?.screen)
             let full = try await asset.load(.duration).seconds
@@ -130,6 +130,7 @@ enum GIF {
             // 확대할 때는 원본 크기로 읽어야 흐려지지 않는다.
             if zooms.isEmpty, plate == nil { gen.maximumSize = CGSize(width: maxWidth, height: 0) }
             let painter = CIContext()
+            let person = try await face?.open(trim ?? Trim(duration: full))
             gen.requestedTimeToleranceBefore = .zero
             gen.requestedTimeToleranceAfter = .zero
             guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, count, nil)
@@ -147,7 +148,7 @@ enum GIF {
                     c.interpolationQuality = .high
                     c.saveGState(); c.clip(to: plate.card)
                     c.draw(image, in: CGRect(x: plate.card.minX - v.minX * w, y: plate.card.minY - (1 - v.maxY) * h, width: w, height: h))
-                    pointer?.paint(t, view: v, card: plate.card, c)
+                    pointer?.paint(t, view: v, card: plate.card, c); person?.paint(t, view: v, card: plate.card, c)
                     c.restoreGState()
                     c.draw(plate.image, in: CGRect(origin: .zero, size: plate.size))
                     guard let made = c.makeImage() else { throw CaptureError("배경을 만들지 못했습니다.") }
@@ -161,7 +162,7 @@ enum GIF {
                 if plate == nil, let pointer {
                     guard let c = Renderer.bitmap(image.width, image.height) else { throw CaptureError("포인터를 그리지 못했습니다.") }
                     let all = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-                    c.draw(image, in: all); pointer.paint(t, view: zooms.view(t), card: all, c)
+                    c.draw(image, in: all); pointer.paint(t, view: zooms.view(t), card: all, c); person?.paint(t, view: zooms.view(t), card: all, c)
                     guard let made = c.makeImage() else { throw CaptureError("포인터를 그리지 못했습니다.") }
                     image = made
                 }
