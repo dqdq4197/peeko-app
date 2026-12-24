@@ -12,7 +12,6 @@ struct BackdropPanel<Host: BackdropHost>: View {
     var needs: (CGFloat) -> Void = { _ in }
     @LocalState private var dropping = false
     @LocalState private var picking = false
-    @LocalState private var more = false
     @Environment(\.accessibilityReduceMotion) private var still
 
     private static var grid: [GridItem] { Array(repeating: GridItem(.fixed(34), spacing: 6), count: 6) }
@@ -22,39 +21,15 @@ struct BackdropPanel<Host: BackdropHost>: View {
     private var noun: String { editor.moves ? "영상" : "이미지" }
 
     var body: some View {
-        HStack(spacing: 0) {
-            Divider()
-            VStack(spacing: 0) {
-                HStack(spacing: 6) {
-                    Text("배경").font(.system(size: 13, weight: .semibold))
-                    Spacer()
-                    if !on, let last = presets.last {
-                        Button { apply(last) } label: { Text("지난 배경").font(.system(size: 11.5, weight: .medium)).padding(.horizontal, 8).frame(height: 24).contentShape(Rectangle()) }
-                            .buttonStyle(BarButtonStyle(fill: 0.07, tint: .primary)).help("마지막에 쓴 배경과 설정으로").transition(.opacity)
-                    }
-                    Button(action: close) { Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary).frame(width: 24, height: 24).contentShape(Rectangle()) }
-                        .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("닫기  B").accessibilityLabel("배경 설정 닫기")
-                }.padding(.leading, 18).padding(.trailing, 10).frame(height: 40)
-                ScrollView {
-                    sections.padding(.horizontal, 10).padding(.bottom, 14)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { needs($0 + 40) }
-                        .onGeometryChange(for: Bool.self) { g in g.frame(in: .scrollView).maxY > (g.bounds(of: .scrollView)?.height ?? .infinity) + 6 } action: { more = $0 }
-                }
-                // 아래에 더 있으면 흐려져서 알려 준다. 끝까지 내리면 걷힌다.
-                .overlay(alignment: .bottom) {
-                    LinearGradient(colors: [Color(nsColor: .windowBackgroundColor).opacity(0), Color(nsColor: .windowBackgroundColor)], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 44).opacity(more ? 1 : 0).animation(.easeOut(duration: 0.18), value: more).allowsHitTesting(false)
-                }
-            }
+        SidePanel(title: "배경", key: "B", close: close, needs: needs) {
+            if !on, let last = presets.last { PanelChip(name: "지난 배경", hint: "마지막에 쓴 배경과 설정으로") { apply(last) }.transition(.opacity) }
+        } content: { sections }
             .overlay { if dropping { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor, lineWidth: 2).padding(4).allowsHitTesting(false) } }
             .onDrop(of: [.fileURL], isTargeted: $dropping) { items in
                 guard let item = items.first else { return false }
                 _ = item.loadObject(ofClass: URL.self) { url, _ in if let url { Task { @MainActor in editor.usePicture(url) } } }
                 return true
             }
-        }
-        .frame(width: PanelSize.width)
-        .background(Color(nsColor: .windowBackgroundColor))
         .animation(still ? nil : .snappy(duration: 0.22), value: stage.backdrop)
         .animation(still ? nil : .snappy(duration: 0.22), value: presets.presets)
         .animation(still ? nil : .snappy(duration: 0.22), value: editor.pictures)
@@ -62,7 +37,7 @@ struct BackdropPanel<Host: BackdropHost>: View {
 
     private var sections: some View {
         VStack(alignment: .leading, spacing: 14) {
-            card {
+            PanelCard {
                 LazyVGrid(columns: Self.grid, spacing: 6) {
                     tile("없음", stage.backdrop == nil) { Image(systemName: "nosign").foregroundStyle(.secondary) } action: { pick(nil) }
                     fill("\(noun)에서 뽑은 색", Stage.autoColor, badge: "eyedropper.halffull")
@@ -74,7 +49,7 @@ struct BackdropPanel<Host: BackdropHost>: View {
                     } action: { pick(Drawing.solid) }
                 }
                 if stage.backdrop == Drawing.solid {
-                    row("색 고르기") {
+                    PanelRow("색 고르기") {
                         Button { picking.toggle() } label: {
                             HStack(spacing: 7) {
                                 Text("#\(HSB.hex(solid))").font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(.secondary)
@@ -91,7 +66,7 @@ struct BackdropPanel<Host: BackdropHost>: View {
                     }.transition(.opacity)
                 }
             }
-            section("사진") {
+            PanelSection("사진") {
                 LazyVGrid(columns: Self.grid, spacing: 6) {
                     tile("지금 바탕화면", false) { Image(systemName: "desktopcomputer").foregroundStyle(.secondary) } action: { useDesktop() }
                     tile("사진 고르기…", false) { Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary) } action: { choose() }
@@ -105,7 +80,7 @@ struct BackdropPanel<Host: BackdropHost>: View {
                 }
                 if stage.backdrop == Stage.picked { slider("흐리게", \.blur, 0...1).transition(.opacity) }
             }
-            section(noun, reset: shaped ? { editor.changeStage { d in Self.shapes.forEach { d[keyPath: $0] = Stage()[keyPath: $0] }; d.balance = false } } : nil) {
+            PanelSection(noun, reset: shaped ? { editor.changeStage { d in Self.shapes.forEach { d[keyPath: $0] = Stage()[keyPath: $0] }; d.balance = false } } : nil) {
                 VStack(spacing: 4) {
                     slider("여백", \.padding, 0...0.3)
                     if !editor.moves { slider("안쪽 여백", \.inset, 0...0.2).disabled(clear) }
@@ -113,17 +88,17 @@ struct BackdropPanel<Host: BackdropHost>: View {
                     slider("그림자", \.shadow, 0...0.9)
                 }
                 if !editor.moves {
-                    row("내용을 가운데로", note: clear ? "창 캡처는 창 모양을 그대로 둡니다" : even ? nil : "둘레가 한 가지 색이어야 합니다") {
+                    PanelRow("내용을 가운데로", note: clear ? "창 캡처는 창 모양을 그대로 둡니다" : even ? nil : "둘레가 한 가지 색이어야 합니다") {
                         Toggle("내용을 가운데로", isOn: bind(\.balance)).labelsHidden().toggleStyle(.switch).controlSize(.mini).disabled(!even)
                     }.help("빈 둘레를 네 방향 똑같이 맞춥니다")
                 }
             }.disabled(!on).opacity(on ? 1 : 0.45)
-            section("비율과 위치", reset: stage.ratio != nil || stage.align != 4 ? { editor.changeStage { $0.ratio = nil; $0.align = 4 } } : nil) {
+            PanelSection("비율과 위치", reset: stage.ratio != nil || stage.align != 4 ? { editor.changeStage { $0.ratio = nil; $0.align = 4 } } : nil) {
                 Segments(count: Self.ratios.count, selected: Self.ratios.firstIndex { same($0.1, stage.ratio) }, tint: .primary, cell: nil, name: { "비율 \(Self.ratios[$0].0)" },
                          pick: { i in editor.changeStage { $0.ratio = Self.ratios[i].1 } }) { Text(Self.ratios[$0].0).font(.system(size: 11, weight: .medium)).monospacedDigit() }
                 AlignPicker(selected: stage.align) { i in editor.changeStage { $0.align = i } }.frame(maxWidth: .infinity)
             }.disabled(!on).opacity(on ? 1 : 0.45)
-            section("내 설정") { mine }
+            PanelSection("내 설정") { mine }
         }.font(.system(size: 12.5))
     }
     private static var shapes: [WritableKeyPath<Stage, CGFloat>] { [\.padding, \.inset, \.corner, \.shadow] }
@@ -156,7 +131,7 @@ struct BackdropPanel<Host: BackdropHost>: View {
                 }
             }
             if let now, !editor.moves {
-                row("새 이미지에 자동으로") {
+                PanelRow("새 이미지에 자동으로") {
                     Toggle("새 이미지에 자동으로", isOn: Binding(get: { presets.auto?.id == now.id }, set: { presets.setAuto($0 ? now.id : nil) })).labelsHidden().toggleStyle(.switch).controlSize(.mini)
                 }.transition(.opacity)
             } else if !on, presets.presets.isEmpty {
@@ -188,37 +163,6 @@ struct BackdropPanel<Host: BackdropHost>: View {
     private var solid: Color { let c = stage.solidColor; return Color(red: c[0], green: c[1], blue: c[2]) }
     private func bind<T>(_ key: WritableKeyPath<Stage, T>) -> Binding<T> {
         Binding(get: { editor.stage[keyPath: key] }, set: { v in editor.changeStage { $0[keyPath: key] = v } })
-    }
-    private func card(@ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 8, content: content).padding(8).frame(maxWidth: .infinity, alignment: .leading)
-            .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-    /// 이름이 붙은 카드. 기본값과 달라지면 되돌리기 버튼이 나온다.
-    private func section(_ name: String, reset: (() -> Void)? = nil, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                Spacer()
-                if let reset {
-                    Button(action: reset) { Image(systemName: "arrow.counterclockwise").font(.system(size: 10.5, weight: .bold)).foregroundStyle(.secondary).frame(width: 24, height: 20).contentShape(Rectangle()) }
-                        .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("\(name) 기본값으로").accessibilityLabel("\(name) 기본값으로").transition(.opacity)
-                }
-            }.frame(height: 20).padding(.leading, 8).padding(.trailing, 4)
-            .animation(.easeOut(duration: 0.15), value: reset == nil)
-            card(content)
-        }
-    }
-    /// 막대와 높이가 같은 한 줄.
-    private func row(_ name: String, note: String? = nil, @ViewBuilder _ control: () -> some View) -> some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(name)
-                if let note { Text(note).font(.system(size: 10.5)).foregroundStyle(.secondary) }
-            }
-            Spacer(minLength: 0)
-            control()
-        }.padding(.leading, 12).padding(.trailing, 10).frame(minHeight: 34).padding(.vertical, note == nil ? 0 : 3)
-            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
     private func slider(_ name: String, _ key: WritableKeyPath<Stage, CGFloat>, _ range: ClosedRange<CGFloat>) -> some View {
         FillSlider(name: name, value: bind(key), range: range, normal: Stage()[keyPath: key])

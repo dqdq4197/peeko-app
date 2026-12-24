@@ -97,6 +97,11 @@ enum ReelTest {
             check("가운데를 지우고 빨리 감은 영상", abs(length - 4.25) < 0.05 && s == [0, 1, 2, 6, 7, 8, 9], String(format: "%.2f초 \(s)", length))
             let p1 = try await pitch(out, from: 0.5, to: 2), p2 = try await pitch(out, from: 2.9, to: 4)
             check("빨리 감아도 소리 높이는 그대로", abs(p1 - 440) < 8 && abs(p2 - 440) < 20, String(format: "%.0fHz, %.0fHz", p1, p2))
+            // 포인터를 바꾸면 화면은 원본에서, 소리는 본 영상에서 가져온다.
+            let dot = PointerShowTest.track(), film = PointerFilm(show: PointerShow(track: dot, images: [nil], look: dot.look!), screen: url, reel: Reel(duration: 10, clips: e.runs))
+            try await MovieExport.run(url, to: out, trim: e.window, quality: .original, muted: false, plan: e.plan, pointer: film)
+            let l3 = try await AVURLAsset(url: out).load(.duration).seconds, s3 = try await scenes(out, [0.5, 2.3, 2.6, 4.1], like: url), p3 = try await pitch(out, from: 0.5, to: 2), p4 = try await pitch(out, from: 2.9, to: 4)
+            check("포인터를 바꿔도 소리와 길이 그대로", abs(l3 - 4.25) < 0.05 && s3 == [0, 2, 6, 9] && abs(p3 - 440) < 8 && abs(p4 - 440) < 20, String(format: "%.2f초 \(s3) %.0fHz %.0fHz", l3, p3, p4))
             e.setStart(1.2); e.setEnd(9.2)
             try await MovieExport.run(url, to: out, trim: e.window, quality: .tiny, muted: true, plan: e.plan)
             let l2 = try await AVURLAsset(url: out).load(.duration).seconds, s2 = try await scenes(out, [0.2, 1.1, 1.4, 1.8, 2.5], like: url)

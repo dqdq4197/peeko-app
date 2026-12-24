@@ -47,12 +47,19 @@ enum MovieExport {
         let zooms: [Zoom], natural: CGSize, transform: CGAffineTransform, painter: ZoomPainter
         /// 배경이 있으면 화면을 바로 세워 그리므로 원본 방향으로 바꾸지 않는다.
         var plate = false
+        var pointer: PointerFilm?
+        /// 화면이 멈춰 있어도 새로 그려야 하는지 가린다.
+        struct Moment: Equatable { var view: CGRect, scene: PointerShow.Scene? }
+        func moment(_ t: Double) -> Moment { Moment(view: view(t), scene: pointer?.scene(t)) }
+        func mark(_ t: Double) -> (image: CGImage, frame: CGRect)? {
+            pointer?.draw(t, view: view(t), card: painter.card, space: ZoomPainter.film)
+        }
         func view(_ t: Double) -> CGRect { zooms.view(t) }
         /// 원본에서 자를 화소 자리. 전부 보여 줄 때는 nil.
         func crop(_ t: Double) -> CGRect? {
             let v = view(t), all = CGRect(origin: .zero, size: natural).applying(transform)
             if plate { return CGRect(x: v.minX * all.width, y: v.minY * all.height, width: v.width * all.width, height: v.height * all.height) }
-            guard v != .unit else { return nil }
+            guard v != .unit || pointer != nil else { return nil }
             return CGRect(x: all.minX + v.minX * all.width, y: all.minY + v.minY * all.height, width: v.width * all.width, height: v.height * all.height).applying(transform.inverted())
         }
     }
@@ -77,20 +84,21 @@ enum MovieExport {
             func put(_ slot: Int, _ buffer: CVPixelBuffer) async throws {
                 try await wait(videoInput)
                 var buffer = buffer
-                if let camera, let r = camera.crop(from + Double(slot) / Double(fps)) {
-                    guard let made = autoreleasepool(invoking: { camera.painter.paint(buffer, r) }) else { throw CaptureError("확대한 화면을 만들지 못했습니다.") }
+                let now = from + Double(slot) / Double(fps)
+                if let camera, let r = camera.crop(now) {
+                    guard let made = autoreleasepool(invoking: { camera.painter.paint(buffer, r, camera.mark(now)) }) else { throw CaptureError("확대한 화면을 만들지 못했습니다.") }
                     buffer = made
                 }
                 let t = start + CMTime(value: CMTimeValue(slot), timescale: CMTimeScale(fps))
                 guard adaptor.append(buffer, withPresentationTime: t) else { throw writer.error ?? CaptureError("화면을 쓰지 못했습니다.") }
                 progress(min(1, Double(slot) / Double(fps) / length))
             }
-            /// 화면이 멈춰 새 장면이 없어도, 다가가거나 돌아오는 동안은 사이를 채워야 매끄럽다.
+            /// 화면이 멈춰 새 장면이 없어도, 다가가거나 돌아오거나 포인터가 움직이는 동안은 사이를 채워야 매끄럽다.
             func fill(_ p: (slot: Int, buffer: CVPixelBuffer), to end: Int) async throws {
                 guard let camera else { return }
-                var shown = camera.view(from + Double(p.slot) / Double(fps))
+                var shown = camera.moment(from + Double(p.slot) / Double(fps))
                 for slot in stride(from: p.slot + step, to: end, by: step) {
-                    let v = camera.view(from + Double(slot) / Double(fps))
+                    let v = camera.moment(from + Double(slot) / Double(fps))
                     if v != shown { try Task.checkCancellation(); try await put(slot, p.buffer); shown = v }
                 }
             }
@@ -122,11 +130,11 @@ enum MovieExport {
         }
     }
 
-    static func run(_ source: URL, to url: URL, trim: Trim, quality: Quality, muted: Bool, zooms: [Zoom] = [], plan: [Clip] = [], plate: Plate? = nil,
+    static func run(_ source: URL, to url: URL, trim: Trim, quality: Quality, muted: Bool, zooms: [Zoom] = [], plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil,
                     progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         guard let original = try await AVURLAsset(url: source).loadTracks(withMediaType: .video).first else { throw CaptureError("동영상이 아닙니다.") }
         let (natural, transform, rate) = try await original.load(.naturalSize, .preferredTransform, .estimatedDataRate)
-        let asset = try await Reel.asset(source, plan)
+        let asset = try await Reel.asset(source, plan, screen: pointer?.screen)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw CaptureError("동영상이 아닙니다.") }
         // 빨리 감으면 장면이 촘촘해진다. 눈에 보이지 않는 장면까지 담지 않는다.
         let fps = plan.contains { $0.rate > 1 } ? min(60, quality.fps) : quality.fps
@@ -153,7 +161,7 @@ enum MovieExport {
         videoInput.transform = plate == nil ? transform : .identity
         videoInput.expectsMediaDataInRealTime = false
         writer.add(videoInput)
-        let camera = zooms.isEmpty && plate == nil ? nil : Camera(zooms: zooms, natural: natural, transform: transform, painter: ZoomPainter(size: size, plate: plate, transform: transform), plate: plate != nil)
+        let camera = zooms.isEmpty && plate == nil && pointer == nil ? nil : Camera(zooms: zooms, natural: natural, transform: transform, painter: ZoomPainter(size: size, plate: plate, transform: transform), plate: plate != nil, pointer: pointer)
         let job = Job(reader: reader, writer: writer, video: video, videoInput: videoInput)
 
         let sounds = muted ? [] : try await asset.loadTracks(withMediaType: .audio)

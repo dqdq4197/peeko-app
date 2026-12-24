@@ -3,11 +3,11 @@ import QuartzCore
 
 /// 녹화에 보이는 포인터 강조의 모양.
 struct PointerStyle: Equatable {
-    enum Shape: String, CaseIterable {
+    enum Shape: String, CaseIterable, Codable {
         case glow, disc, ring
         var title: String { switch self { case .glow: "빛"; case .disc: "원"; case .ring: "고리" } }
     }
-    enum Tint: String, CaseIterable {
+    enum Tint: String, CaseIterable, Codable {
         case yellow, orange, pink, purple, blue, green, white
         var title: String {
             switch self { case .yellow: "노랑"; case .orange: "주황"; case .pink: "분홍"; case .purple: "보라"; case .blue: "파랑"; case .green: "초록"; case .white: "하양" }
@@ -29,7 +29,7 @@ struct PointerStyle: Equatable {
         var title: String { switch self { case .small: "작게"; case .medium: "보통"; case .large: "크게" } }
         var radius: CGFloat { switch self { case .small: 18; case .medium: 24; case .large: 33 } }
     }
-    enum Mode: Int, CaseIterable {
+    enum Mode: Int, CaseIterable, Codable {
         case off, click, always
         var title: String { switch self { case .off: "끔"; case .click: "클릭할 때"; case .always: "항상" } }
     }

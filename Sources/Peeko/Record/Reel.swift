@@ -122,13 +122,14 @@ struct Reel: Equatable {
         }
         return film
     }
-    /// 다른 스레드에서 쓸 수 있게 파일에서 새로 읽어 만든다.
-    static func asset(_ url: URL, _ plan: [Clip]) async throws -> AVAsset {
+    /// 다른 스레드에서 쓸 수 있게 파일에서 새로 읽어 만든다. screen을 주면 화면은 거기에서, 소리는 본 영상에서 가져온다.
+    static func asset(_ url: URL, _ plan: [Clip], screen: URL? = nil) async throws -> AVAsset {
         let asset = AVURLAsset(url: url)
-        guard !plan.isEmpty else { return asset }
-        var tracks = Array(try await asset.loadTracks(withMediaType: .video).prefix(1))
+        guard !plan.isEmpty || screen != nil else { return asset }
+        let film = screen.map { AVURLAsset(url: $0) } ?? asset
+        var tracks = Array(try await film.loadTracks(withMediaType: .video).prefix(1))
         tracks += try await asset.loadTracks(withMediaType: .audio)
         for t in tracks { _ = try await t.load(.timeRange, .preferredTransform) }
-        return try compose(tracks, plan)
+        return try compose(tracks, plan.isEmpty ? [Clip(start: 0, end: try await asset.load(.duration).seconds)] : plan)
     }
 }

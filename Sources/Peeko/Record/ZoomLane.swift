@@ -9,7 +9,7 @@ extension MovieModel {
     var activeZooms: [Zoom] { zoomOn ? zooms : [] }
     /// 이은 때로 옮긴 줌. 지운 곳을 지나도 다가가고 돌아오는 움직임이 끊기지 않는다. 거의 다 지워진 줌은 뺀다.
     var joinedZooms: [Zoom] { activeZooms.map { reel.joined($0) }.filter { $0.length >= 0.3 } }
-    private var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips, stage: stage == Stage() ? nil : stage) }
+    private var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips, stage: stage == Stage() ? nil : stage, pointer: look) }
     func keep() { MovieNote.setWork(now, url) }
     var pickedZoom: Zoom? { zoomOn ? zooms.first { $0.id == picked } : nil }
     /// 미리보기를 끌어 보여 줄 곳을 맞출 수 있는지.
@@ -23,7 +23,7 @@ extension MovieModel {
     func beginEdit() { if before == nil { before = now } }
     func endEdit() {
         guard let b = before else { return }
-        before = nil; stageTouch = nil
+        before = nil; stageTouch = nil; lookTouch = nil
         let now = now
         guard b != now else { return }
         undone = []; done.append(b)
@@ -39,8 +39,8 @@ extension MovieModel {
     func redo() { step(&undone, &done) }
     private func step(_ from: inout [MovieNote.Work], _ to: inout [MovieNote.Work]) {
         guard before == nil, progress == nil, let w = from.popLast() else { return }
-        to.append(now); stageTouch = nil
-        stage = w.stage ?? Stage(); zoomOn = w.on; zooms = w.zooms; reel = Reel(duration: duration, clips: w.clips)
+        to.append(now); stageTouch = nil; lookTouch = nil
+        look = w.pointer; stage = w.stage ?? Stage(); zoomOn = w.on; zooms = w.zooms; reel = Reel(duration: duration, clips: w.clips)
         settle()
         if pickedZoom == nil { picked = nil }
         MovieNote.setWork(w, url)
@@ -125,22 +125,27 @@ struct MovieStage: NSViewRepresentable {
     static func dismantleNSView(_ v: Screen, coordinator: ()) { v.stop() }
 
     final class Screen: NSView {
-        private let model: MovieModel, clip = CALayer(), sheet = CALayer(), backdrop = BackdropLayers(), cut = CAShapeLayer()
+        private let model: MovieModel, clip = CALayer(), sheet = CALayer(), backdrop = BackdropLayers(), cut = CAShapeLayer(), marks = PointerLayers()
         /// 지금 보이는 자리. 배경을 바꾸면 새 자리로 부드럽게 옮겨 간다. air는 배경이 있을 때 둘레에 두는 틈.
         private(set) var spot: Layout, air: CGFloat
         /// old는 이은 동영상을 바꿔 끼우는 동안 보이던 장면.
         private var film: AVPlayerLayer, old: AVPlayerLayer?
         private var ticker: FrameTicker?
         private(set) var shown = CGRect.unit
+        /// 보이는 장면이 포인터 없는 화면인지.
+        private var bare: Bool
+        /// 끌어서 포인터 크기를 바꾸는 중이면 처음의 크기와 자리.
+        private var pull: (size: Double, from: CGPoint)?, over = false
         var aiming = false
         private var last: CGPoint?, moved = false, pinch: Double?
         init(_ model: MovieModel) {
-            self.model = model; film = AVPlayerLayer(player: model.player)
+            self.model = model; film = AVPlayerLayer(player: model.player); bare = model.clean
             spot = model.layout; air = model.stage.backdrop == nil ? 0 : 1
             super.init(frame: .zero)
             wantsLayer = true
             clip.masksToBounds = true
             add(film)
+            clip.addSublayer(marks.layer)
             sheet.masksToBounds = true
             for l in [backdrop.back, backdrop.shade, clip] { sheet.addSublayer(l) }
             layer?.addSublayer(sheet)
@@ -155,6 +160,8 @@ struct MovieStage: NSViewRepresentable {
             CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
             if film.player !== model.player { old?.removeFromSuperlayer(); old = film; film = AVPlayerLayer(player: model.player); add(film); place() }
             if old != nil, film.isReadyForDisplay, !model.seeking { old?.removeFromSuperlayer(); old = nil }
+            // 보이는 장면에 포인터가 찍혀 있으면 겹쳐 그리지 않는다.
+            if old == nil { bare = model.clean }
         }
         override func viewDidMoveToWindow() { stop(); if window != nil { ticker = FrameTicker(self) { [weak self] in self?.tick() } } }
         func stop() { ticker?.stop(); ticker = nil }
@@ -215,25 +222,65 @@ struct MovieStage: NSViewRepresentable {
         private var tint: Stage?, ticked = 0.0, warm = 0.0
         private var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
         /// 재생 중에는 때에 맞춰, 멈춘 채 배율이나 자리를 바꾸면 부드럽게 따라간다.
-        func tick() {
-            swap()
+        func tick() { swap(); follow(); point() }
+        private var live: Bool { model.playing && model.player.rate != 0 }
+        private func follow() {
             let moved = settle()
-            let live = model.playing && model.player.rate != 0, goal = model.joinedZooms.view(live ? model.player.currentTime().seconds : model.reel.joined(model.time))
+            let live = live, goal = model.joinedZooms.view(live ? model.player.currentTime().seconds : model.reel.joined(model.time))
             guard goal != shown else { if moved { place() }; return }
             let k = still || last != nil || pinch != nil ? 1 : live ? 0.6 : 0.24
             func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { abs(b - a) < 0.0004 ? b : a + (b - a) * k }
             shown = CGRect(x: mix(shown.minX, goal.minX), y: mix(shown.minY, goal.minY), width: mix(shown.width, goal.width), height: mix(shown.height, goal.height))
             place()
         }
+        /// 포인터를 화면 위에 그린다.
+        private func point() {
+            let show = bare ? model.show : nil, t = live ? model.reel.source(max(0, model.player.currentTime().seconds)) : model.time
+            let was = marks.arrow
+            marks.update(show, at: t, view: shown, size: clip.bounds.size, scale: window?.backingScaleFactor ?? 2, outline: model.canSize && (over || pull != nil), trail: model.smoothing, still: still)
+            if marks.arrow != was, model.side == .pointer, !live { window?.invalidateCursorRects(for: self) }
+        }
+        /// 잡아서 크기를 바꿀 수 있는 자리. 작은 포인터도 잡기 쉽게 조금 넓다.
+        private var grab: CGRect? { model.canSize ? marks.arrow.map { $0.insetBy(dx: -6, dy: -6).offsetBy(dx: room.minX, dy: room.minY) } : nil }
+        private static let sizing: NSCursor = { if #available(macOS 15, *) { return .frameResize(position: .bottomRight, directions: .all) } else { return .openHand } }()
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+        }
+        override func mouseMoved(with e: NSEvent) { over = grab?.contains(convert(e.locationInWindow, from: nil)) == true }
+        override func mouseExited(with e: NSEvent) { over = false }
 
         // MARK: 손
 
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override var mouseDownCanMoveWindow: Bool { false }
-        override func resetCursorRects() { if aiming { addCursorRect(room, cursor: last == nil ? .openHand : .closedHand) } }
+        override func resetCursorRects() {
+            let hold = grab?.intersection(room)
+            if let hold, !hold.isEmpty { addCursorRect(hold, cursor: Self.sizing) }
+            guard aiming else { return }
+            // 포인터 자리는 비워 둔다. 겹쳐 두면 어느 커서가 나올지 정해지지 않는다.
+            let r = room, h = hold.map { $0.isEmpty ? CGRect(x: r.midX, y: r.midY, width: 0, height: 0) : $0 } ?? CGRect(x: r.midX, y: r.midY, width: 0, height: 0)
+            for part in [CGRect(x: r.minX, y: r.minY, width: r.width, height: h.minY - r.minY), CGRect(x: r.minX, y: h.maxY, width: r.width, height: r.maxY - h.maxY),
+                         CGRect(x: r.minX, y: h.minY, width: h.minX - r.minX, height: h.height), CGRect(x: h.maxX, y: h.minY, width: r.maxX - h.maxX, height: h.height)] where !part.isEmpty {
+                addCursorRect(part, cursor: last == nil ? .openHand : .closedHand)
+            }
+        }
         override func accessibilityPerformPress() -> Bool { model.togglePlay(); return true }
-        override func mouseDown(with e: NSEvent) { last = e.locationInWindow; moved = false }
+        override func mouseDown(with e: NSEvent) {
+            if let g = grab, g.contains(convert(e.locationInWindow, from: nil)) {
+                if e.clickCount == 2 { pull = nil; model.changeLook { $0.size = model.base.size }; return }
+                pull = (model.shownLook.size, e.locationInWindow); model.beginEdit(); return
+            }
+            last = e.locationInWindow; moved = false
+        }
         override func mouseDragged(with e: NSEvent) {
+            if let p = pull {
+                // 오른쪽 아래로 끌면 커진다. 작은 그림이라 손보다 천천히 커져야 원하는 크기에 멈출 수 있다.
+                let d = (e.locationInWindow.x - p.from.x) - (e.locationInWindow.y - p.from.y)
+                if abs(d) > 2 || model.sized { model.sized = true; model.changeLook { $0.size = min(PointerLook.sizes.upperBound, max(PointerLook.sizes.lowerBound, ((p.size + d / 110) * 20).rounded() / 20)) } }
+                return
+            }
             guard let l = last, room.width > 0 else { return }
             let p = e.locationInWindow, dx = p.x - l.x, dy = p.y - l.y
             if !moved {
@@ -246,6 +293,7 @@ struct MovieStage: NSViewRepresentable {
             model.aimed = true
         }
         override func mouseUp(with e: NSEvent) {
+            if pull != nil { pull = nil; model.endEdit(); window?.invalidateCursorRects(for: self); return }
             defer { last = nil; window?.invalidateCursorRects(for: self) }
             if moved { model.endEdit(); NSCursor.openHand.set() } else if last != nil { model.togglePlay() }
         }

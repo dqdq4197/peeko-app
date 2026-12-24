@@ -80,7 +80,7 @@ extension [Zoom] {
 
 /// 동영상 파일에 붙여 두는 정보. 이름을 바꾸거나 복사해도 따라가고, 내용은 건드리지 않는다.
 enum MovieNote {
-    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage? }
+    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook? }
     private static let clicks = "io.github.dqdq4197.peeko.clicks", work = "io.github.dqdq4197.peeko.zoom"
 
     static func clicks(_ url: URL) -> [ClickSpot] { read(url, clicks) ?? [] }
@@ -90,6 +90,7 @@ enum MovieNote {
         guard var w: Work = read(url, work) else { return nil }
         w.zooms = w.zooms.filter { !$0.stops.isEmpty && $0.start >= 0 && $0.end <= duration + 0.01 && $0.length > 0.1 && $0.scale > 1 && $0.scale <= 10 }.sorted { $0.start < $1.start }
         w.stage = w.stage?.checked()
+        w.pointer = w.pointer?.checked()
         // 배경 사진이 없는 다른 컴퓨터에서는 영상의 색으로 대신한다.
         if let s = w.stage, s.backdrop == Stage.picked, s.picture.flatMap(PictureStore.data) == nil { w.stage?.backdrop = Stage.autoColor; w.stage?.picture = nil }
         return w
@@ -114,6 +115,14 @@ final class ZoomPainter: @unchecked Sendable {
     private let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
     private var pool: CVPixelBufferPool?
     let size: CGSize
+    /// macOS가 동영상을 읽을 때 쓰는 색 공간. 얹는 그림도 이것으로 그려야 미리보기와 같은 색으로 저장된다.
+    static let film: CGColorSpace = {
+        let a: [CFString: CFString] = [kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2,
+                                       kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2]
+        return CVImageBufferCreateColorSpaceFromAttachments(a as CFDictionary)?.takeRetainedValue() ?? CGColorSpace(name: CGColorSpace.itur_709)!
+    }()
+    /// 화면이 놓이는 크기.
+    var card: CGSize { plate?.card.size ?? size }
     /// 배경이 있으면 화면을 그 자리에 놓고 배경으로 덮는다. 돌려서 보여 주는 동영상은 바로 세워 그린다.
     private let plate: Plate?, cover: CIImage?, upright: CGAffineTransform
     init(size: CGSize, plate: Plate? = nil, transform t: CGAffineTransform = .identity) {
@@ -133,7 +142,8 @@ final class ZoomPainter: @unchecked Sendable {
         return moved.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: k, kCIInputAspectRatioKey: (size.width / r.width) / k])
             .cropped(to: CGRect(origin: .zero, size: size))
     }
-    func paint(_ source: CVPixelBuffer, _ r: CGRect) -> CVPixelBuffer? {
+    /// mark는 화면 위에 얹을 그림과 자리(화면의 왼쪽 위 기준). 배경 아래, 줌 위에 놓인다.
+    func paint(_ source: CVPixelBuffer, _ r: CGRect, _ mark: (image: CGImage, frame: CGRect)? = nil) -> CVPixelBuffer? {
         if pool == nil {
             let a: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: CVPixelBufferGetPixelFormatType(source), kCVPixelBufferWidthKey as String: Int(size.width),
                                     kCVPixelBufferHeightKey as String: Int(size.height), kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
@@ -143,11 +153,15 @@ final class ZoomPainter: @unchecked Sendable {
         guard let pool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out) == kCVReturnSuccess, let out else { return nil }
         CVBufferPropagateAttachments(source, out)
         var image = CIImage(cvPixelBuffer: source, options: [.colorSpace: NSNull()])
+        func marked(_ i: CIImage) -> CIImage {
+            guard let mark else { return i }
+            return CIImage(cgImage: mark.image, options: [.colorSpace: NSNull()]).transformed(by: CGAffineTransform(translationX: mark.frame.minX, y: card.height - mark.frame.maxY)).composited(over: i)
+        }
         if let plate, let cover {
             if !upright.isIdentity { image = image.transformed(by: upright); image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY)) }
-            image = Self.picture(image, r, to: plate.card.size).transformed(by: CGAffineTransform(translationX: plate.card.minX, y: plate.card.minY))
+            image = marked(Self.picture(image, r, to: plate.card.size)).transformed(by: CGAffineTransform(translationX: plate.card.minX, y: plate.card.minY))
             image = cover.composited(over: image)
-        } else { image = Self.picture(image, r, to: size) }
+        } else { image = marked(Self.picture(image, r, to: size)) }
         context.render(image, to: out, bounds: CGRect(origin: .zero, size: size), colorSpace: nil)
         return out
     }

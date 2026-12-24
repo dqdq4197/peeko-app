@@ -20,7 +20,7 @@ struct RecordOptions {
                       keys: Keys(rawValue: d.string(forKey: Pref.recordKeys) ?? "") ?? .off, dim: d.bool(forKey: Pref.recordDim),
                       systemAudio: d.bool(forKey: Pref.systemAudio),
                       microphone: d.bool(forKey: Pref.microphone) ? d.string(forKey: Pref.microphoneID) ?? "" : nil,
-                      style: IslandStyle.load(d))
+                      raw: d.object(forKey: Pref.recordRaw) as? Bool ?? true, style: IslandStyle.load(d))
     }
 }
 

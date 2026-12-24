@@ -17,19 +17,13 @@ extension MovieModel: BackdropHost {
         s = fitted(s)
         guard s != stage else { return }
         if let t = stageTouch, Date().timeIntervalSince(t) < 0.8, before == nil, !done.isEmpty { stage = s; undone = []; keep() } else { edit { stage = s } }
-        stageTouch = Date()
+        stageTouch = Date(); lookTouch = nil
         presets.remember(s)
     }
-    func toggleBackdrop() { popup.close(); showsBackdrop.toggle() }
+    func toggleBackdrop() { toggle(.backdrop) }
     /// 내보낼 화면 크기.
     func frame(_ q: MovieExport.Quality) -> CGSize { stage.backdrop == nil ? q.size(size) : q.size(MovieExport.limit(layout.out.size, source: size)) }
-    private static let filmSpace: CGColorSpace = {
-        let a: [CFString: CFString] = [kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2,
-                                       kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2]
-        return CVImageBufferCreateColorSpaceFromAttachments(a as CFDictionary)?.takeRetainedValue() ?? CGColorSpace(name: CGColorSpace.itur_709)!
-    }()
-    /// macOS가 동영상을 읽을 때 쓰는 색 공간으로 그려야 미리보기와 같은 색으로 저장된다.
-    func plate() -> Plate? { renderer.plate(stage, size: frame(quality), space: Self.filmSpace) }
+    func plate() -> Plate? { renderer.plate(stage, size: frame(quality), space: ZoomPainter.film) }
     func gifPlate() -> Plate? {
         let out = layout.out.size, k = min(1, 960 / out.width, 1280 / out.height)
         return renderer.plate(stage, size: CGSize(width: (out.width * k).rounded(), height: (out.height * k).rounded()), space: CGColorSpace(name: CGColorSpace.sRGB)!)
@@ -85,22 +79,23 @@ final class BackdropLayers {
     func clear() { drawn = nil; back.contents = nil }
 }
 
-/// 배경 패널을 여는 단추. 켜져 있으면 색이 들어온다.
-struct BackdropButton: View {
+/// 옆 패널을 여는 단추. 열려 있거나 쓰고 있으면 색이 들어온다.
+struct SideButton: View {
     @ObservedObject var model: MovieModel
+    let side: MovieModel.Side
     var body: some View {
-        let on = model.showsBackdrop || model.stage.backdrop != nil
-        Button { model.toggleBackdrop() } label: {
-            HStack(spacing: 5) { Image(systemName: "photo.artframe").font(.system(size: 13, weight: .medium)); Text("배경").font(.system(size: 12, weight: .semibold)) }
+        let open = model.side == side, on = open || (side == .backdrop ? model.stage.backdrop != nil : model.look != nil)
+        Button { model.toggle(side) } label: {
+            HStack(spacing: 5) { Image(systemName: side.symbol).font(.system(size: 13, weight: .medium)); Text(side.title).font(.system(size: 12, weight: .semibold)) }
                 .foregroundStyle(on ? Color.accentColor : .primary.opacity(0.8)).padding(.horizontal, 9).frame(height: 28).contentShape(Rectangle())
         }
-        .buttonStyle(BarButtonStyle(fill: model.showsBackdrop ? 0.09 : 0, tint: .primary)).keyboardShortcut("b", modifiers: [])
+        .buttonStyle(BarButtonStyle(fill: open ? 0.09 : 0, tint: .primary)).keyboardShortcut(KeyEquivalent(side.key), modifiers: [])
         .background {
             // 고른 줌이나 조각이 있으면 Esc는 그것을 먼저 놓는다.
-            if model.showsBackdrop, model.pickedZoom == nil, model.pickedClip == nil, model.progress == nil {
-                Button("") { model.toggleBackdrop() }.keyboardShortcut(.escape, modifiers: []).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+            if open, model.pickedZoom == nil, model.pickedClip == nil, model.progress == nil {
+                Button("") { model.toggle(side) }.keyboardShortcut(.escape, modifiers: []).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
             }
         }
-        .help("배경과 여백 (B)").accessibilityLabel("배경과 여백").accessibilityAddTraits(model.showsBackdrop ? .isSelected : [])
+        .help("\(side.hint) (\(side.key.uppercased()))").accessibilityLabel(side.hint).accessibilityAddTraits(open ? .isSelected : [])
     }
 }

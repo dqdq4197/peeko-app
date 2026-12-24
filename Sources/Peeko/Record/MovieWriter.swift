@@ -112,9 +112,9 @@ final class MovieWriter {
 }
 
 enum GIF {
-    static func convert(_ movie: URL, to url: URL, fps: Double = 12, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = [], plan: [Clip] = [], plate: Plate? = nil) async throws {
+    static func convert(_ movie: URL, to url: URL, fps: Double = 12, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = [], plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil) async throws {
         try await Task.detached(priority: .userInitiated) {
-            let asset = try await Reel.asset(movie, plan)
+            let asset = try await Reel.asset(movie, plan, screen: pointer?.screen)
             let full = try await asset.load(.duration).seconds
             let from = trim?.start ?? 0, seconds = trim?.length ?? full
             let count = max(1, Int(seconds * fps + 0.001))
@@ -140,6 +140,7 @@ enum GIF {
                     c.interpolationQuality = .high
                     c.saveGState(); c.clip(to: plate.card)
                     c.draw(image, in: CGRect(x: plate.card.minX - v.minX * w, y: plate.card.minY - (1 - v.maxY) * h, width: w, height: h))
+                    pointer?.paint(t, view: v, card: plate.card, c)
                     c.restoreGState()
                     c.draw(plate.image, in: CGRect(origin: .zero, size: plate.size))
                     guard let made = c.makeImage() else { throw CaptureError("배경을 만들지 못했습니다.") }
@@ -148,6 +149,13 @@ enum GIF {
                     let w = CGFloat(image.width), h = CGFloat(image.height), k = min(1, maxWidth / w), v = zooms.view(t)
                     let size = CGSize(width: (w * k).rounded(), height: (h * k).rounded()), r = CGRect(x: v.minX * w, y: v.minY * h, width: v.width * w, height: v.height * h)
                     guard let made = painter.createCGImage(ZoomPainter.picture(CIImage(cgImage: image), r, to: size), from: CGRect(origin: .zero, size: size)) else { throw CaptureError("확대한 화면을 만들지 못했습니다.") }
+                    image = made
+                }
+                if plate == nil, let pointer {
+                    guard let c = Renderer.bitmap(image.width, image.height) else { throw CaptureError("포인터를 그리지 못했습니다.") }
+                    let all = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+                    c.draw(image, in: all); pointer.paint(t, view: zooms.view(t), card: all, c)
+                    guard let made = c.makeImage() else { throw CaptureError("포인터를 그리지 못했습니다.") }
                     image = made
                 }
                 CGImageDestinationAddImage(dest, image, frame)

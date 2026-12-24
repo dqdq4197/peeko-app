@@ -5,7 +5,7 @@ enum Pref {
     static let autoCopy = "autoCopy", systemAudio = "systemAudio", microphone = "microphone"
     static let urlAllowed = "urlCommandsAllowed", lastArea = "lastArea", loupe = "loupe"
     static let cardSeconds = "cardSeconds", cardSaves = "cardSaves", cardSize = "cardSize", cardFollows = "cardFollows", cardCorner = "cardCorner"
-    static let recordCountdown = "recordCountdown", recordClicks = "recordClicks", recordKeys = "recordKeys", recordDim = "recordDim"
+    static let recordCountdown = "recordCountdown", recordClicks = "recordClicks", recordKeys = "recordKeys", recordDim = "recordDim", recordRaw = "recordRaw"
     static let pointerAlways = "pointerAlways", pointerShape = "pointerShape", pointerTint = "pointerTint", pointerSize = "pointerSize"
     static let microphoneID = "microphoneID", recordBar = "recordBar", lastRecordArea = "lastRecordArea"
     static let lastAreas = "lastAreas", lastRecordAreas = "lastRecordAreas"

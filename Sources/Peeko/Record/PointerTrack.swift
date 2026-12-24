@@ -10,14 +10,17 @@ struct PointerTrack: Codable, Equatable {
     /// 녹화 영역의 크기(포인트). 포인터를 얼마나 크게 그릴지 정한다.
     var width: Double, height: Double
     var shapes: [Shape] = [], spots: [Spot] = [], presses: [Press] = []
+    /// 녹화할 때 고른 강조. 편집은 여기에서 시작한다.
+    var look: PointerLook?
 
     /// 길게 녹화하면 수만 줄이 되므로 자리는 한 줄에 16바이트로 묶는다.
-    private enum CodingKeys: String, CodingKey { case width, height, shapes, spots, presses }
+    private enum CodingKeys: String, CodingKey { case width, height, shapes, spots, presses, look }
     init(width: Double, height: Double) { self.width = width; self.height = height }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         width = try c.decode(Double.self, forKey: .width); height = try c.decode(Double.self, forKey: .height)
         shapes = try c.decode([Shape].self, forKey: .shapes); presses = try c.decode([Press].self, forKey: .presses)
+        look = (try? c.decodeIfPresent(PointerLook.self, forKey: .look))?.checked()
         let raw = [UInt8](try c.decode(Data.self, forKey: .spots))
         func word(_ i: Int) -> UInt32 { UInt32(raw[i]) | UInt32(raw[i + 1]) << 8 | UInt32(raw[i + 2]) << 16 | UInt32(raw[i + 3]) << 24 }
         func real(_ i: Int) -> Double { Double(Float(bitPattern: word(i))) }
@@ -36,7 +39,7 @@ struct PointerTrack: Codable, Equatable {
         }
         var c = e.container(keyedBy: CodingKeys.self)
         try c.encode(width, forKey: .width); try c.encode(height, forKey: .height)
-        try c.encode(shapes, forKey: .shapes); try c.encode(presses, forKey: .presses); try c.encode(raw, forKey: .spots)
+        try c.encode(shapes, forKey: .shapes); try c.encode(presses, forKey: .presses); try c.encode(raw, forKey: .spots); try c.encodeIfPresent(look, forKey: .look)
     }
 
     mutating func add(_ s: Spot) {
@@ -46,13 +49,17 @@ struct PointerTrack: Codable, Equatable {
     }
     mutating func lift(at t: Double) { if let i = presses.indices.last, presses[i].end == nil { presses[i].end = max(t, presses[i].t) } }
 
-    /// 그때 포인터가 있던 자리. 움직이던 중이면 앞뒤를 잇고, 멈춰 있던 동안은 그 자리에 둔다.
-    func spot(_ t: Double) -> Spot? {
-        guard var l = spots.first else { return nil }
-        if t <= l.t { return l }
+    /// 그때까지의 마지막 자리. 처음보다 앞이면 0.
+    func index(_ t: Double) -> Int {
         var a = 0, b = spots.count
         while b - a > 1 { let m = (a + b) / 2; if spots[m].t <= t { a = m } else { b = m } }
-        l = spots[a]
+        return a
+    }
+    /// 그때 포인터가 있던 자리. 움직이던 중이면 앞뒤를 잇고, 멈춰 있던 동안은 그 자리에 둔다.
+    func spot(_ t: Double) -> Spot? {
+        guard let first = spots.first else { return nil }
+        if t <= first.t { return first }
+        let a = index(t), b = a + 1, l = spots[a]
         guard b < spots.count, spots[b].t - l.t < 0.1 else { return l }
         let n = spots[b], k = (t - l.t) / max(n.t - l.t, 1e-6)
         return Spot(t: t, x: l.x + (n.x - l.x) * k, y: l.y + (n.y - l.y) * k, shape: l.shape)

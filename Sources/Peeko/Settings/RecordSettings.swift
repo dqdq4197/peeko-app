@@ -7,6 +7,7 @@ struct RecordSettings: View {
     @AppStorage(Pref.recordCountdown) private var countdown = 3
     @AppStorage(Pref.recordKeys) private var keys = RecordOptions.Keys.off.rawValue
     @AppStorage(Pref.recordDim) private var dim = true
+    @AppStorage(Pref.recordRaw) private var raw = true
     @AppStorage(Pref.recordBar) private var bar = true
     @LocalState private var allowed = KeyAccess.allowed
     @LocalState private var style = IslandStyle.load(.standard)
@@ -29,6 +30,12 @@ struct RecordSettings: View {
                 if #available(macOS 15, *) { Toggle("마이크 포함", isOn: $microphone) }
             }
             PointerSettings()
+            Section {
+                Toggle("녹화한 뒤에도 포인터 바꿀 수 있게", isOn: $raw)
+            } footer: {
+                Text("동영상을 편집할 때 포인터의 크기와 움직임, 강조를 바꿀 수 있게 포인터 없는 화면도 함께 저장합니다. 저장 공간을 두 배쯤 쓰고, 넓은 화면에서는 녹화가 조금 덜 매끄러울 수 있습니다.")
+                    .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
             Section {
                 Picker("누른 키 보여 주기", selection: $keys) {
                     Text("안 함").tag(RecordOptions.Keys.off.rawValue)

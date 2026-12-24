@@ -203,7 +203,7 @@ final class Recorder: ObservableObject {
         let stream = SCStream(filter: filter, configuration: config, delegate: sink)
         guard (try? stream.addStreamOutput(sink, type: .screen, sampleHandlerQueue: sink.queue)) != nil else { RawStore.drop(raw); return }
         self.raw = raw
-        sink.clean = writer; sink.cleanStream = stream; sink.track = PointerTrack(width: rect.width, height: rect.height)
+        sink.clean = writer; sink.cleanStream = stream; sink.track = PointerTrack(width: rect.width, height: rect.height); sink.track?.look = PointerLook(options.pointer)
         cleanStart = Task { do { try await stream.startCapture() } catch { sink.queue.async { sink.dropClean() } } }
         pointer = PointerWatch(screen, found: { s in sink.queue.async { sink.track?.shapes.append(s) } }, moved: { [rect] p, shape, time in
             let x = (p.x - rect.minX) / rect.width, y = (rect.maxY - p.y) / rect.height, now = CMTime(seconds: time, preferredTimescale: 1_000_000)

@@ -52,6 +52,10 @@ struct FillSlider: View {
     var normal: CGFloat?
     /// 숫자로 보이는 값. 없으면 범위의 끝을 100으로 본다.
     var shown: ((CGFloat) -> Int)?
+    /// 단위가 붙는 값.
+    var text: ((CGFloat) -> String)?
+    /// 잡고 놓을 때 알린다.
+    var held: ((Bool) -> Void)?
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.isEnabled) private var enabled
     @LocalState private var hovering = false
@@ -76,15 +80,17 @@ struct FillSlider: View {
                 HStack {
                     Text(name).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { label = $0 }
                     Spacer()
-                    Text("\(number)").monospacedDigit().fontWeight(.semibold).contentTransition(.numericText())
+                    Text(text?(value) ?? "\(number)").monospacedDigit().fontWeight(.semibold).contentTransition(.numericText())
                 }.padding(.horizontal, 12)
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { d in
+                if !dragging { held?(true) }
                 dragging = true
                 set(at: d.location.x, w)
             }.onEnded { d in
                 dragging = false
+                held?(false)
                 guard let normal, abs(d.translation.width) < 3 else { return }
                 if Date().timeIntervalSince(lastClick) < NSEvent.doubleClickInterval { withAnimation(still ? nil : .snappy(duration: 0.25)) { value = normal } }
                 lastClick = Date()

@@ -343,6 +343,14 @@ enum RecordTest {
             let base = tones.first ?? 0, lit = tones.filter { $0 > base + 25 }.count
             check("클릭할 때는 누른 순간만 물결", (2...9).contains(lit) && abs((tones.last ?? 99) - base) < 15, "\(tones)")
         }
+        // 방금 녹화한 영상을 편집기로 열어 포인터를 바꾼다.
+        if let m = await MovieModel.load(url) {
+            let base = m.base; m.changeLook { $0.size = 2.5; $0.tint = .pink }
+            let out = dir.appendingPathComponent("record-pointer.mov")
+            let ok = (try? await MovieExport.run(url, to: out, trim: m.trim, quality: .original, muted: false, pointer: m.pointerFilm)) != nil
+            let long = (try? await AVURLAsset(url: out).load(.duration).seconds) ?? 0
+            check("녹화한 영상의 포인터를 바꿔 저장", base.mode == .always && base.shape == .disc && base.size == 1 && ok && abs(long - m.duration) < 0.05, "\(long) / \(m.duration)"); m.close()
+        } else { check("녹화한 영상의 포인터를 바꿔 저장", false, "") }
         let now = (try? FileManager.default.contentsOfDirectory(atPath: RawStore.folder.path).filter { UUID(uuidString: $0) != nil }.count) ?? -1
         check("버린 녹화와 GIF는 원본을 남기지 않음", stored == 2 && now == 2, "\(stored), \(now)")
         check("녹화가 끝나면 정리", Recorder.current == nil && Capture.visibleWindows.isEmpty, "")
