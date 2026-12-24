@@ -84,6 +84,14 @@ final class SelectionView: NSView {
     private let tip = BadgeLayer()
     var tipText: String? { tip.isHidden ? nil : tip.shown }
 
+    /// 함께 찍힐 포인터를 멈춘 화면 위에 보여 준다. 어두워지는 막 아래에 있어 고른 곳 안에 있을 때만 밝다.
+    func show(_ p: PointerSnap) {
+        let l = CALayer()
+        l.contents = p.image; l.contentsGravity = .resize
+        l.frame = CGRect(x: p.at.x - place.minX - p.hot.x, y: p.at.y - place.minY + p.hot.y - p.size.height, width: p.size.width, height: p.size.height)
+        layer?.insertSublayer(l, at: 0)
+    }
+
     init(screen: NSScreen, image: CGImage, mode: SelectionOverlay.Mode,
          windows: [(id: CGWindowID, frame: CGRect)] = [], hint: String, loupe showLoupe: Bool = true, place: CGRect? = nil) {
         self.place = place ?? screen.frame

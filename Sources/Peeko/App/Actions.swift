@@ -2,15 +2,16 @@ import AppKit
 
 @MainActor
 enum Actions {
-    static func deliver(_ image: CGImage, scale: CGFloat, copyOnly: Bool = false, framed: Bool = false, app: String? = nil) {
+    static func deliver(_ image: CGImage, scale: CGFloat, copyOnly: Bool = false, framed: Bool = false, app: String? = nil, pointer: PointerSnap? = nil) {
         let (image, scale) = CaptureSize.fit(image, scale: scale)
         if copyOnly {
-            do { try Library.copyImage(image, scale: scale); HUD.show("클립보드에 복사했습니다") } catch { HUD.show(error.localizedDescription) }
+            let flat = pointer?.mark(CGSize(width: image.width, height: image.height)).flatMap { Library.stamped(image, $0) } ?? image
+            do { try Library.copyImage(flat, scale: scale); HUD.show("클립보드에 복사했습니다") } catch { HUD.show(error.localizedDescription) }
             return
         }
         let url = Library.newURL("png", app: app)
         do {
-            try Library.writePNG(image, to: url, scale: scale, framed: framed)
+            try Library.write(image, to: url, scale: scale, framed: framed, pointer: pointer)
             if UserDefaults.standard.bool(forKey: Pref.autoCopy) { Library.copyToPasteboard(url) }
             QuickAccess.shared.show(url)
         } catch { HUD.show(error.localizedDescription) }
@@ -43,23 +44,24 @@ enum Actions {
     static func area(then next: Next) { perform { _ = try await pick(then: next) } }
     /// 만든 파일을 돌려준다. 취소하면 비어 있다.
     static func pick(then next: Next) async throws -> [URL] {
-        switch try await SelectionOverlay.pick(.area, hint: next.hint, takesWindow: true, copies: false, style: next == .save ? .load() : nil) {
+        switch try await SelectionOverlay.pick(.area, hint: next.hint, takesWindow: true, copies: false, style: next == .save ? .load() : nil, pointer: true) {
         case let .area(rect, screen, image):
             AreaMemory.capture.save(rect, on: screen)
-            return try finish(image, scale: screen.backingScaleFactor, next, from: rect)
+            return try finish(image, scale: screen.backingScaleFactor, next, from: rect, pointer: SelectionOverlay.pointer?.over(rect))
         case let .window(id, screen):
             let frame = Capture.windowsFrontToBack().first { $0.id == id }?.frame
             // 편집기에는 배경 도구가 있고, 고정할 때는 창이 있던 자리에 꼭 맞아야 하므로 창만 찍는다.
             let style = next == .save ? chosenStyle : .plain
-            return try finish(try await Capture.image(ofWindow: id, on: screen, style: style), scale: screen.backingScaleFactor, next, from: frame, framed: style != .plain, app: Capture.owner(of: id))
+            let shot = try await windowShot(id, screen, style)
+            return try finish(shot.image, scale: screen.backingScaleFactor, next, from: frame, framed: style != .plain, app: Capture.owner(of: id), pointer: shot.pointer)
         default: return []
         }
     }
-    private static func finish(_ image: CGImage, scale: CGFloat, _ next: Next, from rect: CGRect?, framed: Bool = false, app: String? = nil) throws -> [URL] {
+    private static func finish(_ image: CGImage, scale: CGFloat, _ next: Next, from rect: CGRect?, framed: Bool = false, app: String? = nil, pointer: PointerSnap? = nil) throws -> [URL] {
         // 고정한 이미지는 화면에 다시 보여 주는 것이라 줄이면 흐려진다.
         let (image, scale) = CaptureSize.fit(image, scale: scale, single: next != .pin && CaptureSize.single)
         let url = Library.newURL("png", app: app)
-        try Library.writePNG(image, to: url, scale: scale, framed: framed)
+        try Library.write(image, to: url, scale: scale, framed: framed, pointer: pointer)
         switch next {
         case .edit: AnnotateWindow.open(url)
         case .pin: PinWindow.show(url, over: rect); HUD.show("화면에 고정했습니다. 더블클릭하면 닫힙니다")
@@ -70,6 +72,11 @@ enum Actions {
         return [url]
     }
 
+    /// 창과, 고르기 시작할 때 그 창을 짚고 있던 포인터.
+    private static func windowShot(_ id: CGWindowID, _ screen: NSScreen, _ style: WindowStyle) async throws -> (image: CGImage, pointer: PointerSnap?) {
+        let windows = Capture.windowsFrontToBack(), image = try await Capture.image(ofWindow: id, on: screen, style: style)
+        return (image, SelectionOverlay.pointer?.over(window: id, in: windows, pixels: CGSize(width: image.width, height: image.height), scale: screen.backingScaleFactor))
+    }
     private static func perform(_ work: @escaping () async throws -> Void) {
         guard Capture.ensurePermission() else { return }
         Task { do { try await work() } catch { HUD.show("캡처 실패: \(error.localizedDescription)") } }
@@ -85,14 +92,15 @@ enum Actions {
 
     /// 영역을 드래그하거나 창을 클릭해 찍는다. 취소하면 false.
     private static func areaOrWindow(_ hint: String) async throws -> Bool {
-        let picked = try await SelectionOverlay.pick(.area, hint: hint, takesWindow: true, style: .load()), copy = SelectionOverlay.copies
+        let picked = try await SelectionOverlay.pick(.area, hint: hint, takesWindow: true, style: .load(), pointer: true), copy = SelectionOverlay.copies
         switch picked {
         case let .area(rect, screen, image):
             AreaMemory.capture.save(rect, on: screen)
-            deliver(image, scale: screen.backingScaleFactor, copyOnly: copy)
+            deliver(image, scale: screen.backingScaleFactor, copyOnly: copy, pointer: SelectionOverlay.pointer?.over(rect))
         case let .window(id, screen):
             let style = chosenStyle
-            deliver(try await Capture.image(ofWindow: id, on: screen, style: style), scale: screen.backingScaleFactor, copyOnly: copy, framed: style != .plain, app: Capture.owner(of: id))
+            let shot = try await windowShot(id, screen, style)
+            deliver(shot.image, scale: screen.backingScaleFactor, copyOnly: copy, framed: style != .plain, app: Capture.owner(of: id), pointer: shot.pointer)
         default: return false
         }
         return true
@@ -106,7 +114,7 @@ enum Actions {
         perform {
             let last = AreaMemory.capture.recallHere()
             guard case let .adjusted(action, rect, screen, image, delay)? =
-                    try await SelectionOverlay.pick(.adjust, hint: "드래그하거나 창을 클릭해 영역을 고른 뒤 크기를 맞추세요", initial: last) else { return }
+                    try await SelectionOverlay.pick(.adjust, hint: "드래그하거나 창을 클릭해 영역을 고른 뒤 크기를 맞추세요", initial: last, pointer: true) else { return }
             let copy = SelectionOverlay.copies
             if action == .record || action == .recordGIF, Recorder.current != nil { HUD.show("이미 녹화 중입니다"); return }
             if action == .scroll, ScrollCapture.isRunning { HUD.show("이미 스크롤 캡처 중입니다"); return }
@@ -115,7 +123,9 @@ enum Actions {
             // 타이머를 쓰면 고를 때가 아니라 끝난 순간의 화면을 찍는다.
             func shot() async throws -> CGImage { delay > 0 ? try await Capture.image(of: screen, rect: rect) : image }
             switch action {
-            case .capture: deliver(try await shot(), scale: screen.backingScaleFactor, copyOnly: copy)
+            case .capture:
+                let pointer = delay > 0 ? PointerSnap.take() : SelectionOverlay.pointer
+                deliver(try await shot(), scale: screen.backingScaleFactor, copyOnly: copy, pointer: pointer?.over(rect))
             case .record, .recordGIF:
                 // 이미 타이머를 기다렸으면 카운트다운을 또 하지 않는다.
                 var options = RecordOptions.current
@@ -130,20 +140,23 @@ enum Actions {
         guard let s = UserDefaults.standard.string(forKey: Pref.lastArea) else { area(); return }
         let rect = NSRectFromString(s)
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(rect) }) else { area(); return }
-        perform { deliver(try await Capture.image(of: screen, rect: rect), scale: screen.backingScaleFactor) }
+        let pointer = PointerSnap.take()?.over(rect)
+        perform { deliver(try await Capture.image(of: screen, rect: rect), scale: screen.backingScaleFactor, pointer: pointer) }
     }
     static func window() {
         perform {
-            guard case let .window(id, screen)? = try await SelectionOverlay.pick(.window, hint: "캡처할 창을 클릭하세요", style: .load()) else { return }
+            guard case let .window(id, screen)? = try await SelectionOverlay.pick(.window, hint: "캡처할 창을 클릭하세요", style: .load(), pointer: true) else { return }
             let copy = SelectionOverlay.copies
             let style = chosenStyle
-            deliver(try await Capture.image(ofWindow: id, on: screen, style: style), scale: screen.backingScaleFactor, copyOnly: copy, framed: style != .plain, app: Capture.owner(of: id))
+            let shot = try await windowShot(id, screen, style)
+            deliver(shot.image, scale: screen.backingScaleFactor, copyOnly: copy, framed: style != .plain, app: Capture.owner(of: id), pointer: shot.pointer)
         }
     }
     static func fullscreen() {
+        let pointer = PointerSnap.take()
         perform {
             let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
-            deliver(try await Capture.image(of: screen), scale: screen.backingScaleFactor)
+            deliver(try await Capture.image(of: screen), scale: screen.backingScaleFactor, pointer: pointer?.over(screen.frame))
         }
     }
     static func scrolling() {

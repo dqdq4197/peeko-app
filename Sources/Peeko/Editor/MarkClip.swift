@@ -43,7 +43,7 @@ extension Mark {
         func by(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * k, y: p.y * k) }
         var m = self
         m.start = by(start); m.end = by(end); m.points = points.map(by); m.tail = by(tail)
-        m.width = tool == .image ? width : width * k; m.wrap = wrap * k
+        m.width = tool == .image || tool == .pointer ? width : width * k; m.wrap = wrap * k
         return m
     }
 }

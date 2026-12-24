@@ -601,6 +601,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         case .select, .text, _ where draws && (grip(at: p) != nil || holds(p)):
             if let i = grip(at: p), let m = editor.selectedMark {
                 if m.isLine || m.isTail(i) { return .crosshair }
+                if m.tool == .pointer { return AreaMath.Handle(x: m.hot.x < 0.5 ? 1 : -1, y: m.hot.y < 0.5 ? 1 : -1).cursor }
                 if m.tool == .text, i < 2 { return .resizeLeftRight }
                 return [AreaMath.Handle(x: -1, y: -1), .init(x: 1, y: -1), .init(x: 1, y: 1), .init(x: -1, y: 1)][m.tool == .text ? i - 2 : i].cursor
             }
@@ -660,6 +661,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
                 if m.tool == .text {
                     if i < 2, event.clickCount == 2 { update(m.id) { $0.wrap = 0 }; needsDisplay = true }   // 더블클릭하면 글에 맞는 폭으로
                     sizing = editor.selectedMark
+                    return
+                }
+                if m.tool == .pointer {
+                    if event.clickCount == 2 { update(m.id) { $0.resizePointer(1) }; needsDisplay = true }   // 더블클릭하면 찍을 때의 크기로
                     return
                 }
                 if i == 2 && m.isLine { return }
@@ -784,6 +789,12 @@ final class CanvasView: NSView, NSTextViewDelegate {
                 needsDisplay = true
                 return
             }
+            if m.tool == .pointer {   // 짚는 곳은 그대로 두고 커진다.
+                let g = m.pointerGrip, v = CGPoint(x: g.x - m.spot.x, y: g.y - m.spot.y), k = ((p.x - m.spot.x) * v.x + (p.y - m.spot.y) * v.y) / max(1, v.x * v.x + v.y * v.y)
+                update(m.id) { $0.resizePointer(m.pointerSize * k) }
+                needsDisplay = true
+                return
+            }
             if m.isLine, i == 2 {   // 곡선의 가운데. 거의 곧으면 곧게 붙는다.
                 update(m.id) { $0.bendTo(p); if snaps, abs($0.bend.y) < 0.025 { $0.bend = CGPoint(x: 0, y: 0.0001) } }
                 needsDisplay = true
@@ -810,7 +821,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
                 moving = m
             }
             m.offset(p.x - from.x, p.y - from.y)
-            if snaps {
+            if snaps, m.tool != .pointer {   // 포인터는 짚을 곳에 정확히 놓는다.
                 let s = snap(without: m.id).move(m.snapRect)
                 m.offset(s.dx, s.dy)
                 guides = s.guides

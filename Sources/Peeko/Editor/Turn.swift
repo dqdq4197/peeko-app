@@ -56,6 +56,9 @@ extension Mark {
             let from = CGPoint(x: body.midX, y: body.midY), to = from.applying(t), aim = tip.applying(t)
             m.start = CGPoint(x: start.x + to.x - from.x, y: start.y + to.y - from.y)
             if tail != .zero { m.tail = CGPoint(x: aim.x - m.start.x, y: aim.y - m.start.y) }
+        case .pointer:   // 포인터는 늘 바로 서 있고 짚는 곳만 따라간다.
+            let to = spot.applying(t)
+            m.start = CGPoint(x: start.x + to.x - spot.x, y: start.y + to.y - spot.y); m.end = CGPoint(x: end.x + to.x - spot.x, y: end.y + to.y - spot.y)
         case .image:
             m.place = rect.applying(t)
             m.part = part.applying(by.transform(CGSize(width: 1, height: 1)))

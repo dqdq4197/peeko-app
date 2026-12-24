@@ -40,14 +40,18 @@ final class SelectionOverlay {
     /// 마지막으로 창을 고를 때 ⇧를 누르고 있었는지. 그러면 창 둘레를 다른 모양으로 찍는다.
     private(set) static var swaps = false
 
+    /// 고르기 시작할 때의 포인터. 고르느라 움직인 자리가 아니라 단축키를 누른 때의 자리다.
+    private(set) static var pointer: PointerSnap?
+
     private var panels: [KeyPanel] = []
     private var continuation: CheckedContinuation<SelectionResult?, Never>?
 
-    static func pick(_ mode: Mode, hint: String, initial: CGRect? = nil, resume: Bool = false, takesWindow: Bool = false, copies: Bool = true, style: WindowStyle? = nil) async throws -> SelectionResult? {
+    static func pick(_ mode: Mode, hint: String, initial: CGRect? = nil, resume: Bool = false, takesWindow: Bool = false, copies: Bool = true, style: WindowStyle? = nil, pointer: Bool = false) async throws -> SelectionResult? {
         guard current == nil else { return nil }
         let overlay = SelectionOverlay()
         current = overlay
         defer { current = nil }
+        Self.pointer = pointer ? PointerSnap.take() : nil
         let content = try await Capture.content()
         var shots: [(NSScreen, CGImage)] = []
         for screen in NSScreen.screens {
@@ -71,6 +75,7 @@ final class SelectionOverlay {
             view.takesWindow = takesWindow
             view.allowsCopy = allowsCopy
             view.style = style
+            if let p = Self.pointer { view.show(p) }
             view.onGuides = { [weak self] on in self?.views.forEach { $0.showGuides(on) } }
             view.onControl = { [weak self] f in self?.views.forEach { $0.control(f) } }
             // 카운트다운에서 돌아왔으면 고르던 비율도 되살린다.

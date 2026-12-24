@@ -1,5 +1,7 @@
 enum Tool: String, CaseIterable, Codable {
     case select, arrow, line, pen, rect, ellipse, text, counter, highlight, pixelate, spotlight, crop, image
+    /// 찍을 때 함께 담은 포인터. 도구 막대에는 없다.
+    case pointer
 
     /// 없으면 ToolIcon이 직접 그린다.
     var symbol: String? {
@@ -17,6 +19,7 @@ enum Tool: String, CaseIterable, Codable {
         case .spotlight: nil
         case .crop: "crop"
         case .image: "photo.badge.plus"
+        case .pointer: "cursorarrow"
         }
     }
     var title: String {
@@ -34,6 +37,7 @@ enum Tool: String, CaseIterable, Codable {
         case .spotlight: "스포트라이트"
         case .crop: "자르기"
         case .image: "이미지 넣기"
+        case .pointer: "포인터"
         }
     }
     /// 한글 입력 상태에서도 듣도록 글자 대신 자판 위치로 받는 단축키.
@@ -52,6 +56,7 @@ enum Tool: String, CaseIterable, Codable {
         case .spotlight: (1, "S")
         case .crop: (8, "C")
         case .image: (34, "I")
+        case .pointer: (.max, "")
         }
     }
     /// 옵션 막대에 나오는 순서대로의 모양. symbol이 없으면 실제 표시를 작게 그려 보여 준다.
@@ -67,7 +72,7 @@ enum Tool: String, CaseIterable, Codable {
         }
     }
     var hasShadow: Bool { [.arrow, .line, .pen, .rect, .ellipse, .text, .counter].contains(self) }
-    var hasColor: Bool { ![.select, .pixelate, .spotlight, .crop, .image].contains(self) }
+    var hasColor: Bool { ![.select, .pixelate, .spotlight, .crop, .image, .pointer].contains(self) }
     var hasWidth: Bool { hasColor && self != .highlight }
     var canDash: Bool { [.arrow, .line, .rect, .ellipse].contains(self) }
     var canFill: Bool { self == .rect || self == .ellipse }

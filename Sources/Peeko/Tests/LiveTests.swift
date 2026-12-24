@@ -42,6 +42,9 @@ extension AppDelegate {
         if let i = args.firstIndex(of: "--pointer-test"), i + 1 < args.count {
             Task { await PointerShowTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
+        if let i = args.firstIndex(of: "--snap-test"), i + 1 < args.count {
+            Task { await SnapTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+        }
         if let i = args.firstIndex(of: "--sheet-test"), i + 2 < args.count {
             Task { await SheetTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true), movie: URL(fileURLWithPath: args[i + 2])); exit(0) }
         }

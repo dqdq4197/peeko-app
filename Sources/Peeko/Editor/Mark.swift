@@ -36,6 +36,8 @@ struct Mark: Identifiable, Equatable {
     var part = CGRect(x: 0, y: 0, width: 1, height: 1)
     /// 넣은 이미지를 돌린 상태.
     var turn = Turn.none
+    /// 포인터 그림에서 짚는 점(0~1, 왼쪽 아래 원점).
+    var hot = CGPoint(x: 0, y: 1)
     /// 자르기로 잘려 나간 표시. 이미지 안에서만 보이고, 옮기면 풀려 여백과 배경 위에도 보인다.
     var cropped = false
     /// 돋보기의 배율.
@@ -111,6 +113,7 @@ struct Mark: Identifiable, Equatable {
         case .rect, .ellipse, .highlight, .pixelate, .spotlight, .image:
             let r = rect
             return [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
+        case .pointer: return [pointerGrip]
         default: return []
         }
     }
@@ -226,7 +229,7 @@ struct Mark: Identifiable, Equatable {
             return penPath.boundingBoxOfPath.insetBy(dx: -strokeWidth / 2, dy: -strokeWidth / 2)
         case .arrow where isCurved:
             return shaft().boundingBoxOfPath.insetBy(dx: -width, dy: -width)
-        case .highlight, .pixelate, .spotlight, .image: return rect
+        case .highlight, .pixelate, .spotlight, .image, .pointer: return rect
         default: return rect.insetBy(dx: -width, dy: -width)
         }
     }

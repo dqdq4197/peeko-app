@@ -18,7 +18,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         if let file = Project.opens(url) ? url : side {
             do {
                 let p = try Project.load(file)
-                open.insert(AnnotateWindow(image: p.image, scale: p.scale, title: url.lastPathComponent, drawing: p.drawing))
+                open.insert(AnnotateWindow(image: p.image, scale: p.scale, title: url.lastPathComponent, drawing: p.drawing, fresh: p.untouched && !Library.isFramed(url)))
                 return true
             } catch where side == nil {
                 HUD.show("프로젝트를 열 수 없습니다: \((error as? CaptureError)?.localizedDescription ?? "Peeko 파일이 아니거나 손상되었습니다")")
@@ -36,7 +36,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         // 처음 여는 이미지에는 정해 둔 배경을 입힌다. 직접 바꾼 것이 아니므로 닫을 때 저장할지 묻지 않는다.
         if fresh, let auto = editor.presets.auto { editor.drawing.stage = auto.stage }
         saved = editor.drawing
-        if !drawing.marks.isEmpty { editor.tool = .select }
+        if drawing.marks.contains(where: { $0.tool != .pointer }) { editor.tool = .select }
         canvas = CanvasView(editor: editor)
         sharer = Sharer(exporter: editor.exporter)
         let visible = NSScreen.main!.visibleFrame

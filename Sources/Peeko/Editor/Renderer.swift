@@ -212,6 +212,8 @@ final class Renderer {
             }
         case .text: text(m, in: ctx)
         case .counter: counter(m, in: ctx)
+        case .pointer:
+            if let i = m.insert { ctx.interpolationQuality = .high; ctx.draw(i.image, in: m.rect) }
         case .select, .pixelate, .spotlight, .crop, .image: break
         }
     }

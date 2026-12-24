@@ -44,6 +44,7 @@ enum SelfTest {
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "pin" { await PinTest.run(image: pageImage(width: 640, height: 400), dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "sheet" { await SheetTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "show" { await PointerShowTest.run(dir: dir, check: check); return failures == 0 }
+        if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "snap" { await SnapTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "zoom" { await ZoomTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "track" { await TrackTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "pointer" { await PointerTest.run(dir: dir, check: check); return failures == 0 }
@@ -186,6 +187,7 @@ enum SelfTest {
             await SettingsTest.run(dir: dir, check: check)
             await LensTest.run(dir: dir, check: check)
             await RewriteTest.run(dir: dir, check: check)
+            await SnapTest.run(dir: dir, check: check)
             await TurnTest.run(dir: dir, check: check)
             await ClipTest.run(dir: dir, check: check)
             await PointerTest.run(dir: dir, check: check)

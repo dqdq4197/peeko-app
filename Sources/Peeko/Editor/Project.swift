@@ -12,6 +12,8 @@ struct Project: Codable {
     var picture: Data?
     /// 넣은 이미지. 이름마다 원본 하나.
     var inserts: [String: Data]?
+    /// 찍은 뒤 아직 편집하지 않았는지. 처음 여는 이미지처럼 정해 둔 배경을 입힌다.
+    var untouched: Bool?
 
     static let ext = "peeko"
     static let type = UTType(filenameExtension: ext) ?? .data
@@ -45,11 +47,12 @@ struct Project: Codable {
         }
         // 돌린 상태를 모르는 예전 Peeko가 표시를 엉뚱한 곳에 그리지 않게, 돌린 것만 번호를 올린다.
         p.version = drawing.turn == .none && drawing.marks.allSatisfy { $0.turn == .none } ? 1 : 2
+        if drawing.marks.contains(where: { $0.tool == .pointer }) { p.version = 3 }   // 포인터를 모르는 예전 Peeko는 열지 못한다.
         try e.encode(p).write(to: url, options: .atomic)
     }
-    static func load(_ url: URL) throws -> (image: CGImage, scale: CGFloat, drawing: Drawing) {
+    static func load(_ url: URL) throws -> (image: CGImage, scale: CGFloat, drawing: Drawing, untouched: Bool) {
         let p = try PropertyListDecoder().decode(Project.self, from: Data(contentsOf: url))
-        guard (1...2).contains(p.version) else { throw CaptureError("더 새로운 Peeko에서 만든 파일입니다.") }
+        guard (1...3).contains(p.version) else { throw CaptureError("더 새로운 Peeko에서 만든 파일입니다.") }
         guard let src = CGImageSourceCreateWithData(p.png as CFData, nil), let image = CGImageSourceCreateImageAtIndex(src, 0, nil),
               p.scale.isFinite, var drawing = p.drawing.attached(p.inserts ?? [:]).checked(in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         else { throw CaptureError("파일이 손상되었습니다.") }
@@ -58,7 +61,7 @@ struct Project: Codable {
             // 사진을 찾을 수 없으면 이미지 색으로 대신한다.
             if !embedded, PictureStore.image(name) == nil { drawing.backdrop = Stage.autoColor }
         }
-        return (image, min(4, max(1, p.scale)), drawing)
+        return (image, min(4, max(1, p.scale)), drawing, p.untouched ?? false)
     }
     static func png(_ image: CGImage) -> Data? { NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) }
 }
@@ -68,7 +71,7 @@ extension Drawing {
     func attached(_ files: [String: Data]) -> Drawing {
         var d = self, made: [String: Insert] = [:]
         d.marks = marks.compactMap { m in
-            guard m.tool == .image else { return m }
+            guard m.tool == .image || m.tool == .pointer else { return m }
             guard let id = m.insertID else { return nil }
             if made[id] == nil, let data = files[id], let i = Insert.load(data) { made[id] = Insert(id: id, image: i.image, scale: min(4, max(1, m.width))) }
             guard let i = made[id] else { return nil }
@@ -97,6 +100,11 @@ extension Drawing {
             if d.marks[i].tool == .image {
                 let r = d.marks[i].part
                 guard ok(r.minX, r.minY, r.width, r.height), r.minX >= -0.001, r.minY >= -0.001, r.width > 0, r.height > 0, r.maxX <= 1.001, r.maxY <= 1.001, d.marks[i].rect.width >= 1, d.marks[i].rect.height >= 1 else { return nil }
+            }
+            if d.marks[i].tool == .pointer {
+                let h = d.marks[i].hot
+                guard ok(h.x, h.y), d.marks[i].rect.width >= 1, d.marks[i].rect.height >= 1 else { return nil }
+                d.marks[i].hot = CGPoint(x: min(1, max(0, h.x)), y: min(1, max(0, h.y)))
             }
             d.marks[i].zoom = min(Lens.powers.upperBound, max(Lens.powers.lowerBound, d.marks[i].zoom))
             d.marks[i].bend = CGPoint(x: min(2, max(-2, d.marks[i].bend.x)), y: min(2, max(-2, d.marks[i].bend.y)))
@@ -146,7 +154,7 @@ extension Drawing: Codable {
 }
 
 extension Mark: Codable {
-    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points, style, font, shadow, strength, bend, wrap, dash, insert, part, cropped, tail, rim, zoom, patch, patchRect, heft, turn }
+    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points, style, font, shadow, strength, bend, wrap, dash, insert, part, cropped, tail, rim, zoom, patch, patchRect, heft, turn, hot }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -168,6 +176,7 @@ extension Mark: Codable {
         tail = try c.decodeIfPresent(CGPoint.self, forKey: .tail) ?? .zero
         part = try c.decodeIfPresent(CGRect.self, forKey: .part) ?? part
         turn = try c.decodeIfPresent(Turn.self, forKey: .turn) ?? .none
+        hot = try c.decodeIfPresent(CGPoint.self, forKey: .hot) ?? hot
         heft = try c.decodeIfPresent(CGFloat.self, forKey: .heft)
         if let rect = try c.decodeIfPresent(CGRect.self, forKey: .patchRect), let data = try c.decodeIfPresent(Data.self, forKey: .patch), let i = NSBitmapImageRep(data: data)?.cgImage { patch = Patch(rect: rect, image: i) }
         cropped = try c.decodeIfPresent(Bool.self, forKey: .cropped) ?? true   // 예전 파일. 자른 적이 없으면 열 때 푼다
@@ -185,6 +194,7 @@ extension Mark: Codable {
         if dash { try c.encode(dash, forKey: .dash) }
         if rim { try c.encode(rim, forKey: .rim) }
         if isLens { try c.encode(zoom, forKey: .zoom) }
+        if tool == .pointer { try c.encode(hot, forKey: .hot) }
         try c.encodeIfPresent(heft, forKey: .heft)
         if let patch {
             guard let data = patch.png else { throw CaptureError("고친 글자의 바탕을 담지 못했습니다.") }

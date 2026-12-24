@@ -3,7 +3,7 @@ enum Pref {
     static let historySize = "historySize"
     static let permissionIdentity = "permissionIdentity", permissionPending = "permissionPending", permissionNoticed = "permissionNoticed"
     static let autoCopy = "autoCopy", systemAudio = "systemAudio", microphone = "microphone"
-    static let urlAllowed = "urlCommandsAllowed", lastArea = "lastArea", loupe = "loupe"
+    static let urlAllowed = "urlCommandsAllowed", lastArea = "lastArea", loupe = "loupe", capturePointer = "capturePointer"
     static let cardSeconds = "cardSeconds", cardSaves = "cardSaves", cardSize = "cardSize", cardFollows = "cardFollows", cardCorner = "cardCorner"
     static let recordCountdown = "recordCountdown", recordClicks = "recordClicks", recordKeys = "recordKeys", recordDim = "recordDim", recordRaw = "recordRaw"
     static let pointerAlways = "pointerAlways", pointerShape = "pointerShape", pointerTint = "pointerTint", pointerSize = "pointerSize"
