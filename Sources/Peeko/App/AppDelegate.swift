@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let args = CommandLine.arguments
         runLiveTests(args, menu: menu)
         if !args.contains(where: { $0.hasSuffix("-test") }) {
+            Look.atLaunch()
             WelcomeWindow.showIfNew(); Rescue.atLaunch()
             // 시작 안내에는 권한 단계가 따로 있다.
             if UserDefaults.standard.bool(forKey: Pref.welcomed) { PermissionWindow.atLaunch() }

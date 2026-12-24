@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 /// 캡처 카드 한 장. 마우스를 올리면 버튼이 나오고, 더블클릭은 편집, 끌면 파일 전달, 두 손가락으로 밀면 치운다.
 @MainActor
@@ -50,7 +51,7 @@ final class CardView: NSView, NSDraggingSource {
     private var pressPoint = CGPoint.zero, pushPoint: CGPoint?
     private var total = CGSize.zero, speed = CGVector.zero, lastTime: TimeInterval = 0
     private var horizontal: Bool?, armed = false
-    private var look: NSKeyValueObservation?
+    private var look: NSKeyValueObservation?, theme: AnyCancellable?
 
     init(url: URL, thumbnail: NSImage, hint text: String, corner: [Action], bar: [Action],
          size: CGSize = CardView.normalSize) {
@@ -59,9 +60,10 @@ final class CardView: NSView, NSDraggingSource {
         defaultHint = text
         super.init(frame: CGRect(origin: .zero, size: size))
         // 창은 그림자 때문에 늘 밝은 모양이라, 카드와 버튼은 시스템 모양을 직접 따른다.
-        look = NSApp.observe(\.effectiveAppearance, options: [.initial]) { [weak self] app, _ in
-            MainActor.assumeIsolated { self?.appearance = app.effectiveAppearance }
+        look = NSApp.observe(\.effectiveAppearance, options: [.initial]) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.appearance = Look.desktop }
         }
+        theme = NotificationCenter.default.publisher(for: Look.systemChanged).sink { [weak self] _ in MainActor.assumeIsolated { self?.appearance = Look.desktop } }
         wantsLayer = true
         layer?.cornerRadius = 12
         layer?.cornerCurve = .continuous

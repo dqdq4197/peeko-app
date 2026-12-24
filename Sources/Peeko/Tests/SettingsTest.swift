@@ -46,6 +46,14 @@ enum SettingsTest {
         again.reset()
         check("기본값 복원", again.combos == ["a": KeyCombo(kVK_ANSI_4), "b": KeyCombo(kVK_ANSI_7)], "")
 
+        // 모양: 고르면 창은 바뀌고, 화면 위의 카드는 Mac의 모양을 따른다.
+        let mac = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), other = mac == .darkAqua ? Look.light : .dark
+        let probe = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 60, height: 60), styleMask: [.titled], backing: .buffered, defer: false)
+        probe.isReleasedWhenClosed = false; probe.orderFrontRegardless()
+        other.apply(); let turned = probe.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), card = Look.desktop.bestMatch(from: [.aqua, .darkAqua])
+        Look.system.apply(); let back = probe.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]); probe.close()
+        check("고른 모양은 창에만", turned != mac && card == mac && back == mac && NSApp.appearance == nil, "\(mac?.rawValue ?? "") → \(turned?.rawValue ?? "")")
+
         var t = AutoClose(limit: 5), off = AutoClose(limit: 0)
         var early = false
         for _ in 0..<8 { early = t.advance(0.5, inUse: false) || early }
@@ -134,6 +142,20 @@ enum SettingsTest {
         }
         await wait(400)
         check("↑ 키로 옮기기", SettingsWindow.last == .card, SettingsWindow.last.title)
+        // 모양: 그림을 눌러 바꾸면 열린 창이 함께 바뀐다.
+        let mine = UserDefaults.standard.string(forKey: Pref.look); UserDefaults.standard.removeObject(forKey: Pref.look)
+        t.selectRowIndexes([0], byExtendingSelection: false); await wait(400)
+        for l in [Look.dark, .light, .system] {
+            let at = CGPoint(x: w.frame.width - 289 + CGFloat(Look.allCases.firstIndex(of: l)!) * 106, y: w.frame.height - 231)
+            for k in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { NSApp.postEvent(NSEvent.mouseEvent(with: k, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false) }
+            await wait(120); if let i = try? await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 2) { try? Library.writePNG(i, to: dir.appendingPathComponent("look-\(l.rawValue)-mid.png"), scale: 2) }
+            await wait(600); if let i = try? await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 2) { try? Library.writePNG(i, to: dir.appendingPathComponent("look-\(l.rawValue).png"), scale: 2) }
+            let dark = w.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua, mac = Look.desktop.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            check("모양 누르기: \(l.title)", Look.current == l && UserDefaults.standard.string(forKey: Pref.look) == l.rawValue && dark == (l == .system ? mac : l == .dark), "")
+        }
+        Look.system.apply(fade: false)
+        if let mine { UserDefaults.standard.set(mine, forKey: Pref.look) } else { UserDefaults.standard.removeObject(forKey: Pref.look) }
+        t.selectRowIndexes([4], byExtendingSelection: false); await wait(300)
         w.close(); await wait(200)
         SettingsWindow.show(); await wait(500)
         check("다시 열면 보던 곳", SettingsWindow.last == .card)

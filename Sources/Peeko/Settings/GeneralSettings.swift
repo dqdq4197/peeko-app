@@ -4,6 +4,7 @@ import SwiftUI
 
 struct GeneralSettings: View {
     @AppStorage(Pref.urlAllowed) private var urlAllowed = false
+    @AppStorage(Pref.look) private var look = Look.system.rawValue
     @StateObject private var login = LoginItem()
 
     var body: some View {
@@ -19,11 +20,17 @@ struct GeneralSettings: View {
                 }
                 LabeledContent("시작 안내") { Button("다시 보기", action: WelcomeWindow.show) }
             }
+            Section {
+                LabeledContent("모양") { LookPicker(choice: $look) }
+            } footer: {
+                Text("편집기, 설정, 캡처 기록 같은 Peeko의 창에 적용됩니다. 화면 위에 뜨는 캡처 카드는 늘 Mac의 모양을 따릅니다.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
             Section("자동화") {
                 Toggle("다른 앱이 peeko:// 주소로 캡처하도록 허용", isOn: $urlAllowed)
             }
         }
         .formStyle(.grouped)
+        .onChange(of: look) { (Look(rawValue: look) ?? .system).apply() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in login.refresh() }
     }
 }

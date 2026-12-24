@@ -48,35 +48,11 @@ struct CornerPicker: View {
     var body: some View {
         HStack(spacing: 14) {
             ForEach(CardCorner.allCases, id: \.self) { c in
-                CornerTile(corner: c, on: c == (CardCorner(rawValue: choice) ?? .left), strip: strip, dock: dock) { choice = c.rawValue }
+                PictureTile(title: c.title, label: "카드 위치 \(c.title)", on: c == (CardCorner(rawValue: choice) ?? .left), pick: { choice = c.rawValue }) { lit in
+                    MiniScreen(corner: c, strip: strip, dock: dock, lit: lit)
+                }
             }
         }
-    }
-}
-
-private struct CornerTile: View {
-    let corner: CardCorner, on: Bool, strip: CardCorner?, dock: String
-    let pick: () -> Void
-    @LocalState private var over = false
-
-    var body: some View {
-        Button(action: pick) {
-            VStack(spacing: 6) {
-                MiniScreen(corner: corner, strip: strip, dock: dock, lit: on || over)
-                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
-                    .padding(3)
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? Color.accentColor : .clear, lineWidth: 2.5))
-                Text(corner.title).font(.system(size: 12, weight: on ? .semibold : .regular)).foregroundStyle(on ? .primary : .secondary)
-                    .transaction { $0.animation = nil }   // 굵기가 바뀌며 글자가 깜빡이지 않게
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { over = $0 }
-        .animation(.easeOut(duration: 0.15), value: on)
-        .animation(.easeOut(duration: 0.15), value: over)
-        .accessibilityLabel("카드 위치 \(corner.title)")
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
