@@ -343,11 +343,8 @@ struct MovieStage: NSViewRepresentable {
                 let p = e.locationInWindow, dx = p.x - s.from.x, dy = p.y - s.from.y
                 if !s.moved { guard hypot(dx, dy) > 3 else { return }; s.moved = true; model.seated = true }
                 s.by = CGSize(width: dx, height: dy); seat = s
-                // 구석은 그대로 두고 안쪽으로 끌면 커진다. 동그라미의 손잡이는 둘레의 비스듬한 곳에 있다.
                 if s.sizing {
-                    let c = model.face.look.corner, k = model.face.look.shape
-                    let inward = (dx * (c.right ? -1 : 1) + dy * (c.bottom ? 1 : -1)) / (1 + k.aspect), reach: CGFloat = k == .circle ? 0.854 : 0.94
-                    model.changeFace { $0.size = min(FaceLook.sizes.upperBound, max(FaceLook.sizes.lowerBound, s.size + inward / reach / min(room.width, room.height))) }
+                    model.changeFace { $0.size = $0.sized(s.size, dx, dy, in: room.size) }
                 }
                 return
             }

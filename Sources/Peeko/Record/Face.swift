@@ -22,8 +22,8 @@ struct FaceLook: Codable, Equatable {
     var shape = Shape.circle, corner = Corner.bottomRight
     /// 높이.
     var size = 0.28
-    /// 흰 테두리의 굵기. 0에서 1.
-    var border = 0.35
+    /// 흰 테두리의 굵기. 0에서 1. 그림자만으로도 구분되고, 흰 화면에서는 보이지 않으므로 처음에는 없다.
+    var border = 0.0
     /// 화면이 다가가 있는 동안 작아져 내용을 덜 가린다.
     var shrinks = true
     var flipped = false
@@ -40,6 +40,11 @@ struct FaceLook: Codable, Equatable {
         var h = short * size * scale, w = h * shape.aspect
         let k = min(1, (card.width - gap * 2) / w); h *= k; w *= k
         return CGRect(x: corner.right ? card.width - gap - w : gap, y: corner.bottom ? card.height - gap - h : gap, width: w, height: h)
+    }
+    /// 손잡이를 끈 만큼 바뀐 크기. 구석은 그대로 두고 안쪽으로 끌면 커진다. 동그라미의 손잡이는 둘레의 비스듬한 곳에 있다.
+    func sized(_ from: Double, _ dx: CGFloat, _ dy: CGFloat, in card: CGSize) -> Double {
+        let inward = (dx * (corner.right ? -1 : 1) + dy * (corner.bottom ? 1 : -1)) / (1 + shape.aspect), reach: CGFloat = shape == .circle ? 0.854 : 0.94
+        return min(Self.sizes.upperBound, max(Self.sizes.lowerBound, from + inward / reach / max(1, min(card.width, card.height))))
     }
     func line(_ card: CGSize) -> CGFloat { min(card.width, card.height) * 0.012 * border }
 }

@@ -24,6 +24,8 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>녹화에 마이크 소리를 넣을 때만 사용합니다.</string>
+<key>NSCameraUsageDescription</key><string>녹화에 내 모습을 함께 담을 때만 사용합니다.</string>
+<key>NSCameraUseContinuityCameraDeviceType</key><true/>
 <key>CFBundleURLTypes</key><array><dict>
 <key>CFBundleURLName</key><string>io.github.dqdq4197.peeko</string>
 <key>CFBundleURLSchemes</key><array><string>peeko</string></array>

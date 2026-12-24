@@ -72,6 +72,7 @@ final class SelectionOverlay {
                 Self.swaps = view?.swaps ?? false
                 self?.finish($0)
             }
+            if mode == .record { view.recording.onLower = { [weak self] in self?.lower($0) } }
             view.takesWindow = takesWindow
             view.allowsCopy = allowsCopy
             view.style = style
@@ -123,12 +124,17 @@ final class SelectionOverlay {
 
     private var views: [SelectionView] { panels.compactMap { $0.contentView as? SelectionView } }
 
+    private func lower(_ down: Bool) {
+        panels.forEach { $0.level = down ? .normal : .screenSaver; $0.orderFrontRegardless() }
+        if !down { (panels.first { ($0.contentView as? SelectionView)?.selection.isEmpty == false } ?? panels.first)?.makeKey() }
+    }
     private func finish(_ result: SelectionResult?) {
         guard let c = continuation else { return }
         continuation = nil
         NSCursor.pop()
         panels.forEach { $0.close() }
         panels = []
+        FaceCam.current?.leave()
         c.resume(returning: result)
     }
 }

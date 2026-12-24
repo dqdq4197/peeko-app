@@ -4,6 +4,8 @@ import SwiftUI
 struct RecordSettings: View {
     @AppStorage(Pref.systemAudio) private var systemAudio = true
     @AppStorage(Pref.microphone) private var microphone = false
+    @AppStorage(Pref.camera) private var camera = false
+    @AppStorage(Pref.cameraMirror) private var mirror = true
     @AppStorage(Pref.recordCountdown) private var countdown = 3
     @AppStorage(Pref.recordKeys) private var keys = RecordOptions.Keys.off.rawValue
     @AppStorage(Pref.recordDim) private var dim = true
@@ -29,11 +31,15 @@ struct RecordSettings: View {
                 Toggle("컴퓨터 소리 포함", isOn: $systemAudio)
                 if #available(macOS 15, *) { Toggle("마이크 포함", isOn: $microphone) }
             }
+            Section("내 모습") {
+                Toggle("카메라로 내 모습 함께 녹화", isOn: $camera)
+                Toggle("거울처럼 보기", isOn: $mirror).disabled(!camera)
+            }
             PointerSettings()
             Section {
-                Toggle("녹화한 뒤에도 포인터 바꿀 수 있게", isOn: $raw)
+                Toggle("녹화한 뒤에도 포인터와 내 모습 바꿀 수 있게", isOn: $raw)
             } footer: {
-                Text("동영상을 편집할 때 포인터의 크기와 움직임, 강조를 바꿀 수 있게 포인터 없는 화면도 함께 저장합니다. 저장 공간을 두 배쯤 쓰고, 넓은 화면에서는 녹화가 조금 덜 매끄러울 수 있습니다.")
+                Text("동영상을 편집할 때 포인터의 크기와 움직임, 강조, 내 모습의 자리와 모양을 바꿀 수 있게 그것들이 없는 화면도 함께 저장합니다. 저장 공간을 두 배쯤 쓰고, 넓은 화면에서는 녹화가 조금 덜 매끄러울 수 있습니다.")
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
             Section {

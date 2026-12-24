@@ -14,8 +14,8 @@ struct Microphone: Identifiable, Equatable {
 @MainActor
 final class RecordBarModel: ObservableObject {
     static var lastRatio = 0
-    enum Drawer { case ratio, microphone, pointer, keys, more }
-    enum Item: Hashable { case close, full, ratio, microphone, sound, pointer, keys, more, gif, video }
+    enum Drawer { case ratio, camera, microphone, pointer, keys, more }
+    enum Item: Hashable { case close, full, ratio, camera, microphone, sound, pointer, keys, more, gif, video }
 
     /// 막대 안에서 각 버튼의 자리(왼쪽 위 원점). 이름표와 팝업을 버튼에 맞춰 띄울 때 쓴다.
     var frames: [Item: CGRect] = [:]
@@ -27,6 +27,10 @@ final class RecordBarModel: ObservableObject {
 
     private let defaults: UserDefaults
     let microphones: [Microphone]
+    /// 카메라는 꽂거나 뺄 수 있고 iPhone은 늦게 나타나므로 팝업을 열 때마다 다시 본다.
+    @Published private(set) var cameras: [CameraDevice]
+    @Published private(set) var refused = false
+    private let findCameras: () -> [CameraDevice]
     @Published private(set) var width = 0
     @Published private(set) var height = 0
     @Published private(set) var isFull = false
@@ -42,8 +46,8 @@ final class RecordBarModel: ObservableObject {
     /// 막대를 닫은 뒤 권한을 요청한다. 선택 화면이 권한 창을 가리기 때문이다.
     var onPermission: () -> Void = {}
 
-    init(defaults: UserDefaults = .standard, microphones: [Microphone] = Microphone.all()) {
-        self.defaults = defaults; self.microphones = microphones
+    init(defaults: UserDefaults = .standard, microphones: [Microphone] = Microphone.all(), cameras: @escaping () -> [CameraDevice] = CameraDevice.all) {
+        self.defaults = defaults; self.microphones = microphones; findCameras = cameras; self.cameras = cameras()
     }
     func show(_ r: CGRect, full: Bool) {
         if Int(r.width) != width { width = Int(r.width) }
@@ -57,6 +61,7 @@ final class RecordBarModel: ObservableObject {
         case .close: "취소  Esc"
         case .full: isFull ? "원래 크기로" : "전체 화면"
         case .ratio: "비율: \(AreaMath.ratios[ratioIndex].name)"
+        case .camera: camera.map { id in "내 모습: \(cameras.first { $0.id == id }?.name ?? "")" } ?? "내 모습 끔"
         case .microphone:
             switch microphone {
             case nil: "마이크 끔"
@@ -71,7 +76,10 @@ final class RecordBarModel: ObservableObject {
         case .video: "동영상 녹화  ↩"
         }
     }
-    func toggle(_ d: Drawer) { drawer = drawer == d ? nil : d }
+    func toggle(_ d: Drawer) {
+        if d == .camera, drawer != d { let now = findCameras(); if now != cameras { cameras = now }; refused = CameraAccess.denied }
+        drawer = drawer == d ? nil : d
+    }
 
     private func set(_ value: Any?, _ key: String) { objectWillChange.send(); defaults.set(value, forKey: key) }
     var systemAudio: Bool { get { defaults.bool(forKey: Pref.systemAudio) } set { set(newValue, Pref.systemAudio) } }
@@ -81,6 +89,29 @@ final class RecordBarModel: ObservableObject {
     var keys: RecordOptions.Keys {
         get { .init(rawValue: defaults.string(forKey: Pref.recordKeys) ?? "") ?? .off }
         set { set(newValue.rawValue, Pref.recordKeys) }
+    }
+    /// 권한 창이 선택 화면에 가리지 않게 잠깐 내려 둔다.
+    var onLower: (Bool) -> Void = { _ in }
+    /// 막대를 닫고 카메라 권한을 켜는 곳을 연다.
+    var onCameraSettings: () -> Void = {}
+    /// 고른 카메라. 안 쓰면 nil. 전에 고른 카메라가 빠져 있으면 있는 것을 쓴다.
+    var camera: String? {
+        guard defaults.bool(forKey: Pref.camera) else { return nil }
+        let id = defaults.string(forKey: Pref.cameraID)
+        return (cameras.first { $0.id == id } ?? cameras.first)?.id
+    }
+    var mirror: Bool { get { FaceCam.mirrored(defaults) } set { set(newValue, Pref.cameraMirror) } }
+    /// 처음 고를 때 카메라를 써도 되는지 묻는다. 허락하지 않으면 켜지 않는다.
+    func pick(camera id: String?) async {
+        guard let id else { set(false, Pref.camera); return }
+        if !CameraAccess.allowed {
+            onLower(true)
+            let ok = await CameraAccess.request()
+            onLower(false)
+            guard ok else { refused = true; return }
+        }
+        refused = false
+        defaults.set(id, forKey: Pref.cameraID); set(true, Pref.camera); drawer = nil
     }
     /// 고른 마이크. 안 쓰면 nil, 시스템 기본은 "". 전에 고른 마이크가 빠져 있으면 기본으로 돌아간다.
     var microphone: String? {
@@ -116,6 +147,7 @@ struct RecordBar: View {
                 icon(.close, "xmark", on: false, action: cancel)
             }
             HStack(spacing: 4) {
+                icon(.camera, model.camera == nil ? "video.slash.fill" : "video.fill", on: model.camera != nil, open: .camera, wide: true) { model.toggle(.camera) }
                 if #available(macOS 15, *) {
                     icon(.microphone, model.microphone == nil ? "mic.slash.fill" : "mic.fill", on: model.microphone != nil, open: .microphone, wide: true) { model.toggle(.microphone) }
                 }
@@ -258,6 +290,7 @@ struct RecordPopup: View {
             .animation(.snappy(duration: 0.22), value: model.keys)
             .animation(.snappy(duration: 0.22), value: allowed)
             .animation(.snappy(duration: 0.22), value: model.pointer)
+            .animation(.snappy(duration: 0.22), value: model.refused)
             // 설정에서 권한을 켜면 안내가 바로 사라지게 한다.
             .onReceive(tick) { _ in if model.drawer == .keys, allowed != KeyAccess.allowed { allowed.toggle() } }
         }
@@ -273,6 +306,7 @@ struct RecordPopup: View {
     static func shape(_ d: RecordBarModel.Drawer) -> (RecordBarModel.Item, CGFloat) {
         switch d {
         case .ratio: (.ratio, 250)
+        case .camera: (.camera, 250)
         case .microphone: (.microphone, 250)
         case .pointer: (.pointer, 250)
         case .keys: (.keys, 230)
@@ -285,6 +319,17 @@ struct RecordPopup: View {
             case .ratio:
                 title("비율")
                 segments(AreaMath.ratios.map(\.name), model.ratioIndex) { model.ratioIndex = $0; model.drawer = nil }
+            case .camera:
+                title("내 모습")
+                if model.cameras.count > 4 { ScrollView { cameras }.frame(height: 135) } else { cameras }
+                if model.refused {
+                    note("카메라 권한이 꺼져 있습니다. 시스템 설정에서 Peeko를 켜면 내 모습을 함께 찍을 수 있습니다.")
+                    Button("닫고 시스템 설정 열기…", action: model.onCameraSettings).controlSize(.small)
+                } else if !model.cameras.isEmpty {
+                    Rectangle().fill(.white.opacity(0.12)).frame(height: 1)
+                    Toggle(isOn: Binding(get: { model.mirror }, set: { model.mirror = $0 })) { Text("거울처럼 보기").frame(maxWidth: .infinity, alignment: .leading) }
+                        .toggleStyle(.switch).controlSize(.mini).padding(.horizontal, 6)
+                }
             case .microphone:
                 title("마이크")
                 if model.microphones.count > 5 { ScrollView { microphones }.frame(height: 180) } else { microphones }
@@ -322,6 +367,14 @@ struct RecordPopup: View {
             segments(PointerStyle.Size.allCases.map(\.title), PointerStyle.Size.allCases.firstIndex(of: now.size)!) { model.pointer.size = .allCases[$0] }
         }
     }
+    private var cameras: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if model.cameras.isEmpty { note("연결된 카메라가 없습니다.") } else {
+                row("사용 안 함", model.camera == nil) { Task { await model.pick(camera: nil) } }
+                ForEach(model.cameras) { c in row(c.name, model.camera == c.id, closes: false) { Task { await model.pick(camera: c.id) } } }
+            }
+        }
+    }
     private var microphones: some View {
         VStack(alignment: .leading, spacing: 0) {
             row("사용 안 함", model.microphone == nil) { model.microphone = nil }
@@ -341,8 +394,8 @@ struct RecordPopup: View {
         .padding(2).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
         .animation(.easeOut(duration: 0.15), value: selected)
     }
-    private func row(_ name: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
-        Button { action(); model.drawer = nil } label: {
+    private func row(_ name: String, _ on: Bool, closes: Bool = true, _ action: @escaping () -> Void) -> some View {
+        Button { action(); if closes { model.drawer = nil } } label: {
             HStack(spacing: 7) {
                 Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).opacity(on ? 1 : 0).accessibilityHidden(true)
                 Text(name).lineLimit(1).truncationMode(.middle)

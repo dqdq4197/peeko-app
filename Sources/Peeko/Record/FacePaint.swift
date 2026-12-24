@@ -103,7 +103,11 @@ final class FaceReader: @unchecked Sendable {
 @MainActor
 final class FaceLayers {
     let layer = CALayer()
-    private let box = CALayer(), hole = CALayer(), dark = CALayer(), ring = CAShapeLayer(), knob = CALayer()
+    /// 뒤에는 앉을 자리, 앞에는 테두리와 손잡이. 녹화할 때는 영상에 찍히지 않게 얼굴과 다른 창에 둔다.
+    let back = CALayer(), front = CALayer(), box = CALayer()
+    /// 카메라에서 바로 온 장면. 편집할 때는 쓰지 않는다.
+    let feed = CALayer()
+    private let hole = CALayer(), dark = CALayer(), ring = CAShapeLayer(), knob = CALayer()
     private var film = AVPlayerLayer(), old: AVPlayerLayer?, seats: [FaceLook.Corner: CAShapeLayer] = [:]
     private(set) var pose: FaceShow.Pose?
     private var ticked = 0.0
@@ -112,15 +116,17 @@ final class FaceLayers {
         for c in FaceLook.Corner.allCases {
             let l = CAShapeLayer(); l.fillColor = CGColor(gray: 0, alpha: 0.12); l.strokeColor = CGColor(gray: 1, alpha: 0.9); l.lineWidth = 1.5; l.lineDashPattern = [5, 4]; l.opacity = 0
             l.shadowOpacity = 0.6; l.shadowRadius = 1.5; l.shadowOffset = .zero
-            seats[c] = l; layer.addSublayer(l)
+            seats[c] = l; back.addSublayer(l)
         }
         hole.masksToBounds = true; hole.backgroundColor = CGColor(gray: 0.12, alpha: 1); hole.borderColor = .white
         dark.shadowColor = .black
         for l in [dark, hole] { l.cornerCurve = .circular; box.addSublayer(l) }
         film.videoGravity = .resizeAspectFill; hole.addSublayer(film)
+        feed.contentsGravity = .resizeAspectFill; hole.addSublayer(feed)
         ring.fillColor = nil; ring.strokeColor = NSColor.controlAccentColor.cgColor; ring.lineWidth = 2; ring.opacity = 0
         knob.backgroundColor = .white; knob.borderColor = NSColor.controlAccentColor.cgColor; knob.borderWidth = 2.5; knob.bounds = CGRect(x: 0, y: 0, width: 13, height: 13); knob.cornerRadius = 6.5; knob.opacity = 0
-        for l in [box, ring, knob] as [CALayer] { layer.addSublayer(l) }
+        for l in [ring, knob] as [CALayer] { front.addSublayer(l) }
+        for l in [back, box, front] { layer.addSublayer(l) }
     }
     /// 얼굴이 놓인 자리(왼쪽 아래 기준).
     private(set) var spot: CGRect?
@@ -152,7 +158,7 @@ final class FaceLayers {
         hole.frame = box.bounds; hole.cornerRadius = max(0, min(p.radius, r.width / 2, r.height / 2)); hole.borderWidth = p.line < 0.1 ? 0 : p.line
         let s = FaceReader.shadow(r.size)
         dark.frame = box.bounds; dark.shadowPath = FaceReader.path(box.bounds, p.radius); dark.shadowOffset = CGSize(width: 0, height: -s.drop); dark.shadowRadius = s.blur; dark.shadowOpacity = Float(s.dark * p.shade)
-        for f in [film, old].compactMap({ $0 }) { f.setAffineTransform(.identity); f.frame = hole.bounds; f.setAffineTransform(CGAffineTransform(scaleX: show.look.flipped ? -1 : 1, y: 1)) }
+        for f in [film, old, feed].compactMap({ $0 as CALayer? }) { f.setAffineTransform(.identity); f.frame = hole.bounds; f.setAffineTransform(CGAffineTransform(scaleX: show.look.flipped ? -1 : 1, y: 1)) }
         spot = r
         // 구석에 온전히 있을 때만 손잡이를 보인다.
         let calm = seat && p.shade > 0.95 && p.alpha > 0.95

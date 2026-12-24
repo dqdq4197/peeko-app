@@ -7,6 +7,8 @@ struct RecordOptions {
     var systemAudio = false
     /// 마이크 장치. 안 쓰면 nil, 시스템 기본은 "".
     var microphone: String?
+    /// 내 모습을 찍을 카메라. 안 쓰면 nil, 있는 것 가운데 첫 번째는 "".
+    var camera: String?
     /// 녹화가 끝나면 GIF로 바꾼다. 소리는 녹음하지 않는다.
     var gif = false
     /// 나중에 포인터를 고칠 수 있게 포인터 없는 화면도 함께 찍는다.
@@ -20,6 +22,7 @@ struct RecordOptions {
                       keys: Keys(rawValue: d.string(forKey: Pref.recordKeys) ?? "") ?? .off, dim: d.bool(forKey: Pref.recordDim),
                       systemAudio: d.bool(forKey: Pref.systemAudio),
                       microphone: d.bool(forKey: Pref.microphone) ? d.string(forKey: Pref.microphoneID) ?? "" : nil,
+                      camera: d.bool(forKey: Pref.camera) ? d.string(forKey: Pref.cameraID) ?? "" : nil,
                       raw: d.object(forKey: Pref.recordRaw) as? Bool ?? true, style: IslandStyle.load(d))
     }
 }

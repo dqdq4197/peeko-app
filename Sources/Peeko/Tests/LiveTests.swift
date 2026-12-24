@@ -42,6 +42,12 @@ extension AppDelegate {
         if let i = args.firstIndex(of: "--effect-test"), i + 1 < args.count {
             Task { await EffectTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
+        if let i = args.firstIndex(of: "--camera-look-test"), i + 1 < args.count {
+            Task { await CameraTest.look(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+        }
+        if let i = args.firstIndex(of: "--camera-test"), i + 1 < args.count {
+            Task { await CameraTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+        }
         if let i = args.firstIndex(of: "--face-test"), i + 1 < args.count {
             Task { await FaceTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }

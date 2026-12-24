@@ -10,26 +10,31 @@ enum FaceTest {
         let g = AVAssetImageGenerator(asset: AVURLAsset(url: url)); g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
         return try await g.image(at: CMTime(seconds: t, preferredTimescale: 600)).image
     }
+    /// 480×270 장면 하나.
+    nonisolated static func picture(_ run: (CGContext) -> Void) -> CVPixelBuffer? {
+        var b: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 480, 270, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [String: Any]()] as CFDictionary, &b)
+        guard let b else { return nil }
+        CVPixelBufferLockBaseAddress(b, []); defer { CVPixelBufferUnlockBaseAddress(b, []) }
+        CGContext(data: CVPixelBufferGetBaseAddress(b), width: 480, height: 270, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue).map(run)
+        return b
+    }
     /// 왼쪽은 빨강, 오른쪽은 초록이고 1초마다 밝기가 바뀌는 480×270 영상. person이면 고개를 흔드는 그림 속 사람.
     private static func film(_ url: URL, person: Bool = false, seconds: Double = 8) async throws {
         let w = try MovieWriter(url: url, width: 480, height: 270, fps: 30, tracks: [], kind: .copy)
         for i in 0..<Int(seconds * 30) {
             let t = Double(i) / 30
-            var b: CVPixelBuffer?
-            CVPixelBufferCreate(nil, 480, 270, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [String: Any]()] as CFDictionary, &b)
-            CVPixelBufferLockBaseAddress(b!, [])
-            let c = CGContext(data: CVPixelBufferGetBaseAddress(b!), width: 480, height: 270, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b!), space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
-            if person { draw(c, t) } else {
+            guard let b = picture({ c in
+                if person { draw(c, t); return }
                 let v = t.truncatingRemainder(dividingBy: 2) < 1 ? 1.0 : 0.45
                 c.setFillColor(CGColor(srgbRed: v, green: 0, blue: 0, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 240, height: 270))
                 c.setFillColor(CGColor(srgbRed: 0, green: v, blue: 0, alpha: 1)); c.fill(CGRect(x: 240, y: 0, width: 240, height: 270))
-            }
-            CVPixelBufferUnlockBaseAddress(b!, [])
-            w.appendVideo(b!, at: CMTime(value: CMTimeValue(i), timescale: 30)); await nap(3)
+            }) else { return }
+            w.appendVideo(b, at: CMTime(value: CMTimeValue(i), timescale: 30)); await nap(3)
         }
         try await w.finish(at: CMTime(seconds: seconds, preferredTimescale: 600))
     }
-    private static func draw(_ c: CGContext, _ t: Double) {
+    nonisolated static func draw(_ c: CGContext, _ t: Double) {
         func color(_ r: Double, _ g: Double, _ b: Double) -> CGColor { CGColor(srgbRed: r, green: g, blue: b, alpha: 1) }
         let g = CGGradient(colorsSpace: nil, colors: [color(0.56, 0.66, 0.74), color(0.36, 0.45, 0.53)] as CFArray, locations: nil)!
         c.drawLinearGradient(g, start: CGPoint(x: 0, y: 270), end: CGPoint(x: 480, y: 0), options: [])

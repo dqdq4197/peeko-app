@@ -64,7 +64,7 @@ final class SelectionView: NSView {
     private var clickable = false
     private(set) var lit: CGRect?
     let options = AdjustOptions()
-    private(set) lazy var recording = RecordBarModel()
+    private(set) lazy var recording = RecordBarModel(defaults: FaceCam.defaults)
     private var beforeFull: CGRect?
     private var ratio: CGFloat? { mode == .record ? recording.ratio : options.ratio }
 
@@ -230,6 +230,7 @@ final class SelectionView: NSView {
             refresh()
         }
         m.onTyped = { [weak self] in self?.window?.makeFirstResponder(self) }
+        m.onCameraSettings = { [weak self] in self?.onFinish(nil); CameraAccess.openSettings() }
         m.onPermission = { [weak self] in self?.onFinish(nil); KeyAccess.request() }
         attach(FirstMouseHost(rootView: RecordBar(model: m, run: { [weak self] in self?.finish($0) }, cancel: { [weak self] in self?.onFinish(nil) })))
         let host = RecordPopupHost(model: m)
@@ -243,7 +244,19 @@ final class SelectionView: NSView {
         tip.isHidden = true
         layer?.addSublayer(tip)
         // 켜고 끈 상태가 이름표에도 바로 보이게 한다.
-        changes = m.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.updateTip() }
+        changes = m.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.updateTip(); self?.seatFace() }
+    }
+    /// 고른 영역의 구석에 내 모습을 띄운다. 영역을 고르는 동안에는 치운다.
+    private func seatFace() {
+        guard mode == .record, let bar, window != nil else { return }
+        guard let id = recording.camera, !bar.isHidden else { FaceCam.current?.hide(for: self); return }
+        FaceCam.show(selection.offsetBy(dx: place.minX, dy: place.minY), camera: id, for: self) { [weak self] in
+            // 막대와 팝업을 가리면 비켜 준다.
+            guard let self, let bar = self.bar else { return [] }
+            var all = [bar.frame]
+            if recording.drawer != nil, let popup { let f = recording.popupFrame; all.append(CGRect(x: popup.frame.minX + f.minX, y: popup.frame.maxY - f.maxY, width: f.width, height: f.height)) }
+            return all.map { $0.offsetBy(dx: self.place.minX, dy: self.place.minY) }
+        }
     }
     /// 막대나 팝업 위에 있는지.
     private func overControls(_ p: CGPoint) -> Bool {
@@ -512,7 +525,7 @@ final class SelectionView: NSView {
             if y < 8 { y = hole.maxY + 40 }
             if y + bar.frame.height > bounds.height - 8 { y = hole.minY + 16 }
             bar.setFrameOrigin(CGPoint(x: min(max(hole.midX - bar.frame.width / 2, 8), bounds.width - bar.frame.width - 8), y: max(8, y)))
-            if mode == .record { placePopup(); updateTip() }
+            if mode == .record { placePopup(); updateTip(); seatFace() }
         }
         if let loupe {
             let aiming = cursor.map { c in

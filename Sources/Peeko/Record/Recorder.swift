@@ -12,6 +12,9 @@ private final class StreamSink: NSObject, SCStreamOutput, SCStreamDelegate {
     /// 포인터 없는 화면. 여기서 문제가 생기면 이것만 그만두고 녹화는 이어 간다.
     var clean: MovieWriter?, track: PointerTrack?
     var cleanStream: SCStream?
+    /// 따로 찍는 내 모습. 본 영상의 처음에 맞춘다.
+    var face: MovieWriter?
+    private var earlyFace: CVPixelBuffer?
     /// 본 영상보다 먼저 온 장면. 본 영상이 시작되면 그 시각에 놓는다.
     private var early: CVPixelBuffer?
     private var reported = false
@@ -37,10 +40,17 @@ private final class StreamSink: NSObject, SCStreamOutput, SCStreamDelegate {
         default: writer.appendAudio(sample, track: .microphone)
         }
     }
-    func hold(at time: CMTime) { writer.hold(at: time); clean?.hold(at: time); report() }
-    func pause(at time: CMTime) { writer.pause(at: time); clean?.pause(at: time) }
-    func resume(at time: CMTime) { writer.resume(at: time); clean?.resume(at: time) }
-    func dropClean() { clean = nil; early = nil }
+    func addFace(_ buffer: CVPixelBuffer, at t: CMTime) {
+        guard let f = face else { return }
+        guard writer.started else { earlyFace = buffer; return }
+        if let e = earlyFace { earlyFace = nil; f.appendVideo(e, at: writer.origin, from: writer.origin) }
+        f.appendVideo(buffer, at: t, from: writer.origin)
+        if f.failure != nil { face = nil }
+    }
+    func hold(at time: CMTime) { writer.hold(at: time); clean?.hold(at: time); face?.hold(at: time); report() }
+    func pause(at time: CMTime) { writer.pause(at: time); clean?.pause(at: time); face?.pause(at: time) }
+    func resume(at time: CMTime) { writer.resume(at: time); clean?.resume(at: time); face?.resume(at: time) }
+    func dropClean() { clean = nil; early = nil; face = nil; earlyFace = nil }
     private func report() { if !reported, let e = writer.failure { reported = true; onError?(e) } }
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         queue.async { if stream === self.cleanStream { self.dropClean() } else { self.onError?(error) } }
@@ -65,6 +75,7 @@ final class Recorder: ObservableObject {
     private var stream: SCStream?
     private var sink: StreamSink?
     private var wide = false, cleanConfig: SCStreamConfiguration?, headDone: Task<Bool, Never>?
+    private var filmed = false
     private var raw: RawStore.Raw?, cleanStart: Task<Void, Never>?
     private(set) var pointer: PointerWatch?
     private var panels: [KeyPanel] = []
@@ -93,6 +104,9 @@ final class Recorder: ObservableObject {
         onChange?()
         // 권한 창이 녹화가 시작된 뒤에 뜨지 않도록 카운트다운보다 먼저 묻는다.
         if #available(macOS 15, *), options.microphone != nil, !options.gif { _ = await AVCaptureDevice.requestAccess(for: .audio) }
+        if let id = options.camera, FaceCam.usable {
+            if await CameraAccess.request() { FaceCam.record(rect, camera: id) } else { HUD.show("카메라 권한이 없어 내 모습 없이 녹화합니다") }
+        }
         r.marks = AreaMarks(rect, limit: screen.frame)
         if options.countdown > 0, !(await Countdown.run(options.countdown, over: rect, marks: r.marks)) {
             r.close()
@@ -137,6 +151,7 @@ final class Recorder: ObservableObject {
         if options.pointer.mode != .off || keys != .off {
             overlay = RecordOverlay(rect: rect, scale: screen.backingScaleFactor, pointer: options.pointer, keys: keys)
         }
+        if let cam = FaceCam.current, cam.recording, !(await cam.wait()) { FaceCam.end(); HUD.show("카메라가 켜지지 않아 내 모습 없이 녹화합니다") }
         // 패널이 화면에 올라온 뒤 목록을 받아야 우리 앱을 녹화에서 뺄 수 있다.
         try await Task.sleep(for: .milliseconds(250))
         let content = try await Capture.content()
@@ -200,7 +215,8 @@ final class Recorder: ObservableObject {
     /// 포인터와 그 강조만 뺀 같은 화면을 함께 찍고, 포인터의 움직임을 적기 시작한다. 할 수 없으면 조용히 그만둔다.
     private func startClean(_ sink: StreamSink, content: SCShareableContent, config main: SCStreamConfiguration, way: (fps: Int, kind: MovieWriter.Kind)) {
         guard let raw = try? RawStore.make() else { return }
-        guard let config = main.copy() as? SCStreamConfiguration, let filter = try? Capture.filter(for: screen, content: content, without: overlay?.pointerWindow),
+        let cam = FaceCam.current.flatMap { $0.recording ? $0 : nil }
+        guard let config = main.copy() as? SCStreamConfiguration, let filter = try? Capture.filter(for: screen, content: content, without: Set([overlay?.pointerWindow, cam?.window].compactMap { $0 })),
               let writer = try? MovieWriter(url: way.kind == .wide ? raw.wide : raw.small, width: main.width, height: main.height, fps: way.fps, tracks: [], kind: way.kind) else { RawStore.drop(raw); return }
         config.showsCursor = false; config.capturesAudio = false
         config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(way.fps))
@@ -209,6 +225,12 @@ final class Recorder: ObservableObject {
         guard (try? stream.addStreamOutput(sink, type: .screen, sampleHandlerQueue: sink.queue)) != nil else { RawStore.drop(raw); return }
         self.raw = raw; wide = way.kind == .wide; cleanConfig = config
         sink.clean = writer; sink.cleanStream = stream; sink.track = PointerTrack(width: rect.width, height: rect.height); sink.track?.look = PointerLook(options.pointer)
+        if let cam, let size = cam.size {
+            // 얼굴만 따로 남기지 못하면 원본도 쓰지 않는다. 고칠 때 얼굴이 사라지기 때문이다.
+            filmed = true
+            sink.face = try? MovieWriter(url: raw.face, width: size.width / 2 * 2, height: size.height / 2 * 2, fps: 30, tracks: [], kind: .copy)
+            cam.film { b, t in sink.queue.async { sink.addFace(b, at: t) } }
+        }
         cleanStart = Task { do { try await stream.startCapture() } catch { sink.queue.async { sink.dropClean() } } }
         pointer = PointerWatch(screen, found: { s in sink.queue.async { sink.track?.shapes.append(s) } }, moved: { [rect] p, shape, time in
             let x = (p.x - rect.minX) / rect.width, y = (rect.maxY - p.y) / rect.height, now = CMTime(seconds: time, preferredTimescale: 1_000_000)
@@ -221,6 +243,7 @@ final class Recorder: ObservableObject {
     }
     private func endClean(_ sink: StreamSink) async {
         pointer?.stop(); pointer = nil
+        FaceCam.current?.film(nil)
         await cleanStart?.value; cleanStart = nil
         try? await sink.cleanStream?.stopCapture()
     }
@@ -366,6 +389,7 @@ final class Recorder: ObservableObject {
         guard let stream, let sink else { return }
         self.stream = nil
         let end = CMClockGetTime(CMClockGetHostTimeClock())
+        let look = FaceCam.current?.look
         close()
         async let other: Void = endClean(sink)
         try? await stream.stopCapture()
@@ -373,11 +397,14 @@ final class Recorder: ObservableObject {
         // 큐에 남은 샘플을 모두 처리한 뒤 마무리한다.
         await withCheckedContinuation { c in sink.queue.async { c.resume() } }
         defer { Rescue.end(url) }
-        let (clean, track) = sink.queue.sync { (sink.clean, sink.track) }
+        let (clean, track, face) = sink.queue.sync { (sink.clean, sink.track, sink.face) }
         async let copied: Bool = { guard let clean else { return false }; return (try? await clean.finish(at: end)) != nil }()
-        do { try await sink.writer.finish(at: end) } catch { _ = await copied; throw error }
+        async let seen: Bool = { guard let face else { return false }; return (try? await face.finish(at: end)) != nil }()
+        do { try await sink.writer.finish(at: end) } catch { _ = await copied; _ = await seen; throw error }
         let whole = await headDone?.value ?? true
-        if await copied, whole, let raw, let track, !track.spots.isEmpty, (try? RawStore.seal(raw, track, to: url)) != nil { if custom == nil { RawSlim.shrink(raw) } } else { dropRaw() }
+        let faced = await seen
+        if filmed, faced, let raw, let look { try? PropertyListEncoder().encode(look).write(to: raw.faceLook, options: .atomic) }
+        if await copied, whole, !filmed || faced, let raw, let track, !track.spots.isEmpty, (try? RawStore.seal(raw, track, to: url)) != nil { if custom == nil { RawSlim.shrink(raw) } } else { dropRaw() }
         MovieNote.setClicks(sink.queue.sync { sink.clicks }, url)
     }
 
@@ -394,6 +421,7 @@ final class Recorder: ObservableObject {
         Island.end(self)
         overlay?.close()
         overlay = nil
+        FaceCam.current?.leave()
         Self.current = nil
         Self.onChange?()
     }
