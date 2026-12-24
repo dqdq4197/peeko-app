@@ -58,7 +58,7 @@ enum DemoFilm {
         return .init(png: NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])!, width: 17, height: 23, hotX: 1.5, hotY: 1.5)
     }
     /// 손으로 움직인 듯한 길.
-    static func track(_ clicks: [ClickSpot] = clicks, _ size: CGSize = size, from first: CGPoint = CGPoint(x: 400, y: 330)) -> PointerTrack {
+    static func track(_ clicks: [ClickSpot] = clicks, _ size: CGSize = size, from first: CGPoint = CGPoint(x: 400, y: 330), shaky: Double = 0) -> PointerTrack {
         var t = PointerTrack(width: size.width, height: size.height); t.shapes = [pointer()]
         var from = first
         let taps = clicks.map { (t: $0.t, p: CGPoint(x: $0.x * size.width, y: $0.y * size.height)) }
@@ -68,6 +68,11 @@ enum DemoFilm {
             while n < taps.count, u > taps[n].t { from = taps[n].p; n += 1 }
             var p = from
             if n < taps.count { let k = Zoom.ease((u - (taps[n].t - 1.15)) / 0.9), a = sin(k * .pi) * 26; p = CGPoint(x: from.x + (taps[n].p.x - from.x) * k, y: from.y + (taps[n].p.y - from.y) * k + a) }
+            // 손이 떨리는 녹화. 누르는 순간에는 멈춰 있다.
+            if shaky > 0, n < taps.count, u < taps[n].t - 0.2, u > (n > 0 ? taps[n - 1].t + 0.3 : 0) {
+                let calm = min(1, (taps[n].t - 0.2 - u) / 0.15), go = sin(Zoom.ease((u - (taps[n].t - 1.15)) / 0.9) * .pi), much = shaky * calm * (0.1 + go)
+                p.x += (sin(u * 41) * 6 + sin(u * 67 + 1) * 5) * much; p.y += (sin(u * 53 + 2) * 7 + sin(u * 31) * 5) * much
+            }
             let q = CGPoint(x: p.x / size.width, y: p.y / size.height)
             if spots.last.map({ $0.x != q.x || $0.y != q.y }) ?? true { spots.append(.init(t: u, x: q.x, y: q.y, shape: 0)) }
         }
@@ -82,7 +87,8 @@ enum DemoFilm {
         try RawStore.seal(raw, track(), to: url); MovieNote.setClicks(clicks, url)
     }
     /// 미리 그려 둔 화면(이름이 1/60초인 png)으로 만든다. 소개 영상에서 쓴다.
-    static func make(_ url: URL, frames: URL, size: CGSize, clicks: [ClickSpot]) async throws {
+    /// baked면 실제 녹화처럼 포인터가 찍혀 있다. shaky는 손떨림.
+    static func make(_ url: URL, frames: URL, size: CGSize, clicks: [ClickSpot], baked: Bool = false, shaky: Double = 0) async throws {
         try? FileManager.default.removeItem(at: url)
         let raw = try RawStore.make(), files = try FileManager.default.contentsOfDirectory(at: frames, includingPropertiesForKeys: nil).filter { $0.pathExtension == "png" }.sorted { $0.path < $1.path }
         let writer = try MovieWriter(url: raw.screen, width: Int(size.width * 2), height: Int(size.height * 2), fps: 60, tracks: [])
@@ -91,8 +97,14 @@ enum DemoFilm {
             writer.appendVideo(try buffer(image, Int(size.width * 2), Int(size.height * 2)), at: CMTime(value: CMTimeValue(n), timescale: 60)); try await Task.sleep(for: .milliseconds(12))
         }
         try await writer.finish(at: CMTime(seconds: length, preferredTimescale: 600))
-        try FileManager.default.copyItem(at: raw.screen, to: url)
-        try RawStore.seal(raw, track(clicks, size, from: CGPoint(x: 900, y: 420)), to: url); MovieNote.setClicks(clicks, url)
+        var track = track(clicks, size, from: CGPoint(x: 900, y: 420), shaky: shaky)
+        if baked {
+            track.look = PointerLook(PointerStyle(mode: .off))
+            let images = track.shapes.map { NSBitmapImageRep(data: $0.png)?.cgImage }
+            let film = PointerFilm(show: PointerShow(track: track, images: images, look: track.look!), screen: raw.screen, reel: Reel(duration: length, clips: nil))
+            try await MovieExport.run(raw.screen, to: url, trim: Trim(duration: length), quality: .original, muted: true, plate: nil, pointer: film)
+        } else { try FileManager.default.copyItem(at: raw.screen, to: url) }
+        try RawStore.seal(raw, track, to: url); MovieNote.setClicks(clicks, url)
     }
     static func buffer(_ image: CGImage, _ w: Int, _ h: Int) throws -> CVPixelBuffer {
         var b: CVPixelBuffer?
