@@ -66,6 +66,11 @@ enum RewriteTest {
         key("t", 17); for _ in 0..<SelfTest.patient(100) where e.textLines == nil { await nap(50) }
         let spot = CGPoint(x: 420, y: band(1).minY + 52)   // 48,900
         check("T로 텍스트 도구", e.tool == .text, "\(e.tool)")
+        mouse(.leftMouseDown, spot, 1); mouse(.leftMouseUp, spot, 1); await nap(450)
+        let once = c.field.map { ($0.string as NSString).substring(with: $0.selectedRange()) }
+        check("실제 창에서 한 번 클릭하면 바로 고침", once == "48,900" && w.firstResponder === c.field, "\(once ?? "-")")
+        key("\u{1b}", 53); await nap(700)
+        check("고치지 않고 Esc면 그대로", e.drawing.marks.isEmpty && c.field == nil && !e.canUndo, "\(e.drawing.marks.count)")
         await double(spot)
         let word = c.field.map { ($0.string as NSString).substring(with: $0.selectedRange()) }
         EditorTest.snapshot(w.contentView!, dir.appendingPathComponent("live-rewrite-open.png"))
@@ -147,17 +152,24 @@ enum RewriteTest {
         let name = P(first.patch!.rect.minX + 150, first.patch!.rect.midY)
         c.mouseMoved(with: mouse(.mouseMoved, name, 0))
         let lit = c.readable; await shoot("hover")
+        let told = c.editHint.shown
+        c.mouseMoved(with: mouse(.mouseMoved, name, 0, .option)); let plain = c.readable == nil && !c.editHint.shown
+        c.mouseMoved(with: mouse(.mouseMoved, name, 0))
+        check("머물면 안내가 나오고 ⌥를 누르면 사라짐", told && plain && c.readable != nil, "\(told) \(plain)")
         c.mouseMoved(with: mouse(.mouseMoved, P(1000, 300), 0))
         check("글자 위에 올리면 테두리", lit != nil && c.readable == nil, "\(lit ?? .zero)")
         func shoot(_ n: String) async { try? await Task.sleep(for: .milliseconds(450)); host.layoutSubtreeIfNeeded(); EditorTest.snapshot(host, dir.appendingPathComponent("rewrite-\(n).png")) }
 
-        double(name)
+        c.mouseDown(with: mouse(.leftMouseDown, name, 1, .option)); c.mouseUp(with: mouse(.leftMouseUp, name, 1, .option))
+        check("⌥클릭하면 글자 위에 새 글", c.field?.string == "" && e.drawing.marks.isEmpty, "\(c.field?.string ?? "-")"); finish()
+        press(name, 1)
         let open = c.field, word = open.map { ($0.string as NSString).substring(with: $0.selectedRange()) }
-        check("더블클릭하면 그 낱말이 골라져 열림", word == "김민수" && e.drawing.marks.count == 1 && c.readable == nil, "\(word ?? "-")")
+        check("클릭하면 그 낱말이 골라져 열림", word == "김민수" && e.drawing.marks.count == 1 && c.readable == nil, "\(word ?? "-")")
         await shoot("open")
+        press(name, 2); check("더블클릭해도 같음", c.field === open && open.map { ($0.string as NSString).substring(with: $0.selectedRange()) } == "김민수", "")
         finish()
         check("그대로 마치면 없던 일", e.drawing.marks.isEmpty && !e.canUndo && c.field == nil, "\(e.drawing.marks.count)")
-        double(name); c.field?.insertText("홍길동", replacementRange: c.field!.selectedRange()); finish()
+        press(name, 1); c.field?.insertText("홍길동", replacementRange: c.field!.selectedRange()); finish()
         let changed = e.selectedMark
         check("고친 글이 골라진 채 남음", changed?.text.contains("홍길동") == true && changed?.patch != nil && e.canUndo, "\(changed?.text ?? "-")")
         await shoot("changed")
@@ -173,7 +185,7 @@ enum RewriteTest {
         check("지운 자리를 지우면 원래 글자", one == 1 && bytes(e.renderer.export(e.drawing)!) == full, "")
 
         // 옮기면 원래 자리는 덮인 채로 글만 움직인다.
-        double(P(button.patch!.rect.midX, button.patch!.rect.midY)); c.field?.selectAll(nil); c.field?.insertText("보내기", replacementRange: c.field!.selectedRange()); finish()
+        press(P(button.patch!.rect.midX, button.patch!.rect.midY), 1); if c.field == nil { press(P(button.patch!.rect.midX, button.patch!.rect.midY), 1) }; c.field?.selectAll(nil); c.field?.insertText("보내기", replacementRange: c.field!.selectedRange()); finish()
         let sent = e.selectedMark!, hold = P(sent.textBox.midX, sent.textBox.midY)
         c.mouseDown(with: mouse(.leftMouseDown, hold, 1)); for i in 1...4 { c.mouseDragged(with: mouse(.leftMouseDragged, P(hold.x + CGFloat(i) * 100, hold.y), 1, .command)) }; c.mouseUp(with: mouse(.leftMouseUp, P(hold.x + 400, hold.y), 1))
         let moved = e.selectedMark!

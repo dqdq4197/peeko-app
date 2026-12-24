@@ -20,8 +20,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
     /// 이미지 속 글을 고치기 시작할 때의 표시. 바꾼 것 없이 마치면 처음부터 없던 일로 한다.
     private var seed: Mark?
     /// 고칠 수 있는 글 위에 있을 때 그 자리.
-    private(set) var readable: CGRect?
-    /// 글자를 찾는 동안 더블클릭한 곳. 찾으면 이어서 연다.
+    private(set) var readable: CGRect? { didSet { if readable != oldValue { placeHint() } } }
+    let editHint = EditHint()
+    /// 마지막으로 가리킨 창 속 자리. 멈춘 채 ⌥를 눌러도 바로 알아본다.
+    private var pointed: CGPoint?
+    /// 글자를 찾는 동안 누른 곳. 찾으면 이어서 연다.
     private var awaited: CGPoint?
     private var grabbed: Int?
     /// 옮기기 시작할 때의 표시. 붙었다가도 다시 떨어질 수 있도록 항상 여기서부터 계산한다.
@@ -58,7 +61,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         super.init(frame: .zero)
         clipsToBounds = true
         registerForDraggedTypes(Self.dropTypes)
-        addSubview(dropHint)
+        addSubview(dropHint); addSubview(editHint)
         watchPopups()
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
@@ -162,7 +165,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     func refresh() {
         sync(animated: true)
         styleField()
-        if editor.tool != .text || field != nil && editing != nil { readable = nil }
+        if editor.tool != .text || editor.privacy != nil || field != nil && editing != nil { readable = nil }
         if let p = awaited, editor.textLines != nil {
             awaited = nil
             DispatchQueue.main.async { [weak self] in if let self, self.editor.tool == .text, self.field?.string.isEmpty ?? true { self.rewrite(at: p) } }
@@ -209,7 +212,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             link?.add(to: .main, forMode: .common)
         }
         restDrawing = d; restCrop = editor.cropDraft
-        if rest != before || isMoving { placeField(); needsDisplay = true }
+        if rest != before || isMoving { readable = nil; placeField(); needsDisplay = true }
         report()
         prepareScreen()
     }
@@ -561,7 +564,19 @@ final class CanvasView: NSView, NSTextViewDelegate {
 
     override func mouseMoved(with event: NSEvent) { hover(event) }
     override func cursorUpdate(with event: NSEvent) { hover(event) }
-    override func mouseExited(with event: NSEvent) { if hovered != nil { hovered = nil; needsDisplay = true }; if readable != nil { readable = nil; needsDisplay = true }; NSCursor.arrow.set() }
+    override func mouseExited(with event: NSEvent) { pointed = nil; if hovered != nil { hovered = nil; needsDisplay = true }; if readable != nil { readable = nil; needsDisplay = true }; NSCursor.arrow.set() }
+    override func flagsChanged(with event: NSEvent) { if let pointed, editor.tool == .text { lookForText(at: pointed, event.modifierFlags) }; super.flagsChanged(with: event) }
+    /// 누르면 고쳐질 글이 있으면 비춘다. ⌥를 누르면 그 위에 새 글을 쓰므로 비추지 않는다.
+    private func lookForText(at spot: CGPoint, _ flags: NSEvent.ModifierFlags) {
+        let p = convert(spot, from: nil).applying(transform.inverted())
+        let free = editor.tool == .text && !spaceHeld && editor.privacy == nil && !flags.contains(.option) && field?.string.isEmpty ?? true
+        let text = free && grip(at: p) == nil && target(at: p) == nil ? editor.phrase(at: p)?.rect : nil
+        if text != readable { readable = text; needsDisplay = true }
+    }
+    private func placeHint() {
+        guard let readable else { editHint.hide(); return }
+        editHint.show(over: readable.applying(transform).insetBy(dx: -4, dy: -3), in: bounds)
+    }
     private func hover(_ event: NSEvent) {
         // 위에 뜬 막대에 올렸으면 캔버스가 아니다.
         let top = window?.contentView.flatMap { $0.hitTest($0.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow) }
@@ -575,8 +590,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
         }
         let now = mine ? target(at: p)?.id : nil
         if now != hovered { hovered = now; needsDisplay = true }
-        let text = mine && now == nil && editor.tool == .text && editor.selected == nil && field?.string.isEmpty ?? true ? editor.phrase(at: p)?.rect : nil
-        if text != readable { readable = text; needsDisplay = true }
+        pointed = mine ? event.locationInWindow : nil
+        if mine { lookForText(at: event.locationInWindow, event.modifierFlags) } else if readable != nil { readable = nil; needsDisplay = true }
         if mine { cursor(at: p).set() } else if top == nil || top?.isDescendant(of: self) == false { NSCursor.arrow.set() }
     }
     func cursor(at p: CGPoint) -> NSCursor {
@@ -612,6 +627,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             needsDisplay = true
             return
         }
+        if event.clickCount > 1, field?.fresh == true { return }   // 더블클릭해도 첫 클릭으로 연 글이 닫히지 않게 한다.
         awaited = nil
         let wrote = field.map { !$0.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || writing.patch != nil } ?? false
         commitText(select: editor.tool == .text)
@@ -626,10 +642,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
             // 쓰던 글이 있으면 바깥 클릭은 마치기만 한다. 새 글은 그다음 클릭부터.
             if wrote { break }
             editor.selected = nil
-            if event.clickCount == 2, rewrite(at: p) { break }
-            if event.clickCount == 2, editor.textLines == nil { awaited = p }
+            // 이미지 속 글을 누르면 그 글을 고친다. ⌥를 누르면 그 위에 새 글을 쓴다.
+            let over = event.modifierFlags.contains(.option)
+            if !over, rewrite(at: p) { field?.fresh = true; break }
             beginText(at: p)
-            if editor.phrase(at: p) != nil { field?.hold() }   // 더블클릭하려던 것이면 안내 글이 번쩍이지 않게 한다.
+            if !over, editor.textLines == nil { awaited = p; field?.hold() }   // 아직 찾는 중이면 안내 글이 번쩍이지 않게 한다.
         case .select, .text, _ where draws && (grip(at: p) != nil || holds(p)):
             grabbed = grip(at: p)
             if let i = grabbed, let m = editor.selectedMark {
@@ -984,6 +1001,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private func beginText(at p: CGPoint, editing m: Mark? = nil) {
         textOrigin = p
         editing = m?.id
+        readable = nil
         needsDisplay = true
         let f = TextEntry(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
         f.setUp()
@@ -1063,13 +1081,17 @@ final class CanvasView: NSView, NSTextViewDelegate {
 final class TextEntry: NSTextView {
     var hint = "텍스트  ⇧↩ 줄바꿈"
     private var held = false
-    /// 더블클릭의 첫 클릭일 수 있으니 안내 글을 잠깐 늦춘다.
+    /// 방금 누른 이미지 속 글로 열렸는지. 이어진 두 번째 클릭은 골라 둔 낱말을 흩뜨리지 않는다.
+    var fresh = false
+    /// 이미지 속 글을 찾으면 그 글로 바뀔 수 있으니 안내 글을 잠깐 늦춘다.
     func hold() {
         held = true
         DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval) { [weak self] in self?.held = false; self?.needsDisplay = true }
     }
     /// 비어 있는 칸을 다시 누른 것은 아래에 있는 글을 더블클릭한 것이다.
     override func mouseDown(with event: NSEvent) {
+        if fresh, event.clickCount > 1 { return }
+        fresh = false
         if string.isEmpty, event.clickCount == 2, let below = superview { below.mouseDown(with: event) } else { super.mouseDown(with: event) }
     }
     var box: CGRect?
