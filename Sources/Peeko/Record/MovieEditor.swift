@@ -109,6 +109,12 @@ final class MovieModel: ObservableObject {
     /// 포인터 없는 화면을 재생하고 있는지. 한 번 바꾸면 창을 닫을 때까지 그대로 두어 되돌릴 때마다 갈아 끼우지 않는다.
     private(set) var clean = false
     @Published var pictures = PictureStore.all()
+    /// 화면과 소리가 멈춘 곳. 창을 열고 나서 천천히 찾는다.
+    @Published private(set) var calm: [Calm] = []
+    /// 제안을 가리키고 있으면 시간 줄에 자리를 비춘다.
+    @Published var pointsCalm = false
+    private var calmMap: CalmMap? { didSet { listen() } }
+    private var looking: Task<Void, Never>?
     let presets = PresetStore.of(MovieModel.defaults), popup = PopupState(), renderer: Renderer
     /// 배경을 마지막으로 바꾼 때. 이어서 바꾸면 한 번에 취소된다.
     var stageTouch: Date?
@@ -156,8 +162,17 @@ final class MovieModel: ObservableObject {
         watch()
         refresh(); hear()
         if trim.start > 0 { seek(reel.clips[0].start) }
-        Task { [weak self] in await self?.loadThumbs(asset) }
+        let moves = (raw?.track.spots.map(\.t) ?? []) + clicks.map(\.t), screen = raw?.screen
+        looking = Task { [weak self] in
+            await self?.loadThumbs(asset)
+            let scan = Task.detached(priority: .utility) { await CalmMap.scan(url, screen: screen, duration: duration, moves: moves) }
+            let map = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
+            if let self, !self.closed { self.calmMap = map; self.looked = true }
+        }
     }
+    private(set) var looked = false
+    /// 소리를 끄거나 켜면 멈춘 곳도 달라진다.
+    private func listen() { let next = calmMap?.spans(heard: levels.map { $0 > 0 }) ?? []; if next != calm { calm = next } }
     /// 조각이나 빠르기가 바뀌었으면 이은 동영상으로 바꿔 끼운다. 보이던 장면은 새 장면이 준비될 때까지 남는다.
     func refresh() {
         let bare = clean || raw != nil && (look != nil || side == .pointer)
@@ -173,7 +188,7 @@ final class MovieModel: ObservableObject {
         hear()
     }
     /// 재생 중에 바꿔도 바로 들린다.
-    private func hear() { if let item = player.currentItem { item.audioMix = Loudness.mix(item.asset.tracks(withMediaType: .audio), levels) } }
+    private func hear() { listen(); if let item = player.currentItem { item.audioMix = Loudness.mix(item.asset.tracks(withMediaType: .audio), levels) } }
     private func unwatch() { if let observer { player.removeTimeObserver(observer) }; observer = nil; rate = nil }
     private func watch() {
         player.actionAtItemEnd = .pause
@@ -203,6 +218,7 @@ final class MovieModel: ObservableObject {
     }
     func close() {
         endEdit()
+        looking?.cancel()
         work?.cancel()
         pause()
         unwatch()
@@ -362,6 +378,7 @@ struct MovieEditorView: View {
                 HStack(spacing: 8) {
                     Text("\(clock(min(model.trim.length, max(0, model.reel.joined(model.time) - model.trim.start))))  /  \(clock(model.trim.length))").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                         .help("현재 위치 / 남길 길이").fixedSize()
+                    CalmButton(model: model)
                     Spacer(minLength: 0)
                     ClipControls(model: model)
                     ZoomControls(model: model)

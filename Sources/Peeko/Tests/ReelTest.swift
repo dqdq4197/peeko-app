@@ -100,6 +100,60 @@ enum ReelTest {
             check("손상된 값은 쓰지 않음", Loudness.checked([1], count: 2) == [1, 1] && Loudness.checked([.nan, 1], count: 2) == [1, 1] && Loudness.checked([9, 1], count: 2) == [1, 1], "")
         } catch { check("소리 조절", false, "\(error)") }
     }
+    /// 0~3초 움직임, 3~9초 멈춤(커서만 깜빡임), 9~12초 움직임, 12~20초 멈춤. 14~15초에 말소리.
+    static func calm(dir: URL, check: (String, Bool, String) -> Void) async {
+        let gap = CalmMap(pictures: [Calm(start: 0, end: 10), Calm(start: 12, end: 20)], moves: [4, 4.1], voices: [[15, 15.1]])
+        check("움직인 때와 말소리를 피해 멈춘 곳을 고름", gap.spans(heard: [true]).map { [$0.start, $0.end].map { ($0 * 10).rounded() / 10 } } == [[0.4, 3.6], [4.6, 9.6], [12.4, 14.6], [15.6, 19.6]] && gap.spans(heard: [false]).count == 3, "\(gap.spans(heard: [true]))")
+        let typed = CalmMap.still((0..<20).map { Double($0) }) { abs($0 - $1) > 2 }
+        check("천천히 바뀌는 화면은 멈춘 것이 아님", typed.allSatisfy { $0.length <= 2 }, "\(typed.map(\.length))")
+        check("잡음 위의 말소리를 알아봄", CalmMap.loud([-60, -61, -60, -59, -30, -32, -60, -60, -61, -60]).count == 2 && CalmMap.loud([Double](repeating: -20, count: 20)).count == 20 && CalmMap.loud([Double](repeating: -120, count: 20)).isEmpty, "")
+        let silent = dir.appendingPathComponent("calm-silent.mov"), wav = dir.appendingPathComponent("calm.caf"), url = dir.appendingPathComponent("calm.mov")
+        for u in [silent, wav, url] { try? FileManager.default.removeItem(at: u) }
+        do {
+            let w = 960, h = 600, writer = try MovieWriter(url: silent, width: w, height: h, fps: 60, tracks: [])
+            for i in 0..<200 {
+                let t = Double(i) / 10, moving = t < 3 || (t >= 9 && t < 12), caret = Int(t * 2) % 2 == 0
+                var b: CVPixelBuffer?
+                CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [String: Any]()] as CFDictionary, &b)
+                CVPixelBufferLockBaseAddress(b!, [])
+                let c = CGContext(data: CVPixelBufferGetBaseAddress(b!), width: w, height: h, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b!), space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+                c.setFillColor(CGColor(gray: 0.95, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+                c.setFillColor(CGColor(srgbRed: 0.2, green: 0.4, blue: 0.9, alpha: 1)); c.fill(CGRect(x: 60 + (moving ? i * 3 : t < 9 ? 90 : 360), y: 200, width: 120, height: 120))
+                if caret { c.setFillColor(CGColor(gray: 0, alpha: 1)); c.fill(CGRect(x: 700, y: 100, width: 2, height: 20)) }
+                CVPixelBufferUnlockBaseAddress(b!, [])
+                writer.appendVideo(b!, at: CMTime(value: CMTimeValue(i), timescale: 10)); await nap(3)
+            }
+            try await writer.finish(at: CMTime(value: 20, timescale: 1))
+            do {
+                let f = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!, p = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: 960_000)!
+                p.frameLength = 960_000
+                for i in 0..<960_000 { let t = Double(i) / 48_000; p.floatChannelData![0][i] = Float.random(in: -0.001...0.001) + (t >= 14 && t < 15 ? 0.2 * Float(sin(t * 2 * .pi * 300)) : 0) }
+                try AVAudioFile(forWriting: wav, settings: f.settings).write(from: p)
+            }
+            let film = AVMutableComposition(), all = CMTimeRange(start: .zero, duration: CMTime(value: 20, timescale: 1))
+            try film.addMutableTrack(withMediaType: .video, preferredTrackID: 1)!.insertTimeRange(all, of: try await AVURLAsset(url: silent).loadTracks(withMediaType: .video)[0], at: .zero)
+            try film.addMutableTrack(withMediaType: .audio, preferredTrackID: 2)!.insertTimeRange(all, of: try await AVURLAsset(url: wav).loadTracks(withMediaType: .audio)[0], at: .zero)
+            let e = AVAssetExportSession(asset: film, presetName: AVAssetExportPresetPassthrough)!; e.outputURL = url; e.outputFileType = .mov; await e.export()
+            let began = Date()
+            guard let m = await MovieModel.load(url) else { check("멈춘 곳 찾기", false, "\(String(describing: e.error))"); return }
+            for _ in 0..<SelfTest.patient(400) where !m.looked { await nap(50) }
+            let c = m.idle, took = Date().timeIntervalSince(began)
+            func near(_ v: Calm, _ a: Double, _ b: Double) -> Bool { abs(v.start - a) < 1 && abs(v.end - b) < 1 && v.start >= a - 0.05 && v.end <= b + 0.05 }
+            check("멈춘 곳을 찾고 말소리는 남김", c.count == 2 && near(c[0], 3, 9) && near(c[1], 15, 20), String(format: "%.1f초 걸림 ", took) + "\(c)" + (c.count == 2 ? "" : " \(String(describing: await CalmMap.scan(url, screen: nil, duration: m.duration, moves: [])))"))
+            check("제안만 하고 동영상은 그대로", m.reel.isWhole && !m.changed, "")
+            m.pointsCalm = true
+            let host = NSHostingView(rootView: VStack(alignment: .leading) { MovieTimeline(model: m).frame(height: 48); CalmButton(model: m) }.padding(20).padding(.top, 14).frame(width: 720).background(Color(nsColor: .windowBackgroundColor)))
+            host.frame = CGRect(origin: .zero, size: host.fittingSize); await nap(400); EditorTest.snapshot(host, dir.appendingPathComponent("calm-point.png"))
+            let saved = MovieModel.saved(c); m.hurry()
+            check("누르면 멈춘 곳만 빨라짐", m.reel.clips.filter { $0.rate == 4 }.count == 2 && abs(m.reel.total - (20 - saved)) < 0.01 && m.idle.isEmpty && m.done.count == 1 && !m.pointsCalm, "\(m.reel.total)초")
+            await nap(400); EditorTest.snapshot(host, dir.appendingPathComponent("calm-done.png"))
+            m.undo(); check("한 번에 되돌아감", m.reel.isWhole && m.idle == c, "")
+            m.muted = true; check("소리를 끄면 말하던 곳도 멈춘 곳", m.idle.count == 2 && near(m.idle[1], 12, 20), "\(m.idle)"); m.muted = false
+            m.edit { m.reel.split(6) }; m.hurry(); check("나눠 둔 조각에서도 빨라짐", m.reel.clips.filter { $0.rate == 4 }.count == 3 && abs(m.reel.total - (20 - saved)) < 0.7, "\(m.reel.clips.map { [$0.start, $0.end, $0.rate] })")
+            while m.canUndo { m.undo() }; m.close()
+        } catch { check("멈춘 곳 찾기", false, "\(error)") }
+    }
     /// 소리의 높이(Hz)와 길이.
     private static func pitch(_ url: URL, from: Double, to: Double) async throws -> Double {
         let a = AVURLAsset(url: url), r = try AVAssetReader(asset: a), t = try await a.loadTracks(withMediaType: .audio)[0]
@@ -139,6 +193,7 @@ enum ReelTest {
         let url = dir.appendingPathComponent("reel.mov")
         do { try await movie(url) } catch { check("자르기 점검용 동영상", false, "\(error)"); return }
         await sound(url, dir: dir, check: check)
+        await calm(dir: dir, check: check)
         do {
             // 0~2.5, (2.5~6.5 지움), 6.5~10을 2배로 → 2.5 + 1.75
             var e = Reel(duration: 10); e.split(2.5); e.split(6.5); e.remove(e.clips[1].id); e.setRate(e.clips[1].id, 2)
@@ -191,6 +246,23 @@ enum ReelTest {
         m.restore(after: 0); await nap(500); await save("back")
         check("되살림", m.reel.clips.count == 3 && m.reel.cut(after: 0) == 0, "")
         w.close()
+        // 멈춘 곳 제안을 실제 창에서 누른다.
+        await calm(dir: dir, check: check)
+        let quiet = dir.appendingPathComponent("calm.mov")
+        MovieEditor.open(quiet)
+        for _ in 0..<SelfTest.patient(60) where MovieEditor.open[quiet] == nil { await nap(50) }
+        guard let q = MovieEditor.open[quiet]?.model, let v = NSApp.windows.first(where: { $0.title == quiet.lastPathComponent }) else { check("멈춘 곳 창", false, ""); return }
+        for _ in 0..<SelfTest.patient(200) where !q.looked { await nap(50) }
+        v.setContentSize(CGSize(width: 720, height: 580)); q.setZoom(true); await nap(500)
+        func photo(_ n: String) async { if let i = try? await Capture.image(ofWindow: CGWindowID(v.windowNumber), scale: 2) { try? Library.writePNG(i, to: dir.appendingPathComponent("calm-\(n).png"), scale: 2) } }
+        await photo("offer"); q.pointsCalm = true; await nap(300); await photo("hover"); q.pointsCalm = false
+        for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            v.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: 190, y: 26), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: v.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); await nap(30)
+        }
+        await nap(700); await photo("sped")
+        check("실제 창에서 제안을 누르면 빨라짐", q.reel.clips.filter { $0.rate == 4 }.count == 2 && q.idle.isEmpty, "\(q.reel.total)")
+        q.undo(); await nap(500); await photo("undone"); while q.canUndo { q.undo() }
+        v.close()
     }
 
     private static func window(_ url: URL, dir: URL, check: (String, Bool, String) -> Void) async {

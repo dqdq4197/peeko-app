@@ -53,6 +53,7 @@ struct MovieTimeline: View {
                         }
                     }.transition(.opacity).allowsHitTesting(false)
                 }
+                CalmMarks(model: model, x: x, height: h)
                 Capsule().fill(.white).frame(width: 3, height: h + 6).shadow(radius: 2).offset(x: x(model.time) - 1.5, y: -3).allowsHitTesting(false)
             }
             .contentShape(Rectangle())
@@ -111,9 +112,10 @@ struct MovieTimeline: View {
             tiles(run, span, h, per).frame(width: w, height: h, alignment: .topLeading).background(.quaternary).clipShape(RoundedRectangle(cornerRadius: model.reel.clips.count > 1 ? 6 : 0))
             Rectangle().fill(.white.opacity(pointed == kept.id && !on ? 0.16 : 0)).frame(width: w, height: h).clipShape(RoundedRectangle(cornerRadius: 6))
             RoundedRectangle(cornerRadius: 6).strokeBorder(tint, lineWidth: 3).frame(width: max(4, to - from), height: h).offset(x: from)
-            if kept.rate != 1, to - from > 50 {
-                HStack(spacing: 3) { Image(systemName: "forward.fill").font(.system(size: 8.5)); Text(ZoomLane.name(kept.rate)) }.font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white).fixedSize()
-                    .padding(.horizontal, 6).frame(height: 18).background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 6)).offset(x: from + (first ? grip : 0) + 6, y: h - 24).transition(.opacity)
+            // 짧은 조각에는 그림만 둔다.
+            if kept.rate != 1, to - from > 26 {
+                HStack(spacing: 3) { Image(systemName: "forward.fill").font(.system(size: 8.5)); if to - from > 50 { Text(ZoomLane.name(kept.rate)) } }.font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white).fixedSize()
+                    .padding(.horizontal, to - from > 50 ? 6 : 4).frame(height: 18).background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 6)).offset(x: from + (first ? grip : 0) + (to - from > 50 ? 6 : 4), y: h - 24).transition(.opacity)
             }
         }
         .frame(width: w, height: h, alignment: .topLeading).contentShape(Rectangle())
