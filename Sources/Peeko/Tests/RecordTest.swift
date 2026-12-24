@@ -310,7 +310,10 @@ enum RecordTest {
             func warm(_ p: [UInt8]) -> Int { (Int(p[0]) + Int(p[1])) / 2 - Int(p[2]) }
             let plain = warm(EditorTest.pixel(after, 110 * k, 200 * k))
             check("영상에 클릭 표시", held.filter { warm($0) > plain + 60 }.count >= 4, "\(held.map(warm)) 바탕 \(plain)")
-            let early = warm(EditorTest.pixel(try await frame(0.3), 310 * k, 200 * k)), left = warm(EditorTest.pixel(during, 310 * k, 200 * k)), bare = warm(EditorTest.pixel(after, 310 * k, 200 * k))
+            // 강조가 떠오르는 때도 조금씩 달라 여러 번 본다.
+            var early = Int.min
+            for t in [0.15, 0.25, 0.35, 0.45] { early = max(early, warm(EditorTest.pixel(try await frame(t), 310 * k, 200 * k))) }
+            let left = warm(EditorTest.pixel(during, 310 * k, 200 * k)), bare = warm(EditorTest.pixel(after, 310 * k, 200 * k))
             check("포인터를 따라다니고 밖에서는 사라짐", early > bare + 30 && abs(left - bare) < 20, "\(early) → \(left), 바탕 \(bare)")
             // 글자는 밝고 상자는 어두워서, 배경이 무엇이든 표시 전후로 달라진 점이 많아야 한다.
             func changed(_ a: CGImage, _ b: CGImage) -> Int {

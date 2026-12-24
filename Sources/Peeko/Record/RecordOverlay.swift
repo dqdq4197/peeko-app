@@ -64,6 +64,8 @@ final class RecordOverlay {
     private var caption: CALayer?
     private var captions: KeyCaption
     private var hide: DispatchWorkItem?
+    /// 이때까지는 그림이 바뀌고 있다고 본다.
+    private var busy = 0.0, spot = CGPoint.zero
     private let rect: CGRect, scale: CGFloat
 
     init(rect: CGRect, scale: CGFloat, pointer style: PointerStyle, keys: RecordOptions.Keys) {
@@ -75,12 +77,13 @@ final class RecordOverlay {
             pointerWindow = panels.last.map { CGWindowID($0.windowNumber) }
             layer.addSublayer(mark.layer)
             pointer = mark
-            ticker = FrameTicker(v) { [weak self] in self?.follow() }
+            ticker = FrameTicker(v) { [weak self] in self?.follow(); self?.nudge() }
             watch([.leftMouseDown, .rightMouseDown]) { $0.down(at: $0.locate(), right: $1.type == .rightMouseDown) }
             watch([.leftMouseUp, .rightMouseUp]) { me, _ in me.up() }
         }
         if keys != .off {
-            lay(root)
+            let v = lay(root)
+            if ticker == nil { ticker = FrameTicker(v) { [weak self] in self?.nudge() } }
             watch(.keyDown) { me, e in
                 // 비밀번호 칸처럼 보안 입력 중일 때는 어떤 키도 보여 주지 않는다.
                 guard !e.isARepeat, !IsSecureEventInputEnabled() else { return }
@@ -120,13 +123,21 @@ final class RecordOverlay {
 
     func down(at p: CGPoint, right: Bool = false) {
         guard rect.contains(p) else { return }
-        pointer?.down(at: local(p), right: right)
+        pointer?.down(at: local(p), right: right); wake()
     }
-    func up() { pointer?.up() }
+    func up() { pointer?.up(); wake() }
     /// 화면이 그려질 때마다 포인터 자리에 맞춘다. 마우스 이벤트를 기다리면 한 박자 늦는다.
     private func follow() {
         let p = locate()
         pointer?.move(to: local(p), inside: rect.contains(p))
+        if p != spot { spot = p; wake() }
+    }
+    private func wake() { busy = CACurrentMediaTime() + 1.2 }
+    /// 투명한 창 안의 그림만 바뀌면 macOS가 녹화 화면을 새로 그리지 않아, 사라진 강조와 키가 영상에 끝까지 남을 때가 있다.
+    /// 바뀌는 동안에는 창의 투명도를 눈에 안 띄게 건드려 다시 그리게 한다.
+    private func nudge() {
+        let on = CACurrentMediaTime() < busy
+        for p in panels { let a: CGFloat = on && p.alphaValue == 1 ? 0.99 : 1; if p.alphaValue != a { p.alphaValue = a } }
     }
 
     // MARK: 키
@@ -151,6 +162,7 @@ final class RecordOverlay {
         root.addSublayer(box)
         CATransaction.commit()
         caption = box
+        wake()
         hide?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
@@ -159,6 +171,7 @@ final class RecordOverlay {
                 CATransaction.setCompletionBlock { box.removeFromSuperlayer() }
                 box.opacity = 0
                 CATransaction.commit()
+                self?.wake()
                 if self?.caption === box { self?.caption = nil }
             }
         }

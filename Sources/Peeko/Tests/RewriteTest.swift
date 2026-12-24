@@ -81,6 +81,17 @@ enum RewriteTest {
     }
 
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
+        // 글자 인식을 코어보다 많이 한꺼번에 시켜도 멈추지 않아야 한다.
+        let many = ProcessInfo.processInfo.activeProcessorCount * 2, page = SelfTest.pageImage(width: 640, height: 400), began = Date()
+        let ended = await withTaskGroup(of: Int.self) { g in
+            g.addTask { try? await Task.sleep(for: .seconds(SelfTest.patient(60))); return -1 }
+            for _ in 0..<many { g.addTask { _ = await TextLines.find(in: page); return 1 } }
+            var n = 0
+            for await v in g { if v < 0 { break }; n += v; if n == many { break } }
+            g.cancelAll()
+            return n
+        }
+        check("글자 인식을 한꺼번에 많이 시켜도 멈추지 않음", ended == many, String(format: "%d/%d, %.1f초", ended, many, Date().timeIntervalSince(began)))
         func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
         func bytes(_ i: CGImage) -> [UInt8] { let c = Renderer.bitmap(i.width, i.height)!; c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height)); return Array(UnsafeBufferPointer(start: c.data!.assumingMemoryBound(to: UInt8.self), count: c.bytesPerRow * i.height)) }
         let shot = picture(words: true), bare = picture(words: false), clean = bytes(bare), full = bytes(shot), stride = clean.count / shot.height

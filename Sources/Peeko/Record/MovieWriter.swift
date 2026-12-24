@@ -104,8 +104,8 @@ final class MovieWriter {
         lastBuffer = nil
         video.markAsFinished()
         audio.values.forEach { $0.markAsFinished() }
-        // 마지막 장면이 앞 장면과의 간격만큼 더 늘어나지 않게 끝 시각에서 닫는다.
-        if end >= lastTime { writer.endSession(atSourceTime: end) }
+        // 마지막 장면이 앞 장면과의 간격만큼 더 늘어나지 않게 끝 시각에서 닫는다. 그 뒤에 온 장면은 잘린다.
+        if end > origin { writer.endSession(atSourceTime: end) }
         await writer.finishWriting()
         if writer.status != .completed { throw writer.error ?? CaptureError("녹화를 마무리하지 못했습니다.") }
     }

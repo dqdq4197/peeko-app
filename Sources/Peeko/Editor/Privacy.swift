@@ -104,7 +104,7 @@ enum Privacy {
                     r.recognitionLevel = .accurate; r.recognitionLanguages = langs; r.usesLanguageCorrection = false
                     return r
                 }
-                for r in passes { try? VNImageRequestHandler(cgImage: part).perform([r]) }
+                for r in passes { try? await TextReader.perform([r], on: part) }
                 let up = CGFloat(image.height) - t.maxY
                 for (n, r) in passes.enumerated() { for line in r.results ?? [] {
                     // 한 글자만 잘못 읽어도 규칙에서 벗어나므로 다음으로 그럴듯한 글도 본다.

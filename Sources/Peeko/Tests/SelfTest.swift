@@ -217,7 +217,7 @@ enum SelfTest {
     }
 
     /// 빈 줄이 섞인 문서처럼 보이는 결정적 이미지.
-    private static func pageImage(width: Int, height: Int) -> CGImage {
+    static func pageImage(width: Int, height: Int) -> CGImage {
         let c = context(width, height)
         c.setFillColor(CGColor(gray: 0.98, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: width, height: height))
         var seed: UInt64 = 42

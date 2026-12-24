@@ -11,6 +11,8 @@ final class TitleBar: ObservableObject {
     private var watching: [NSObjectProtocol] = []
     private var gaps: [CGFloat] = []
     private var full = false
+    /// 창일 때 버튼을 비킨 자리.
+    private var spare: CGFloat = 12
 
     func attach(_ w: NSWindow, content: some View) {
         window = w
@@ -27,7 +29,9 @@ final class TitleBar: ObservableObject {
         }
         on(NSWindow.didResizeNotification, w) { $0.place() }
         on(NSWindow.didBecomeKeyNotification, w) { $0.place() }
-        on(NSWindow.willEnterFullScreenNotification, w) { $0.full = true; $0.leading = 12 }
+        on(NSWindow.willEnterFullScreenNotification, w) { $0.full = true; $0.leading = 12; $0.enterCheck() }
+        // 돌아오는 동안에도 버튼이 보이므로 자리를 먼저 비운다.
+        on(NSWindow.willExitFullScreenNotification, w) { $0.leading = $0.spare }
         on(NSWindow.didExitFullScreenNotification, w) { $0.full = false; $0.place() }
         // 시스템이 버튼을 원래 자리로 되돌리면 다시 맞춘다.
         // 라이트/다크가 바뀔 때는 제목 줄 전체를 다시 배치하므로, 배치가 끝난 뒤에 한 번 더 맞춘다.
@@ -49,6 +53,13 @@ final class TitleBar: ObservableObject {
         DispatchQueue.main.async { [weak self] in self?.waiting = false; self?.place() }
     }
     private var placing = false
+    /// macOS가 전체 화면을 거절하면 끝났다는 알림이 오지 않는다. 그대로 창이면 버튼 자리를 되돌린다.
+    private func enterCheck() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, let w = self.window, self.full, !w.styleMask.contains(.fullScreen) else { return }
+            self.full = false; self.place()
+        }
+    }
     private func place() {
         guard !full, !placing, let window else { return }
         let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap(window.standardWindowButton)
@@ -64,6 +75,7 @@ final class TitleBar: ObservableObject {
             if b.frame.origin != p { b.setFrameOrigin(p) }
         }
         let end = inset + gaps[2] + size.width + 14
+        spare = end
         if leading != end { leading = end }
     }
 }

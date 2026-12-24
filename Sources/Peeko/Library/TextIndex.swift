@@ -97,7 +97,7 @@ final class TextIndex: ObservableObject {
                 let before = out.count
                 let r = VNRecognizeTextRequest()
                 r.recognitionLevel = .accurate; r.recognitionLanguages = ["ko-KR", "en-US", "ja-JP", "zh-Hans"]; r.automaticallyDetectsLanguage = true; r.usesLanguageCorrection = true
-                try? VNImageRequestHandler(cgImage: part).perform([r])
+                try? await TextReader.perform([r], on: part, later: true)
                 for o in r.results ?? [] {
                     guard let s = o.topCandidates(1).first?.string else { continue }
                     let b = o.boundingBox, bottom = H - t.maxY

@@ -14,7 +14,7 @@ struct TextLines {
             request.recognitionLevel = .accurate
             request.recognitionLanguages = ["ko-KR", "en-US", "ja-JP", "zh-Hans"]
             request.usesLanguageCorrection = false
-            try? VNImageRequestHandler(cgImage: image).perform([request])
+            try? await TextReader.perform([request], on: image)
             let w = CGFloat(image.width), h = CGFloat(image.height)
             let read: [(words: [CGRect], texts: [String])] = (request.results ?? []).compactMap { seen in
                 guard let best = seen.topCandidates(1).first else { return nil }

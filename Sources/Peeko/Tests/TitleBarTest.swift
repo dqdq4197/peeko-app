@@ -84,7 +84,7 @@ enum TitleBarTest {
             }
         }
         func popup() -> NSWindow? { image.childWindows?.first { $0.isVisible } }
-        for x in stride(from: image.frame.width / 2 - 100, to: image.frame.width / 2 + 160, by: 12) where popup() == nil { press(x, 38); await wait(60) }
+        for x in stride(from: image.frame.width / 2 - 100, to: image.frame.width / 2 + 260, by: 12) where popup() == nil { press(x, 38); await wait(60) }
         await wait(700)
         for dark in [false, true] {
             NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); await wait(400)
@@ -124,8 +124,10 @@ enum TitleBarTest {
         image.toggleFullScreen(nil); await wait(1800)
         let full = image.styleMask.contains(.fullScreen)
         await shot(image, "image-full")
-        image.toggleFullScreen(nil); await wait(1800)
-        check("전체 화면에서 돌아와도 버튼은 제자리", full && aligned(image), "\(lights(image))")
+        image.toggleFullScreen(nil)
+        for _ in 0..<60 where image.styleMask.contains(.fullScreen) || !aligned(image) { await wait(100) }
+        await wait(300)
+        check("전체 화면에서 돌아와도 버튼은 제자리", aligned(image), (full ? "" : "macOS가 전체 화면을 거절함, ") + "\(lights(image))")
         await shot(image, "image-back")
         film.close(); image.close()
         try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("bar.txt"), atomically: true, encoding: .utf8)

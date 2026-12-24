@@ -26,7 +26,7 @@ enum OCR {
             text.usesLanguageCorrection = true
             let codes = VNDetectBarcodesRequest()
             codes.symbologies = [.qr]
-            try VNImageRequestHandler(cgImage: image).perform([text, codes])
+            try await TextReader.perform([text, codes], on: image)
             let boxes = (codes.results ?? []).filter { $0.payloadStringValue != nil }.map(\.boundingBox)
             // QR 무늬를 글자로 잘못 읽은 것은 뺀다.
             let lines = (text.results ?? []).filter { t in !boxes.contains { $0.contains(CGPoint(x: t.boundingBox.midX, y: t.boundingBox.midY)) } }
