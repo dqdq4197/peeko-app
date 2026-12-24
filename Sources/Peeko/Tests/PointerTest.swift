@@ -75,6 +75,8 @@ enum PointerTest {
             let moving = t.mark?.isFrozen == false && t.mark?.layer.sublayers?.count == 1 && t.mark?.shown == (mode == .always)
             await nap(400); let wave = (t.mark?.layer.sublayers?.count ?? 0) > 1
             t.mouseExited(with: e); await nap(50)
+            // '동작 줄이기'에서는 올려도 멈춘 그림 그대로다.
+            if SelfTest.still { check("썸네일이 고른 방식대로: \(mode.title)", still && !t.playing && t.mark?.isFrozen == (mode == .click), "동작 줄이기"); q.close(); continue }
             check("썸네일이 고른 방식대로: \(mode.title)", still && moving && wave && t.mark?.isFrozen == (mode == .click), "\(still) \(moving) \(wave)")
             q.close()
         }
@@ -107,7 +109,7 @@ enum PointerTest {
                         let runs = t.playing && t.mark?.spot != from && small.dropFirst().allSatisfy { !$0.playing }, pressed = t.mark?.held == true
                         EditorTest.snapshot(host, dir.appendingPathComponent("pointer-hover.png"))
                         t.mouseExited(with: e(.mouseMoved)); await nap(50)
-                        check("모양 칸은 올린 것만 움직이고 비키면 멈춤", small.count == 3 && calm && runs && pressed && !t.playing && t.mark?.spot == from && t.hitTest(CGPoint(x: 5, y: 5)) == nil, "\(small.count) \(calm) \(runs) \(pressed)")
+                        check("모양 칸은 올린 것만 움직이고 비키면 멈춤", small.count == 3 && calm && (runs && pressed || SelfTest.still && !runs) && !t.playing && t.mark?.spot == from && t.hitTest(CGPoint(x: 5, y: 5)) == nil, "\(small.count) \(calm) \(runs) \(pressed)")
                     } else { check("모양 칸은 올린 것만 움직이고 비키면 멈춤", false, "썸네일 없음") }
                     check("미리보기에서 눌러 보기", near && !s.hovering, "\(String(describing: s.mark?.spot))")
                 }

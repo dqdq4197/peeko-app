@@ -3,7 +3,13 @@ import AVFoundation
 
 /// 화면 권한 없이 핵심 로직을 확인한다: Peeko --self-test [결과 폴더]
 enum SelfTest {
+    static var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// 가상 컴퓨터인지. 그래픽 가속이 없어 빠르기를 같은 기준으로 재지 않는다.
+    static let virtual: Bool = { var v: Int32 = 0, n = MemoryLayout<Int32>.size; return sysctlbyname("kern.hv_vmm_present", &v, &n, nil, 0) == 0 && v == 1 }()
+
     static func run() async -> Bool {
+        // 중간에 멈춰도 어디까지 했는지 남게 한다.
+        setvbuf(stdout, nil, _IONBF, 0)
         await MainActor.run { MovieModel.defaults = nil }
         var failures = 0
         func check(_ name: String, _ ok: Bool, _ detail: String = "") {
@@ -17,6 +23,10 @@ enum SelfTest {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
         // 만드는 동안 돋보기만 빠르게 볼 때 쓴다.
+        // 시스템 설정은 그대로 두고 '동작 줄이기'가 켜진 것처럼 점검한다. GitHub의 Mac은 이것이 켜져 있다.
+        if ProcessInfo.processInfo.environment["PEEKO_STILL"] != nil, let m = class_getInstanceMethod(NSWorkspace.self, #selector(getter: NSWorkspace.accessibilityDisplayShouldReduceMotion)) {
+            method_setImplementation(m, imp_implementationWithBlock({ _ in true } as @convention(block) (AnyObject) -> Bool))
+        }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "lens" { await LensTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "rewrite" { await RewriteTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "reel" { await ReelTest.run(dir: dir, check: check); return failures == 0 }

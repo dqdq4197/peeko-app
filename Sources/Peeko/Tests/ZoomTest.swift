@@ -132,7 +132,7 @@ enum ZoomTest {
         let k = CGFloat(bits.pixelsWide) / 900
         func purple(_ x: CGFloat, _ y: CGFloat) -> Bool { let c = bits.colorAt(x: Int(x * k), y: Int((700 - y) * k))?.usingColorSpace(.sRGB); return c.map { $0.blueComponent > $0.greenComponent + 0.18 && $0.redComponent > $0.greenComponent + 0.05 } ?? false }
         var ys: [CGFloat] = []; for y in stride(from: 20.0, to: 110, by: 1) where (0..<900).filter({ purple(CGFloat($0), y) }).count > 200 { ys.append(y) }
-        let y = ys.isEmpty ? laneY : ys[ys.count / 2], xs = (0..<900).map { CGFloat($0) }.filter { purple($0, y) }
+        let y = ys.isEmpty ? laneY : ys[ys.count / 2], xs = (64..<900).map { CGFloat($0) }.filter { purple($0, y) } // 왼쪽의 보라색 '줌' 단추는 뺀다
         guard let x1 = xs.last, let x0 = xs.first, xs.count > 200 else { check("줌 칸이 보임", false, "\(ys.count) \(xs.count) \(span)"); w.close(); m.close(); return }
         // 첫 줌의 시작 0.2초, 마지막 줌의 끝 8초로 자를 만든다.
         let per = (m.zooms[1].end - m.zooms[0].start) / Double(x1 - x0), at = { (t: Double) in x0 + CGFloat((t - 0.2) / per) }
