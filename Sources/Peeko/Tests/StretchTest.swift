@@ -7,6 +7,9 @@ import SwiftUI
 enum StretchTest {
     private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
+        // 사용자의 음악 폴더에 쓰지 않게 따로 둔다.
+        let real = MusicStore.folder; MusicStore.folder = dir.appendingPathComponent("stretch-store-\(getpid())", isDirectory: true); Listen.silent = true
+        defer { try? FileManager.default.removeItem(at: MusicStore.folder); MusicStore.folder = real; Listen.silent = false }
         do { try await window(dir, check) } catch { check("시간 줄 늘려 보기", false, "\(error)") }
         do { try await long(dir, check) } catch { check("긴 영상 늘려 보기", false, "\(error)") }
     }
