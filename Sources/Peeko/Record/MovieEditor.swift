@@ -30,7 +30,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         self.model = model
         let visible = NSScreen.main!.visibleFrame, k = min(1, 900 / max(1, model.size.width), 520 / max(1, model.size.height))
         window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: min(visible.width * 0.9, max(720, model.size.width * k)),
-                                              height: min(visible.height * 0.9, max(240, model.size.height * k) + 180)),
+                                              height: min(visible.height * 0.9, max(240, model.size.height * k) + 190)),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
         window.title = model.url.lastPathComponent
@@ -122,8 +122,6 @@ final class MovieModel: ObservableObject {
     var stageTouch: Date?
     /// 점검할 때는 사용자의 설정을 건드리지 않는다.
     static var defaults: UserDefaults? = .standard
-    /// 마우스가 시간 줄 가까이에 있는지. 가위는 이때만 나온다.
-    @Published var near = false
     private var observer: Any?
     private var rate: NSKeyValueObservation?
     private var work: Task<Void, Never>?
@@ -364,8 +362,7 @@ struct MovieEditorView: View {
             VStack(spacing: 12) {
                 HStack(alignment: .top, spacing: 10) {
                     VStack(spacing: 8) {
-                    Button { model.togglePlay() } label: { Image(systemName: model.playing ? "pause.fill" : "play.fill").frame(width: 18, height: 18) }
-                        .keyboardShortcut(.space, modifiers: []).help("재생/일시정지 (Space)").accessibilityLabel(model.playing ? "일시정지" : "재생").frame(height: 48)
+                    PlayButton(model: model)
                         // 이 줄이 무엇인지 알려 준다. 누르면 재생 위치에 줌을 넣는다.
                         if model.zoomOn {
                             Button { model.insertZoom() } label: { HStack(spacing: 3) { Image(systemName: "plus.magnifyingglass"); Text("줌") }.font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.zoom).fixedSize().frame(height: ZoomLane.height).contentShape(Rectangle()) }
@@ -378,15 +375,13 @@ struct MovieEditorView: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    Text("\(clock(min(model.trim.length, max(0, model.reel.joined(model.time) - model.trim.start))))  /  \(clock(model.trim.length))").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                        .help("현재 위치 / 남길 길이").fixedSize()
                     CalmButton(model: model)
                     Spacer(minLength: 0)
                     ClipControls(model: model)
                     ZoomControls(model: model)
-                }
-            }.padding(14).padding(.top, 14)
-            .onHover { model.near = $0 }
+                    TotalTime(model: model)
+                }.padding(.leading, 54 + MovieTimeline.grip).padding(.trailing, MovieTimeline.grip).frame(height: 24)
+            }.padding(14).padding(.top, Perch.room - 8)
             .animation(still ? nil : .snappy(duration: 0.24), value: model.zoomOn)
             }
                 if let side = model.side {
@@ -446,5 +441,4 @@ struct MovieEditorView: View {
         let s = model.frame(q)
         return "\(q.rawValue) (\(Int(s.width))×\(Int(s.height)))"
     }
-    private func clock(_ t: Double) -> String { String(format: "%d:%04.1f", Int(t) / 60, t.truncatingRemainder(dividingBy: 60)) }
 }

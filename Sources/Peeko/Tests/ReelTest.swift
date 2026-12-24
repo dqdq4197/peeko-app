@@ -216,6 +216,7 @@ enum ReelTest {
             let n = CGImageSourceGetCount(CGImageSourceCreateWithURL(gif as CFURL, nil)!)
             check("GIF에도 들어감", n == 31, "\(n)장")
         } catch { check("조각 내보내기", false, "\(error)") }
+        words(check: check)
         await window(url, dir: dir, check: check)
     }
 
@@ -233,7 +234,7 @@ enum ReelTest {
         func save(_ n: String) async { if let i = await shot() { try? Library.writePNG(i, to: dir.appendingPathComponent("live-\(n).png"), scale: 1) } }
         /// 미리보기 가운데의 밝기.
         func gray(_ i: CGImage) -> Int { Int(EditorTest.pixel(i, i.width / 2, i.height * 2 / 3)[0]) }
-        m.seek(5.5); await nap(300); m.edit { m.reel.split(3); m.reel.split(6) }; m.near = true; await nap(350); await save("split")
+        m.seek(5.5); await nap(300); m.edit { m.reel.split(3); m.reel.split(6) }; await nap(350); await save("split")
         let before = await shot().map(gray) ?? 0
         m.pickClip(m.reel.clips[1].id); m.removeClip(m.reel.clips[1].id)
         var seen: [Int] = []; for _ in 0..<14 { if let i = await shot() { seen.append(gray(i)) }; await nap(8) }
@@ -265,13 +266,20 @@ enum ReelTest {
         v.close()
     }
 
+    /// 때와 길이를 적는 방식.
+    static func words(check: (String, Bool, String) -> Void) {
+        let fine = [0, 7.4, 7.46, 59.97, 60, 754.25].map { MovieModel.clock($0, fine: true) }, rough = [0, 7.99, 59.97, 60].map { MovieModel.clock($0, fine: false) }
+        check("재생 위치 글", fine == ["0:00.0", "0:07.4", "0:07.4", "0:59.9", "1:00.0", "12:34.2"] && rough == ["0:00", "0:07", "0:59", "1:00"], "\(fine) \(rough)")
+        let whole = [20, 13.4, 0.5, 65].map(MovieModel.whole); check("전체 길이 글", whole == ["20초", "13.4초", "0.5초", "1:05"], "\(whole)")
+        let left = [0, 300, 595].map { Perch.left($0, 90, 600) }; check("때가 줄 밖으로 나가지 않음", left == [0, 255, 510], "\(left)")
+    }
+
     private static func window(_ url: URL, dir: URL, check: (String, Bool, String) -> Void) async {
         MovieNote.setClicks([ClickSpot(t: 1.5, x: 0.2, y: 0.3), ClickSpot(t: 8, x: 0.8, y: 0.6)], url)
         guard let m = await MovieModel.load(url) else { check("조각 편집 창", false, ""); return }
-        let knew = MovieModel.knowsSplit; MovieModel.knowsSplit = false
         let host = FirstMouseHost(rootView: MovieEditorView(model: m)), w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 900, height: 700), styleMask: .borderless, backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false; w.contentView = host; w.appearance = NSAppearance(named: .darkAqua); w.orderFrontRegardless()
-        defer { w.close(); m.close(); MovieModel.knowsSplit = knew }
+        defer { w.close(); m.close() }
         for _ in 0..<SelfTest.patient(40) where m.thumbs.count < 12 { await nap(50) }
         func snap(_ n: String) { EditorTest.snapshot(host, dir.appendingPathComponent("reel-\(n).png")) }
         func find<T: NSView>(_ v: NSView, _ t: T.Type) -> T? { v as? T ?? v.subviews.lazy.compactMap { find($0, t) }.first }
@@ -279,9 +287,9 @@ enum ReelTest {
         func ticks(_ n: Int) async { for _ in 0..<n { s.tick(); await nap(16) } }
         let shades = m.thumbs.map { Int(EditorTest.pixel($0, $0.width / 2, $0.height * 3 / 4)[0]) }
         check("썸네일이 그때의 장면", zip(shades, shades.dropFirst()).allSatisfy { $0 <= $1 } && Set(shades).count >= 9, "\(shades)")
-        m.near = true; m.setZoom(true); m.seek(4); await nap(350); snap("scissors")
+        m.setZoom(true); m.seek(4); await nap(350); snap("scissors")
         // 시간 줄은 재생 단추(44)와 간격(10) 오른쪽, 손잡이(12) 안쪽이다.
-        let left: CGFloat = 14 + 44 + 10 + 12, per = 10 / (900 - 14 - 12 - left), y: CGFloat = 14 + 28 + 12 + 26 + 8 + 24
+        let left: CGFloat = 14 + 44 + 10 + 12, per = 10 / (900 - 14 - 12 - left), y: CGFloat = 14 + 24 + 12 + 26 + 8 + 24
         func x(_ u: Double) -> CGFloat { left + CGFloat(u) / per }
         func mouse(_ t: NSEvent.EventType, _ px: CGFloat, _ py: CGFloat) { w.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: px, y: py), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
         func click(_ px: CGFloat, _ py: CGFloat) async { mouse(.leftMouseDown, px, py); await nap(20); mouse(.leftMouseUp, px, py); await nap(380) }
@@ -297,7 +305,15 @@ enum ReelTest {
         await drag(x(5), x(4), hold: "bubble")
         check("끌면 재생 위치가 따라옴", abs(m.time - 4) < 0.05 && !m.canUndo == false, String(format: "%.2f", m.time))
         m.seek(4); await nap(100)
-        await click(x(4), y + 24 + 17)
+        // 때를 잡아 끌면 재생선이 따라오고, 끝에서는 줄 안쪽에 머문다.
+        let high = y + 24 + Perch.room - HeadTime.height / 2, was = m.done.count
+        mouse(.leftMouseDown, x(4) - 20, high); await nap(20)
+        for i in 1...8 { mouse(.leftMouseDragged, x(4) - 20 + (x(6) - x(4)) * CGFloat(i) / 8, high); await nap(16) }
+        snap("grab"); mouse(.leftMouseUp, x(6) - 20, high); await nap(150)
+        check("재생선의 때를 잡아 끌기", abs(m.time - 6) < 0.06 && m.reel.clips.count == 1 && m.done.count == was, String(format: "%.2f", m.time))
+        m.seek(9.98); await nap(250); snap("end"); m.seek(0); await nap(250); snap("start")
+        m.seek(4); await nap(250)
+        await click(x(4) + 30, high)
         check("가위를 누르면 나뉨", m.reel.clips.count == 2 && abs((m.reel.clips.first?.end ?? 0) - 4) < 0.05, "\(m.reel.clips.map(\.end))")
         m.seek(7); await nap(100); await key("s", 1)
         check("S로 나누기", m.reel.clips.count == 3 && m.player.currentItem?.asset is AVURLAsset, "\(m.reel.clips.count)")
@@ -313,7 +329,7 @@ enum ReelTest {
         check("2배로 짧아짐", abs(m.reel.total - 5.5) < 0.02 && m.changed, "\(m.reel.total)")
         // 재생: 이음매를 지나 끝까지 간다.
         m.seek(3.5); await ticks(12); m.togglePlay(); var seen: [Double] = []
-        for _ in 0..<170 { s.tick(); await nap(16); if m.playing { seen.append(m.time) } }
+        for i in 0..<170 { if i == 30 { snap("playing") }; s.tick(); await nap(16); if m.playing { seen.append(m.time) } }
         let hole = seen.filter { $0 > 4.05 && $0 < 6.95 }.count
         check("지운 곳을 건너뛰고 끝에서 멈춤", hole == 0 && seen.contains { $0 > 9 } && !m.playing && abs(m.player.currentTime().seconds - m.trim.end) < 0.1, String(format: "%.2f초에서 멈춤, 지운 곳 %d번", m.player.currentTime().seconds, hole))
         // 줌 칸은 이은 때에서 움직인다.

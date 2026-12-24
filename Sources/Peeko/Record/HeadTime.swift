@@ -1,0 +1,119 @@
+import AppKit
+import SwiftUI
+
+extension MovieModel {
+    /// 남길 구간의 처음부터 잰 재생 위치.
+    var spot: Double { min(trim.length, max(0, reel.joined(time) - trim.start)) }
+    /// 멈춰 있으면 0.1초까지, 재생 중에는 초만 적는다. 반올림하면 0:60.0이 나올 수 있어 버린다.
+    static func clock(_ t: Double, fine: Bool) -> String {
+        let n = Int((max(0, t) * 10 + 1e-3).rounded(.down)), s = n / 10
+        return fine ? String(format: "%d:%02d.%d", s / 60, s % 60, n % 10) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+    /// 딱 떨어지면 소수점을 적지 않는다: 20초, 13.4초, 1:05.
+    static func whole(_ t: Double) -> String { let s = seconds(t); return s.hasSuffix(".0초") ? s.dropLast(3) + "초" : s }
+}
+
+/// 재생선 위에 붙은 때. 멈춰 있으면 가위가 함께 있고, 때를 잡아 끌면 재생선이 따라온다.
+struct HeadTime: View {
+    static let height: CGFloat = 24
+    @ObservedObject var model: MovieModel
+    let held: Bool, grab: (CGFloat) -> Void, drop: () -> Void
+    @LocalState private var over = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        let cuts = !model.playing && !held && model.canSplit, now = MovieModel.clock(model.spot, fine: !model.playing)
+        HStack(spacing: 0) {
+            Text(now).font(.system(size: 12, weight: .semibold).monospacedDigit()).fixedSize().padding(.leading, 10).padding(.trailing, cuts ? 7 : 10).frame(height: Self.height).contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { grab($0.translation.width) }.onEnded { _ in drop() })
+                .help("재생 위치. 끌어서 옮길 수 있습니다").accessibilityLabel("재생 위치 \(now)")
+            if cuts {
+                Rectangle().fill(Color.headText.opacity(0.22)).frame(width: 1, height: 12)
+                Button { model.split(); NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "scissors").font(.system(size: 11.5, weight: .semibold))
+                        if over { Text("나누기").font(.system(size: 11, weight: .semibold)).fixedSize().transition(.opacity) }
+                    }.padding(.leading, 7).padding(.trailing, 10).frame(height: Self.height).contentShape(Rectangle())
+                }
+                .buttonStyle(Press()).onHover { over = $0 }.onDisappear { over = false }.help("여기서 나누기 (S)").accessibilityLabel("여기서 나누기")
+                .transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.6, anchor: .leading)))
+            }
+        }
+        .foregroundStyle(Color.headText).background { Capsule().fill(Color.head).shadow(color: .black.opacity(0.3), radius: 2, y: 1) }
+        .animation(still ? nil : .snappy(duration: 0.18), value: cuts).animation(still ? nil : .snappy(duration: 0.18), value: over)
+    }
+    private struct Press: ButtonStyle {
+        func makeBody(configuration c: Configuration) -> some View { c.label.opacity(c.isPressed ? 0.55 : 1).scaleEffect(c.isPressed ? 0.9 : 1).animation(.easeOut(duration: 0.1), value: c.isPressed) }
+    }
+}
+
+/// 필름과 같은 높이의 재생 단추.
+struct PlayButton: View {
+    @ObservedObject var model: MovieModel
+    @LocalState private var over = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        Button { model.togglePlay() } label: {
+            Image(systemName: model.playing ? "pause.fill" : "play.fill").font(.system(size: 17, weight: .medium)).foregroundStyle(.primary.opacity(0.9))
+                .contentTransition(still ? .identity : .symbolEffect(.replace)).frame(width: 44, height: 48)
+        }
+        .buttonStyle(Press(over: over)).onHover { over = $0 }.keyboardShortcut(.space, modifiers: [])
+        .help("재생/일시정지 (Space)").accessibilityLabel(model.playing ? "일시정지" : "재생")
+        .animation(still ? nil : .snappy(duration: 0.18), value: model.playing)
+    }
+    private struct Press: ButtonStyle {
+        let over: Bool
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.accessibilityReduceMotion) private var still
+        func makeBody(configuration c: Configuration) -> some View {
+            c.label.scaleEffect(c.isPressed && !still ? 0.88 : 1)
+                .background(.primary.opacity(c.isPressed ? 0.2 : over && enabled ? 0.14 : 0.09), in: RoundedRectangle(cornerRadius: 8)).contentShape(RoundedRectangle(cornerRadius: 8))
+                .opacity(enabled ? 1 : 0.4).animation(.easeOut(duration: 0.12), value: c.isPressed).animation(.easeOut(duration: 0.12), value: over)
+        }
+    }
+}
+
+/// 재생선 위에 가운데를 맞춰 놓는다. 끝에서는 줄 밖으로 나가지 않게 안쪽에 머문다.
+struct Perch: ViewModifier {
+    let x: CGFloat, width: CGFloat
+    /// 재생선 끝에서 조금 띄운 높이. 시간 줄 위의 여백은 이만큼 남겨 둔다.
+    static let room = HeadTime.height + 10
+    func body(content: Content) -> some View {
+        content.alignmentGuide(.leading) { d in -Self.left(x, d.width, width) }.alignmentGuide(.top) { _ in Self.room }
+    }
+    static func left(_ x: CGFloat, _ own: CGFloat, _ width: CGFloat) -> CGFloat { max(0, min(width - own, x - own / 2)) }
+}
+
+/// 저장될 길이. 짧아지면 숫자가 굴러 바뀌고, 줄어든 만큼을 잠깐 보여 준다.
+struct TotalTime: View {
+    @ObservedObject var model: MovieModel
+    @LocalState private var cut: Double?
+    @LocalState private var fade: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        let t = model.trim.length
+        HStack(spacing: 6) {
+            Divider().frame(height: 14).padding(.trailing, 4)
+            // 끝을 당기는 동안에는 소수점을 늘 적어 옆의 단추가 흔들리지 않게 한다.
+            Text("전체 \(model.before == nil ? MovieModel.whole(t) : MovieModel.seconds(t))").contentTransition(still ? .identity : .numericText(value: t))
+            if let cut { Text("−\(MovieModel.seconds(cut))").foregroundStyle(Color.saved).transition(.opacity.combined(with: .offset(x: still ? 0 : -6))) }
+        }
+        .font(.system(size: 12, weight: .semibold).monospacedDigit()).fixedSize()
+        .animation(still || model.before != nil ? nil : .snappy(duration: 0.35), value: t).animation(still ? nil : .snappy(duration: 0.24), value: cut)
+        .help("저장될 길이").accessibilityElement(children: .ignore).accessibilityLabel("저장될 길이 \(MovieModel.whole(t))")
+        .onChange(of: t) { old, new in
+            fade?.cancel()
+            guard model.before == nil, old - new > 0.05 else { cut = nil; return }
+            cut = old - new
+            fade = Task { try? await Task.sleep(for: .seconds(2.4)); if !Task.isCancelled { cut = nil } }
+        }
+        .onDisappear { fade?.cancel() }
+    }
+}
+
+extension Color {
+    private static func pair(_ light: NSColor, _ dark: NSColor) -> Color { Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light }) }
+    /// 재생선과 거기 붙은 때. 밝은 창에서 희면 배경에 묻힌다.
+    static let head = pair(NSColor(white: 0.13, alpha: 1), .white), headText = pair(.white, NSColor(white: 0.13, alpha: 1)), headEdge = pair(NSColor(white: 1, alpha: 0.9), NSColor(white: 0, alpha: 0.35))
+    /// 줄어든 길이. 밝은 창에서는 노란 글자가 흐려 보여 더 짙게 쓴다.
+    static let saved = pair(NSColor(srgbRed: 0.6, green: 0.4, blue: 0, alpha: 1), NSColor(srgbRed: 1, green: 0.79, blue: 0.2, alpha: 1))
+}

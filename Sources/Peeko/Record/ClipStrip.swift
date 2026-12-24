@@ -6,9 +6,7 @@ extension Color { static let clip = Color(red: 1, green: 0.79, blue: 0.2) }
 /// 조각을 나누고 지우고 빨리 감는 일.
 extension MovieModel {
     var canSplit: Bool { progress == nil && reel.canSplit(time) }
-    func split() { guard canSplit else { return }; stopPlaying(); edit { reel.split(time) }; if !Self.knowsSplit { Self.knowsSplit = true } }
-    /// 한 번 나눠 보았으면 가위에 이름을 붙이지 않는다.
-    static var knowsSplit = false
+    func split() { guard canSplit else { return }; stopPlaying(); edit { reel.split(time) } }
     func pickClip(_ id: UUID?) { pickedClip = id }
     var canRemoveClip: Bool { progress == nil && reel.clips.count > 1 }
     func removeClip(_ id: UUID) { if canRemoveClip { stopPlaying(); edit { reel.remove(id) } } }
@@ -25,6 +23,8 @@ struct MovieTimeline: View {
     @LocalState private var over: Int?
     @LocalState private var pointed: UUID?
     @LocalState private var snapped: Double?
+    /// 재생선의 때를 잡았을 때의 위치.
+    @LocalState private var grabbed: Double?
     @Environment(\.accessibilityReduceMotion) private var still
     private enum Target { case start, end, head }
     static let grip: CGFloat = 12
@@ -54,7 +54,7 @@ struct MovieTimeline: View {
                     }.transition(.opacity).allowsHitTesting(false)
                 }
                 CalmMarks(model: model, x: x, height: h)
-                Capsule().fill(.white).frame(width: 3, height: h + 6).shadow(radius: 2).offset(x: x(model.time) - 1.5, y: -3).allowsHitTesting(false)
+                Capsule().fill(Color.head).frame(width: 3, height: h + 6).background { Capsule().fill(Color.headEdge).padding(-1) }.offset(x: x(model.time) - 1.5, y: -3).allowsHitTesting(false)
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { v in
@@ -65,12 +65,7 @@ struct MovieTimeline: View {
                     if target == .head { model.stopPlaying() } else { model.beginEdit(); NSCursor.resizeLeftRight.set() }
                 }
                 // 이음매와 클릭한 때 가까이에서는 착 붙는다. 양 끝을 당길 때는 재생하던 위치에도 붙는다.
-                if abs(v.translation.width) > 3 {
-                    let marks = reel.clips.dropFirst().map { reel.joined($0.start) } + model.clicks.filter { !reel.isCut($0.t) }.map { reel.joined($0.t) }
-                    let hit = marks.min { abs($0 - u) < abs($1 - u) }.flatMap { abs($0 - u) < 4 * per ? $0 : nil }
-                    if let hit { u = hit; if snapped != hit { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) } }
-                    snapped = hit
-                }
+                if abs(v.translation.width) > 3 { u = snap(u, per) }
                 let t = reel.source(max(0, u), before: target == .end)
                 switch target! {
                 case .start: model.setStart(t)
@@ -93,14 +88,29 @@ struct MovieTimeline: View {
                 pointed = edge || reel.clips.count < 2 || at.x > stop ? nil : reel.index(at: reel.source(Double(at.x - grip) * per)).map { reel.clips[$0].id }
             }
             .overlay(alignment: .topLeading) { seams(x) }
-            .overlay(alignment: .topLeading) { bubble(min(g.size.width - 44, max(44, x(model.time)))) }
-            .overlay(alignment: .topLeading) { scissors.frame(width: 90, height: 26).offset(x: x(model.time) - 45, y: -30) }
+            .overlay(alignment: .topLeading) {
+                HeadTime(model: model, held: target != nil, grab: { by in
+                    if grabbed == nil { grabbed = reel.joined(model.time); model.stopPlaying() }
+                    target = .head
+                    model.seek(reel.source(snap(min(reel.total, max(0, grabbed! + Double(by) * per)), per)))
+                }, drop: { grabbed = nil; target = nil; snapped = nil })
+                .modifier(Perch(x: x(model.time), width: g.size.width)).opacity(trimming ? 0 : 1).allowsHitTesting(!trimming).animation(.easeOut(duration: 0.12), value: trimming)
+            }
+            .overlay(alignment: .topLeading) { bubble(x(model.time), g.size.width) }
             .animation(still ? nil : .snappy(duration: 0.28), value: reel.clips.map { [$0.id.hashValue, $0.rate.hashValue] })
         }
         .disabled(model.progress != nil)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("남길 구간")
         .accessibilityValue(String(format: "%.1f초부터 %.1f초까지, 조각 %d개", model.trim.start, model.trim.end, model.reel.clips.count))
+    }
+
+    private func snap(_ u: Double, _ per: Double) -> Double {
+        let reel = model.reel, marks = reel.clips.dropFirst().map { reel.joined($0.start) } + model.clicks.filter { !reel.isCut($0.t) }.map { reel.joined($0.t) }
+        let hit = marks.min { abs($0 - u) < abs($1 - u) }.flatMap { abs($0 - u) < 4 * per ? $0 : nil }
+        if let hit, snapped != hit { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+        snapped = hit
+        return hit ?? u
     }
 
     /// 조각 하나. run은 앞뒤로 잘라 낸 곳까지, kept는 남긴 곳이다.
@@ -168,36 +178,17 @@ struct MovieTimeline: View {
                 }
                 .buttonStyle(.plain).onHover { over = $0 ? i : over == i ? nil : over }
                 .help("지운 \(gone) 되살리기").accessibilityLabel("지운 \(gone) 되살리기")
-                .offset(x: places[n] - w / 2, y: -11).transition(still ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
+                .offset(x: places[n] - w / 2, y: -7).transition(still ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
             }
         }.animation(.easeOut(duration: 0.12), value: over)
     }
-    /// 끄는 동안 재생 위치 위에 뜨는 때. 양 끝을 당길 때는 남길 길이를 보여 준다.
-    private func bubble(_ x: CGFloat) -> some View {
-        let trimming = target == .start || target == .end, t = trimming ? model.trim.length : max(0, model.reel.joined(model.time) - model.trim.start)
-        return Text(trimming ? "\(MovieModel.seconds(t)) 남김" : String(format: "%d:%05.2f", Int(t) / 60, t.truncatingRemainder(dividingBy: 60)))
-            .font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(.white).fixedSize().frame(width: 88, height: 22)
-            .background(trimming ? Color.accentColor : .black.opacity(0.78), in: Capsule()).offset(x: x - 44, y: -29)
-            .opacity(target == nil ? 0 : 1).animation(.easeOut(duration: 0.12), value: target == nil).allowsHitTesting(false).accessibilityHidden(true)
+    /// 양 끝을 당기는 동안 그 위에 뜨는 남길 길이. 그동안 재생선의 때는 숨는다.
+    private func bubble(_ x: CGFloat, _ width: CGFloat) -> some View {
+        Text("\(MovieModel.seconds(model.trim.length)) 남김").font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(.white).fixedSize()
+            .padding(.horizontal, 10).frame(height: HeadTime.height).background(Color.accentColor, in: Capsule())
+            .modifier(Perch(x: x, width: width)).opacity(trimming ? 1 : 0).animation(.easeOut(duration: 0.12), value: trimming).allowsHitTesting(false).accessibilityHidden(true)
     }
-    /// 재생 위치에 붙은 가위.
-    @ViewBuilder private var scissors: some View {
-        let on = model.near && !model.playing && model.canSplit && target == nil
-        Button { model.split(); NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "scissors").font(.system(size: 12, weight: .semibold))
-                if !MovieModel.knowsSplit { Text("나누기").font(.system(size: 11, weight: .semibold)).fixedSize() }
-            }
-            .foregroundStyle(.black.opacity(0.85)).frame(width: MovieModel.knowsSplit ? 26 : 70, height: 26).background(.white, in: Capsule())
-            .shadow(color: .black.opacity(0.4), radius: 3, y: 1).contentShape(Capsule())
-        }
-        .buttonStyle(Press()).help("여기서 나누기 (S)").accessibilityLabel("여기서 나누기")
-        .opacity(on ? 1 : 0).scaleEffect(on || still ? 1 : 0.6, anchor: .bottom).allowsHitTesting(on)
-        .animation(still ? nil : .snappy(duration: 0.16), value: on)
-    }
-    private struct Press: ButtonStyle {
-        func makeBody(configuration c: Configuration) -> some View { c.label.scaleEffect(c.isPressed ? 0.86 : 1).animation(.easeOut(duration: 0.1), value: c.isPressed) }
-    }
+    private var trimming: Bool { target == .start || target == .end }
     private func handle(_ symbol: String, _ h: CGFloat, _ c: Clip) -> some View {
         let on = c.id == model.pickedClip
         return Image(systemName: symbol).font(.system(size: 14, weight: .bold)).foregroundStyle(on ? .black : .white)
