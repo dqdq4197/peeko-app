@@ -116,9 +116,12 @@ enum TitleBarTest {
         await shot(image, "image-over")
         editor.drawing = was; await wait(300)
         film.makeKeyAndOrderFront(nil); await wait(200)
-        var muted = false
-        for x in stride(from: film.frame.width - 160, to: film.frame.width - 430, by: -10) where !muted && model.hasSound && !(hit(film, x) is NSPopUpButton) { click(film, x); await wait(350); muted = model.side == .sound }
-        check("동영상 막대의 소리 버튼을 누르면 패널이 열림", muted, "소리 \(model.hasSound)")
+        if let i = model.sides.firstIndex(of: .sound) {
+            let p = CGPoint(x: film.frame.width - SideRail.width / 2, y: film.frame.height - TitleBar.height - 1 - SideRail.middle(i))
+            for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { film.sendEvent(NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: film.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
+        }
+        await wait(700); let muted = model.side == .sound
+        check("오른쪽 줄의 소리 버튼을 누르면 패널이 열림", muted, "소리 \(model.hasSound)")
         EditorTest.snapshot(film.contentView!, dir.appendingPathComponent("sound-live.png"))
         model.open(nil); await wait(300)
 

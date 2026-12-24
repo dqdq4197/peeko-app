@@ -43,8 +43,8 @@ extension MovieModel {
         var symbol: String { switch self { case .backdrop: "photo.artframe"; case .pointer: "cursorarrow"; case .face: "person.crop.circle"; case .zoom: "plus.magnifyingglass"; case .clip: "film"; case .sound: "speaker.wave.2" } }
         var key: Character { switch self { case .backdrop: "b"; case .pointer: "p"; case .face: "f"; case .zoom: "z"; case .clip: "c"; case .sound: "a" } }
     }
-    /// 카메라를 켜고 녹화한 영상에만 '내 모습'이, 나눈 영상에만 '조각'이 있다.
-    var sides: [Side] { Side.allCases.filter { $0 == .face ? raw?.face != nil : $0 == .clip ? reel.clips.count > 1 || side == .clip : true } }
+    /// 카메라를 켜고 녹화한 영상에만 '내 모습'이 있다. 나머지는 늘 같은 자리에 있어야 손이 기억한다.
+    var sides: [Side] { Side.allCases.filter { $0 != .face || raw?.face != nil } }
     func toggle(_ s: Side) {
         if s == .clip { hushed = side == s }
         if s == .sound { choosing = false }

@@ -258,7 +258,7 @@ enum ReelTest {
         func photo(_ n: String) async { if let i = try? await Capture.image(ofWindow: CGWindowID(v.windowNumber), scale: 2) { try? Library.writePNG(i, to: dir.appendingPathComponent("calm-\(n).png"), scale: 2) } }
         await photo("offer"); q.pointsCalm = true; await nap(300); await photo("hover"); q.pointsCalm = false
         for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            v.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: v.frame.width - 14 - 12 - 130, y: 14 + ZoomLane.height + 8 + 48 + Perch.room - HeadTime.height / 2), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: v.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); await nap(30)
+            v.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: v.frame.width - SideRail.width - 14 - 12 - 130, y: 14 + ZoomLane.height + 8 + 48 + Perch.room - HeadTime.height / 2), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: v.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); await nap(30)
         }
         await nap(700); await photo("sped")
         check("실제 창에서 제안을 누르면 빨라짐", q.reel.clips.filter { $0.rate == 4 }.count == 2 && q.idle.isEmpty, "\(q.reel.total)")
@@ -288,9 +288,9 @@ enum ReelTest {
         let shades = m.thumbs.map { Int(EditorTest.pixel($0, $0.width / 2, $0.height * 3 / 4)[0]) }
         check("썸네일이 그때의 장면", zip(shades, shades.dropFirst()).allSatisfy { $0 <= $1 } && Set(shades).count >= 9, "\(shades)")
         m.setZoom(true); m.seek(4); await nap(350); snap("scissors")
-        // 시간 줄은 재생 단추(44)와 간격(10) 오른쪽, 손잡이(12) 안쪽이다.
-        var per: Double { 10 / ((m.side == nil ? 900 : 900 - PanelSize.width) - 14 - 12 - left) }
-        let left: CGFloat = 14 + 44 + 10 + 12, y: CGFloat = 14 + 26 + 8 + 24
+        // 시간 줄은 재생 단추와 간격(10) 오른쪽, 손잡이(12) 안쪽이다.
+        var per: Double { 10 / (((m.side == nil ? 900 : 900 - PanelSize.width) - SideRail.width) - 14 - 12 - left) }
+        let left: CGFloat = 14 + PlayButton.width + 10 + 12, y: CGFloat = 14 + 26 + 8 + 24
         func x(_ u: Double) -> CGFloat { left + CGFloat(u) / per }
         func mouse(_ t: NSEvent.EventType, _ px: CGFloat, _ py: CGFloat) { w.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: px, y: py), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
         func click(_ px: CGFloat, _ py: CGFloat) async { mouse(.leftMouseDown, px, py); await nap(20); mouse(.leftMouseUp, px, py); await nap(380) }
@@ -345,8 +345,9 @@ enum ReelTest {
         check("되돌리기", m.reel.clips.count == 2 && abs(m.reel.total - 5.5) < 0.02, "\(m.reel.clips.count)")
         // 양 끝은 한 번의 끌기가 취소 한 번
         let before = m.reel; await drag(x(0) - 5, x(1) - 5, hold: "trim")
-        check("왼쪽 손잡이로 자르기", abs(m.reel.clips[0].start - 1) < 0.1 && m.trim.start > 0.9, String(format: "%.2f", m.reel.clips[0].start))
+        check("왼쪽 손잡이로 자르기", abs(m.reel.clips[0].start - 1) < 0.03 && m.trim.start > 0.9, String(format: "%.2f", m.reel.clips[0].start))
         m.undo(); check("자르기도 한 번에 되돌림", m.reel == before, "")
+        let steps = m.done.count; await drag(x(0) - 9, x(0) - 9); check("손잡이를 누르기만 하면 그대로", m.reel == before && m.done.count == steps, "")
         // 단추를 뺀 뒤에도 [ 와 ] 는 듣는다.
         m.seek(1); await nap(80); await key("[", 33); m.seek(9); await nap(80); await key("]", 30)
         check("[ 와 ] 로 앞뒤 자르기", abs(m.reel.clips[0].start - 1) < 0.05 && abs(m.reel.clips.last!.end - 9) < 0.05, "\(m.reel.clips[0].start)~\(m.reel.clips.last!.end)"); snap("trimmed")

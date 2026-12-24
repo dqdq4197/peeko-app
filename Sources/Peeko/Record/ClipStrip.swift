@@ -23,6 +23,8 @@ struct MovieTimeline: View {
     @LocalState private var over: Int?
     @LocalState private var pointed: UUID?
     @LocalState private var snapped: Double?
+    /// 손잡이를 잡은 곳에서 실제 끝까지의 거리. 잡는 순간 끝이 포인터로 튀지 않게 한다.
+    @LocalState private var hold: CGFloat = 0
     /// 재생선의 때를 잡았을 때의 위치.
     @LocalState private var grabbed: Double?
     @Environment(\.accessibilityReduceMotion) private var still
@@ -58,12 +60,15 @@ struct MovieTimeline: View {
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                var u = Double(v.location.x - grip) * per
                 if target == nil {
                     let s = v.startLocation.x
                     target = s < a + 3 && s > a - grip - 6 ? .start : s > b - 3 && s < b + grip + 6 ? .end : .head
+                    hold = target == .start ? s - a : target == .end ? s - b : 0
                     if target == .head { model.stopPlaying() } else { model.beginEdit(); NSCursor.resizeLeftRight.set() }
                 }
+                // 손잡이를 누르기만 했으면 끝을 건드리지 않는다.
+                if target != .head, abs(v.location.x - hold - (target == .start ? a : b)) < 0.01 { return }
+                var u = Double(v.location.x - hold - grip) * per
                 // 이음매와 클릭한 때 가까이에서는 착 붙는다. 양 끝을 당길 때는 재생하던 위치에도 붙는다.
                 if abs(v.translation.width) > 3 { u = snap(u, per) }
                 let t = reel.source(max(0, u), before: target == .end)

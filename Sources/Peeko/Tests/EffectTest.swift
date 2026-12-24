@@ -95,11 +95,11 @@ enum EffectTest {
         defer { w.close(); m.close() }
         for _ in 0..<SelfTest.patient(100) where m.thumbs.count < 12 { await nap(30) }
         func snap(_ n: String) { EditorTest.snapshot(host, dir.appendingPathComponent("effect-\(n).png")) }
-        var per: Double { 10 / ((m.side == nil ? 900 : 900 - PanelSize.width) - 14 - 12 - left) }
-        let left: CGFloat = 14 + 44 + 10 + 12, y: CGFloat = 14 + 13
+        var per: Double { 10 / (((m.side == nil ? 900 : 900 - PanelSize.width) - SideRail.width) - 14 - 12 - left) }
+        let left: CGFloat = 14 + PlayButton.width + 10 + 12, y: CGFloat = 14 + 13
         func x(_ u: Double) -> CGFloat { left + CGFloat(u) / per }
         // 패널에서 시간 줄로 끌기. 줄이 생기기 전이라 시간 줄 위(아래에서 50~98pt)를 가리킨다.
-        check("시간 줄의 자리를 앎", abs(m.strip.minX - 68) < 1 && abs(m.strip.maxX - 886) < 1, "\(m.strip)")
+        check("시간 줄의 자리를 앎", abs(m.strip.minX - (left - 12)) < 1 && abs(m.strip.maxX - (886 - SideRail.width)) < 1, "\(m.strip)")
         let board = NSPasteboard.withUniqueName(), usual = MusicDrop.board; MusicDrop.board = board; defer { MusicDrop.board = usual; board.releaseGlobally() }; board.clearContents(); board.writeObjects([try Chime.ding.url() as NSURL])
         let drag = FakeDrag(board, CGPoint(x: x(7), y: 74))
         func target(_ v: NSView) -> NSView? { v.registeredDraggedTypes.isEmpty ? v.subviews.lazy.compactMap(target).first : v }
@@ -168,7 +168,7 @@ enum EffectTest {
         let gray = { (i: CGImage) in Int(EditorTest.pixel(i, i.width / 4, i.height / 3)[0]) }, before = await shot(w).map(gray) ?? 0
         // 첫 줄 첫 칸의 +. 패널 머리 47+40, 고르기 머리 28+10, 묶음 이름 13+5.
         let cell = (PanelSize.width - 21 - 10) / 3
-        await tap(w, w.frame.width - PanelSize.width + 1 + 10 + cell - 15, 47 + 40 + 28 + 10 + 18 + 16); var seen: [Int] = []; for _ in 0..<12 { if let i = await shot(w) { seen.append(gray(i)) }; await nap(8) }
+        await tap(w, w.frame.width - SideRail.width - PanelSize.width + 1 + 10 + cell - 15, 47 + 40 + 28 + 10 + 18 + 16); var seen: [Int] = []; for _ in 0..<12 { if let i = await shot(w) { seen.append(gray(i)) }; await nap(8) }
         await settle(m, 1); await nap(300)
         check("+를 누르면 들어가고 고르기는 남음", m.effects.first.map { abs($0.at - 5.5) < 0.05 } == true && m.side == .sound && m.choosing, "\(m.effects.first?.name ?? "없음") \(m.effects.first?.at ?? -1)"); await save(w, "added")
         check("넣을 때 영상이 깜빡이지 않음", seen.allSatisfy { abs($0 - before) < 6 }, "\(before) → \(seen)")

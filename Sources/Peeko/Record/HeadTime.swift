@@ -48,13 +48,14 @@ struct HeadTime: View {
 
 /// 필름과 같은 높이의 재생 단추.
 struct PlayButton: View {
+    static let width: CGFloat = 32
     @ObservedObject var model: MovieModel
     @LocalState private var over = false
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         Button { model.togglePlay() } label: {
-            Image(systemName: model.playing ? "pause.fill" : "play.fill").font(.system(size: 17, weight: .medium)).foregroundStyle(.primary.opacity(0.9))
-                .contentTransition(still ? .identity : .symbolEffect(.replace)).frame(width: 44, height: 48)
+            Image(systemName: model.playing ? "pause.fill" : "play.fill").font(.system(size: 15, weight: .medium)).foregroundStyle(.primary.opacity(0.9))
+                .contentTransition(still ? .identity : .symbolEffect(.replace)).frame(width: Self.width, height: 48)
         }
         .buttonStyle(Press(over: over)).onHover { over = $0 }.keyboardShortcut(.space, modifiers: [])
         .help("재생/일시정지 (Space)").accessibilityLabel(model.playing ? "일시정지" : "재생")

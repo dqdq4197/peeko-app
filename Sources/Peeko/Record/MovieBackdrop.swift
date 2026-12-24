@@ -79,18 +79,18 @@ final class BackdropLayers {
     func clear() { drawn = nil; back.contents = nil }
 }
 
-/// 옆 패널을 여는 단추. 열려 있거나 쓰고 있으면 색이 들어온다. 이름은 올렸을 때와 패널 머리에 나온다.
+/// 옆 패널을 여는 단추. 열려 있거나 쓰고 있으면 색이 들어온다. 이름은 올렸을 때 옆에, 열면 패널 머리에 나온다.
 struct SideButton: View {
     @ObservedObject var model: MovieModel
     let side: MovieModel.Side
+    var pressed: () -> Void = {}
     var body: some View {
         let open = model.side == side, on = open || used
-        Button { model.toggle(side) } label: {
-            Image(systemName: side == .sound ? Loudness.symbol(model.loudest) : side.symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(on ? Color.accentColor : .primary.opacity(0.8))
-                .contentTransition(.symbolEffect(.replace)).frame(width: 32, height: 28).contentShape(Rectangle())
+        Button { pressed(); model.toggle(side) } label: {
+            Image(systemName: side == .sound ? Loudness.symbol(model.loudest) : side.symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(on ? Color.accentColor : .primary.opacity(0.8))
+                .contentTransition(.symbolEffect(.replace)).frame(width: SideRail.cell, height: SideRail.cell).contentShape(Rectangle())
         }
         .buttonStyle(BarButtonStyle(fill: open ? 0.09 : 0, tint: .primary)).keyboardShortcut(KeyEquivalent(side.key), modifiers: [])
-        .help("\(side.hint) (\(side.key.uppercased()))\(side == .sound && model.audible ? ". M으로 끄고 켭니다" : "")")
         .accessibilityLabel(side.hint).accessibilityValue(side != .sound ? "" : !model.audible ? "소리 없음" : model.muted ? "꺼짐" : "켜짐").accessibilityAddTraits(open ? .isSelected : [])
     }
     private var used: Bool {

@@ -143,13 +143,29 @@ enum PointerShowTest {
         func mouse(_ t: NSEvent.EventType, _ p: CGPoint, _ clicks: Int = 1) { w.sendEvent(NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)!) }
         func click(_ p: CGPoint) async { mouse(.leftMouseDown, p); await nap(20); mouse(.leftMouseUp, p); await nap(300) }
         m.seek(3); await nap(200); snap("closed")
+        // 오른쪽 아이콘 줄: 누르면 그 패널이 열리고, 열려도 줄은 제자리에 있다.
+        let all = m.sides, x = CGFloat(1000) - SideRail.width / 2
+        func spot(_ i: Int) -> CGPoint { CGPoint(x: x, y: 780 - TitleBar.height - 1 - SideRail.middle(i)) }
+        var opened: [MovieModel.Side?] = []; for i in all.indices { await click(spot(i)); opened.append(m.side) }
+        await click(spot(all.count - 1)); check("아이콘 줄에서 차례로 열고 다시 누르면 닫힘", opened == all && m.side == nil && !m.changed, "\(opened)")
+        check("단추 사이의 틈도 가까운 단추로 침", all.indices.allSatisfy { i in [-19, 0, 19].allSatisfy { SideRail.side(at: SideRail.middle(i) + $0, in: all) == all[i] } } && SideRail.side(at: 1, in: all) == nil && SideRail.side(at: 600, in: all) == nil, "")
+        func inks() -> CGFloat { // 이름표 자리의 어두운 화소
+            let b = host.bitmapImageRepForCachingDisplay(in: host.bounds)!; host.cacheDisplay(in: host.bounds, to: b); let k = CGFloat(b.pixelsWide) / 1000
+            return b.colorAt(x: Int((1000 - SideRail.width - 9) * k), y: Int((TitleBar.height + 1 + SideRail.middle(1)) * k))?.usingColorSpace(.sRGB)?.redComponent ?? 0
+        }
+        let bare = inks()
+        var p = SideRail.Pointing(), seen: [MovieModel.Side?] = []
+        p.move(.zoom); seen.append(p.tip); p.press(.zoom); p.move(.zoom); seen.append(p.tip); p.move(.clip); seen.append(p.tip); p.move(.zoom); seen.append(p.tip); p.move(nil); seen.append(p.tip)
+        check("누른 단추의 이름표는 비켜 있다가 다시 올리면 나옴", seen == [.zoom, nil, .clip, .zoom, nil], "\(seen)")
+        host.rootView = MovieEditorView(model: m, tip: .pointer); await nap(400); check("아이콘 옆에 이름표가 뜸", abs(inks() - bare) > 0.05, "\(bare) → \(inks())"); snap("tip")
+        host.rootView = MovieEditorView(model: m, tip: .sound); m.toggle(.pointer); await nap(500); snap("tip-panel"); m.toggle(.pointer); host.rootView = MovieEditorView(model: m); await nap(400)
         await key("p", 35); snap("open")
         check("P로 포인터 패널이 열림", m.side == .pointer && m.clean && !m.changed && m.time == 3, "\(m.time)")
         await key("b", 11); let swapped = m.side == .backdrop && m.showsBackdrop; await key("p", 35)
         check("패널은 한 번에 하나", swapped && m.side == .pointer, "")
         // 추천 모습 → 크기 막대
-        let left = 1000 - PanelSize.width + 1 + 18, right = CGFloat(1000) - 18, top = CGFloat(780) - TitleBar.height - 1 - 40 - 24 - 8
-        await click(CGPoint(x: 1000 - 10 - 24 - 6 - 30, y: 780 - TitleBar.height - 1 - 20)); snap("nice")
+        let left = 1000 - SideRail.width - PanelSize.width + 1 + 18, right = CGFloat(1000) - SideRail.width - 18, top = CGFloat(780) - TitleBar.height - 1 - 40 - 24 - 8
+        await click(CGPoint(x: 1000 - SideRail.width - 10 - 24 - 6 - 30, y: 780 - TitleBar.height - 1 - 20)); snap("nice")
         check("추천 모습을 한 번에", m.look?.size == 1.6 && m.look?.smooth == 0.5 && m.done.count == 1, "\(m.shownLook)")
         await nap(850)
         mouse(.leftMouseDown, CGPoint(x: left + 60, y: top - 17)); for x in stride(from: 60.0, through: 190, by: 10) { mouse(.leftMouseDragged, CGPoint(x: left + x, y: top - 17)); await ticks(1) }; mouse(.leftMouseUp, CGPoint(x: left + 190, y: top - 17)); await nap(100)

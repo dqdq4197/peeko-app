@@ -181,7 +181,7 @@ enum ZoomTest {
         let y = ys.isEmpty ? laneY : ys[ys.count / 2], xs = (64..<900).map { CGFloat($0) }.filter { purple($0, y) } // 왼쪽의 보라색 '줌' 단추는 뺀다
         guard let x1 = xs.last, let x0 = xs.first, xs.count > 200 else { check("줌 칸이 보임", false, "\(ys.count) \(xs.count) \(span)"); w.close(); m.close(); return }
         // 첫 줌의 시작 0.2초, 마지막 줌의 끝 8초로 자를 만든다.
-        let at = { (t: Double) in 80 + CGFloat(t / m.duration) * ((m.side == nil ? 900 : 900 - PanelSize.width) - 26 - 80) }
+        let at = { (t: Double) in 68 + CGFloat(t / m.duration) * (((m.side == nil ? 900 : 900 - PanelSize.width) - SideRail.width) - 26 - 68) }
         func mouse(_ type: NSEvent.EventType, _ x: CGFloat) {
             let e = NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
             w.sendEvent(e)

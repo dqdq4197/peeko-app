@@ -29,7 +29,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
     private init(_ model: MovieModel) {
         self.model = model
         let visible = NSScreen.main!.visibleFrame, k = min(1, 900 / max(1, model.size.width), 520 / max(1, model.size.height))
-        window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: min(visible.width * 0.9, max(720, model.size.width * k)),
+        window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: min(visible.width * 0.9, max(720, model.size.width * k + SideRail.width)),
                                               height: min(visible.height * 0.9, max(240, model.size.height * k) + 154)),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
@@ -428,13 +428,14 @@ final class MovieModel: ObservableObject {
 struct MovieEditorView: View {
     @ObservedObject var model: MovieModel
     @ObservedObject var bar = TitleBar()
-    var room: PanelRoom?
+    var room: PanelRoom?, tip: MovieModel.Side?
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         VStack(spacing: 0) {
             toolbar
             Divider()
+            HStack(spacing: 0) {
             // 패널은 바닥까지 내려온다. 시간 줄 위에만 두면 작은 화면에서 아래쪽이 가려진다.
             HStack(spacing: 0) {
             VStack(spacing: 0) {
@@ -509,6 +510,8 @@ struct MovieEditorView: View {
                 room?.window?.contentMinSize.width = MovieEditor.narrowest + (on ? PanelSize.width : 0)
                 if !on { room?.restore() }
             }
+            SideRail(model: model, preview: tip).zIndex(1)
+            }
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .overlay { if model.pulling { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.music, lineWidth: 3).padding(1.5).allowsHitTesting(false).transition(.opacity) } }
@@ -518,12 +521,10 @@ struct MovieEditorView: View {
     }
     /// 배경을 다룰 때는 이미지 편집기처럼 회색 작업대에 올린다. 검은 자리는 어두운 배경과 섞여 어디까지 저장되는지 알기 어렵다.
     private var desk: Bool { model.showsBackdrop || model.stage.backdrop != nil }
-    /// 이미지 편집 창과 같은 자리에 내보내기를 둔다. 아래에는 자르는 일만 남는다.
+    /// 이미지 편집 창과 같은 자리에 내보내기만 둔다. 고치는 일은 오른쪽 줄과 아래에 있다.
     private var toolbar: some View {
         HStack(spacing: 4) {
             Spacer(minLength: 0)
-            ForEach(model.sides, id: \.self) { SideButton(model: model, side: $0).disabled(model.progress != nil) }
-            Spacer().frame(width: 4)
             Picker("화질", selection: $model.quality) { ForEach(MovieExport.Quality.allCases) { Text(label($0)).tag($0) } }
                 .labelsHidden().fixedSize().help("용량을 줄이려면 '작게'를 고르세요").padding(.trailing, 4)
             if let p = model.progress {

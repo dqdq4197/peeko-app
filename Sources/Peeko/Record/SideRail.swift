@@ -1,0 +1,71 @@
+import SwiftUI
+
+/// 창 오른쪽 끝에서 옆 패널을 여는 아이콘 줄. 패널을 닫아도 제자리에 남아 있다.
+struct SideRail: View {
+    static let width: CGFloat = 44, cell: CGFloat = 34, gap: CGFloat = 6, top: CGFloat = 8
+    @ObservedObject var model: MovieModel
+    /// 점검에서 이름표를 띄워 볼 때 쓴다.
+    var preview: MovieModel.Side?
+    @LocalState private var pointing = Pointing()
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    /// 이름표를 띄울 단추. 방금 누른 단추에는 열린 패널을 가리지 않게 다른 단추로 옮길 때까지 띄우지 않는다.
+    struct Pointing: Equatable {
+        private var over: MovieModel.Side?, pressed: MovieModel.Side?
+        var tip: MovieModel.Side? { over == pressed ? nil : over }
+        mutating func move(_ s: MovieModel.Side?) { guard s != over else { return }; over = s; if s != pressed { pressed = nil } }
+        mutating func press(_ s: MovieModel.Side) { pressed = s }
+    }
+    /// 줄 위쪽에서 y만큼 내려온 곳의 단추. 단추 사이의 틈도 가까운 단추로 쳐서 이름표가 깜빡이지 않는다.
+    static func side(at y: CGFloat, in all: [MovieModel.Side]) -> MovieModel.Side? {
+        let n = ((y - top + gap / 2) / (cell + gap)).rounded(.down)
+        return n >= 0 && Int(n) < all.count ? all[Int(n)] : nil
+    }
+    /// 단추 가운데의 높이.
+    static func middle(_ i: Int) -> CGFloat { top + CGFloat(i) * (cell + gap) + cell / 2 }
+
+    var body: some View {
+        let all = model.sides, tip = preview ?? (model.progress != nil ? nil : pointing.tip)
+        VStack(spacing: Self.gap) {
+            ForEach(all, id: \.self) { s in SideButton(model: model, side: s) { pointing.press(s) }.disabled(model.progress != nil) }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, Self.top).frame(width: Self.width).frame(maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor)).overlay(alignment: .leading) { Divider() }
+        .contentShape(Rectangle())
+        .onContinuousHover { p in
+            if case .active(let at) = p { pointing.move(Self.side(at: at.y, in: all)) } else { pointing.move(nil) }
+        }
+        .overlay(alignment: .topTrailing) {
+            if let tip, let i = all.firstIndex(of: tip) {
+                RailTip(model: model, side: tip).frame(height: Self.cell).offset(x: -Self.width - 4, y: Self.middle(i) - Self.cell / 2)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                    .transition(still ? .opacity : .opacity.combined(with: .offset(x: 6)))
+            }
+        }
+        // 처음에는 바로 나타나고, 옆 단추로 옮기면 이름표가 따라 미끄러진다.
+        .animation(still ? nil : .snappy(duration: 0.16), value: tip)
+        .accessibilityElement(children: .contain).accessibilityLabel("편집 패널")
+    }
+}
+
+/// 아이콘 옆에 뜨는 이름과 단축키.
+private struct RailTip: View {
+    @ObservedObject var model: MovieModel
+    let side: MovieModel.Side
+    var body: some View {
+        HStack(spacing: 7) {
+            Text(side.title)
+            key(String(side.key).uppercased())
+            if side == .sound, model.audible {
+                Text(model.muted ? "켜기" : "끄기").opacity(0.75).padding(.leading, 5)
+                key("M")
+            }
+        }
+        .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).fixedSize().padding(.leading, 11).padding(.trailing, 6).frame(height: 28)
+        .background { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(white: 0.11)).strokeBorder(.white.opacity(0.14), lineWidth: 0.5).shadow(color: .black.opacity(0.28), radius: 5, y: 2) }
+    }
+    private func key(_ k: String) -> some View {
+        Text(k).font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.8)).frame(minWidth: 17, minHeight: 17).background(.white.opacity(0.17), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+    }
+}

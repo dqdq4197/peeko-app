@@ -101,7 +101,7 @@ enum SheetTest {
         check("B로 패널이 옆에 열림", m.showsBackdrop && abs(wide - s.bounds.width - PanelSize.width) < 1 && !m.changed, "\(wide) → \(s.bounds.width)")
         check("열기만 해서는 영상이 그대로", s.spot == m.layout && s.air == 0 && abs(s.room.width - min(s.bounds.width, s.bounds.height * 1.6)) < 1.5, "\(plain) → \(s.room)")
         // 배경 칸을 눌러 고른다: 첫 줄은 없음, 영상 색, 흐리게, 그다음부터 색
-        let left = 1000 - PanelSize.width + 1 + 10 + 8, top = CGFloat(860) - TitleBar.height - 1 - 40 - 8
+        let left = 1000 - SideRail.width - PanelSize.width + 1 + 10 + 8, top = CGFloat(860) - TitleBar.height - 1 - 40 - 8
         func cell(_ i: Int) -> CGPoint { CGPoint(x: left + CGFloat(i % 6) * 40 + 17, y: top - CGFloat(i / 6) * 40 - 17) }
         await click(cell(8)); let first = s.room.width; await ticks(1); let step = first - s.room.width; await ticks(60); snap("picked")
         check("눌러 고르면 영상이 부드럽게 줄어듦", m.stage.backdrop == 5 && step > 0 && (step < 30 || SelfTest.still) && s.spot == m.layout && s.air == 1 && s.room.width < first - 40, "\(m.stage.backdrop ?? -1), \(Int(first)) → \(Int(s.room.width)), 첫 걸음 \(String(format: "%.1f", step))")
