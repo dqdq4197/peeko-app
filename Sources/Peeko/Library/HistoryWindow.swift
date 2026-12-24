@@ -135,7 +135,7 @@ final class HistoryModel: ObservableObject {
     func trash(_ list: [HistoryItem]) {
         guard !list.isEmpty else { return }
         // 가리기 전 원본이 남지 않도록 편집 정보도 함께 옮긴다.
-        let sides = list.compactMap { Project.sidecar(for: $0.url) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        let sides = list.compactMap { Project.sidecar(for: $0.url) }.filter { FileManager.default.fileExists(atPath: $0.path) } + list.compactMap { RawStore.find($0.url)?.folder }
         NSWorkspace.shared.recycle(list.map(\.url) + sides) { moved, error in
             Task { @MainActor in
                 if !moved.isEmpty { self.trashed.append(moved.map { (from: $0.key, trash: $0.value) }) }

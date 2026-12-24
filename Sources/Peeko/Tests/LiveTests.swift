@@ -6,6 +6,9 @@ extension AppDelegate {
         if let i = args.firstIndex(of: "--record-test"), i + 1 < args.count {
             Task { await RecordTest.run(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
+        if let i = args.firstIndex(of: "--record-load-test"), i + 1 < args.count {
+            Task { await RecordTest.load(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+        }
         if let i = args.firstIndex(of: "--scroll-test"), i + 1 < args.count {
             Task { await ScrollTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }

@@ -25,12 +25,12 @@ enum Capture {
         return try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
     }
 
-    static func filter(for screen: NSScreen, content: SCShareableContent) throws -> SCContentFilter {
+    static func filter(for screen: NSScreen, content: SCShareableContent, without hidden: CGWindowID? = nil) throws -> SCContentFilter {
         guard let display = content.displays.first(where: { $0.displayID == screen.displayID }) else {
             throw CaptureError("디스플레이를 찾을 수 없습니다.")
         }
         let me = content.applications.filter { $0.processID == getpid() }
-        let keep = content.windows.filter { visibleWindows.contains($0.windowID) }
+        let keep = content.windows.filter { visibleWindows.contains($0.windowID) && $0.windowID != hidden }
         return SCContentFilter(display: display, excludingApplications: me, exceptingWindows: keep)
     }
 

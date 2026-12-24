@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreImage
+import VideoToolbox
 import ImageIO
 import UniformTypeIdentifiers
 
@@ -12,25 +13,31 @@ final class MovieWriter {
     private var audio: [Track: AVAssetWriterInput] = [:]
     private var lastBuffer: CVPixelBuffer?
     private var lastTime = CMTime.invalid
-    private var started = false
+    private(set) var started = false
     private var pausedAt: CMTime?
-    private var offset = CMTime.zero, origin = CMTime.zero
+    private var offset = CMTime.zero
+    private(set) var origin = CMTime.zero
 
-    init(url: URL, width: Int, height: Int, fps: Int, tracks: [Track]) throws {
+    /// copy는 본 영상과 함께 찍는 편집용 원본. 우리만 읽으므로, 본 영상의 장면이 빠지지 않게 훨씬 빨리 압축되는 HEVC를 쓴다.
+    init(url: URL, width: Int, height: Int, fps: Int, tracks: [Track], copy: Bool = false) throws {
         writer = try AVAssetWriter(url: url, fileType: .mov)
         // 몇 초마다 파일에 매듭을 지어, 앱이 갑자기 꺼져도 그때까지의 영상을 읽을 수 있게 한다.
         writer.initialMovieFragmentInterval = CMTime(value: 1, timescale: 1)
         writer.movieFragmentInterval = CMTime(value: 3, timescale: 1)
+        var how: [String: Any] = [
+            AVVideoAverageBitRateKey: max(2_000_000, min(40_000_000, width * height * fps / 10)), AVVideoExpectedSourceFrameRateKey: fps,
+            // 뒤 장면을 기다렸다 압축하면 화면이 쉬지 않고 바뀔 때 장면이 뭉텅이로 빠진다.
+            AVVideoAllowFrameReorderingKey: false]
+        if copy {
+            how[kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality as String] = true
+        } else { how[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel }
         video = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
+            AVVideoCodecKey: copy ? AVVideoCodecType.hevc : .h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
             AVVideoColorPropertiesKey: [
                 AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
                 AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
                 AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
-            AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: max(2_000_000, min(40_000_000, width * height * fps / 10)),
-                AVVideoExpectedSourceFrameRateKey: fps,
-                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel]])
+            AVVideoCompressionPropertiesKey: how])
         video.expectsMediaDataInRealTime = true
         adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: nil)
         writer.add(video)
@@ -48,9 +55,10 @@ final class MovieWriter {
     /// 디스크가 가득 차는 등 더 쓸 수 없게 된 까닭.
     var failure: Error? { writer.status == .failed ? writer.error ?? CaptureError("녹화 파일에 쓸 수 없습니다.") : nil }
 
-    func appendVideo(_ buffer: CVPixelBuffer, at time: CMTime) {
+    /// from을 주면 첫 장면을 그 시각에 놓는다. 두 영상의 처음을 맞출 때 쓴다.
+    func appendVideo(_ buffer: CVPixelBuffer, at time: CMTime, from: CMTime? = nil) {
         guard pausedAt == nil else { return }
-        let t = time - offset
+        let t = started ? time - offset : from ?? time - offset
         if !started { writer.startSession(atSourceTime: t); started = true; origin = t }
         guard !lastTime.isValid || t > lastTime else { return }
         lastBuffer = buffer

@@ -38,6 +38,7 @@ enum SelfTest {
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "pin" { await PinTest.run(image: pageImage(width: 640, height: 400), dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "sheet" { await SheetTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "zoom" { await ZoomTest.run(dir: dir, check: check); return failures == 0 }
+        if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "track" { await TrackTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "pointer" { await PointerTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "turn" { await TurnTest.run(dir: dir, check: check); await ClipTest.run(dir: dir, check: check); return failures == 0 }
 
@@ -186,6 +187,7 @@ enum SelfTest {
             await TextTest.run(base: base, dir: dir, check: check)
             await PrivacyTest.run(dir: dir, check: check)
             await RescueTest.run(dir: dir, check: check)
+            await TrackTest.run(dir: dir, check: check)
             await WindowStyleTest.run(dir: dir, check: check)
             await ClipboardTest.run(image: base, dir: dir, check: check)
             await FileRuleTest.run(image: base, check: check)

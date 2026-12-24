@@ -227,6 +227,7 @@ Developer ID나 Apple Development 인증서가 있으면 자동으로 그것으�
 실제 창에서 움직임 점검: `open build/Peeko.app --args --editor-test <폴더>`
 
 캡처 결과는 `~/Library/Application Support/Peeko/media`에 저장됩니다.
+- 동영상을 녹화하면 나중에 포인터를 고칠 수 있게 포인터 없는 화면과 포인터의 움직임을 `~/Library/Application Support/Peeko/originals`에 함께 둡니다. 캡처 기록에서 동영상을 지우면 같이 휴지통으로 갑니다.
 
 화면 권한 없이 핵심 로직 점검:
 

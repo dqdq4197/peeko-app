@@ -9,6 +9,11 @@ private final class StreamSink: NSObject, SCStreamOutput, SCStreamDelegate {
     /// 누른 때와 자리. queue에서만 만진다.
     var clicks: [ClickSpot] = []
     var onError: ((Error) -> Void)?
+    /// 포인터 없는 화면. 여기서 문제가 생기면 이것만 그만두고 녹화는 이어 간다.
+    var clean: MovieWriter?, track: PointerTrack?
+    var cleanStream: SCStream?
+    /// 본 영상보다 먼저 온 장면. 본 영상이 시작되면 그 시각에 놓는다.
+    private var early: CVPixelBuffer?
     private var reported = false
     init(writer: MovieWriter) { self.writer = writer }
 
@@ -20,15 +25,26 @@ private final class StreamSink: NSObject, SCStreamOutput, SCStreamDelegate {
                 as? [[SCStreamFrameInfo: Any]]
             guard let raw = info?.first?[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
                   let buffer = sample.imageBuffer else { return }
-            writer.appendVideo(buffer, at: sample.presentationTimeStamp)
+            let t = sample.presentationTimeStamp
+            if stream === cleanStream {
+                if writer.started { clean?.appendVideo(buffer, at: t, from: writer.origin); if clean?.failure != nil { clean = nil } } else { early = buffer }
+                return
+            }
+            writer.appendVideo(buffer, at: t)
+            if let e = early, writer.started { early = nil; clean?.appendVideo(e, at: t, from: writer.origin) }
             report()
         case .audio: writer.appendAudio(sample, track: .system)
         default: writer.appendAudio(sample, track: .microphone)
         }
     }
-    func hold(at time: CMTime) { writer.hold(at: time); report() }
+    func hold(at time: CMTime) { writer.hold(at: time); clean?.hold(at: time); report() }
+    func pause(at time: CMTime) { writer.pause(at: time); clean?.pause(at: time) }
+    func resume(at time: CMTime) { writer.resume(at: time); clean?.resume(at: time) }
+    func dropClean() { clean = nil; early = nil }
     private func report() { if !reported, let e = writer.failure { reported = true; onError?(e) } }
-    func stream(_ stream: SCStream, didStopWithError error: Error) { onError?(error) }
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        queue.async { if stream === self.cleanStream { self.dropClean() } else { self.onError?(error) } }
+    }
 }
 
 @MainActor
@@ -48,6 +64,8 @@ final class Recorder: ObservableObject {
     private(set) var overlay: RecordOverlay?
     private var stream: SCStream?
     private var sink: StreamSink?
+    private var raw: RawStore.Raw?, cleanStart: Task<Void, Never>?
+    private(set) var pointer: PointerWatch?
     private var panels: [KeyPanel] = []
     private(set) var marks: AreaMarks?
     private(set) var controls: KeyPanel?
@@ -88,7 +106,9 @@ final class Recorder: ObservableObject {
     }
 
     private func begin() async throws {
+        var roomy = true
         if let n = DiskRoom.free(at: url) {
+            roomy = DiskRoom.level(n) == .fine
             switch DiskRoom.level(n) {
             case .fine: break
             case .low: HUD.show("저장 공간이 \(DiskRoom.text(n)) 남아 녹화가 일찍 끝날 수 있습니다"); warned = true
@@ -154,8 +174,9 @@ final class Recorder: ObservableObject {
         if #available(macOS 15, *), microphone {
             try stream.addStreamOutput(sink, type: .microphone, sampleHandlerQueue: sink.queue)
         }
+        if options.raw, !options.gif, roomy { startClean(sink, content: content, config: config, fps: Self.cleanRate(config.width * config.height)) }
         Rescue.begin(url)
-        do { try await stream.startCapture() } catch { Rescue.end(url); throw error }
+        do { try await stream.startCapture() } catch { Rescue.end(url); await endClean(sink); dropRaw(); throw error }
         self.stream = stream
         self.sink = sink
         ready = true
@@ -169,19 +190,61 @@ final class Recorder: ObservableObject {
         timer = t
     }
 
+    /// 두 벌을 함께 압축하면 넓은 화면에서는 인코더가 모자라 본 영상의 장면이 빠진다. 그때는 원본의 장면 수를 줄인다.
+    nonisolated static func cleanRate(_ pixels: Int) -> Int { pixels <= 4_000_000 ? 60 : 30 }
+    /// 포인터와 그 강조만 뺀 같은 화면을 함께 찍고, 포인터의 움직임을 적기 시작한다. 할 수 없으면 조용히 그만둔다.
+    private func startClean(_ sink: StreamSink, content: SCShareableContent, config main: SCStreamConfiguration, fps: Int) {
+        guard let raw = try? RawStore.make() else { return }
+        guard let config = main.copy() as? SCStreamConfiguration, let filter = try? Capture.filter(for: screen, content: content, without: overlay?.pointerWindow),
+              let writer = try? MovieWriter(url: raw.screen, width: main.width, height: main.height, fps: fps, tracks: [], copy: true) else { RawStore.drop(raw); return }
+        config.showsCursor = false; config.capturesAudio = false
+        config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
+        if #available(macOS 15, *) { config.captureMicrophone = false }
+        let stream = SCStream(filter: filter, configuration: config, delegate: sink)
+        guard (try? stream.addStreamOutput(sink, type: .screen, sampleHandlerQueue: sink.queue)) != nil else { RawStore.drop(raw); return }
+        self.raw = raw
+        sink.clean = writer; sink.cleanStream = stream; sink.track = PointerTrack(width: rect.width, height: rect.height)
+        cleanStart = Task { do { try await stream.startCapture() } catch { sink.queue.async { sink.dropClean() } } }
+        pointer = PointerWatch(screen, found: { s in sink.queue.async { sink.track?.shapes.append(s) } }, moved: { [rect] p, shape, time in
+            let x = (p.x - rect.minX) / rect.width, y = (rect.maxY - p.y) / rect.height, now = CMTime(seconds: time, preferredTimescale: 1_000_000)
+            // 시작하기 전의 자리도 버리지 않고 처음 자리로 삼는다.
+            sink.queue.async {
+                if sink.writer.started { if let t = sink.writer.position(now) { sink.track?.add(.init(t: t, x: x, y: y, shape: shape)) } }
+                else { sink.track?.spots = [.init(t: 0, x: x, y: y, shape: shape)] }
+            }
+        })
+    }
+    private func endClean(_ sink: StreamSink) async {
+        pointer?.stop(); pointer = nil
+        await cleanStart?.value; cleanStart = nil
+        try? await sink.cleanStream?.stopCapture()
+    }
+    private func dropRaw() { if let raw { RawStore.drop(raw) }; raw = nil }
+
     /// 편집할 때 누른 곳으로 다가갈 수 있게 적어 둔다. 강조를 꺼도 적는다. 우리 조작 막대를 누른 것은 오지 않는다.
     private func watchClicks() {
         func on(_ mask: NSEvent.EventTypeMask, _ run: @escaping @MainActor (Recorder, NSEvent) -> Void) {
             if let m = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] e in MainActor.assumeIsolated { if let self { run(self, e) } } }) { watch.append(m) }
         }
-        on([.leftMouseDown, .rightMouseDown]) { $0.note(NSEvent.mouseLocation, at: $1.timestamp) }
+        on([.leftMouseDown, .rightMouseDown]) { $0.note(NSEvent.mouseLocation, at: $1.timestamp); $0.press(NSEvent.mouseLocation, right: $1.type == .rightMouseDown, at: $1.timestamp) }
         on(.leftMouseUp) { $0.release(NSEvent.mouseLocation, at: $1.timestamp) }
+        on([.leftMouseUp, .rightMouseUp]) { $0.lift(at: $1.timestamp) }
     }
     func note(_ p: CGPoint, at time: TimeInterval) {
         pressed = rect.contains(p) ? p : nil
         guard rect.contains(p), let sink else { return }
         let x = (p.x - rect.minX) / rect.width, y = (rect.maxY - p.y) / rect.height, now = CMTime(seconds: time, preferredTimescale: 1_000_000)
         sink.queue.async { if let t = sink.writer.position(now) { sink.clicks.append(ClickSpot(t: t, x: x, y: y)) } }
+    }
+    func press(_ p: CGPoint, right: Bool, at time: TimeInterval) {
+        guard rect.contains(p), let sink else { return }
+        let x = (p.x - rect.minX) / rect.width, y = (rect.maxY - p.y) / rect.height, now = CMTime(seconds: time, preferredTimescale: 1_000_000)
+        sink.queue.async { if let t = sink.writer.position(now) { sink.track?.presses.append(.init(t: t, x: x, y: y, right: right)) } }
+    }
+    func lift(at time: TimeInterval) {
+        guard let sink else { return }
+        let now = CMTime(seconds: time, preferredTimescale: 1_000_000)
+        sink.queue.async { if let t = sink.writer.position(now) { sink.track?.lift(at: t) } }
     }
     /// 끌어다 놓았으면 놓은 자리도 보여 줄 곳이다.
     func release(_ p: CGPoint, at time: TimeInterval) {
@@ -207,6 +270,8 @@ final class Recorder: ObservableObject {
             switch DiskRoom.level(n) {
             case .fine: break
             case .low:
+                // 남은 자리를 본 영상에 쓴다.
+                if let sink { sink.queue.async { sink.dropClean() } }
                 if !warned { warned = true; HUD.show("저장 공간이 \(DiskRoom.text(n)) 남았습니다") }
             case .full:
                 await stop()
@@ -220,7 +285,8 @@ final class Recorder: ObservableObject {
         paused.toggle()
         marks?.set(paused ? .paused : .active)
         let now = CMClockGetTime(CMClockGetHostTimeClock()), pause = paused
-        sink.queue.async { pause ? sink.writer.pause(at: now) : sink.writer.resume(at: now) }
+        sink.queue.async { pause ? sink.pause(at: now) : sink.resume(at: now) }
+        if !paused { pointer?.again() }
     }
 
     /// 카운트다운 중이면 취소하고, 녹화 중이면 저장한다.
@@ -230,6 +296,7 @@ final class Recorder: ObservableObject {
             try await finish()
             if options.gif { await makeGIF() } else if custom == nil { QuickAccess.shared.show(url) }
         } catch {
+            dropRaw()
             defer { sink.map { s in MovieNote.setClicks(s.queue.sync { s.clicks }, url) } }
             // 마무리하지 못했어도 그때까지 적힌 만큼은 살린다.
             guard let s = await Rescue.repair(url) else { HUD.show("녹화 저장 실패: \(error.localizedDescription)"); return }
@@ -256,6 +323,7 @@ final class Recorder: ObservableObject {
         guard stream != nil else { return }
         let origin = controls?.frame.origin
         try? await finish()
+        dropRaw()
         if custom != nil { try? FileManager.default.removeItem(at: url) }
         else if FileManager.default.fileExists(atPath: url.path) {
             do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
@@ -273,11 +341,16 @@ final class Recorder: ObservableObject {
         self.stream = nil
         let end = CMClockGetTime(CMClockGetHostTimeClock())
         close()
+        async let other: Void = endClean(sink)
         try? await stream.stopCapture()
+        await other
         // 큐에 남은 샘플을 모두 처리한 뒤 마무리한다.
         await withCheckedContinuation { c in sink.queue.async { c.resume() } }
         defer { Rescue.end(url) }
-        try await sink.writer.finish(at: end)
+        let (clean, track) = sink.queue.sync { (sink.clean, sink.track) }
+        async let copied: Bool = { guard let clean else { return false }; return (try? await clean.finish(at: end)) != nil }()
+        do { try await sink.writer.finish(at: end) } catch { _ = await copied; throw error }
+        if await copied, let raw, let track, !track.spots.isEmpty, (try? RawStore.seal(raw, track, to: url)) != nil {} else { dropRaw() }
         MovieNote.setClicks(sink.queue.sync { sink.clicks }, url)
     }
 

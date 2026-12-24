@@ -9,6 +9,8 @@ struct RecordOptions {
     var microphone: String?
     /// 녹화가 끝나면 GIF로 바꾼다. 소리는 녹음하지 않는다.
     var gif = false
+    /// 나중에 포인터를 고칠 수 있게 포인터 없는 화면도 함께 찍는다.
+    var raw = true
     /// 조작 버튼을 노치에 둘지, 영역 아래 막대에 둘지.
     var style = IslandStyle.bar
 
@@ -48,10 +50,12 @@ struct KeyCaption {
 }
 
 /// 녹화 영역 위에 놓는 투명한 창. 포인터 강조와 누른 키를 그리며, 이 창만 녹화에 함께 찍힌다.
+/// 포인터 없는 화면에는 누른 키만 남아야 하므로 창을 따로 쓴다.
 @MainActor
 final class RecordOverlay {
-    private let panel: KeyPanel
+    private var panels: [KeyPanel] = []
     private let root = CALayer()
+    private(set) var pointerWindow: CGWindowID?
     private var monitors: [Any] = []
     private(set) var pointer: PointerMark?
     private var ticker: FrameTicker?
@@ -65,30 +69,36 @@ final class RecordOverlay {
     init(rect: CGRect, scale: CGFloat, pointer style: PointerStyle, keys: RecordOptions.Keys) {
         self.rect = rect; self.scale = scale
         captions = KeyCaption(mode: keys)
-        panel = KeyPanel.overlay(frame: rect, level: .statusBar)
-        panel.ignoresMouseEvents = true
-        let v = NSView()
-        v.layer = root
-        v.wantsLayer = true
-        root.masksToBounds = true
-        panel.contentView = v
-        panel.orderFrontRegardless()
-        Capture.visibleWindows.insert(CGWindowID(panel.windowNumber))
         if style.mode != .off {
             let mark = PointerMark(style: style)
-            root.addSublayer(mark.layer)
+            let layer = CALayer(), v = lay(layer)
+            pointerWindow = panels.last.map { CGWindowID($0.windowNumber) }
+            layer.addSublayer(mark.layer)
             pointer = mark
             ticker = FrameTicker(v) { [weak self] in self?.follow() }
             watch([.leftMouseDown, .rightMouseDown]) { $0.down(at: $0.locate(), right: $1.type == .rightMouseDown) }
             watch([.leftMouseUp, .rightMouseUp]) { me, _ in me.up() }
         }
         if keys != .off {
+            lay(root)
             watch(.keyDown) { me, e in
                 // 비밀번호 칸처럼 보안 입력 중일 때는 어떤 키도 보여 주지 않는다.
                 guard !e.isARepeat, !IsSecureEventInputEnabled() else { return }
                 me.key(KeyCombo(Int(e.keyCode), e.modifierFlags), characters: e.characters)
             }
         }
+    }
+    @discardableResult private func lay(_ layer: CALayer) -> NSView {
+        let p = KeyPanel.overlay(frame: rect, level: .statusBar), v = NSView()
+        p.ignoresMouseEvents = true
+        v.layer = layer
+        v.wantsLayer = true
+        layer.masksToBounds = true
+        p.contentView = v
+        p.orderFrontRegardless()
+        Capture.visibleWindows.insert(CGWindowID(p.windowNumber))
+        panels.append(p)
+        return v
     }
     private func watch(_ mask: NSEvent.EventTypeMask, _ run: @escaping @MainActor (RecordOverlay, NSEvent) -> Void) {
         if let m = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] e in
@@ -100,8 +110,8 @@ final class RecordOverlay {
         monitors = []
         ticker?.stop(); ticker = nil
         hide?.cancel()
-        Capture.visibleWindows.remove(CGWindowID(panel.windowNumber))
-        panel.close()
+        for p in panels { Capture.visibleWindows.remove(CGWindowID(p.windowNumber)); p.close() }
+        panels = []
     }
 
     // MARK: 포인터

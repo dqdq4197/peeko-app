@@ -169,6 +169,87 @@ enum RecordTest {
         return p.frame.origin
     }
 
+    /// 함께 찍은 화면에는 포인터 강조가 없고 누른 키는 있어야 한다.
+    private static func clean(_ url: URL, dir: URL, check: (String, Bool, String) -> Void) async {
+        guard let raw = RawStore.find(url), let track = RawStore.track(raw) else { check("포인터 없는 원본", false, "없음"); return }
+        do {
+            let a = AVURLAsset(url: url), b = AVURLAsset(url: raw.screen)
+            let (la, lb) = (try await a.load(.duration).seconds, try await b.load(.duration).seconds)
+            check("포인터 없는 원본의 길이", abs(la - lb) < 0.02, String(format: "%.3f, %.3f초", la, lb))
+            let gen = AVAssetImageGenerator(asset: b)
+            gen.requestedTimeToleranceBefore = .zero; gen.requestedTimeToleranceAfter = .zero
+            func frame(_ t: Double) async throws -> CGImage { try await gen.image(at: CMTime(seconds: t, preferredTimescale: 600)).image }
+            let during = try await frame(1.0), after = try await frame(lb - 0.1), k = during.width / 400
+            try? Library.writePNG(during, to: dir.appendingPathComponent("record-clean.png"), scale: 1)
+            func warm(_ i: CGImage) -> Int { let p = EditorTest.pixel(i, 110 * k, 200 * k); return (Int(p[0]) + Int(p[1])) / 2 - Int(p[2]) }
+            var n = 0
+            for y in stride(from: 36, through: 64, by: 2) { for x in 180...220 where abs(Int(EditorTest.pixel(during, x * k, y * k)[0]) - Int(EditorTest.pixel(after, x * k, y * k)[0])) > 80 { n += 1 } }
+            check("원본에는 강조가 없고 키 표시는 있음", abs(warm(during) - warm(after)) < 12 && n > 40, "\(warm(during)), \(warm(after)), 달라진 점 \(n)")
+            check("포인터 기록", !track.shapes.isEmpty && !track.spots.isEmpty && track.width == 400, "\(track.spots.count)줄, 모양 \(track.shapes.count)")
+        } catch { check("포인터 없는 원본", false, "\(error)") }
+    }
+    /// 지금 포인터가 있는 곳을 녹화해, 두 영상이 다른 자리가 적어 둔 자리와 맞는지 본다. 마우스는 움직이지 않는다.
+    private static func real(on main: NSScreen, dir: URL, check: (String, Bool, String) -> Void) async {
+        let m = NSEvent.mouseLocation, screen = NSScreen.screens.first { $0.frame.contains(m) } ?? main, f = screen.frame
+        let rect = CGRect(x: min(max(m.x - 120, f.minX), f.maxX - 240).rounded(), y: min(max(m.y - 90, f.minY), f.maxY - 180).rounded(), width: 240, height: 180)
+        let url = dir.appendingPathComponent("record-real.mov")
+        try? FileManager.default.removeItem(at: url)
+        await Recorder.start(rect, on: screen, options: RecordOptions(), url: url)
+        try? await Task.sleep(for: .milliseconds(1200))
+        await Recorder.current?.stop()
+        guard let raw = RawStore.find(url), let track = RawStore.track(raw), let s = track.spot(0.6), track.shapes.indices.contains(s.shape) else { check("진짜 포인터 자리", false, "기록 없음"); return }
+        func frame(_ u: URL) async -> CGImage? {
+            let g = AVAssetImageGenerator(asset: AVURLAsset(url: u)); g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
+            return try? await g.image(at: CMTime(seconds: 0.6, preferredTimescale: 600)).image
+        }
+        guard let a = await frame(url), let b = await frame(raw.screen) else { check("진짜 포인터 자리", false, "장면 없음"); return }
+        try? Library.writePNG(a, to: dir.appendingPathComponent("real-with.png"), scale: 1); try? Library.writePNG(b, to: dir.appendingPathComponent("real-without.png"), scale: 1)
+        let k = CGFloat(a.width) / 240
+        // 화소는 아래에서 위로 센다.
+        var box = CGRect.null
+        for y in 0..<180 { for x in 0..<240 {
+            let p = EditorTest.pixel(a, Int(CGFloat(x) * k), Int(CGFloat(y) * k)), q = EditorTest.pixel(b, Int(CGFloat(x) * k), Int(CGFloat(y) * k))
+            if (0..<3).contains(where: { abs(Int(p[$0]) - Int(q[$0])) > 60 }) { box = box.union(CGRect(x: x, y: 179 - y, width: 1, height: 1)) }
+        } }
+        let shape = track.shapes[s.shape], want = CGRect(x: s.x * 240 - shape.hotX, y: s.y * 180 - shape.hotY, width: shape.width, height: shape.height)
+        check("진짜 포인터 자리", !box.isNull && want.insetBy(dx: -2, dy: -2).contains(box) && box.width > 3 && hypot(box.minX - s.x * 240, box.minY - s.y * 180) < 4, "다른 곳 \(box), 기록 \(want)")
+    }
+    /// 전체 화면을 한 벌만 찍을 때와 두 벌 찍을 때의 부담을 잰다.
+    static func load(dir: URL) async {
+        var out = ""
+        RawStore.folder = dir.appendingPathComponent("originals", isDirectory: true)
+        let screen = NSScreen.main!, win = NSWindow(contentRect: CGRect(x: screen.frame.midX - 500, y: screen.frame.midY - 300, width: 1000, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
+        // 화면이 쉬지 않고 바뀌게 한다.
+        let v = NSView(); v.wantsLayer = true; win.contentView = v; win.isReleasedWhenClosed = false
+        for i in 0..<40 {
+            let l = CALayer(); l.frame = CGRect(x: CGFloat(i % 8) * 125, y: CGFloat(i / 8) * 120, width: 90, height: 90); l.backgroundColor = NSColor(hue: CGFloat(i) / 40, saturation: 0.7, brightness: 0.9, alpha: 1).cgColor
+            let a = CABasicAnimation(keyPath: "transform.rotation.z"); a.toValue = Double.pi * 2; a.duration = 1 + Double(i % 5) * 0.3; a.repeatCount = .infinity; l.add(a, forKey: "a"); v.layer?.addSublayer(l)
+        }
+        win.orderFrontRegardless(); Capture.visibleWindows.insert(CGWindowID(win.windowNumber))
+        func cpu() -> Double { var u = rusage(); getrusage(RUSAGE_SELF, &u); return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6 }
+        let f = screen.frame, small = CGRect(x: f.midX - 600, y: f.midY - 400, width: 1200, height: 800)
+        for (area, raw) in [(small, false), (small, true), (f, false), (f, true)] {
+            let url = dir.appendingPathComponent("load.mov"); try? FileManager.default.removeItem(at: url)
+            var o = RecordOptions(); o.raw = raw
+            let t0 = CACurrentMediaTime(); await Recorder.start(area, on: screen, options: o, url: url); let begun = CACurrentMediaTime() - t0
+            let c = cpu(); try? await Task.sleep(for: .seconds(8)); let used = (cpu() - c) / 8
+            let t = CACurrentMediaTime(); await Recorder.current?.stop(); let end = CACurrentMediaTime() - t
+            func frames(_ u: URL) async -> (Int, Double) {
+                let a = AVURLAsset(url: u); guard let tr = try? await a.loadTracks(withMediaType: .video).first, let r = try? AVAssetReader(asset: a) else { return (0, 0) }
+                let o = AVAssetReaderTrackOutput(track: tr, outputSettings: nil); r.add(o); r.startReading()
+                var n = 0, last = 0.0, worst = 0.0
+                while let s = o.copyNextSampleBuffer() { let p = s.presentationTimeStamp.seconds; if s.numSamples > 0 { n += 1; worst = max(worst, abs(p - last)); last = p } }
+                return (n, worst)
+            }
+            let size = { (u: URL) in ((try? FileManager.default.attributesOfItem(atPath: u.path))?[.size] as? Int ?? 0) / 1000 }
+            let a = await frames(url)
+            out += String(format: "%.0f×%.0f 두 벌 %@: 시작 %.2f초, CPU %.0f%%, 끝내기 %.2f초, %d장(가장 긴 틈 %.3f초), %dKB", area.width, area.height, raw ? "예" : "아니오", begun, used * 100, end, a.0, a.1, size(url))
+            if let r = RawStore.find(url) { let b = await frames(r.screen); out += String(format: " | 원본 %d장(틈 %.3f초), %dKB", b.0, b.1, size(r.screen)) }
+            out += "\n"
+        }
+        try? out.write(to: dir.appendingPathComponent("load.txt"), atomically: true, encoding: .utf8)
+    }
+
     static func run(dir: URL) async {
         var lines: [String] = []
         func check(_ name: String, _ ok: Bool, _ note: String) { lines.append("\(ok ? "PASS" : "FAIL")  \(name)  \(note)") }
@@ -177,6 +258,8 @@ enum RecordTest {
         let rect = CGRect(x: f.midX - 200, y: f.midY - 150, width: 400, height: 300)
         let url = dir.appendingPathComponent("record.mov")
         try? FileManager.default.removeItem(at: url)
+        RawStore.folder = dir.appendingPathComponent("originals", isDirectory: true)
+        try? FileManager.default.removeItem(at: RawStore.folder)
         let options = RecordOptions(countdown: 1, pointer: PointerStyle(mode: .always, shape: .disc), keys: .all, dim: true)
 
         await bar(rect, on: screen, dir: dir, check: check)
@@ -240,6 +323,9 @@ enum RecordTest {
             let shown = changed(before, during), gone = changed(before, after)
             check("영상에 키 표시", shown > 40 && gone < shown / 4, "달라진 점 \(shown), 사라진 뒤 \(gone)")
         } catch { check("녹화 파일 읽기", false, "\(error)") }
+        await clean(url, dir: dir, check: check)
+        await real(on: screen, dir: dir, check: check)
+        let stored = (try? FileManager.default.contentsOfDirectory(atPath: RawStore.folder.path).filter { UUID(uuidString: $0) != nil }.count) ?? -1
         let clip = dir.appendingPathComponent("record-gif.mov"), gif = dir.appendingPathComponent("record-gif.gif")
         await Recorder.start(rect, on: screen, options: RecordOptions(pointer: PointerStyle(mode: .click, shape: .disc), systemAudio: true, gif: true), url: clip)
         let spot = CGPoint(x: rect.minX + 100, y: rect.minY + 200)
@@ -257,6 +343,8 @@ enum RecordTest {
             let base = tones.first ?? 0, lit = tones.filter { $0 > base + 25 }.count
             check("클릭할 때는 누른 순간만 물결", (2...9).contains(lit) && abs((tones.last ?? 99) - base) < 15, "\(tones)")
         }
+        let now = (try? FileManager.default.contentsOfDirectory(atPath: RawStore.folder.path).filter { UUID(uuidString: $0) != nil }.count) ?? -1
+        check("버린 녹화와 GIF는 원본을 남기지 않음", stored == 2 && now == 2, "\(stored), \(now)")
         check("녹화가 끝나면 정리", Recorder.current == nil && Capture.visibleWindows.isEmpty, "")
     }
 }
