@@ -101,7 +101,7 @@ enum SheetTest {
         check("B로 패널이 옆에 열림", m.showsBackdrop && abs(wide - s.bounds.width - PanelSize.width) < 1 && !m.changed, "\(wide) → \(s.bounds.width)")
         check("열기만 해서는 영상이 그대로", s.spot == m.layout && s.air == 0 && abs(s.room.width - min(s.bounds.width, s.bounds.height * 1.6)) < 1.5, "\(plain) → \(s.room)")
         // 배경 칸을 눌러 고른다: 첫 줄은 없음, 영상 색, 흐리게, 그다음부터 색
-        let left = 1000 - SideRail.width - PanelSize.width + 1 + 10 + 8, top = CGFloat(860) - TitleBar.height - 1 - 40 - 8
+        let left = 1000 - SideRail.width - PanelSize.width + 1 + 10 + 8, top = CGFloat(860) - TitleBar.height - 1 - 40 - 8 - 80 // 맨 위의 비율 칸
         func cell(_ i: Int) -> CGPoint { CGPoint(x: left + CGFloat(i % 6) * 40 + 17, y: top - CGFloat(i / 6) * 40 - 17) }
         await click(cell(8)); let first = s.room.width; await ticks(1); let step = first - s.room.width; await ticks(60); snap("picked")
         check("눌러 고르면 영상이 부드럽게 줄어듦", m.stage.backdrop == 5 && step > 0 && (step < 30 || SelfTest.still) && s.spot == m.layout && s.air == 1 && s.room.width < first - 40, "\(m.stage.backdrop ?? -1), \(Int(first)) → \(Int(s.room.width)), 첫 걸음 \(String(format: "%.1f", step))")
@@ -134,6 +134,8 @@ enum SheetTest {
         let kept = m.stage, again = await MovieModel.load(url)
         check("다시 열어도 배경 그대로", again?.stage == kept && again?.changed == true, ""); again?.close()
         await nap(850); m.changeStage { $0.backdrop = nil }; await ticks(70)
+        check("배경을 빼도 고른 비율은 남음", s.spot == m.layout && m.frame(.original).width == m.frame(.original).height && m.changed, "\(m.frame(.original))")
+        m.changeStage { $0.ratio = nil }; await ticks(70)
         check("없음을 고르면 원래대로", s.air == 0 && s.spot.card == s.spot.out && m.frame(.original) == m.size, "\(s.spot.out)")
         while m.canUndo { m.undo() }
         check("모두 되돌리면 원본", !m.changed && m.stage == Stage(), "")
@@ -168,6 +170,11 @@ enum SheetTest {
         check("한글 입력 상태에서도 단축키", b && !m.showsBackdrop && m.reel.clips.count == 2, "\(b) \(m.showsBackdrop) \(m.reel.clips.count)"); m.undo(); await nap(300)
         let before = w.frame, plain = s.room.width; m.toggleBackdrop(); await nap(700); _ = await shot("open"); let tall = w.frame
         check("패널을 열어도 영상이 작아지지 않음", s.room.width > plain - 1 && w.screen!.visibleFrame.contains(w.frame), "\(Int(plain)) → \(Int(s.room.width)), 창 \(Int(before.width)) → \(Int(tall.width))")
+        // 비율을 바꾼 뒤에도 왼쪽 영상과 재생 단추가 클릭을 받는지. 화면 밖의 창에서는 드러나지 않는다.
+        m.changeStage { $0.ratio = 9.0 / 16; $0.fills = true }; await nap(1200)
+        func hit(_ p: CGPoint) async { for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { w.sendEvent(NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); await nap(60) }; await nap(250) }
+        await hit(CGPoint(x: 30, y: 48)); let byButton = m.playing; m.stopPlaying(); await nap(200); await hit(s.convert(CGPoint(x: s.room.midX, y: s.room.midY), to: nil)); let byFilm = m.playing; m.stopPlaying()
+        check("비율을 바꿔도 영상과 재생 단추가 눌림", byFilm && byButton, "\(byFilm) \(byButton)"); while m.canUndo { m.undo() }; m.seek(1); await nap(500)
         m.changeStage { $0.backdrop = 5 }
         var widths: [CGFloat] = []; for _ in 0..<40 { await nap(16); widths.append(s.room.width) }
         let steps = zip(widths, widths.dropFirst()).map { $0 - $1 }

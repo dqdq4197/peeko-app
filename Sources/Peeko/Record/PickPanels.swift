@@ -28,8 +28,9 @@ extension MovieModel {
     /// 고른 줌이 지금 보여 주는 자리의 가운데를 옮긴다(0~1, 왼쪽 위 기준).
     func aim(to p: CGPoint) {
         guard let i = zooms.firstIndex(where: { $0.id == picked }) else { return }
-        let n = paced(zooms[i]).stop(at: time), half = 0.5 / zooms[i].scale
-        zooms[i].stops[n].x = min(1 - half, max(half, p.x)); zooms[i].stops[n].y = min(1 - half, max(half, p.y))
+        let z = paced(zooms[i]), n = z.stop(at: time), w = 0.5 * slot.width / z.scale, h = 0.5 * slot.height / z.scale
+        settleStops(i, z)
+        zooms[i].stops[n].x = min(1 - w, max(w, p.x)); zooms[i].stops[n].y = min(1 - h, max(h, p.y))
     }
 }
 
@@ -149,7 +150,10 @@ struct ZoomPanel: View {
 /// 고른 줌이 보여 줄 곳을 맞추는 작은 화면.
 struct AimPad: View {
     @ObservedObject var model: MovieModel
-    let zoom: Zoom
+    let picked: Zoom
+    init(model: MovieModel, zoom: Zoom) { self.model = model; picked = zoom }
+    /// 채우느라 더 들르는 곳까지 넣은 줌.
+    private var zoom: Zoom { model.paced(picked) }
     @LocalState private var shot: CGImage?
     @LocalState private var grip: CGSize?
     @LocalState private var over = false
@@ -192,8 +196,8 @@ struct AimPad: View {
         .accessibilityElement(children: .ignore).accessibilityLabel("보여 줄 곳").accessibilityValue("가로 \(Int(zoom.stops[n].x * 100))%, 세로 \(Int(zoom.stops[n].y * 100))%")
     }
     private func box(_ s: Zoom.Stop, _ w: CGFloat, _ h: CGFloat) -> CGRect {
-        let k = 1 / zoom.scale, x = min(1 - k / 2, max(k / 2, s.x)), y = min(1 - k / 2, max(k / 2, s.y))
-        return CGRect(x: (x - k / 2) * w, y: (y - k / 2) * h, width: k * w, height: k * h)
+        let b = model.slot, p = b.width / zoom.scale, q = b.height / zoom.scale, x = min(1 - p / 2, max(p / 2, s.x)), y = min(1 - q / 2, max(q / 2, s.y))
+        return CGRect(x: (x - p / 2) * w, y: (y - q / 2) * h, width: p * w, height: q * h)
     }
     /// 그 줌이 보여 주는 장면. 칸을 끄는 동안에는 잠깐 기다렸다가 읽는다.
     private func load(_ n: Int) async {

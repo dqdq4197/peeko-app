@@ -35,9 +35,11 @@ extension BackdropHost {
     }
     /// 여기서 쓸 수 있는 설정만 남긴다.
     func fitted(_ s: Stage) -> Stage {
-        guard moves else { return s }
         var s = s
+        guard moves else { s.fills = nil; return s }
         s.balance = false; s.inset = 0
+        // 비율을 골랐으면 방식도 늘 적어 둔다. 적혀 있지 않은 것은 배경이 있을 때만 비율을 쓰던 예전 설정이다.
+        s.fills = s.ratio == nil ? nil : s.fills ?? false
         return s
     }
     func thumb(_ stage: Stage, size: CGSize, whole: Bool = false) -> CGImage? { renderer.thumb(canvasDrawing, fitted(stage), size: size, whole: whole) }

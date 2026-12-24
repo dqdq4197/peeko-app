@@ -36,7 +36,7 @@ struct FacePanel: View {
                 }
             }
             PanelSection("자리", reset: look.corner != base.corner || look.size != base.size || look.shrinks != base.shrinks ? { model.changeFace { $0.corner = base.corner; $0.size = base.size; $0.shrinks = base.shrinks } } : nil) {
-                CornerPad(look: look, aspect: model.size.width / max(1, model.size.height), image: model.raw?.face?.poster) { c in model.changeFace { $0.corner = c } }
+                CornerPad(look: look, aspect: model.layout.card.width / max(1, model.layout.card.height), image: model.raw?.face?.poster) { c in model.changeFace { $0.corner = c } }
                 VStack(spacing: 4) {
                     FillSlider(name: "크기", value: bind(\.size), range: CGFloat(FaceLook.sizes.lowerBound)...CGFloat(FaceLook.sizes.upperBound), normal: base.size, text: { "\(Int(($0 * 100).rounded()))%" })
                     PanelRow("줌할 때 작게", note: "화면 내용을 덜 가립니다") { toggle("줌할 때 작게", \.shrinks) }

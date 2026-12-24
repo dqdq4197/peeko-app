@@ -31,12 +31,14 @@ struct BackdropPanel<Host: BackdropHost>: View {
                 return true
             }
         .animation(still ? nil : .snappy(duration: 0.22), value: stage.backdrop)
+        .animation(still ? nil : .snappy(duration: 0.22), value: [stage.ratio != nil, stage.fills == true])
         .animation(still ? nil : .snappy(duration: 0.22), value: presets.presets)
         .animation(still ? nil : .snappy(duration: 0.22), value: editor.pictures)
     }
 
     private var sections: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: editor.moves ? 12 : 14) {
+            if editor.moves { ratio }
             PanelCard {
                 LazyVGrid(columns: Self.grid, spacing: 6) {
                     tile("없음", stage.backdrop == nil) { Image(systemName: "nosign").foregroundStyle(.secondary) } action: { pick(nil) }
@@ -86,20 +88,40 @@ struct BackdropPanel<Host: BackdropHost>: View {
                     if !editor.moves { slider("안쪽 여백", \.inset, 0...0.2).disabled(clear) }
                     slider("모서리", \.corner, 0...0.12).disabled(clear)
                     slider("그림자", \.shadow, 0...0.9)
-                }
+                }.disabled(!on).opacity(on ? 1 : 0.45)
+                // 꽉 채우면 남는 곳이 없어 자리를 고를 것이 없다. 배경을 고를 때 칸이 밀리지 않게 여기에 둔다.
+                if editor.moves, stage.fills != true { align(on || stage.ratio != nil) }
                 if !editor.moves {
                     PanelRow("내용을 가운데로", note: clear ? "창 캡처는 창 모양을 그대로 둡니다" : even ? nil : "둘레가 한 가지 색이어야 합니다") {
                         Toggle("내용을 가운데로", isOn: bind(\.balance)).labelsHidden().toggleStyle(.switch).controlSize(.mini).disabled(!even)
                     }.help("빈 둘레를 네 방향 똑같이 맞춥니다")
                 }
-            }.disabled(!on).opacity(on ? 1 : 0.45)
-            PanelSection("비율과 위치", reset: stage.ratio != nil || stage.align != 4 ? { editor.changeStage { $0.ratio = nil; $0.align = 4 } } : nil) {
-                Segments(count: Self.ratios.count, selected: Self.ratios.firstIndex { same($0.1, stage.ratio) }, tint: .primary, cell: nil, name: { "비율 \(Self.ratios[$0].0)" },
-                         pick: { i in editor.changeStage { $0.ratio = Self.ratios[i].1 } }) { Text(Self.ratios[$0].0).font(.system(size: 11, weight: .medium)).monospacedDigit() }
-                AlignPicker(selected: stage.align) { i in editor.changeStage { $0.align = i } }.frame(maxWidth: .infinity)
-            }.disabled(!on).opacity(on ? 1 : 0.45)
+            }.disabled(!on && !editor.moves)
+            if !editor.moves { ratio }
             PanelSection("내 설정") { mine }
         }.font(.system(size: 12.5))
+    }
+    /// 영상에서는 배경이 없어도 비율을 바꿀 수 있어 맨 위에 둔다.
+    private var ratio: some View {
+        let movie = editor as? MovieModel, on = on || movie != nil
+        return PanelSection(movie == nil ? "비율과 위치" : "비율", reset: stage.ratio != nil || stage.align != 4 ? { editor.changeStage { $0.ratio = nil; $0.align = 4; $0.fills = nil }; if let movie, movie.panWork != PanWork() { movie.resetPan() } } : nil) {
+                Segments(count: Self.ratios.count, selected: Self.ratios.firstIndex { same($0.1, stage.ratio) }, tint: .primary, cell: nil, name: { "비율 \(Self.ratios[$0].0)" },
+                         pick: { i in choose(Self.ratios[i].1) }) { Text(Self.ratios[$0].0).font(.system(size: 11, weight: .medium)).monospacedDigit() }
+                if let movie, stage.ratio != nil { FillPicker(model: movie).transition(.opacity) }
+                if movie == nil { align(true) }
+            }.disabled(!on).opacity(on ? 1 : 0.45)
+    }
+    private func align(_ on: Bool) -> some View {
+        AlignPicker(selected: stage.align) { i in editor.changeStage { $0.align = i } }.frame(maxWidth: .infinity).disabled(!on).opacity(on ? 1 : 0.45).transition(.opacity)
+    }
+    /// 세로와 정사각형은 그대로 넣으면 영상이 너무 작아져 채우기로 시작한다. 직접 고른 방식은 바꾸지 않는다.
+    private func choose(_ r: CGFloat?) {
+        func usual(_ r: CGFloat?) -> Bool { r.map { $0 < 1.01 } ?? false }
+        editor.changeStage {
+            let own = $0.ratio != nil && ($0.fills == true) != usual($0.ratio)
+            if editor.moves, !own { $0.fills = usual(r) }
+            $0.ratio = r
+        }
     }
     private static var shapes: [WritableKeyPath<Stage, CGFloat>] { [\.padding, \.inset, \.corner, \.shadow] }
     /// 이미지 묶음에 기본값과 다른 것이 있는지.

@@ -119,7 +119,7 @@ final class MovieWriter {
 }
 
 enum GIF {
-    static func convert(_ movie: URL, to url: URL, fps: Double = 12, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = [], plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, face: FaceFilm? = nil) async throws {
+    static func convert(_ movie: URL, to url: URL, fps: Double = 12, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = [], pan: Pan? = nil, plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, face: FaceFilm? = nil) async throws {
         try await Task.detached(priority: .userInitiated) {
             let asset = try await Reel.asset(movie, plan, screen: pointer?.screen)
             let full = try await asset.load(.duration).seconds
@@ -144,7 +144,7 @@ enum GIF {
                 var image = try await gen.image(at: CMTime(seconds: t, preferredTimescale: 600)).image
                 if let plate {
                     guard let c = Renderer.bitmap(Int(plate.size.width), Int(plate.size.height)) else { throw CaptureError("배경을 만들지 못했습니다.") }
-                    let v = zooms.view(t), w = plate.card.width / v.width, h = plate.card.height / v.height
+                    let v = zooms.view(t, pan), w = plate.card.width / v.width, h = plate.card.height / v.height
                     c.interpolationQuality = .high
                     c.saveGState(); c.clip(to: plate.card)
                     c.draw(image, in: CGRect(x: plate.card.minX - v.minX * w, y: plate.card.minY - (1 - v.maxY) * h, width: w, height: h))

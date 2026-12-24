@@ -169,7 +169,7 @@ final class FaceLayers {
         fade(ring, calm, still); fade(knob, calm && !hand.moving, still)
         for (k, l) in seats {
             var o = show.look; o.corner = k
-            let q = o.frame(size, scale: show.look.shrinks ? pow(max(0.05, view.width), 0.6) : 1), at = CGRect(x: q.minX, y: size.height - q.maxY, width: q.width, height: q.height)
+            let q = o.frame(size, scale: show.look.shrinks ? pow(max(0.05, view.width, view.height), 0.6) : 1), at = CGRect(x: q.minX, y: size.height - q.maxY, width: q.width, height: q.height)
             l.path = FaceReader.path(at, o.shape.radius(q.size)); fade(l, hand.moving, still)
         }
         return was != spot

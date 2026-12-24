@@ -44,7 +44,7 @@ enum MovieExport {
 
     /// 때마다 원본의 어디를 보여 줄지 정한다. 돌려서 보여 주는 동영상은 눈에 보이는 방향을 원본 방향으로 바꾼다.
     struct Camera: @unchecked Sendable {
-        let zooms: [Zoom], natural: CGSize, transform: CGAffineTransform, painter: ZoomPainter
+        let zooms: [Zoom]; var pan: Pan? = nil; let natural: CGSize, transform: CGAffineTransform, painter: ZoomPainter
         /// 배경이 있으면 화면을 바로 세워 그리므로 원본 방향으로 바꾸지 않는다.
         var plate = false
         var pointer: PointerFilm?
@@ -56,7 +56,7 @@ enum MovieExport {
             pointer?.draw(t, view: view(t), card: painter.card, space: ZoomPainter.film)
         }
         func person(_ t: Double) -> CIImage? { face?.layer(t, view: view(t), card: painter.card) }
-        func view(_ t: Double) -> CGRect { zooms.view(t) }
+        func view(_ t: Double) -> CGRect { zooms.view(t, pan) }
         /// 원본에서 자를 화소 자리. 전부 보여 줄 때는 nil.
         func crop(_ t: Double) -> CGRect? {
             let v = view(t), all = CGRect(origin: .zero, size: natural).applying(transform)
@@ -132,7 +132,7 @@ enum MovieExport {
         }
     }
 
-    static func run(_ source: URL, to url: URL, trim: Trim, quality: Quality, muted: Bool, levels: [Double] = [], zooms: [Zoom] = [], plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, face: FaceFilm? = nil, music: Backing? = nil,
+    static func run(_ source: URL, to url: URL, trim: Trim, quality: Quality, muted: Bool, levels: [Double] = [], zooms: [Zoom] = [], pan: Pan? = nil, plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, face: FaceFilm? = nil, music: Backing? = nil,
                     progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         guard let original = try await AVURLAsset(url: source).loadTracks(withMediaType: .video).first else { throw CaptureError("동영상이 아닙니다.") }
         let (natural, transform, rate) = try await original.load(.naturalSize, .preferredTransform, .estimatedDataRate)
@@ -163,7 +163,7 @@ enum MovieExport {
         videoInput.transform = plate == nil ? transform : .identity
         videoInput.expectsMediaDataInRealTime = false
         writer.add(videoInput)
-        let camera = zooms.isEmpty && plate == nil && pointer == nil && face == nil ? nil : Camera(zooms: zooms, natural: natural, transform: transform, painter: ZoomPainter(size: size, plate: plate, transform: transform), plate: plate != nil, pointer: pointer, face: try await face?.open(trim))
+        let camera = zooms.isEmpty && plate == nil && pointer == nil && face == nil ? nil : Camera(zooms: zooms, pan: pan, natural: natural, transform: transform, painter: ZoomPainter(size: size, plate: plate, transform: transform), plate: plate != nil, pointer: pointer, face: try await face?.open(trim))
         let job = Job(reader: reader, writer: writer, video: video, videoInput: videoInput)
 
         let sounds = muted ? [] : try await asset.loadTracks(withMediaType: .audio)

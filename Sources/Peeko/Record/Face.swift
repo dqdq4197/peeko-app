@@ -109,7 +109,7 @@ struct FaceShow: Sendable, Equatable {
         guard look.shown, card.width > 0, card.height > 0 else { return nil }
         let (b, hidden) = amounts(t), big = CGFloat(b), hide = CGFloat(hidden)
         guard hide < 1 else { return nil }
-        let small = look.frame(card, scale: look.shrinks ? pow(max(0.05, view.width), 0.6) : 1)
+        let small = look.frame(card, scale: look.shrinks ? pow(max(0.05, view.width, view.height), 0.6) : 1)
         let rest = Pose(rect: small, radius: look.shape.radius(small.size), line: look.line(card), alpha: 1, shade: 1)
         var p = rest.toward(Pose(rect: CGRect(origin: .zero, size: card), radius: 0, line: 0, alpha: 1, shade: 0), big)
         let s = 0.14 * hide * (1 - big)

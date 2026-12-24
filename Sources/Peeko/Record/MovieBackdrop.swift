@@ -5,7 +5,7 @@ import SwiftUI
 /// 영상 뒤에 까는 배경. 놓는 셈은 이미지 편집기와 같은 것을 쓴다.
 extension MovieModel: BackdropHost {
     var moves: Bool { true }
-    var canvasDrawing: Drawing { var d = Drawing(); d.stage = stage; return d }
+    var canvasDrawing: Drawing { var d = Drawing(); d.stage = dressed; return d }
     /// 영상이 놓이는 자리(영상 화소, 왼쪽 아래 기준).
     var layout: Layout { renderer.layout(canvasDrawing) }
 
@@ -22,11 +22,11 @@ extension MovieModel: BackdropHost {
     }
     func toggleBackdrop() { toggle(.backdrop) }
     /// 내보낼 화면 크기.
-    func frame(_ q: MovieExport.Quality) -> CGSize { stage.backdrop == nil ? q.size(size) : q.size(MovieExport.limit(layout.out.size, source: size)) }
-    func plate() -> Plate? { renderer.plate(stage, size: frame(quality), space: ZoomPainter.film) }
+    func frame(_ q: MovieExport.Quality) -> CGSize { dressed.backdrop == nil ? q.size(size) : q.size(MovieExport.limit(layout.out.size, source: size)) }
+    func plate() -> Plate? { renderer.plate(dressed, size: frame(quality), space: ZoomPainter.film) }
     func gifPlate() -> Plate? {
         let out = layout.out.size, k = min(1, 960 / out.width, 1280 / out.height)
-        return renderer.plate(stage, size: CGSize(width: (out.width * k).rounded(), height: (out.height * k).rounded()), space: CGColorSpace(name: CGColorSpace.sRGB)!)
+        return renderer.plate(dressed, size: CGSize(width: (out.width * k).rounded(), height: (out.height * k).rounded()), space: CGColorSpace(name: CGColorSpace.sRGB)!)
     }
 
     /// 배경 색을 뽑고 작은 그림을 만들 때 쓰는 한 장면. 크기는 영상과 같다.
@@ -95,7 +95,7 @@ struct SideButton: View {
     }
     private var used: Bool {
         switch side {
-        case .backdrop: model.stage.backdrop != nil
+        case .backdrop: model.dressed.backdrop != nil
         case .pointer: model.look != nil
         case .face: model.face != model.faceBase
         case .zoom: model.zoomOn

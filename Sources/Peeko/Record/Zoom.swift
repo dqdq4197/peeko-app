@@ -41,10 +41,14 @@ struct Zoom: Codable, Equatable, Identifiable {
         }
         return p
     }
+    /// 얼마나 다가가 있는지(0~1).
+    func nearness(_ t: Double) -> Double {
+        let near = approach
+        return min(Self.ease((t - near.lowerBound) / max(near.upperBound - near.lowerBound, 0.01)), Self.ease((end - t) / fall))
+    }
     /// t에 보일 곳(0~1, 왼쪽 위 기준).
     func view(_ t: Double) -> CGRect {
-        let near = approach
-        let k = min(Self.ease((t - near.lowerBound) / max(near.upperBound - near.lowerBound, 0.01)), Self.ease((end - t) / fall))
+        let k = nearness(t)
         guard k > 0, scale > 1 else { return .unit }
         // 배율은 곱으로 늘려야 다가가는 빠르기가 고르게 느껴진다. 화면 가장자리 밖은 보이지 않게 한다.
         let s = pow(scale, k), c = center(t)
@@ -121,7 +125,7 @@ extension [Zoom] {
 
 /// 동영상 파일에 붙여 두는 정보. 이름을 바꾸거나 복사해도 따라가고, 내용은 건드리지 않는다.
 enum MovieNote {
-    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook?, sound: [Double]?, tunes: [Tune]?, effects: [Effect]?, effectLevel: Double?, face: FaceWork? }
+    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook?, sound: [Double]?, tunes: [Tune]?, effects: [Effect]?, effectLevel: Double?, face: FaceWork?, pan: PanWork? }
     private static let clicks = "io.github.dqdq4197.peeko.clicks", work = "io.github.dqdq4197.peeko.zoom"
 
     static func clicks(_ url: URL) -> [ClickSpot] { read(url, clicks) ?? [] }
@@ -131,8 +135,10 @@ enum MovieNote {
         guard var w: Work = read(url, work) else { return nil }
         w.zooms = w.zooms.filter { !$0.stops.isEmpty && $0.start >= 0 && $0.end <= duration + 0.01 && $0.length > 0.1 && $0.scale > 1 && $0.scale <= 10 }.sorted { $0.start < $1.start }
         w.stage = w.stage?.checked()
+        if let s = w.stage, s.backdrop == nil, s.fills == nil { w.stage?.ratio = nil }
         w.pointer = w.pointer?.checked()
         w.face = w.face?.checked(duration)
+        w.pan = w.pan?.checked(duration)
         w.tunes = w.tunes?.compactMap { $0.checked() }
         w.effects = w.effects?.compactMap { $0.checked(duration) }
         if let v = w.effectLevel, !v.isFinite || !Loudness.range.contains(v) { w.effectLevel = nil }

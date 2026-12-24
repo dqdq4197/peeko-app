@@ -20,6 +20,8 @@ struct Stage: Codable, Equatable {
     var ratio: CGFloat?
     /// 왼쪽 위부터 0~8. 4는 가운데.
     var align = 4
+    /// 영상에서만 쓴다. 정한 비율을 영상으로 꽉 채우고 넘치는 곳을 자른다.
+    var fills: Bool?
 
     static let picked = 101, selfBlur = 102, autoColor = 103
 
@@ -136,6 +138,7 @@ extension Renderer {
     func layout(_ d: Drawing) -> Layout {
         let content = contentRect(d)
         guard d.stage.backdrop != nil else { return Layout(out: content, card: content) }
+        if d.stage.fills == true, let r = d.stage.ratio { return filled(content, d.stage, r) }
         let s = d.stage, e = s.balance || s.inset > 0 ? edge(content, d) : nil
         var card = content
         if s.balance, let e, e.uniform {
@@ -156,6 +159,16 @@ extension Renderer {
         // 끝에 붙은 쪽은 화면 밖에서 이어지는 것처럼 각지게 둔다.
         return Layout(out: CGRect(x: card.minX - left, y: card.minY - bottom, width: size.width, height: size.height), card: card,
                       radii: [column == 0 || line == 2 ? 0 : r, column == 2 || line == 2 ? 0 : r, column == 2 || line == 0 ? 0 : r, column == 0 || line == 0 ? 0 : r], shadow: s.shadow)
+    }
+
+    /// 비율 r의 틀을 꽉 채울 때의 자리. 판은 원본 화소 그대로 두어 글자가 흐려지지 않는다.
+    private func filled(_ content: CGRect, _ s: Stage, _ r: CGFloat) -> Layout {
+        // 틀의 짧은 변을 1로 놓고 여백을 뺀 판의 비율을 구한다.
+        let frame = r < 1 ? CGSize(width: 1, height: 1 / r) : CGSize(width: r, height: 1), pad = s.padding, a = (frame.width - pad * 2) / (frame.height - pad * 2)
+        let w = min(content.width, content.height * a).rounded(), h = min(content.height, content.width / a).rounded(), k = w / (frame.width - pad * 2)
+        let card = CGRect(x: (content.midX - w / 2).rounded(), y: (content.midY - h / 2).rounded(), width: w, height: h)
+        let gap = (pad * k).rounded(), corner = min(w, h) * s.corner
+        return Layout(out: card.insetBy(dx: -gap, dy: -gap), card: card, radii: Array(repeating: corner, count: 4), shadow: s.shadow)
     }
 
     /// 배경만 작게. whole이면 지금 이미지를 올린 모습까지.

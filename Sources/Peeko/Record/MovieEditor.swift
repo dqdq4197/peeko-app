@@ -161,6 +161,13 @@ final class MovieModel: ObservableObject {
     var before: MovieNote.Work?
     /// 영상 뒤의 배경과 놓는 방식.
     @Published var stage = Stage()
+    /// 채울 때 보여 줄 곳.
+    @Published var panWork = PanWork()
+    var panned: (key: PanKey, pan: Pan)?
+    /// 끌 수 있다는 안내를 더 보이지 않아도 되는지.
+    @Published var slid = false
+    /// 누르지 않은 녹화에서 포인터가 머문 곳.
+    lazy var rests: [ClickSpot] = raw.map { r in Pan.rests(r.track.spots.map { ($0.t, $0.x / r.track.width, $0.y / r.track.height) }, duration: duration) } ?? []
     /// 옆에 열린 패널. 한 번에 하나만 연다.
     @Published var side: Side?
     /// 조각 패널을 직접 닫았는지.
@@ -234,7 +241,7 @@ final class MovieModel: ObservableObject {
         let heard = Loudness.checked(note?.sound, count: sounds.count)
         levels = heard; loud = heard.map { $0 == 0 ? 1 : $0 }
         clicks = MovieNote.clicks(url)
-        if let w = note { zoomOn = w.on; zooms = w.zooms; stage = w.stage ?? Stage(); if raw != nil { look = w.pointer } }
+        if let w = note { zoomOn = w.on; zooms = w.zooms; stage = w.stage ?? Stage(); panWork = w.pan ?? PanWork(); if raw != nil { look = w.pointer } }
         player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         face = note?.face ?? faceBase
         tunes = note?.tunes ?? []; if let v = tunes.first?.level, v > 0 { loudTune = v }
@@ -401,7 +408,7 @@ final class MovieModel: ObservableObject {
 
     // MARK: 내보내기
 
-    var changed: Bool { !reel.isWhole || quality != .original || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !activeZooms.isEmpty || stage.backdrop != nil || remakes }
+    var changed: Bool { !reel.isWhole || quality != .original || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !activeZooms.isEmpty || dressed.backdrop != nil || remakes }
 
     private func start(_ job: @escaping @MainActor () async throws -> Void) {
         guard progress == nil else { return }
@@ -421,7 +428,7 @@ final class MovieModel: ObservableObject {
         guard changed else { return url }
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: temp) }
-        try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, levels: levels, zooms: joinedZooms, plan: reel.plan, plate: plate(), pointer: pointerFilm, face: faceFilm, music: backing) { [weak self] p in
+        try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, levels: levels, zooms: joinedZooms, pan: pan, plan: reel.plan, plate: plate(), pointer: pointerFilm, face: faceFilm, music: backing) { [weak self] p in
             Task { @MainActor in if self?.progress != nil { self?.progress = p } }
         }
         let out = Library.newURL("mov")
@@ -450,8 +457,8 @@ final class MovieModel: ObservableObject {
         start { [self] in
             let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).gif")
             defer { try? FileManager.default.removeItem(at: temp) }
-            let source = url, range = trim, zooms = joinedZooms, plan = reel.plan, plate = gifPlate(), pointer = pointerFilm, face = faceFilm
-            let task = Task.detached { try await GIF.convert(source, to: temp, trim: range, zooms: zooms, plan: plan, plate: plate, pointer: pointer, face: face) }
+            let source = url, range = trim, zooms = joinedZooms, pan = pan, plan = reel.plan, plate = gifPlate(), pointer = pointerFilm, face = faceFilm
+            let task = Task.detached { try await GIF.convert(source, to: temp, trim: range, zooms: zooms, pan: pan, plan: plan, plate: plate, pointer: pointer, face: face) }
             try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             let out = Library.newURL("gif")
             try FileManager.default.moveItem(at: temp, to: out)
@@ -475,7 +482,7 @@ struct MovieEditorView: View {
             // 패널은 바닥까지 내려온다. 시간 줄 위에만 두면 작은 화면에서 아래쪽이 가려진다.
             HStack(spacing: 0) {
             VStack(spacing: 0) {
-            MovieStage(model: model, aiming: model.canAim).background(desk ? Color(nsColor: .underPageBackgroundColor) : .black)
+            MovieStage(model: model).background(desk ? Color(nsColor: .underPageBackgroundColor) : .black)
                 .animation(.easeOut(duration: 0.25), value: desk)
                 .overlay(alignment: .bottom) {
                     if model.canAim, !model.aimed {
@@ -485,6 +492,14 @@ struct MovieEditorView: View {
                     }
                 }
                 .animation(.easeOut(duration: 0.2), value: model.canAim && !model.aimed)
+                .overlay(alignment: .top) {
+                    if slides {
+                        Label("끌어서 보여 줄 곳 바꾸기", systemImage: "arrow.left.and.right").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
+                            .padding(.horizontal, 12).frame(height: 30).background(.black.opacity(0.62), in: Capsule()).padding(.top, 14)
+                            .allowsHitTesting(false).transition(.opacity)
+                    }
+                }
+                .animation(.easeOut(duration: 0.2), value: slides)
                 .overlay(alignment: .bottom) {
                     if model.canSize, !model.sized, !(model.canAim && !model.aimed) {
                         Label("포인터를 끌면 크기가 바뀝니다", systemImage: "cursorarrow").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
@@ -560,8 +575,9 @@ struct MovieEditorView: View {
         .coordinateSpace(.named("movie"))
         .onDrop(of: [.fileURL], delegate: MusicDrop(model: model))
     }
+    private var slides: Bool { model.canPan && !model.slid && model.side == .backdrop && !(model.canSeat && !model.seated) }
     /// 배경을 다룰 때는 이미지 편집기처럼 회색 작업대에 올린다. 검은 자리는 어두운 배경과 섞여 어디까지 저장되는지 알기 어렵다.
-    private var desk: Bool { model.showsBackdrop || model.stage.backdrop != nil }
+    private var desk: Bool { model.showsBackdrop || model.dressed.backdrop != nil }
     /// 이미지 편집 창과 같은 자리에 내보내기만 둔다. 고치는 일은 오른쪽 줄과 아래에 있다.
     private var toolbar: some View {
         HStack(spacing: 4) {
