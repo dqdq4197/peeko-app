@@ -60,6 +60,9 @@ extension AppDelegate {
         if let i = args.firstIndex(of: "--sheet-test"), i + 2 < args.count {
             Task { await SheetTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true), movie: URL(fileURLWithPath: args[i + 2])); exit(0) }
         }
+        if let i = args.firstIndex(of: "--show-film"), i + 2 < args.count {
+            Task { await ShowFilm.fill(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true), frames: URL(fileURLWithPath: args[i + 2], isDirectory: true)); exit(0) }
+        }
         if let i = args.firstIndex(of: "--zoom-test"), i + 2 < args.count {
             Task { await ZoomTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true), movie: URL(fileURLWithPath: args[i + 2])); exit(0) }
         }
