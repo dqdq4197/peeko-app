@@ -299,8 +299,10 @@ enum ScrollTest {
         guard CGPreflightScreenCaptureAccess() else { note("화면 기록 권한 없음"); return }
         note("손쉬운 사용 권한 \(AXIsProcessTrusted())")
         let screen = NSScreen.main!, k = screen.backingScaleFactor, p = page(), size = CGSize(width: CGFloat(w) / k, height: CGFloat(h) / k)
+        // 화면 가운데에 다른 창이 떠 있어 가리면 open --env PEEKO_LOW=1로 아래에 붙인다.
+        let low = ProcessInfo.processInfo.environment["PEEKO_LOW"] != nil
         final class Doc: NSView { override var isFlipped: Bool { true } }
-        let win = NSWindow(contentRect: CGRect(x: screen.visibleFrame.minX + 260, y: (screen.visibleFrame.midY - size.height / 2).rounded(), width: size.width, height: size.height), styleMask: [.titled], backing: .buffered, defer: false)
+        let win = NSWindow(contentRect: CGRect(x: screen.visibleFrame.minX + (low ? 8 : 260), y: low ? screen.visibleFrame.minY + 2 : (screen.visibleFrame.midY - size.height / 2).rounded(), width: size.width, height: size.height), styleMask: [.titled], backing: .buffered, defer: false)
         win.isReleasedWhenClosed = false; win.level = .floating; win.colorSpace = .sRGB
         let scroll = NSScrollView(frame: CGRect(origin: .zero, size: size)), doc = Doc(frame: CGRect(x: 0, y: 0, width: size.width, height: CGFloat(long) / k))
         doc.wantsLayer = true
@@ -350,6 +352,13 @@ enum ScrollTest {
             }
         }
         await shoot("slow") { await glide(0, 1200, 2.5) }
+        // Return으로 끝낸다. 끝난 뒤에는 다른 앱이 Return을 다시 받아야 한다.
+        await shoot("enter") {
+            await glide(0, 600, 1)
+            let held = HotKeys.shared.enter != nil && HotKeys.shared.escape != nil
+            SelectionTest.pressReturn(); try? await Task.sleep(for: .milliseconds(120))
+            note("\(held && !ScrollCapture.isRunning && HotKeys.shared.enter == nil && HotKeys.shared.escape == nil ? "PASS" : "FAIL") Return으로 끝나고 키를 놓아 줌")
+        }
         await shoot("fast") { for i in 0..<5 { await glide(CGFloat(i) * 500, CGFloat(i + 1) * 500, 0.35) } }
         await shoot("back") { await glide(0, 900, 0.8); await glide(900, 300, 0.5); await glide(300, 1500, 0.9) }
         if AXIsProcessTrusted() {

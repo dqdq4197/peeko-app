@@ -82,7 +82,7 @@ final class HotKeys {
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                               nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
             let key = id.id
-            DispatchQueue.main.async { MainActor.assumeIsolated { key == 0 ? HotKeys.shared.escape?() : HotKeys.shared.actions[key]?() } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { HotKeys.shared.pressed(key) } }
             return noErr
         }, 1, &spec, nil, nil)
     }
@@ -111,6 +111,26 @@ final class HotKeys {
     func releaseEscape() {
         if let escapeRef { UnregisterEventHotKey(escapeRef) }
         escapeRef = nil; escape = nil
+    }
+    /// Esc와 같은 방식으로 Return을 받는다. 숫자 키패드의 Enter도 함께 받는다.
+    private(set) var enter: (() -> Void)?
+    private var enterRefs: [EventHotKeyRef] = []
+    static let enterID = UInt32.max
+    func holdReturn(_ action: @escaping () -> Void) {
+        releaseReturn()
+        for code in [kVK_Return, kVK_ANSI_KeypadEnter] {
+            var ref: EventHotKeyRef?
+            if RegisterEventHotKey(UInt32(code), 0, EventHotKeyID(signature: 0x53465348, id: Self.enterID), GetApplicationEventTarget(), 0, &ref) == noErr, let ref { enterRefs.append(ref) }
+        }
+        if !enterRefs.isEmpty { enter = action }
+    }
+    func releaseReturn() { enterRefs.forEach { UnregisterEventHotKey($0) }; enterRefs = []; enter = nil }
+    private func pressed(_ id: UInt32) {
+        switch id {
+        case 0: escape?()
+        case Self.enterID: enter?()
+        default: actions[id]?()
+        }
     }
     func removeAll() {
         refs.forEach { UnregisterEventHotKey($0) }

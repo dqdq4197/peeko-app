@@ -155,6 +155,8 @@ final class ScrollCapture: ObservableObject {
             if y != 0 { MainActor.assumeIsolated { self?.wheel = (CACurrentMediaTime(), y > 0) } }
         }
         _ = HotKeys.shared.holdEscape { [weak self] in self?.finish(save: false) }
+        // 쓰던 앱이 키보드를 갖고 있으므로 Return도 전역으로 받는다. 첫 장면이 오기 전에 누른 것은 넘긴다.
+        HotKeys.shared.holdReturn { [weak self] in if let self, self.pixels > 0 { self.finish(save: true) } }
         feed.onReport = { [weak self] in self?.take($0) }
         feed.onError = { [weak self] in HUD.show("스크롤 캡처가 멈췄습니다: \($0.localizedDescription)"); self?.finish(save: true) }
         activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "스크롤 캡처")
@@ -335,7 +337,7 @@ final class ScrollCapture: ObservableObject {
         guard Self.current === self else { return }
         Self.current = nil
         ticker?.invalidate(); ticker = nil
-        HotKeys.shared.releaseEscape()
+        HotKeys.shared.releaseEscape(); HotKeys.shared.releaseReturn()
         marks?.close()
         auto = false; spot = nil; canCut = false
         let scale = screen.backingScaleFactor, s = stream, activity = activity
@@ -369,7 +371,7 @@ struct ScrollPanel: View {
         let up = model.aim.up
         return switch model.phase {
         case .ready: ("arrow.up.arrow.down", "아래나 위로 스크롤하세요", "자동도 스크롤한 쪽으로 갑니다")
-        case .joining: ("checkmark", "이어 붙이는 중", "다 됐으면 완료를 누르세요")
+        case .joining: ("checkmark", "이어 붙이는 중", "다 됐으면 완료나 return을 누르세요")
         case .back: ("arrow.uturn.backward", "이미 찍은 곳입니다", "지나친 쪽을 자르려면 '여기까지'")
         case .lost: ("exclamationmark.triangle", "이어지는 곳을 놓쳤습니다", up ? "아래로 조금 내리면 다시 이어집니다" : "위로 조금 올리면 다시 이어집니다")
         case .auto: (up ? "arrow.up.to.line" : "arrow.down.to.line", up ? "자동으로 올라가는 중" : "자동으로 내려가는 중", "끝에 닿으면 저장합니다")
@@ -417,8 +419,8 @@ struct ScrollPanel: View {
             HStack(spacing: 4) {
                 autoButton.disabled(model.phase == .full).opacity(model.phase == .full ? 0.4 : 1)
                 button("취소", 0.08) { model.finish(save: false) }.help("저장하지 않고 닫기  esc")
-                Button { model.finish(save: true) } label: { Text("완료").font(.system(size: 12.5, weight: .semibold)).padding(.horizontal, 13).frame(height: 28).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle()) }
-                    .buttonStyle(BarButtonStyle(fill: 0)).help("여기까지 저장")
+                Button { model.finish(save: true) } label: { HStack(spacing: 5) { Text("완료"); Image(systemName: "return").font(.system(size: 10, weight: .bold)).opacity(0.75).accessibilityHidden(true) }.font(.system(size: 12.5, weight: .semibold)).padding(.horizontal, 13).frame(height: 28).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle()) }
+                    .buttonStyle(BarButtonStyle(fill: 0)).help("여기까지 저장  return")
             }.disabled(model.phase == .saving).opacity(model.phase == .saving ? 0.4 : 1)
         }
         .padding(.leading, 12).padding(.trailing, 8).frame(height: 46)

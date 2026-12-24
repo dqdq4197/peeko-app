@@ -332,9 +332,11 @@ enum SelectionTest {
         UserDefaults.standard.synchronize()
         try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("next.txt"), atomically: true, encoding: .utf8)
     }
-    static func pressEscape() {
+    static func pressEscape() { press(0) }
+    static func pressReturn() { press(HotKeys.enterID) }
+    private static func press(_ key: UInt32) {
         var event: EventRef?
-        var id = EventHotKeyID(signature: 0x53465348, id: 0)
+        var id = EventHotKeyID(signature: 0x53465348, id: key)
         CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed), 0, 0, &event)
         SetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), MemoryLayout<EventHotKeyID>.size, &id)
         SendEventToEventTarget(event, GetApplicationEventTarget())
