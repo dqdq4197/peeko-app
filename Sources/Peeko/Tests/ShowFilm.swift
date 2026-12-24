@@ -64,7 +64,7 @@ enum ShowFilm {
     private struct Story {
         var baked = true, shaky = 0.0, color = 5
         var begin: (MovieModel) -> Void
-        var play: (Stagehand) async -> Void
+        var play: @MainActor (Stagehand) async -> Void
     }
     /// 창의 자리와 자주 하는 동작.
     @MainActor private struct Stagehand {
@@ -118,6 +118,7 @@ enum ShowFilm {
         case "zoom": await shoot(dir, frames, look ? zoomLook(dir) : zoom)
         case "pointer": await shoot(dir, frames, look ? pointerLook(dir) : pointer)
         case "call": await shoot(dir, frames, call)
+        case "voice": await shoot(dir, frames, voice(dir))
         case "note": await shoot(dir, frames, look ? noteLook(dir) : note)
         default: break
         }
@@ -212,6 +213,43 @@ enum ShowFilm {
         })
     }
 
+    /// 정한 때에 준비한 말을 흘려 주는 마이크. 소리를 나중에 영상에 맞출 수 있게 언제 말했는지 적는다.
+    private final class Script: @unchecked Sendable {
+        private let lock = NSLock(), lines: [[Float]]; private var cue: (at: Double, line: Int)?
+        init(_ dir: URL) { lines = (1...5).map { i in (try? Data(contentsOf: dir.appendingPathComponent("l\(i).f32")))?.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) } ?? [] } }
+        func speak(_ line: Int) -> Double { lock.withLock { let t = FakeEar.now; cue = (t, line); return t } }
+        func length(_ line: Int) -> Double { Double(lines[line].count) / Polish.rate }
+        func sound(_ t: Double) -> Float { lock.withLock { guard let c = cue, t >= c.at else { return 0 }; let i = Int((t - c.at) * Polish.rate); return i < lines[c.line].count ? lines[c.line][i] : 0 } }
+    }
+    /// 보면서 말하고, 말이 길어지면 장면을 멈추고, 틀린 곳만 다시 말한다.
+    private static func voice(_ dir: URL) -> Story {
+        let script = Script(dir); MovieModel.ears = { FakeEar { script.sound($0) } }
+        return Story(color: 1, begin: { $0.seek(0); $0.open(.sound) }, play: { s in
+            let hand = s.hand, m = s.m, lane: CGFloat = 34
+            @MainActor func speak(_ i: Int) async { s.say("CUE \(script.speak(i)) \(i + 1)"); await hand.wait(script.length(i)) }
+            @MainActor func reach(_ t: Double) async { for _ in 0..<2000 where m.take != nil && (m.take?.length ?? 0) < t { await hand.wait(0.01) } }
+            @MainActor func hot() async { for _ in 0..<2000 where m.take?.hot != true { await hand.wait(0.01) } }
+            @MainActor func ended() async { for _ in 0..<800 where m.take != nil { await hand.wait(0.01) } }
+            /// 들리는 소리를 적는다. 재생기가 가리키는 때와 컴퓨터의 때를 짝지어 둔다.
+            @MainActor func hear(_ kind: String) { s.say("PLAY \(kind) \(FakeEar.now) \(m.playhead)"); for v in m.voiceShots { s.say("SHOT \(kind) \(v.at) \(v.skip) \(v.length) \(MusicStore.url(v.file).path)") } }
+            await hand.click(CGPoint(x: s.W - 180, y: 111), 1); await hand.go(CGPoint(x: s.W - 330, y: 420), 0.8); s.say("녹음 \(m.take != nil)")
+            await hot(); await reach(0.25); await speak(0); await reach(3.1); await s.shot(s.dir, "a"); await speak(1)
+            await hand.wait(0.1); await s.key("h", 4); await hand.wait(0.1); await speak(2); await s.shot(s.dir, "b"); await hand.wait(0.1); await s.key("h", 4)
+            let again = m.take?.length ?? 0; await hand.wait(0.2); await speak(3); await hand.wait(0.45); await s.key(" ", 49); await ended(); await hand.wait(0.9); await s.shot(s.dir, "c"); s.say("말 \(m.says.count) 길이 \(m.reel.total)")
+            // 시간을 잡아 틀린 말 앞으로 끈다.
+            @MainActor func x(_ u: Double) -> CGFloat { 14 + PlayButton.width + 10 + m.ruler(m.stripWidth).x(u) }
+            let y = s.H - 128, now = m.reel.joined(m.time)
+            await s.drag(CGPoint(x: x(now) - 14, y: y), CGPoint(x: x(again) - 14, y: y), 0.9); s.say("재생선 \(m.reel.joined(m.time)) / \(again)"); await s.shot(s.dir, "d")
+            await s.key("v", 9); for _ in 0..<500 where m.take?.phase != .leading || m.player.rate == 0 { await hand.wait(0.01) }
+            await hand.wait(0.25); hear("lead"); await hand.go(CGPoint(x: s.W - 330, y: 420), 0.7); await s.shot(s.dir, "e")
+            await hot(); s.say("STOP lead \(FakeEar.now)"); await hand.wait(0.12); await speak(4); await hand.wait(0.3); await s.key(" ", 49); await ended(); await hand.wait(0.9); s.say("말 \(m.says.count)"); await s.shot(s.dir, "f")
+            m.seek(m.reel.source(again - 2.1)); await hand.wait(0.3)
+            await hand.click(s.playPoint(lane), 0.9); await hand.wait(0.25); hear("result"); await hand.go(CGPoint(x: 150, y: s.H - 150 - lane), 0.6)
+            for _ in 0..<1200 where m.playing && m.reel.joined(m.time) < again + 2.8 { await hand.wait(0.01) }
+            s.say("STOP result \(FakeEar.now)"); await s.shot(s.dir, "g")
+        })
+    }
+
     private static func shoot(_ dir: URL, _ frames: URL, _ story: Story) async {
         MovieModel.defaults = nil; MovieModel.board = NSPasteboard(name: .init("peeko-film")); MusicStore.folder = dir.appendingPathComponent("music", isDirectory: true)
         PictureStore.folder = dir.appendingPathComponent("pictures", isDirectory: true) // 사용자가 넣어 둔 사진이 찍히지 않게
@@ -241,7 +279,7 @@ enum ShowFilm {
             await story.play(Stagehand(m: m, dir: dir, hand: hand, W: W, H: H, w: w, say: say))
             if ProcessInfo.processInfo.arguments.contains("--look") { try await stream.stopCapture(); say("완성"); return }
             let stop = hand.now; try await stream.stopCapture(); try await cam.writer.finish(at: CMTime(seconds: stop, preferredTimescale: 600)); say("장면 \(cam.frames), 끝 창 \(w.frame.size)")
-            let t0 = cam.first!.seconds
+            let t0 = cam.first!.seconds; say("ZERO \(t0)")
             try await MovieExport.run(url, to: dir.appendingPathComponent("result.mov"), trim: m.trim, quality: .original, muted: true, zooms: m.joinedZooms, pan: m.pan, plan: m.reel.plan, plate: m.plate(), pointer: m.pointerFilm, notes: m.noteFilm(card: m.plate()?.card.size ?? m.frame(.original), space: ZoomPainter.film))
             w.close()
 

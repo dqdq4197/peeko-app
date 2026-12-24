@@ -19,6 +19,8 @@ struct Say: Codable, Equatable, Identifiable {
     /// 앞의 d초를 버리고 원본의 때 t에 맨다.
     func later(_ d: Double, at t: Double) -> Say { var s = self; s.id = UUID(); s.skip += d; s.length -= d; s.at = t; return s }
 
+    /// 다시 말한 뒤에 이만큼도 안 남은 예전 말의 끝은 말이 되지 않는 자투리라 버린다.
+    static let scrap = 0.4
     /// 이은 때 a부터 b까지를 비운다. 뒤에 남는 부분은 원본의 때 next에 맨다.
     static func clear(_ all: [Say], _ reel: Reel, from a: Double, to b: Double, next: Double) -> [Say] {
         placed(all, reel).flatMap { p -> [Say] in
@@ -26,7 +28,7 @@ struct Say: Codable, Equatable, Identifiable {
             guard p.at < b - 1e-6, end > a + 1e-6 || p.at >= a else { return [p.say] }
             var out: [Say] = []
             if a - p.at >= shortest { var l = p.say; l.length = a - p.at; out.append(l) }
-            if end - b >= shortest { out.append(p.say.later(b - p.at, at: next)) }
+            if end - b >= scrap { out.append(p.say.later(b - p.at, at: next)) }
             return out
         } + all.filter { reel.isCut($0.at) }
     }

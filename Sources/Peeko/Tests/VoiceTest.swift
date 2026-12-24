@@ -71,6 +71,7 @@ enum VoiceTest {
         func text(_ a: [Say], _ r: Reel) -> [[Double]] { Say.placed(a, r).map { [$0.at, $0.length, $0.say.skip].map { ($0 * 100).rounded() / 100 } } }
         var c = text(Say.clear([s], r, from: 3, to: 5, next: 5), r)
         check("가운데만 다시 녹음하면 앞뒤가 남음", c == [[1, 2, 0], [5, 2, 4]], "\(c)")
+        c = text(Say.clear([s], r, from: 3, to: 6.8, next: 6.8), r); check("다시 말한 뒤의 자투리는 남지 않음", c == [[1, 2, 0]], "\(c)")
         c = text(Say.clear([s], r, from: 0, to: 9, next: 9), r); check("모두 덮으면 없어짐", c.isEmpty, "\(c)")
         c = text(Say.clear([s], r, from: 8, to: 9, next: 9), r); check("닿지 않으면 그대로", c == [[1, 6, 0]], "\(c)")
         // 장면을 지우면 그 장면의 말도 빠지고, 뒤의 말은 제 장면에 붙어 있다. 되살리면 돌아온다.
