@@ -53,7 +53,11 @@ enum RewriteTest {
         w.makeFirstResponder(c); await nap(600)
         check("창이 뜨면 바로 단축키를 받음", w.firstResponder === c, "\(w.firstResponder.map { String(describing: type(of: $0)) } ?? "-")")
         func mouse(_ t: NSEvent.EventType, _ p: CGPoint, _ n: Int) {
-            NSApp.postEvent(NSEvent.mouseEvent(with: t, location: c.convert(p.applying(c.transform), to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1)!, atStart: false)
+            let v = NSEvent.mouseEvent(with: t, location: c.convert(p.applying(c.transform), to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1)!
+            // 점검 창이 활성 창이 아니면 macOS가 첫 클릭을 넘기지 않는다. 그때는 그 자리에 있는 뷰에 바로 준다.
+            if w.isKeyWindow { NSApp.postEvent(v, atStart: false); return }
+            guard let hit = w.contentView!.hitTest(w.contentView!.superview!.convert(v.locationInWindow, from: nil)) else { return }
+            if t == .leftMouseDown { hit.mouseDown(with: v) } else { hit.mouseUp(with: v) }
         }
         func key(_ s: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
             // 점검은 앱을 뒤에 띄우므로 키는 앱이 아니라 창에 바로 보낸다.
