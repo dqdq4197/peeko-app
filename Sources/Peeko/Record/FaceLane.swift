@@ -21,29 +21,29 @@ struct FaceLane: View {
 
     var body: some View {
         GeometryReader { g in
-            let span = max(1, g.size.width - grip * 2), per = model.duration / span
-            let x = { (t: Double) in grip + CGFloat(model.reel.joined(t) / per) }
+            let span = max(1, g.size.width - grip * 2), ruler = model.ruler(g.size.width), per = ruler.per
+            let x = { (t: Double) in ruler.x(model.reel.joined(t)) }
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.06)).frame(width: span).offset(x: grip)
                 if model.face.spans.isEmpty {
                     HStack(spacing: 4) { Image(systemName: "person.fill").font(.system(size: 10.5, weight: .medium)); Text("여기를 눌러 내 모습 크게 보이기") .font(.system(size: 11)) }.foregroundStyle(.secondary)
                         .frame(width: span, height: Self.height).offset(x: grip).opacity(hover == nil ? 1 : 0)
                 }
-                if held == nil, let h = hover, let t = time(h, per), let gap = model.spanGap(at: t) {
+                if held == nil, let h = hover, let t = time(h, ruler), let gap = model.spanGap(at: t) {
                     RoundedRectangle(cornerRadius: 7).strokeBorder(Color.face.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                         .background(Color.face.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
                         .overlay(Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.face))
-                        .frame(width: CGFloat((gap.upperBound - gap.lowerBound) / per)).offset(x: grip + CGFloat(gap.lowerBound / per)).allowsHitTesting(false).transition(.opacity)
+                        .frame(width: CGFloat((gap.upperBound - gap.lowerBound) / per)).offset(x: ruler.x(gap.lowerBound)).allowsHitTesting(false).transition(.opacity)
                 }
                 ForEach(model.face.spans.filter { model.joined($0).length >= 0.3 }) { s in
-                    block(s, x(s.end) - x(s.start)).offset(x: x(s.start)).transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                    if let r = ruler.cut(x(s.start), x(s.end)) { block(s, r.w).offset(x: r.x).transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity)) }
                 }
             }
             .frame(width: g.size.width, height: Self.height, alignment: .topLeading).contentShape(Rectangle())
             .onContinuousHover { p in
                 if case let .active(at) = p { hover = at.x; cursor(part(at.x, x)?.part) } else { hover = nil; NSCursor.arrow.set() }
             }
-            .gesture(DragGesture(minimumDistance: 0).onChanged { change($0, per, x) }.onEnded { finish($0, per) })
+            .gesture(DragGesture(minimumDistance: 0).onChanged { change($0, g.size.width) }.onEnded { finish($0, ruler) })
             .animation(still ? nil : .snappy(duration: 0.22), value: model.face.spans.map(\.id))
             .animation(still ? nil : .snappy(duration: 0.28), value: model.reel.clips.map { [$0.id.hashValue, $0.rate.hashValue] })
             .animation(.easeOut(duration: 0.12), value: hover == nil)
@@ -51,8 +51,8 @@ struct FaceLane: View {
         .frame(height: Self.height).disabled(model.progress != nil)
         .accessibilityAction(named: "재생 위치부터 내 모습 크게 보이기") { model.addSpan(at: model.time) }
     }
-    private func time(_ x: CGFloat, _ per: Double) -> Double? {
-        let u = Double(x - grip) * per
+    private func time(_ x: CGFloat, _ ruler: Ruler) -> Double? {
+        let u = ruler.u(x), per = ruler.per
         if abs(u - model.reel.joined(model.time)) < 7 * per { return model.time }
         return u > model.reel.total + 6 * per ? nil : model.reel.source(max(0, u))
     }
@@ -94,7 +94,8 @@ struct FaceLane: View {
         guard held == nil else { return }
         switch p { case .start, .end: NSCursor.resizeLeftRight.set(); case .whole: NSCursor.openHand.set(); case nil: NSCursor.pointingHand.set() }
     }
-    private func change(_ v: DragGesture.Value, _ per: Double, _ x: (Double) -> CGFloat) {
+    private func change(_ v: DragGesture.Value, _ width: CGFloat) {
+        let ruler = model.ruler(width), per = ruler.per, x = { (t: Double) in ruler.x(model.reel.joined(t)) }
         if held == nil, !moved {
             guard let hit = part(v.startLocation.x, x) else { return }
             held = hit
@@ -106,7 +107,8 @@ struct FaceLane: View {
             moved = true; model.stopPlaying(); model.beginEdit(); model.anchor = model.time
             if d.part == .whole { NSCursor.closedHand.set() }
         }
-        var by = Double(v.translation.width) * per
+        defer { model.pull(v.location.x, moved: v.translation.width, width) { change(v, width) } }
+        var by = Double(v.translation.width + model.tow.slid) * per
         // 재생하던 자리, 자른 끝, 이웃한 구간, 줌의 끝에 가까우면 붙는다.
         let j = model.joined(d.span), ends = d.part == .end ? [j.end] : d.part == .start ? [j.start] : [j.start, j.end]
         var marks = [model.reel.joined(model.anchor ?? model.time), model.trim.start, model.trim.end]
@@ -119,12 +121,13 @@ struct FaceLane: View {
         model.drag(d.span, d.part, by: by)
         if let s = model.pickedPart, d.part != .whole { model.seek(d.part == .start ? s.start : s.end) }
     }
-    private func finish(_ v: DragGesture.Value, _ per: Double) {
+    private func finish(_ v: DragGesture.Value, _ ruler: Ruler) {
+        model.letGo()
         if let d = held {
             if moved { model.endEdit() }
             model.pickSpan(d.span.id)
         } else if abs(v.translation.width) < 4 {
-            if let t = time(v.startLocation.x, per), model.spanGap(at: t) != nil { model.addSpan(at: t) } else { model.pickedSpan = nil }
+            if let t = time(v.startLocation.x, ruler), model.spanGap(at: t) != nil { model.addSpan(at: t) } else { model.pickedSpan = nil }
         }
         held = nil; moved = false; stuck = nil; model.anchor = nil
         if model.pickedPart != nil { model.follow(.face) }

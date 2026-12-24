@@ -34,17 +34,17 @@ struct MovieTimeline: View {
 
     var body: some View {
         GeometryReader { g in
-            let span = max(1, g.size.width - grip * 2), h = g.size.height, per = model.duration / span, reel = model.reel
-            let x = { (t: Double) in grip + CGFloat(reel.joined(t) / per) }
-            let a = x(reel.clips[0].start), b = x(reel.clips.last!.end), stop = grip + CGFloat(reel.total / per)
+            let ruler = model.ruler(g.size.width), h = g.size.height, per = ruler.per, reel = model.reel
+            let x = { (t: Double) in ruler.x(reel.joined(t)) }
+            let a = x(reel.clips[0].start), b = x(reel.clips.last!.end), stop = ruler.x(reel.total)
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.06)).frame(width: span, height: h).offset(x: grip)
+                RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.06)).frame(width: g.size.width - grip * 2, height: h).offset(x: grip)
                 ForEach(Array(reel.runs.enumerated()), id: \.element.id) { i, run in
-                    piece(i, run, reel.clips[i], span, h, per).offset(x: x(run.start) + (i > 0 ? 1.5 : 0))
+                    piece(i, run, reel.clips[i], h, ruler, x(run.start) + (i > 0 ? 1.5 : 0))
                         .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 }
-                Rectangle().fill(.black.opacity(0.6)).frame(width: max(0, a - grip), height: h).offset(x: grip).allowsHitTesting(false)
-                Rectangle().fill(.black.opacity(0.6)).frame(width: max(0, stop - b), height: h).offset(x: b).allowsHitTesting(false)
+                if let r = ruler.cut(ruler.x(0), a) { Rectangle().fill(.black.opacity(0.6)).frame(width: max(0, r.w), height: h).offset(x: r.x).allowsHitTesting(false) }
+                if let r = ruler.cut(b, stop) { Rectangle().fill(.black.opacity(0.6)).frame(width: max(0, r.w), height: h).offset(x: r.x).allowsHitTesting(false) }
                 handle("chevron.compact.left", h, reel.clips[0]).offset(x: a - grip)
                 handle("chevron.compact.right", h, reel.clips.last!).offset(x: b)
                 if model.zoomOn {
@@ -59,48 +59,30 @@ struct MovieTimeline: View {
                 Capsule().fill(Color.head).frame(width: 3, height: h + 6).background { Capsule().fill(Color.headEdge).padding(-1) }.offset(x: x(model.time) - 1.5, y: -3).allowsHitTesting(false)
             }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                if target == nil {
-                    let s = v.startLocation.x
-                    target = s < a + 3 && s > a - grip - 6 ? .start : s > b - 3 && s < b + grip + 6 ? .end : .head
-                    hold = target == .start ? s - a : target == .end ? s - b : 0
-                    if target == .head { model.stopPlaying() } else { model.beginEdit(); NSCursor.resizeLeftRight.set() }
-                }
-                // 손잡이를 누르기만 했으면 끝을 건드리지 않는다.
-                if target != .head, abs(v.location.x - hold - (target == .start ? a : b)) < 0.01 { return }
-                var u = Double(v.location.x - hold - grip) * per
-                // 이음매와 클릭한 때 가까이에서는 착 붙는다. 양 끝을 당길 때는 재생하던 위치에도 붙는다.
-                if abs(v.translation.width) > 3 { u = snap(u, per) }
-                let t = reel.source(max(0, u), before: target == .end)
-                switch target! {
-                case .start: model.setStart(t)
-                case .end: model.setEnd(t)
-                case .head: model.seek(t)
-                }
-            }.onEnded { v in
+            .gesture(DragGesture(minimumDistance: 0).onChanged { change($0, g.size.width) }.onEnded { v in
                 if target == .head, abs(v.translation.width) < 4, reel.clips.count > 1 {
                     // 조각이 하나뿐일 때는 위치만 옮긴다.
-                    let t = reel.source(Double((v.startLocation.x - grip)) * per)
+                    let t = reel.source(ruler.u(v.startLocation.x))
                     model.pickClip(reel.index(at: t).map { reel.clips[$0].id })
                     if model.pickedClip != nil { model.follow(.clip) }
                 } else { model.endEdit() }
-                target = nil; snapped = nil; NSCursor.arrow.set()
+                target = nil; snapped = nil; model.letGo(); NSCursor.arrow.set()
             })
             .onContinuousHover { p in
                 guard target == nil else { return }
                 guard case let .active(at) = p else { pointed = nil; NSCursor.arrow.set(); return }
                 let edge = (at.x > a - grip - 6 && at.x < a + 3) || (at.x > b - 3 && at.x < b + grip + 6)
                 (edge ? NSCursor.resizeLeftRight : .pointingHand).set()
-                pointed = edge || reel.clips.count < 2 || at.x > stop ? nil : reel.index(at: reel.source(Double(at.x - grip) * per)).map { reel.clips[$0].id }
+                pointed = edge || reel.clips.count < 2 || at.x > stop ? nil : reel.index(at: reel.source(ruler.u(at.x))).map { reel.clips[$0].id }
             }
             .overlay(alignment: .topLeading) { seams(x) }
             .overlay(alignment: .topLeading) {
                 HeadTime(model: model, held: target != nil, grab: { by in
                     if grabbed == nil { grabbed = reel.joined(model.time); model.stopPlaying() }
                     target = .head
-                    model.seek(reel.source(snap(min(reel.total, max(0, grabbed! + Double(by) * per)), per)))
-                }, drop: { grabbed = nil; target = nil; snapped = nil })
-                .modifier(Perch(x: x(model.time), width: g.size.width)).opacity(trimming ? 0 : 1).allowsHitTesting(!trimming).animation(.easeOut(duration: 0.12), value: trimming)
+                    carry(by, g.size.width)
+                }, drop: { grabbed = nil; target = nil; snapped = nil; model.letGo() }, away: ruler.shows(reel.joined(model.time)) ? 0 : x(model.time) < grip ? -1 : 1, back: { MovieModel.glide { model.reveal(reel.joined(model.time), g.size.width) } })
+                .modifier(Perch(x: x(model.time), width: g.size.width, inset: model.reach.stretched ? grip : 0)).opacity(trimming ? 0 : 1).allowsHitTesting(!trimming).animation(.easeOut(duration: 0.12), value: trimming)
             }
             .overlay(alignment: .topLeading) { bubble(x(model.time), g.size.width) }
             .animation(still ? nil : .snappy(duration: 0.28), value: reel.clips.map { [$0.id.hashValue, $0.rate.hashValue] })
@@ -109,6 +91,36 @@ struct MovieTimeline: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("남길 구간")
         .accessibilityValue(String(format: "%.1f초부터 %.1f초까지, 조각 %d개", model.trim.start, model.trim.end, model.reel.clips.count))
+    }
+
+    private func change(_ v: DragGesture.Value, _ width: CGFloat) {
+        let ruler = model.ruler(width), per = ruler.per, reel = model.reel, a = ruler.x(reel.joined(reel.clips[0].start)), b = ruler.x(reel.joined(reel.clips.last!.end))
+        if target == nil {
+            let s = v.startLocation.x
+            target = s < a + 3 && s > a - grip - 6 ? .start : s > b - 3 && s < b + grip + 6 ? .end : .head
+            hold = target == .start ? s - a : target == .end ? s - b : 0
+            if target == .head { model.stopPlaying() } else { model.beginEdit(); NSCursor.resizeLeftRight.set() }
+        }
+        // 손잡이를 누르기만 했으면 끝을 건드리지 않는다.
+        if target != .head, abs(v.location.x - hold - (target == .start ? a : b)) < 0.01 { return }
+        var u = ruler.u(v.location.x - hold)
+        // 이음매와 클릭한 때 가까이에서는 착 붙는다. 양 끝을 당길 때는 재생하던 위치에도 붙는다.
+        if abs(v.translation.width) > 3 { u = snap(u, per) }
+        let t = reel.source(max(0, u), before: target == .end)
+        switch target! {
+        case .start: model.setStart(t)
+        case .end: model.setEnd(t)
+        case .head: model.seek(t)
+        }
+        model.pull(v.location.x, moved: v.translation.width, width) { change(v, width) }
+    }
+
+    /// 재생선의 때를 잡아 끈다.
+    private func carry(_ by: CGFloat, _ width: CGFloat) {
+        guard let grabbed else { return }
+        let per = model.ruler(width).per, u = min(model.reel.total, max(0, grabbed + Double(by + model.tow.slid) * per))
+        model.seek(model.reel.source(snap(u, per)))
+        model.pull(model.ruler(width).x(u), moved: by, width) { carry(by, width) }
     }
 
     private func snap(_ u: Double, _ per: Double) -> Double {
@@ -120,37 +132,48 @@ struct MovieTimeline: View {
     }
 
     /// 조각 하나. run은 앞뒤로 잘라 낸 곳까지, kept는 남긴 곳이다.
-    private func piece(_ i: Int, _ run: Clip, _ kept: Clip, _ span: CGFloat, _ h: CGFloat, _ per: Double) -> some View {
-        let first = i == 0, last = i == model.reel.clips.count - 1, w = max(1, CGFloat(run.length / per) - (first ? 0 : 1.5) - (last ? 0 : 1.5))
-        let on = kept.id == model.pickedClip, tint = on ? Color.clip : .accentColor
-        let from = CGFloat((kept.start - run.start) / run.rate / per) - (first ? grip : 0), to = w - CGFloat((run.end - kept.end) / run.rate / per) + (last ? grip : 0)
-        return ZStack(alignment: .topLeading) {
-            tiles(run, span, h, per).frame(width: w, height: h, alignment: .topLeading).background(.quaternary).clipShape(RoundedRectangle(cornerRadius: model.reel.clips.count > 1 ? 6 : 0))
-            Rectangle().fill(.white.opacity(pointed == kept.id && !on ? 0.16 : 0)).frame(width: w, height: h).clipShape(RoundedRectangle(cornerRadius: 6))
-            RoundedRectangle(cornerRadius: 6).strokeBorder(tint, lineWidth: 3).frame(width: max(4, to - from), height: h).offset(x: from)
-            // 짧은 조각에는 그림만 둔다.
-            if kept.rate != 1, to - from > 26 {
-                HStack(spacing: 3) { Image(systemName: "forward.fill").font(.system(size: 8.5)); if to - from > 50 { Text(ZoomLane.name(kept.rate)) } }.font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white).fixedSize()
-                    .padding(.horizontal, to - from > 50 ? 6 : 4).frame(height: 18).background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 6)).offset(x: from + (first ? grip : 0) + (to - from > 50 ? 6 : 4), y: h - 24).transition(.opacity)
+    @ViewBuilder private func piece(_ i: Int, _ run: Clip, _ kept: Clip, _ h: CGFloat, _ ruler: Ruler, _ left: CGFloat) -> some View {
+        let first = i == 0, last = i == model.reel.clips.count - 1, per = ruler.per, w = max(1, CGFloat(run.length / per) - (first ? 0 : 1.5) - (last ? 0 : 1.5))
+        // 아주 길어지면 보이는 만큼만 그린다. 아래의 자리는 모두 보이는 부분의 왼쪽 끝에서 잰다.
+        if let view = ruler.cut(left, left + w) {
+            let on = kept.id == model.pickedClip, tint = on ? Color.clip : .accentColor, skip = view.x - left
+            let whole = CGFloat((kept.start - run.start) / run.rate / per) - (first ? grip : 0), until = w - CGFloat((run.end - kept.end) / run.rate / per) + (last ? grip : 0)
+            let from = max(whole - skip, -Ruler.spill), to = min(until - skip, view.w + Ruler.spill), round: CGFloat = model.reel.clips.count > 1 ? 6 : 0
+            ZStack(alignment: .topLeading) {
+                tiles(run, h, ruler, skip, view.w).frame(width: view.w, height: h, alignment: .topLeading).background(.quaternary).clipShape(RoundedRectangle(cornerRadius: round))
+                Rectangle().fill(.white.opacity(pointed == kept.id && !on ? 0.16 : 0)).frame(width: view.w, height: h).clipShape(RoundedRectangle(cornerRadius: 6))
+                RoundedRectangle(cornerRadius: 6).strokeBorder(tint, lineWidth: 3).frame(width: max(4, to - from), height: h).offset(x: from)
+                // 짧은 조각에는 그림만 둔다.
+                if kept.rate != 1, to - from > 26 {
+                    HStack(spacing: 3) { Image(systemName: "forward.fill").font(.system(size: 8.5)); if to - from > 50 { Text(ZoomLane.name(kept.rate)) } }.font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white).fixedSize()
+                        .padding(.horizontal, to - from > 50 ? 6 : 4).frame(height: 18).background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 6)).offset(x: max(from, -view.x) + (first ? grip : 0) + (to - from > 50 ? 6 : 4), y: h - 24).transition(.opacity)
+                }
             }
+            .frame(width: view.w, height: h, alignment: .topLeading).contentShape(Rectangle())
+            .animation(.easeOut(duration: 0.12), value: on).animation(.easeOut(duration: 0.12), value: pointed)
+            .contextMenu { menu(i, kept) }
+            .accessibilityElement().accessibilityLabel("조각 \(i + 1)\(kept.rate == 1 ? "" : ", \(ZoomLane.name(kept.rate)) 빠르게")").accessibilityValue(MovieModel.seconds(kept.length))
+            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { model.pickClip(kept.id); model.seek(kept.start) }
+            .accessibilityAction(named: "지우기") { model.removeClip(kept.id) }
+            .offset(x: view.x)
         }
-        .frame(width: w, height: h, alignment: .topLeading).contentShape(Rectangle())
-        .animation(.easeOut(duration: 0.12), value: on).animation(.easeOut(duration: 0.12), value: pointed)
-        .contextMenu { menu(i, kept) }
-        .accessibilityElement().accessibilityLabel("조각 \(i + 1)\(kept.rate == 1 ? "" : ", \(ZoomLane.name(kept.rate)) 빠르게")").accessibilityValue(MovieModel.seconds(kept.length))
-        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { model.pickClip(kept.id); model.seek(kept.start) }
-        .accessibilityAction(named: "지우기") { model.removeClip(kept.id) }
     }
-    /// 썸네일은 원본의 때에 맞춰 놓는다. 나누어도 그림이 움직이지 않고, 빨리 감아도 찌그러지지 않는다.
-    private func tiles(_ run: Clip, _ span: CGFloat, _ h: CGFloat, _ per: Double) -> some View {
-        let n = 12, step = model.duration / Double(n) * run.rate, k0 = Int((run.start / step).rounded(.down)), k1 = max(k0 + 1, Int((run.end / step - 1e-6).rounded(.up)))
+    /// k번째 칸에 보일 그림의 번호.
+    static func cell(_ k: Int, _ step: Double, _ run: Clip, _ duration: Double, _ n: Int) -> Int {
+        let middle = min(run.end, max(run.start, (Double(k) + 0.5) * step))
+        return min(n - 1, Int(middle / duration * Double(n)))
+    }
+    /// 썸네일은 원본의 때에 맞춰 놓는다. 나누어도 그림이 움직이지 않고, 빨리 감아도 찌그러지지 않는다. 늘리면 그림이 촘촘해진다.
+    private func tiles(_ run: Clip, _ h: CGFloat, _ ruler: Ruler, _ skip: CGFloat, _ w: CGFloat) -> some View {
+        let n = model.cells, per = ruler.per, step = model.duration / Double(n) * run.rate, wide = CGFloat(model.duration / Double(n) / per)
+        let a = run.start + Double(skip) * per * run.rate, b = min(run.end, a + Double(w) * per * run.rate)
+        let k0 = Int((a / step).rounded(.down)), k1 = max(k0 + 1, Int((b / step - 1e-6).rounded(.up)))
         return ZStack(alignment: .topLeading) {
             ForEach(k0..<k1, id: \.self) { k in
-                let middle = min(run.end, max(run.start, (Double(k) + 0.5) * step)), at = min(n - 1, Int(middle / model.duration * Double(n)))
-                if at < model.thumbs.count {
-                    Image(decorative: model.thumbs[at], scale: 1).resizable().scaledToFill().frame(width: span / CGFloat(n), height: h).clipped()
-                        .offset(x: CGFloat((Double(k) * step - run.start) / run.rate / per))
+                if let image = model.thumb(Self.cell(k, step, run, model.duration, n), of: n) {
+                    Image(decorative: image, scale: 1).resizable().scaledToFill().frame(width: wide, height: h).clipped()
+                        .offset(x: CGFloat((Double(k) * step - run.start) / run.rate / per) - skip)
                 }
             }
         }
@@ -192,7 +215,7 @@ struct MovieTimeline: View {
     private func bubble(_ x: CGFloat, _ width: CGFloat) -> some View {
         Text("\(MovieModel.seconds(model.trim.length)) 남김").font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(.white).fixedSize()
             .padding(.horizontal, 10).frame(height: HeadTime.height).background(Color.accentColor, in: Capsule())
-            .modifier(Perch(x: x, width: width)).opacity(trimming ? 1 : 0).animation(.easeOut(duration: 0.12), value: trimming).allowsHitTesting(false).accessibilityHidden(true)
+            .modifier(Perch(x: x, width: width, inset: model.reach.stretched ? grip : 0)).opacity(trimming ? 1 : 0).animation(.easeOut(duration: 0.12), value: trimming).allowsHitTesting(false).accessibilityHidden(true)
     }
     private var trimming: Bool { target == .start || target == .end }
     private func handle(_ symbol: String, _ h: CGFloat, _ c: Clip) -> some View {

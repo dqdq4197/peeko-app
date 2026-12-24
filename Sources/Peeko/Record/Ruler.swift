@@ -1,0 +1,285 @@
+import AVFoundation
+import AppKit
+import SwiftUI
+
+/// 시간 줄에서 때와 자리를 바꾸는 자. 때는 이은 때다. 줄마다 같은 자를 써야 위아래가 맞는다.
+struct Ruler: Equatable {
+    let width: CGFloat, grip: CGFloat, per: Double, lead: Double
+    func x(_ u: Double) -> CGFloat { grip + CGFloat((u - lead) / per) }
+    func u(_ x: CGFloat) -> Double { lead + Double(x - grip) * per }
+    /// 화면 밖으로 길게 나간 칸은 보이는 만큼만 그린다. 이름은 보이는 부분의 가운데에 남는다.
+    static let spill: CGFloat = 16
+    func cut(_ a: CGFloat, _ b: CGFloat) -> (x: CGFloat, w: CGFloat)? {
+        guard b > -Self.spill, a < width + Self.spill else { return nil }
+        let l = max(a, -Self.spill), r = min(b, width + Self.spill)
+        return (l, r - l)
+    }
+    func shows(_ u: Double) -> Bool { let p = x(u); return p >= grip - 1 && p <= width - grip + 1 }
+}
+
+/// 시간 줄을 얼마나 늘려 어디부터 보는지. 저장되는 영상과는 상관없다.
+struct Reach: Equatable {
+    var scale = 1.0, lead = 0.0
+    var stretched: Bool { scale > 1.001 }
+}
+
+extension MovieModel {
+    static let grip = MovieTimeline.grip
+    private func span(_ width: CGFloat) -> Double { Double(max(1, width - Self.grip * 2)) }
+    /// 가장 많이 늘리면 1초가 240pt쯤 된다. 짧은 영상도 여덟 배까지는 늘어난다.
+    func furthest(_ width: CGFloat) -> Double { max(8, duration * 240 / span(width)) }
+    /// 볼 수 있는 가장 뒤의 시작. 지워서 짧아졌으면 빈 곳까지 밀리지 않는다.
+    private func lastLead(_ scale: Double) -> Double { max(0, reel.total - duration / scale) }
+    func ruler(_ width: CGFloat) -> Ruler {
+        let s = max(1, reach.scale)
+        return Ruler(width: width, grip: Self.grip, per: duration / s / span(width), lead: min(lastLead(s), max(0, reach.lead)))
+    }
+    /// 가리킨 곳의 때를 제자리에 둔 채 늘리거나 줄인다.
+    func stretch(to scale: Double, at x: CGFloat, _ width: CGFloat) {
+        let r = ruler(width), u = r.u(x)
+        var s = min(furthest(width), max(1, scale))
+        if s < 1.02 { s = 1 }
+        reach = Reach(scale: s, lead: min(lastLead(s), max(0, u - Double(x - Self.grip) * duration / s / span(width))))
+        sharpen(width)
+    }
+    /// 단추와 단축키. 재생선이 보이면 재생선을, 아니면 가운데를 붙잡는다.
+    func stretch(by k: Double, _ width: CGFloat) {
+        let r = ruler(width), u = reel.joined(time)
+        stretch(to: reach.scale * k, at: r.shows(u) ? r.x(u) : width / 2, width)
+    }
+    /// 옆으로 민다. 실제로 움직인 폭을 돌려준다.
+    @discardableResult func slide(_ dx: CGFloat, _ width: CGFloat) -> CGFloat {
+        let r = ruler(width), to = min(lastLead(max(1, reach.scale)), max(0, r.lead + Double(dx) * r.per))
+        if to != reach.lead { reach.lead = to; sharpen(width) }
+        return CGFloat((to - r.lead) / r.per)
+    }
+    /// 그때가 보이지 않으면 가운데로 데려온다.
+    func reveal(_ u: Double, _ width: CGFloat) {
+        let r = ruler(width)
+        if reach.stretched, !r.shows(u) { slide(r.x(u) - width / 2, width) }
+    }
+    /// 재생하는 동안에는 재생선이 4분의 3을 넘지 않게 줄이 흐른다. 다른 곳을 보려고 밀어 두었으면 쫓아가지 않는다.
+    func chase(_ old: Double, _ new: Double, _ width: CGFloat) {
+        guard reach.stretched, !tow.held else { return }
+        let r = ruler(width), u = reel.joined(new)
+        if playing, !seeking {
+            let edge = Self.grip + CGFloat(span(width)) * 0.75
+            if r.shows(reel.joined(old)), r.x(u) > edge { slide(r.x(u) - edge, width) }
+        // 멈춘 뒤에 때가 조금 바로잡히는 것은 옮긴 것으로 치지 않는다.
+        } else if !r.shows(u), abs(new - old) > 0.05 { withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .snappy(duration: 0.28)) { reveal(u, width) } }
+    }
+
+    // MARK: 끌면서 밀기
+
+    /// 끄는 중에 양 끝에 닿으면 줄이 스스로 흐른다. again은 흐른 만큼 끌기를 다시 셈한다.
+    func pull(_ x: CGFloat, moved: CGFloat, _ width: CGFloat, again: @escaping () -> Void) {
+        tow.held = true
+        let near: CGFloat = 26, right = x - (width - near), left = near - x
+        let speed: CGFloat = !reach.stretched || abs(moved) <= 3 ? 0 : right > 0 && moved > 0 ? min(1.6, right / near) : left > 0 && moved < 0 ? -min(1.6, left / near) : 0
+        tow.run(speed) { [weak self] step in
+            guard let self else { return false }
+            let d = self.slide(step, width)
+            guard abs(d) > 0.01 else { return false }
+            self.tow.slid += d; again(); return true
+        }
+    }
+    func letGo() { tow.run(0) { _ in false }; tow.held = false; tow.slid = 0 }
+
+    // MARK: 늘렸을 때의 썸네일
+
+    /// 줄 전체를 나눈 칸의 수. 한 칸이 늘 58~116pt가 되게 두 배씩 늘린다.
+    var cells: Int { 12 << max(0, Int(log2(max(1, reach.scale)).rounded(.down))) }
+    /// 그 칸의 그림. 아직 없으면 더 성긴 그림을 대신 쓴다.
+    func thumb(_ i: Int, of n: Int) -> CGImage? {
+        var i = i, n = n
+        while n > 12 { if let c = closeups[n]?[i] { return c }; i /= 2; n /= 2 }
+        return i < thumbs.count ? thumbs[i] : nil
+    }
+    /// 보이는 곳의 그림을 읽는다. 이어서 늘리거나 미는 동안에는 마지막 자리만 읽는다.
+    func sharpen(_ width: CGFloat) {
+        sharpening?.cancel()
+        let n = cells
+        guard n > 12, !closed else { return }
+        sharpening = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(90))
+            guard !Task.isCancelled, let self else { return }
+            let r = self.ruler(width), step = self.duration / Double(n)
+            var want: [Int] = []
+            for run in self.reel.runs {
+                let a = max(self.reel.joined(run.start), r.u(0)), b = min(self.reel.joined(run.start) + run.length, r.u(width))
+                guard a < b else { continue }
+                // 빨리 감은 조각은 그림 사이가 그만큼 벌어진다.
+                let at = self.reel.joined(run.start), wide = step * run.rate
+                let k0 = Int(((run.start + (a - at) * run.rate) / wide).rounded(.down)), k1 = Int(((run.start + (b - at) * run.rate) / wide).rounded(.down))
+                for k in k0...max(k0, k1) { want.append(MovieTimeline.cell(k, wide, run, self.duration, n)) }
+            }
+            if (self.closeups.values.reduce(0) { $0 + $1.count }) > 600 { self.closeups = self.closeups.filter { $0.key == n && $0.value.count < 400 } }
+            let g = AVAssetImageGenerator(asset: self.film)
+            g.appliesPreferredTrackTransform = true
+            g.maximumSize = CGSize(width: 240, height: 120)
+            let near = CMTime(seconds: step / 3, preferredTimescale: 600)
+            g.requestedTimeToleranceBefore = near; g.requestedTimeToleranceAfter = near
+            for i in want where self.closeups[n]?[i] == nil {
+                let image = try? await g.image(at: CMTime(seconds: (Double(i) + 0.5) * step, preferredTimescale: 600)).image
+                guard !Task.isCancelled, !self.closed else { return }
+                if let image { self.closeups[n, default: [:]][i] = image }
+            }
+        }
+    }
+}
+
+/// 양 끝에서 줄을 흐르게 하는 시계.
+@MainActor
+final class Tow {
+    var held = false, slid: CGFloat = 0
+    private var timer: Timer?, speed: CGFloat = 0, step: ((CGFloat) -> Bool)?
+    func run(_ s: CGFloat, _ move: @escaping (CGFloat) -> Bool) {
+        speed = s; step = move
+        guard s != 0 else { timer?.invalidate(); timer = nil; step = nil; return }
+        guard timer == nil else { return }
+        let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+        RunLoop.main.add(t, forMode: .common); timer = t
+    }
+    /// 가장자리에 깊이 들어갈수록 빠르다.
+    func tick() { if let step, !step(speed * 9) { timer?.invalidate(); timer = nil } }
+    deinit { timer?.invalidate() }
+}
+
+/// 시간 줄 위에서 두 손가락을 벌리고 미는 것을 받는다. 누르는 것은 그대로 아래로 보낸다.
+struct StripGestures: NSViewRepresentable {
+    let model: MovieModel
+    func makeNSView(context: Context) -> Pad { let v = Pad(); v.model = model; return v }
+    func updateNSView(_ v: Pad, context: Context) { v.model = model }
+
+    @MainActor
+    final class Pad: NSView {
+        weak var model: MovieModel?
+        private var monitor: Any?
+        private var gliding = false
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override var isFlipped: Bool { true }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify, .smartMagnify]) { [weak self] e in
+                MainActor.assumeIsolated { self?.take(e) == true } ? nil : e
+            }
+        }
+        /// 우리 일이면 true. 관성으로 흐르는 동안에는 포인터가 벗어나도 이어 간다.
+        func take(_ e: NSEvent, at spot: CGPoint? = nil) -> Bool {
+            guard let model, let window, e.window === window, model.progress == nil else { return false }
+            let p = convert(spot ?? e.locationInWindow, from: nil), inside = bounds.contains(p)
+            switch e.type {
+            case .magnify:
+                guard inside else { return false }
+                model.stretch(to: model.reach.scale * (1 + Double(e.magnification)), at: p.x, bounds.width); return true
+            case .smartMagnify:
+                guard inside else { return false }
+                MovieModel.glide { model.stretch(to: model.reach.stretched ? 1 : 4, at: p.x, self.bounds.width) }; return true
+            case .scrollWheel:
+                if e.momentumPhase == [] { gliding = inside }
+                guard gliding else { return false }
+                return scroll(e.scrollingDeltaX, e.scrollingDeltaY, fine: e.hasPreciseScrollingDeltas, zooms: !e.modifierFlags.isDisjoint(with: [.command, .option]), at: p.x)
+            default: return false
+            }
+        }
+        /// ⌘나 ⌥를 누르고 굴리면 늘어난다. 마우스 휠은 위아래로 굴려도 옆으로 민다.
+        @discardableResult func scroll(_ dx: CGFloat, _ dy: CGFloat, fine: Bool, zooms: Bool, at x: CGFloat) -> Bool {
+            guard let model else { return false }
+            if zooms { model.stretch(to: model.reach.scale * exp(Double(dy) * (fine ? 0.01 : 0.12)), at: x, bounds.width); return true }
+            guard model.reach.stretched else { return false }
+            let d = abs(dx) >= abs(dy) ? dx : dy
+            model.slide(-d * (fine ? 1 : 14), bounds.width); return true
+        }
+        deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
+    }
+}
+
+extension MovieModel {
+    static func glide(_ run: () -> Void) { withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .snappy(duration: 0.26), run) }
+    /// 화면에 보이는 시간 줄의 너비.
+    var stripWidth: CGFloat { max(Self.grip * 2 + 1, strip.width) }
+    func stretchMore() { Self.glide { stretch(by: 2, stripWidth) } }
+    func stretchLess() { Self.glide { stretch(by: 0.5, stripWidth) } }
+    func stretchNone() { Self.glide { stretch(to: 1, at: 0, stripWidth) } }
+}
+
+/// 재생 단추 위의 줄이고 늘리는 단추. 시간 줄이 어떻게 바뀌어도 제자리에 있다.
+struct StretchButtons: View {
+    static let width: CGFloat = 40
+    @ObservedObject var model: MovieModel
+    var body: some View {
+        let far = model.reach.scale >= model.furthest(model.stripWidth) - 0.01
+        HStack(spacing: 0) {
+            button("minus", "시간 줄 줄여 보기", "⌘−", model.reach.stretched) { model.stretchLess() }
+            button("plus", "시간 줄 늘려 보기", "⌘+", !far) { model.stretchMore() }
+        }
+        .frame(width: Self.width, height: HeadTime.height).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .disabled(model.progress != nil)
+    }
+    private func button(_ symbol: String, _ name: String, _ key: String, _ on: Bool, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) { Image(systemName: symbol).font(.system(size: 10.5, weight: .bold)).foregroundStyle(.primary.opacity(0.8)).frame(width: Self.width / 2, height: HeadTime.height).contentShape(Rectangle()) }
+            .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).disabled(!on).help("\(name) (\(key))").accessibilityLabel(name)
+    }
+}
+
+/// 늘렸을 때만 맨 아래에 나오는 전체 보기. 밝은 부분이 지금 보이는 곳이고, 끌면 그리로 간다.
+struct StripMap: View {
+    @ObservedObject var model: MovieModel
+    @LocalState private var from: Double?
+    @LocalState private var over = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    static let height: CGFloat = 14
+    /// 보이는 부분의 자리. 아무리 늘려도 잡을 수 있는 너비를 지킨다.
+    static func thumb(_ r: Ruler, total: Double, _ w: CGFloat) -> (x: CGFloat, w: CGFloat) {
+        let part = min(1, r.per * Double(w) / max(0.001, total)), own = max(28, w * CGFloat(part)), room = max(0.001, total - r.per * Double(w))
+        return ((w - own) * CGFloat(min(1, max(0, r.lead / room))), own)
+    }
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width - MovieModel.grip * 2, r = model.ruler(g.size.width), total = model.reel.total, t = Self.thumb(r, total: total, w), on = over || from != nil
+            if model.reach.stretched {
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.primary.opacity(0.08)).frame(height: 4)
+                    Capsule().fill(.primary.opacity(on ? 0.5 : 0.3)).frame(width: t.w, height: on ? 7 : 5).offset(x: t.x)
+                    // 지금 재생 위치. 보이는 곳 밖에 있어도 어느 쪽인지 알 수 있다.
+                    Capsule().fill(Color.accentColor).frame(width: 2.5, height: 9).offset(x: CGFloat(model.reel.joined(model.time) / max(0.001, total)) * w - 1.25)
+                }
+                .frame(width: w, height: Self.height).contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                    let room = max(0, total - r.per * Double(w)), give = Double(max(1, w - t.w))
+                    if from == nil {
+                        // 밝은 부분 밖을 누르면 그곳을 가운데로 데려온 뒤 이어서 끈다.
+                        if v.startLocation.x < t.x || v.startLocation.x > t.x + t.w { model.reach.lead = min(room, max(0, Double(v.startLocation.x - t.w / 2) / give * room)) }
+                        from = model.reach.lead
+                    }
+                    model.reach.lead = min(room, max(0, from! + Double(v.translation.width) / give * room))
+                    model.sharpen(g.size.width)
+                }.onEnded { _ in from = nil })
+                .onHover { over = $0 }.animation(.easeOut(duration: 0.12), value: on)
+                .offset(x: MovieModel.grip).transition(.opacity).help("끌어서 옆으로 옮기기").accessibilityLabel("시간 줄에서 보이는 곳")
+            }
+        }
+        .frame(height: Self.height).animation(still ? nil : .easeOut(duration: 0.16), value: model.reach.stretched)
+    }
+}
+
+/// 늘린 줄이 양옆으로 이어진다는 것을 흐려지는 끝으로 알린다.
+struct StripEdges: ViewModifier {
+    @ObservedObject var model: MovieModel
+    let width: CGFloat
+    func body(content: Content) -> some View {
+        let on = model.reach.stretched, r = model.ruler(max(MovieModel.grip * 2 + 1, width)), more = on && r.lead + r.per * Double(r.width - r.grip * 2) < model.reel.total - r.per
+        content.mask {
+            HStack(spacing: 0) {
+                fade(on && r.lead > r.per, .leading)
+                Rectangle()
+                fade(more, .trailing)
+            }.padding(.horizontal, on ? 0 : -14).padding(.vertical, -60)
+        }
+    }
+    private func fade(_ on: Bool, _ side: UnitPoint) -> some View {
+        LinearGradient(colors: [.black.opacity(on ? 0 : 1), .black], startPoint: side, endPoint: side == .leading ? .trailing : .leading).frame(width: 14)
+    }
+}

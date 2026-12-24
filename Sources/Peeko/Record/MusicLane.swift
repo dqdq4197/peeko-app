@@ -16,16 +16,18 @@ struct MusicLane: View {
 
     var body: some View {
         GeometryReader { g in
-            let span = max(1, g.size.width - grip * 2), per = model.duration / span, zero = grip + CGFloat(model.trim.start / per)
+            let span = max(1, g.size.width - grip * 2), ruler = model.ruler(g.size.width), per = ruler.per, zero = ruler.x(model.trim.start)
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.06)).frame(width: span).offset(x: grip)
                 if let t = model.tune, let s = model.song, let score = model.score, model.incoming == nil || model.landing != nil {
                     let p = t.span(model.trim.length, s.seconds), x = zero + CGFloat(p.from / per), w = max(14, CGFloat((p.to - p.from) / per))
-                    block(t, s, score, w).offset(x: x)
-                        .transition(still ? .opacity : .scale(scale: 0.96).combined(with: .opacity))
+                    if let r = ruler.cut(x, x + w) {
+                        block(t, s, score, r.w, full: w, from: r.x - x).offset(x: r.x)
+                            .transition(still ? .opacity : .scale(scale: 0.96).combined(with: .opacity))
+                    }
                 }
                 if let name = model.incoming, model.landing == nil {
-                    ghost(name, CGFloat(model.trim.length / per)).offset(x: zero).transition(.opacity)
+                    if let r = ruler.cut(zero, zero + CGFloat(model.trim.length / per)) { ghost(name, r.w).offset(x: r.x).transition(.opacity) }
                 }
             }
             // 줄 전체를 잡을 수 있게 양 끝의 여백까지 넓힌다. 그러지 않으면 맨 끝이 눌리지 않는다.
@@ -33,7 +35,7 @@ struct MusicLane: View {
             .onContinuousHover { p in
                 if case let .active(at) = p { let h = part(at.x, zero, per); over = h != nil; cursor(h?.part) } else { over = false; NSCursor.arrow.set() }
             }
-            .gesture(DragGesture(minimumDistance: 0).onChanged { change($0, zero, per) }.onEnded { finish($0) })
+            .gesture(DragGesture(minimumDistance: 0).onChanged { change($0, g.size.width) }.onEnded { finish($0) })
             .overlay(alignment: .topLeading) {
                 if let t = model.tune, let s = model.song, model.incoming == nil {
                     let p = t.span(model.trim.length, s.seconds)
@@ -46,16 +48,16 @@ struct MusicLane: View {
         .frame(height: Self.height).disabled(model.progress != nil)
     }
 
-    private func block(_ t: Tune, _ s: Song, _ score: Score, _ w: CGFloat) -> some View {
-        let on = t.id == model.pickedTune, tag = Self.tag(t.name, w)
+    private func block(_ t: Tune, _ s: Song, _ score: Score, _ w: CGFloat, full: CGFloat, from: CGFloat) -> some View {
+        let on = t.id == model.pickedTune, near: CGFloat = from > 0 ? 22 : 0, tag = Self.tag(t.name, w - near) // 왼쪽이 잘려 있으면 이름을 흐려지는 끝에서 들여놓는다.
         return HStack(spacing: 0) {
             if tag.icon {
                 HStack(spacing: 5) {
                     Image(systemName: "music.note").font(.system(size: 11, weight: .semibold))
                     if tag.text > 0 { Text(t.name).font(.system(size: 11, weight: .semibold)).lineLimit(1).truncationMode(.tail).frame(width: tag.text, alignment: .leading) }
-                }.foregroundStyle(.white).padding(.horizontal, 8).frame(height: Self.height).background(Color.musicTag)
+                }.foregroundStyle(.white).padding(.horizontal, 8).padding(.leading, near).frame(height: Self.height).background(Color.musicTag)
             }
-            MusicWave(wave: s.wave, seconds: s.seconds, score: score, level: t.level, skip: tag.width, width: w).equatable()
+            MusicWave(wave: s.wave, seconds: s.seconds, score: score, level: t.level, skip: tag.icon ? tag.width + near : 0, width: full, from: from).equatable().frame(width: max(0, w - (tag.icon ? tag.width + near : 0)))
         }
         .frame(width: w, height: Self.height, alignment: .leading).background(Color.musicBlock).clipShape(RoundedRectangle(cornerRadius: 7))
         .overlay { RoundedRectangle(cornerRadius: 7).fill(.white.opacity(over && !on ? 0.07 : 0)) }
@@ -125,7 +127,8 @@ struct MusicLane: View {
         guard held == nil else { return }
         switch p { case .start, .end: NSCursor.resizeLeftRight.set(); case .whole: NSCursor.openHand.set(); case nil: NSCursor.arrow.set() }
     }
-    private func change(_ v: DragGesture.Value, _ zero: CGFloat, _ per: Double) {
+    private func change(_ v: DragGesture.Value, _ width: CGFloat) {
+        let ruler = model.ruler(width), per = ruler.per, zero = ruler.x(model.trim.start)
         if held == nil, !moved {
             guard let h = part(v.startLocation.x, zero, per) else { return }
             held = h; model.pickedTune = h.tune.id
@@ -136,7 +139,8 @@ struct MusicLane: View {
             moved = true; model.stopPlaying(); model.beginEdit()
             if h.part == .whole { NSCursor.closedHand.set() }
         }
-        var by = Double(v.translation.width) * per
+        defer { model.pull(v.location.x, moved: v.translation.width, width) { change(v, width) } }
+        var by = Double(v.translation.width + model.tow.slid) * per
         // 처음과 끝, 재생선, 자른 자리에 가까우면 붙는다.
         let edge = h.part == .end ? h.b : h.a, reel = model.reel, marks = [0, model.trim.length, model.spot] + reel.clips.dropFirst().map { reel.joined($0.start) - model.trim.start }
         let hit = marks.min { abs($0 - edge - by) < abs($1 - edge - by) }.flatMap { abs($0 - edge - by) < 5 * per ? $0 : nil }
@@ -145,6 +149,7 @@ struct MusicLane: View {
         model.dragMusic(h.part, h.tune, a: h.a, b: h.b, by: by)
     }
     private func finish(_ v: DragGesture.Value) {
+        model.letGo()
         if held != nil { if moved { model.endEdit() } } else if abs(v.translation.width) < 4 { model.pickedTune = nil }
         if model.pickedTune != nil { model.follow(.sound) }
         held = nil; moved = false; snapped = nil; NSCursor.arrow.set()
@@ -154,7 +159,9 @@ struct MusicLane: View {
 /// 소리 물결. 재생하는 동안 다시 그리지 않도록 바뀔 때만 그린다.
 struct MusicWave: View, Equatable {
     let wave: [Float], seconds: Double, score: Score, level: Double, skip: CGFloat, width: CGFloat
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.score == b.score && a.level == b.level && a.skip == b.skip && a.width == b.width && a.seconds == b.seconds && a.wave.count == b.wave.count }
+    /// 칸이 화면 왼쪽으로 나가 있는 만큼. 물결은 보이는 부분만 그린다.
+    var from: CGFloat = 0
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.score == b.score && a.level == b.level && a.skip == b.skip && a.width == b.width && a.from == b.from && a.seconds == b.seconds && a.wave.count == b.wave.count }
     static let step: CGFloat = 3.5
     /// 그 자리의 막대 높이(0~1).
     func bar(_ x: CGFloat) -> Double {
@@ -168,15 +175,17 @@ struct MusicWave: View, Equatable {
     var body: some View {
         Canvas { c, size in
             var p = Path()
-            for x in stride(from: skip + 3, to: width - 2, by: Self.step) {
+            // 막대는 칸의 처음부터 세어 놓는다. 밀어도 물결이 떨리지 않는다.
+            let zero = from + skip, first = skip + 3 + (max(0, from) / Self.step).rounded(.up) * Self.step
+            for x in stride(from: first, to: min(width - 2, zero + size.width), by: Self.step) {
                 let h = max(1.5, CGFloat(bar(x)) * (size.height - 6))
-                p.addRoundedRect(in: CGRect(x: x - skip, y: (size.height - h) / 2, width: 2, height: h), cornerSize: CGSize(width: 1, height: 1))
+                p.addRoundedRect(in: CGRect(x: x - zero, y: (size.height - h) / 2, width: 2, height: h), cornerSize: CGSize(width: 1, height: 1))
             }
             c.fill(p, with: .color(.white.opacity(0.66)))
             // 되풀이하는 이음매.
             let per = score.length / Double(max(1, width))
             var t = seconds
-            while t < score.length - 0.05, seconds / per > 6 { let x = CGFloat(t / per); if x > skip { c.fill(Path(CGRect(x: x - skip - 0.75, y: 0, width: 1.5, height: size.height)), with: .color(.black.opacity(0.55))) }; t += seconds }
+            while t < score.length - 0.05, seconds / per > 6 { let x = CGFloat(t / per); if x > zero, x < zero + size.width { c.fill(Path(CGRect(x: x - zero - 0.75, y: 0, width: 1.5, height: size.height)), with: .color(.black.opacity(0.55))) }; t += seconds }
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }
@@ -258,7 +267,7 @@ struct MusicDrop: DropDelegate {
     @MainActor private func spot(_ info: DropInfo) -> Double {
         let r = model.strip, grip = MovieTimeline.grip, t = model.trim
         guard r.width > grip * 2, info.location.y > r.minY - Perch.room, info.location.x > r.minX - 8, info.location.x < r.maxX + 8 else { return model.reel.joined(model.time) }
-        let per = model.duration / Double(r.width - grip * 2), u = Double(info.location.x - r.minX - grip) * per
+        let ruler = model.ruler(r.width), per = ruler.per, u = ruler.u(info.location.x - r.minX)
         return min(max(t.start, t.end - 0.1), max(t.start, model.snapped(u, 5 * per)))
     }
     func performDrop(info: DropInfo) -> Bool {

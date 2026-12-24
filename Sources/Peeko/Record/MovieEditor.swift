@@ -110,6 +110,13 @@ final class MovieModel: ObservableObject {
     /// 끌어 온 효과음이 들어갈 자리(이은 때)와 길이. 없으면 음악이다.
     @Published var landing: Landing?
     struct Landing: Equatable { var at: Double, length: Double }
+    /// 시간 줄을 늘려 보는 정도와 자리.
+    @Published var reach = Reach()
+    let tow = Tow()
+    /// 늘렸을 때 더 촘촘히 읽은 그림. 바깥 열쇠는 전체를 나눈 칸의 수다.
+    @Published var closeups: [Int: [Int: CGImage]] = [:]
+    var sharpening: Task<Void, Never>?
+    var film: AVAsset { asset }
     /// 창 안에서 시간 줄의 자리.
     var strip = CGRect.zero
     /// 음악 파일을 창 위로 끌고 있는지.
@@ -315,6 +322,7 @@ final class MovieModel: ObservableObject {
     func close() {
         endEdit()
         facePlayer?.pause()
+        sharpening?.cancel(); tow.run(0) { _ in false }
         looking?.cancel(); hearing?.cancel(); adding?.cancel()
         work?.cancel()
         pause()
@@ -429,6 +437,7 @@ struct MovieEditorView: View {
     @ObservedObject var model: MovieModel
     @ObservedObject var bar = TitleBar()
     var room: PanelRoom?, tip: MovieModel.Side?
+    @LocalState private var strip: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
@@ -468,7 +477,7 @@ struct MovieEditorView: View {
             Divider().opacity(desk ? 1 : 0)
             VStack(spacing: 12) {
                 HStack(alignment: .top, spacing: 10) {
-                    PlayButton(model: model)
+                    PlayButton(model: model).overlay(alignment: .topLeading) { StretchButtons(model: model).offset(y: -Perch.room) }.zIndex(1)
                     VStack(spacing: 8) {
                         MovieTimeline(model: model).frame(height: 48)
                             .background(alignment: .top) { TimeInfo(model: model, grip: MovieTimeline.grip) }
@@ -478,8 +487,13 @@ struct MovieEditorView: View {
                         if model.tune != nil || model.incoming != nil && model.landing == nil { MusicLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                         if !model.effects.isEmpty || model.landing != nil { EffectLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                     }
+                    .modifier(StripEdges(model: model, width: strip))
+                    .background { StripGestures(model: model).padding(.top, -Perch.room).padding(.bottom, -StripMap.height) }
+                    .padding(.bottom, StripMap.height).overlay(alignment: .bottom) { StripMap(model: model) }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { strip = $0; model.sharpen($0) }
+                    .onChange(of: model.time) { old, new in model.chase(old, new, strip) }
                 }
-            }.padding(14).padding(.top, Perch.room - 8).background { MovieKeys(model: model) }
+            }.padding(.horizontal, 14).padding(.top, 14 + Perch.room - 8).background { MovieKeys(model: model) }
             .animation(still ? nil : .snappy(duration: 0.24), value: [model.zoomOn, model.showsSpans])
             .animation(still ? nil : .snappy(duration: 0.24), value: [model.tune != nil || model.incoming != nil && model.landing == nil, !model.effects.isEmpty || model.landing != nil])
             }

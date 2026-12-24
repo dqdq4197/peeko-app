@@ -18,14 +18,19 @@ struct HeadTime: View {
     static let height: CGFloat = 24
     @ObservedObject var model: MovieModel
     let held: Bool, grab: (CGFloat) -> Void, drop: () -> Void
+    /// 재생선이 보이는 곳의 왼쪽(-1)이나 오른쪽(1)에 있으면 그쪽 끝에 붙어, 누르면 데려온다.
+    var away = 0, back: () -> Void = {}
     @LocalState private var over = false
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        let cuts = !model.playing && !held && model.canSplit, now = MovieModel.clock(model.spot, fine: !model.playing)
+        let cuts = !model.playing && !held && model.canSplit && away == 0, now = MovieModel.clock(model.spot, fine: !model.playing)
         HStack(spacing: 0) {
+            if away < 0 { Image(systemName: "chevron.left").font(.system(size: 9, weight: .bold)).padding(.leading, 9).padding(.trailing, -5) }
             Text(now).font(.system(size: 12, weight: .semibold).monospacedDigit()).fixedSize().padding(.leading, 10).padding(.trailing, cuts ? 7 : 10).frame(height: Self.height).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { grab($0.translation.width) }.onEnded { _ in drop() })
-                .help("재생 위치. 끌어서 옮길 수 있습니다").accessibilityLabel("재생 위치 \(now)")
+                .onTapGesture { if away != 0 { back() } }
+                .help(away == 0 ? "재생 위치. 끌어서 옮길 수 있습니다" : "눌러서 재생 위치로 가기").accessibilityLabel("재생 위치 \(now)")
+            if away > 0 { Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).padding(.leading, -5).padding(.trailing, 9) }
             if cuts {
                 Rectangle().fill(Color.headText.opacity(0.22)).frame(width: 1, height: 12)
                 Button { model.split(); NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) } label: {
@@ -76,10 +81,12 @@ struct PlayButton: View {
 /// 재생선 위에 가운데를 맞춰 놓는다. 끝에서는 줄 밖으로 나가지 않게 안쪽에 머문다.
 struct Perch: ViewModifier {
     let x: CGFloat, width: CGFloat
+    /// 늘린 줄의 흐려지는 끝에 묻히지 않게 들여놓는 폭.
+    var inset: CGFloat = 0
     /// 재생선 끝에서 조금 띄운 높이. 시간 줄 위의 여백은 이만큼 남겨 둔다.
     static let room = HeadTime.height + 10
     func body(content: Content) -> some View {
-        content.alignmentGuide(.leading) { d in -Self.left(x, d.width, width) }.alignmentGuide(.top) { _ in Self.room }
+        content.alignmentGuide(.leading) { d in -min(max(Self.left(x, d.width, width), inset), max(inset, width - d.width - inset)) }.alignmentGuide(.top) { _ in Self.room }
     }
     static func left(_ x: CGFloat, _ own: CGFloat, _ width: CGFloat) -> CGFloat { max(0, min(width - own, x - own / 2)) }
 }

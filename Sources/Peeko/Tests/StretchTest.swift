@@ -1,0 +1,128 @@
+import AVFoundation
+import AppKit
+import SwiftUI
+
+/// 시간 줄 늘려 보기: 자리 셈, 벌리기와 밀기, 재생 따라가기, 끝에서 흐르기, 촘촘한 썸네일.
+@MainActor
+enum StretchTest {
+    private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    static func run(dir: URL, check: (String, Bool, String) -> Void) async {
+        do { try await window(dir, check) } catch { check("시간 줄 늘려 보기", false, "\(error)") }
+        do { try await long(dir, check) } catch { check("긴 영상 늘려 보기", false, "\(error)") }
+    }
+    private static func window(_ dir: URL, _ check: (String, Bool, String) -> Void) async throws {
+        let url = try await MusicTest.film(dir, "stretch.mov"); MovieNote.setClicks([ClickSpot(t: 2.5, x: 0.3, y: 0.4), ClickSpot(t: 7, x: 0.7, y: 0.6)], url)
+        guard let m = await MovieModel.load(url) else { check("늘려 보기 창", false, ""); return }
+        let host = FirstMouseHost(rootView: MovieEditorView(model: m)), w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 900, height: 700), styleMask: .borderless, backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false; w.contentView = host; w.appearance = NSAppearance(named: .darkAqua); w.orderFrontRegardless()
+        defer { w.close(); m.close() }
+        for _ in 0..<SelfTest.patient(100) where m.thumbs.count < 12 { await nap(30) }
+        func snap(_ n: String) { EditorTest.snapshot(host, dir.appendingPathComponent("stretch-\(n).png")) }
+        func find<T: NSView>(_ v: NSView, _ t: T.Type) -> T? { v as? T ?? v.subviews.lazy.compactMap { find($0, t) }.first }
+        guard let pad = find(host, StripGestures.Pad.self) else { check("손가락 받는 자리", false, ""); return }
+        let all = m.stripWidth, base = m.ruler(all)
+        check("처음에는 전체가 보임", !m.reach.stretched && base.lead == 0 && abs(base.x(0) - 12) < 0.01 && abs(base.x(10) - (all - 12)) < 0.01 && pad.bounds.width == all && pad.hitTest(.zero) == nil, "\(all) \(pad.bounds)")
+
+        // 벌리기: 가리킨 때는 제자리, 한계, 다시 전체로
+        let p = base.x(6); m.stretch(to: 5, at: p, all); let r = m.ruler(all)
+        check("가리킨 때가 제자리에 있음", abs(r.x(6) - p) < 0.01 && abs(r.per * 5 - base.per) < 1e-9, "\(r.x(6)) \(p)")
+        m.stretch(to: 1e6, at: p, all); let top = m.reach.scale; m.stretch(to: 0.1, at: p, all)
+        check("너무 늘거나 줄지 않음", top == m.furthest(all) && m.reach == Reach(), "\(top)")
+        m.stretch(to: 5, at: base.x(10), all); check("끝을 벌리면 끝에 머묾", abs(m.ruler(all).x(10) - (all - 12)) < 0.01, "")
+        check("밀면 끝에서 멈춤", m.slide(500, all) == 0 && m.slide(-1e5, all) < -1000 && m.reach.lead == 0, "")
+        pad.scroll(-30, 2, fine: true, zooms: false, at: 100); let one = m.ruler(all); check("두 손가락으로 왼쪽으로 밀면 뒤가 보임", abs(one.x(0) - (12 - 30)) < 0.01, "\(one.x(0))")
+        pad.scroll(0, -1, fine: false, zooms: false, at: 100); check("마우스 휠로도 밀림", m.ruler(all).lead > one.lead, "")
+        pad.scroll(0, 40, fine: true, zooms: true, at: 200); check("⌘를 누르고 굴리면 늘어남", abs(m.reach.scale - 5 * exp(0.4)) < 0.01, "\(m.reach.scale)")
+        m.stretch(to: 1, at: 0, all); check("줄이지 않았으면 휠은 그냥 지나감", !pad.scroll(0, 5, fine: true, zooms: false, at: 0), "")
+
+        // 진짜 스크롤 이벤트. 시간 줄 위의 것만 받고, 관성은 이어받는다.
+        func wheel(_ dx: Int32, _ at: CGPoint, momentum: Int64 = 0) -> Bool? {
+            guard let c = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: dx, wheel3: 0) else { return nil }
+            c.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+            c.setIntegerValueField(CGEventField(rawValue: 51)!, value: Int64(w.windowNumber)) // 창 번호
+            guard let e = NSEvent(cgEvent: c), e.window === w else { return nil }
+            return pad.take(e, at: at)
+        }
+        m.stretch(to: 4, at: 0, all)
+        if wheel(-40, CGPoint(x: 300, y: 40)) != nil {
+            let a = m.ruler(all).lead, up = wheel(-40, CGPoint(x: 300, y: 500)), b = m.ruler(all).lead, glide0 = wheel(-40, CGPoint(x: 300, y: 500), momentum: 2)
+            let on = wheel(-40, CGPoint(x: 300, y: 40)), glide = wheel(-40, CGPoint(x: 300, y: 500), momentum: 2)
+            check("시간 줄 위의 스크롤만 받음", a > 0 && up == false && a == b && glide0 == false && on == true && glide == true, "\(a) \(b)")
+        } else { check("시간 줄 위의 스크롤만 받음", false, "이벤트에 창이 없음") }
+        m.stretch(to: 1, at: 0, all)
+
+        // 줄마다 넣고 늘려 본다
+        m.setZoom(true); m.addEffect(.whoosh, at: 5.2); m.addEffect(.ding, at: 8)
+        let song = dir.appendingPathComponent("stretch-song.wav"); try MusicTest.tone(song, 500, 12) { 0.2 + 0.6 * abs(sin($0 * 3)) }; m.addSound(song, at: nil)
+        for _ in 0..<SelfTest.patient(150) where m.tune == nil || m.effects.count < 2 { await nap(20) }
+        await nap(500); m.open(nil); m.dropPick(); await nap(400); m.seek(5); await nap(300); snap("whole")
+        let before = m.reel, zooms = m.zooms, steps = m.done.count
+        m.stretchMore(); await nap(350); m.stretchMore(); await nap(700); let mid = m.ruler(m.stripWidth)
+        check("＋ 두 번이면 네 배, 재생선은 제자리", abs(m.reach.scale - 4) < 0.01 && abs(mid.x(5) - base.x(5)) < 1, "\(m.reach) \(mid.x(5))"); snap("near")
+        check("그림이 촘촘해짐", m.cells == 48 && (m.closeups[48]?.count ?? 0) >= 12, "\(m.closeups[48]?.count ?? 0)")
+        let g = [20, 25, 30].map { i in m.closeups[48]?[i].map { Int(EditorTest.pixel($0, $0.width / 2, $0.height * 3 / 4)[0]) } ?? -1 }
+        check("촘촘한 그림도 그때의 장면", g[0] >= 0 && g[0] < g[1] && g[1] < g[2], "\(g)")
+        check("보는 것만 바뀌고 영상은 그대로", m.reel == before && m.zooms == zooms && m.done.count == steps && !m.reel.isCut(5), "")
+
+        // 마우스: 누른 자리가 그때, 끝에서 흐르기
+        let left: CGFloat = 14 + PlayButton.width + 10, film = CGFloat(14) + EffectLane.height + MusicLane.height + ZoomLane.height + 24 + 24
+        func mouse(_ t: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) { w.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: left + x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
+        mouse(.leftMouseDown, mid.x(5.4), film); await nap(20); mouse(.leftMouseUp, mid.x(5.4), film); await nap(200)
+        check("늘린 필름을 누르면 바로 그때", abs(m.time - 5.4) < 0.01, "\(m.time)")
+        let lead = m.ruler(all).lead
+        mouse(.leftMouseDown, 300, film); await nap(20); for i in 1...6 { mouse(.leftMouseDragged, 300 + (all - 310) * CGFloat(i) / 6, film); await nap(16) }
+        await nap(500); let ran = m.ruler(all), at = m.reel.joined(m.time); mouse(.leftMouseUp, all - 10, film); await nap(150)
+        check("끝까지 끌면 줄이 흐르고 재생선이 따라감", ran.lead > lead + 0.3 && abs(ran.x(at) - min(all - 10, ran.x(10))) < 8, String(format: "%.2f → %.2f", lead, ran.lead))
+        let rest = m.ruler(all).lead; await nap(200); check("놓으면 멈춤", m.ruler(all).lead == rest && !m.tow.held && m.tow.slid == 0, "")
+        // 효과음을 끝까지 끌어도 포인터에 붙어 있다
+        m.seek(5); await nap(500); m.reach.lead = 4.4; await nap(100)
+        let e = m.effects.first { $0.at == 5.2 }!, r2 = m.ruler(all), y = CGFloat(14 + 13), grab = r2.x(5.2) + 6
+        mouse(.leftMouseDown, grab, y); await nap(20); for i in 1...6 { mouse(.leftMouseDragged, grab + (all - 8 - grab) * CGFloat(i) / 6, y); await nap(16) }
+        await nap(300); let r3 = m.ruler(all), now = m.effects.first { $0.id == e.id }.flatMap { m.place($0)?.at } ?? -1
+        check("효과음도 흐르는 줄을 따라감", r3.lead > r2.lead + 0.2 && abs(r3.x(now) - (all - 14)) < 10, String(format: "%.2f초 %.1f/%.1f", now, r3.x(now), all - 14)); snap("tow")
+        mouse(.leftMouseUp, all - 8, y); await nap(200); m.undo(); check("한 번에 되돌림", m.effects.first { $0.id == e.id }?.at == e.at, "")
+        m.open(nil); m.dropPick(); await nap(500)
+
+        // 재생선이 밖에 있을 때
+        m.seek(1); await nap(500); check("다른 때로 옮기면 그리로 데려옴", m.ruler(all).shows(1), ""); m.slide(1500, all); await nap(300); snap("away")
+        check("밀어 두면 재생선은 밖에", !m.ruler(all).shows(1), ""); let high = film + 24 + Perch.room - HeadTime.height / 2
+        mouse(.leftMouseDown, 40, high); await nap(30); mouse(.leftMouseUp, 40, high); await nap(500); check("끝에 붙은 때를 누르면 돌아감", m.ruler(all).shows(1) && m.time == 1, "\(m.ruler(all).lead)")
+        // 재생하며 따라가기. 재생기 대신 때만 흘려 본다.
+        m.reach.lead = 0; m.tow.held = false
+        m.seek(0); await nap(300); m.togglePlay(); await nap(2600); let run = m.ruler(all), here = m.reel.joined(m.time), spot = run.x(here); m.togglePlay()
+        check("재생하면 줄이 흐름", here > 1.9 && run.lead > 0.1 && spot < all * 0.79 && spot > all * 0.6, String(format: "%.2f초 %.0f/%.0f", here, spot, all))
+
+        // 아래의 전체 보기
+        let t = StripMap.thumb(m.ruler(all), total: 10, all - 24), far = StripMap.thumb(Ruler(width: 800, grip: 12, per: 0.001, lead: 599), total: 600, 776)
+        check("전체 보기의 보이는 곳", abs(t.w - (all - 24) / 4) < 1 && far.w == 28 && far.x <= 748 && far.x > 740, "\(t) \(far)")
+        mouse(.leftMouseDown, all - 40, 7); await nap(30); mouse(.leftMouseUp, all - 40, 7); await nap(200); check("전체 보기를 누르면 그리로", m.ruler(all).lead > 6.5, "\(m.ruler(all).lead)")
+        // 지워서 짧아지면 빈 곳을 보여 주지 않는다
+        m.seek(3); m.split(); m.seek(6); m.split(); m.removeClip(m.reel.clips[1].id); await nap(400); m.reach.lead = 7.5; await nap(100); let short = m.ruler(m.stripWidth); check("짧아지면 끝을 맞춰 당겨 옴", abs(short.x(m.reel.total) - (m.stripWidth - 12)) < 1, "\(short)"); m.undo(); m.undo(); m.undo(); m.open(nil)
+
+        // 가장 많이 늘리고 밝은 창과 좁은 창
+        await nap(400); m.seek(5.3); await nap(200); m.stretch(to: 1e6, at: m.ruler(all).x(5.3), all); await nap(900); snap("most"); w.appearance = NSAppearance(named: .aqua); m.stretch(to: 3, at: 300, all); await nap(600); snap("light")
+        let k = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "0", charactersIgnoringModifiers: "0", isARepeat: false, keyCode: 29)!
+        _ = w.performKeyEquivalent(with: k); await nap(400); check("⌘0이면 전체", !m.reach.stretched, "")
+        w.setContentSize(CGSize(width: MovieEditor.narrowest, height: 560)); m.stretch(to: 4, at: 200, m.stripWidth); await nap(700); snap("narrow")
+        // 긴 영상에서도 그릴 것은 화면만큼이다
+        let long = Ruler(width: 800, grip: 12, per: 600 / 96000, lead: 300), cut = long.cut(long.x(0), long.x(600))
+        check("긴 칸도 보이는 만큼만 그림", cut?.x == -16 && cut?.w == 832 && long.cut(long.x(0), long.x(100)) == nil, "")
+    }
+    /// 10분짜리 영상을 끝까지 늘려 밀어도 가벼운지.
+    private static func long(_ dir: URL, _ check: (String, Bool, String) -> Void) async throws {
+        let base = AVURLAsset(url: dir.appendingPathComponent("stretch.mov")), url = dir.appendingPathComponent("stretch-long.mov"), all = CMTimeRange(start: .zero, duration: CMTime(value: 10, timescale: 1))
+        let film = AVMutableComposition(), track = film.addMutableTrack(withMediaType: .video, preferredTrackID: 1)!, one = try await base.loadTracks(withMediaType: .video)[0]
+        for i in 0..<60 { try track.insertTimeRange(all, of: one, at: CMTime(value: Int64(i) * 10, timescale: 1)) }
+        try? FileManager.default.removeItem(at: url)
+        let x = AVAssetExportSession(asset: film, presetName: AVAssetExportPresetPassthrough)!; x.outputURL = url; x.outputFileType = .mov; await x.export(); if let e = x.error { throw e }
+        guard let m = await MovieModel.load(url) else { check("긴 영상", false, ""); return }
+        let host = FirstMouseHost(rootView: MovieEditorView(model: m)), w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 900, height: 700), styleMask: .borderless, backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false; w.contentView = host; w.orderFrontRegardless(); defer { w.close(); m.close() }
+        await nap(600); m.setZoom(true); for i in 0..<20 { m.edit { m.addZoom(at: Double(i) * 30 + 5) } }; m.dropPick(); m.open(nil); await nap(500)
+        let all2 = m.stripWidth; m.stretch(to: 1e6, at: all2 / 2, all2); for _ in 0..<SelfTest.patient(60) where (m.closeups[m.cells]?.count ?? 0) < 6 { await nap(50) }
+        check("10분 영상도 1초가 240pt까지, 그림도 나옴", abs(1 / m.ruler(all2).per - 240) < 1 && (m.closeups[m.cells]?.count ?? 0) >= 6, "\(m.reach.scale)배, \(m.closeups[m.cells]?.count ?? 0)장")
+        var took: [Double] = []; for _ in 0..<60 { let t = CACurrentMediaTime(); m.slide(40, all2); host.layoutSubtreeIfNeeded(); host.displayIfNeeded(); CATransaction.flush(); took.append((CACurrentMediaTime() - t) * 1000); await nap(4) }
+        took.sort(); check("밀 때 한 장면에 드는 시간", took[30] < 12, String(format: "가운데값 %.1fms, 느린 쪽 %.1fms", took[30], took[56])); await nap(700)
+        EditorTest.snapshot(host, dir.appendingPathComponent("stretch-long.png"))
+    }
+}

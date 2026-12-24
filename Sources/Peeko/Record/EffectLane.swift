@@ -25,36 +25,36 @@ struct EffectLane: View {
 
     var body: some View {
         GeometryReader { g in
-            let span = max(1, g.size.width - grip * 2), per = model.duration / span
+            let span = max(1, g.size.width - grip * 2), ruler = model.ruler(g.size.width), per = ruler.per
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.06)).frame(width: span).offset(x: grip)
                 ForEach(model.effects) { e in
-                    if let r = box(e, per) {
+                    if let r = box(e, ruler), r.x < g.size.width + Ruler.spill, r.x + r.w > -Ruler.spill {
                         block(e, r.w).offset(x: r.x).zIndex(e.id == model.pickedEffect ? 1 : 0)
                             .transition(still ? .opacity : .scale(scale: 0.6, anchor: UnitPoint(x: (r.x + r.w / 2) / g.size.width, y: 0.5)).combined(with: .opacity))
                     }
                 }
                 if let l = model.landing {
                     RoundedRectangle(cornerRadius: 6).fill(Color.music.opacity(0.2)).overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.music, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])) }
-                        .frame(width: max(Self.least, CGFloat(l.length / per)), height: Self.height).offset(x: grip + CGFloat(l.at / per)).zIndex(2).allowsHitTesting(false).transition(.opacity)
+                        .frame(width: max(Self.least, CGFloat(l.length / per)), height: Self.height).offset(x: ruler.x(l.at)).zIndex(2).allowsHitTesting(false).transition(.opacity)
                 }
             }
             .frame(width: g.size.width, height: Self.height, alignment: .topLeading).contentShape(Rectangle())
             .onContinuousHover { p in
                 guard held == nil else { return }
-                if case let .active(at) = p { over = hit(at.x, per)?.id; (over == nil ? NSCursor.arrow : .openHand).set() } else { over = nil; NSCursor.arrow.set() }
+                if case let .active(at) = p { over = hit(at.x, ruler)?.id; (over == nil ? NSCursor.arrow : .openHand).set() } else { over = nil; NSCursor.arrow.set() }
             }
-            .gesture(DragGesture(minimumDistance: 0).onChanged { change($0, per) }.onEnded { finish($0) })
-            .overlay(alignment: .topLeading) { bubble(per, g.size.width) }
+            .gesture(DragGesture(minimumDistance: 0).onChanged { change($0, g.size.width) }.onEnded { finish($0) })
+            .overlay(alignment: .topLeading) { bubble(ruler, g.size.width) }
             .animation(still ? nil : .snappy(duration: 0.22), value: model.effects.map(\.id)).animation(.easeOut(duration: 0.12), value: model.landing == nil)
         }
         .frame(height: Self.height).disabled(model.progress != nil)
     }
 
     /// 아무리 짧아도 잡을 수 있는 너비를 지킨다.
-    private func box(_ e: Effect, _ per: Double) -> (x: CGFloat, w: CGFloat)? {
+    private func box(_ e: Effect, _ ruler: Ruler) -> (x: CGFloat, w: CGFloat)? {
         guard let p = model.place(e) else { return nil }
-        return (grip + CGFloat(p.at / per), max(Self.least, CGFloat(min(p.length, max(0.05, model.duration - p.at)) / per)))
+        return (ruler.x(p.at), max(Self.least, CGFloat(min(p.length, max(0.05, model.duration - p.at)) / ruler.per)))
     }
     private func block(_ e: Effect, _ w: CGFloat) -> some View {
         let on = e.id == model.pickedEffect, s = model.songs[e.file], p = model.place(e)
@@ -79,11 +79,11 @@ struct EffectLane: View {
             .accessibilityAction(named: "들어 보기") { Listen.play(e.file, model.effectLevel) }.accessibilityAction(named: "빼기") { model.removeEffect(e.id) }
     }
     /// 끄는 동안에는 때를, 가리키면 이름과 길이를 보여 준다.
-    @ViewBuilder private func bubble(_ per: Double, _ all: CGFloat) -> some View {
+    @ViewBuilder private func bubble(_ ruler: Ruler, _ all: CGFloat) -> some View {
         let drag = moved ? held?.id : nil, shown = drag ?? (held == nil ? over : nil)
         if let l = model.landing {
-            tip("\(model.incoming ?? "") · \(MovieModel.seconds(l.at - model.trim.start))", true, grip + CGFloat(l.at / per), all)
-        } else if let e = model.effects.first(where: { $0.id == shown }), let r = box(e, per), let p = model.place(e) {
+            tip("\(model.incoming ?? "") · \(MovieModel.seconds(l.at - model.trim.start))", true, ruler.x(l.at), all)
+        } else if let e = model.effects.first(where: { $0.id == shown }), let r = box(e, ruler), let p = model.place(e) {
             tip("\(e.name) · \(drag != nil ? MovieModel.seconds(p.at - model.trim.start) : MovieModel.seconds(p.length))", drag != nil, drag != nil ? r.x : r.x + r.w / 2, all)
         }
     }
@@ -91,18 +91,19 @@ struct EffectLane: View {
         Color.clear.frame(width: all, height: 24).overlay(alignment: .leading) {
             Text(text).font(.system(size: 11.5, weight: .semibold).monospacedDigit()).foregroundStyle(live ? .white : Color.headText).lineLimit(1).fixedSize()
                 .padding(.horizontal, 10).frame(height: 24).background { Capsule().fill(live ? Color.music : .head).shadow(color: .black.opacity(0.3), radius: 3, y: 1) }
-                .alignmentGuide(.leading) { d in -Perch.left(x, d.width, all) }
+                .alignmentGuide(.leading) { d in let i = model.reach.stretched ? grip : 0; return -min(max(Perch.left(x, d.width, all), i), max(i, all - d.width - i)) }
         }.offset(y: -28).allowsHitTesting(false).accessibilityHidden(true).transition(.opacity.animation(.easeOut(duration: 0.12)))
     }
 
     /// 겹쳤으면 고른 것, 그다음에는 나중에 놓은 것을 잡는다.
-    private func hit(_ x: CGFloat, _ per: Double) -> Effect? {
-        let all = model.effects.filter { box($0, per).map { x >= $0.x - 2 && x <= $0.x + $0.w + 2 } ?? false }
+    private func hit(_ x: CGFloat, _ ruler: Ruler) -> Effect? {
+        let all = model.effects.filter { box($0, ruler).map { x >= $0.x - 2 && x <= $0.x + $0.w + 2 } ?? false }
         return all.first { $0.id == model.pickedEffect } ?? all.last
     }
-    private func change(_ v: DragGesture.Value, _ per: Double) {
+    private func change(_ v: DragGesture.Value, _ width: CGFloat) {
+        let ruler = model.ruler(width), per = ruler.per
         if held == nil, !moved {
-            guard let e = hit(v.startLocation.x, per), let p = model.place(e) else { return }
+            guard let e = hit(v.startLocation.x, ruler), let p = model.place(e) else { return }
             held = (e.id, p.at); model.pickedEffect = e.id
         }
         guard let h = held else { return }
@@ -114,11 +115,13 @@ struct EffectLane: View {
                 model.effects.append(c); held = (c.id, h.at); model.pickedEffect = c.id
             }
         }
-        let u = h.at + Double(v.translation.width) * per, to = model.snapped(u, 5 * per)
+        defer { model.pull(v.location.x, moved: v.translation.width, width) { change(v, width) } }
+        let u = h.at + Double(v.translation.width + model.tow.slid) * per, to = model.snapped(u, 5 * per)
         if to != u { if stuck != to { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }; stuck = to } else { stuck = nil }
         if let h = held { model.moveEffect(h.id, to: to) }
     }
     private func finish(_ v: DragGesture.Value) {
+        model.letGo()
         if let h = held { if moved { model.endEdit() } else if let e = model.effects.first(where: { $0.id == h.id }) { Listen.play(e.file, model.effectLevel) } }
         else if abs(v.translation.width) < 4 { model.pickedEffect = nil }
         if model.pickedEffect != nil { model.follow(.sound) }

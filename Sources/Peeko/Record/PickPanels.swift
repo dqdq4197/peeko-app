@@ -43,6 +43,10 @@ struct MovieKeys: View {
             key("z", [.command, .shift]) { model.redo() }.disabled(!model.canRedo)
             key("s") { model.split() }.disabled(!model.canSplit)
             // 손잡이를 당기는 것과 같은 일이라 단추로는 두지 않는다.
+            key("=", .command) { model.stretchMore() }.disabled(!free)
+            key("+", .command) { model.stretchMore() }.disabled(!free)
+            key("-", .command) { model.stretchLess() }.disabled(!free)
+            key("0", .command) { model.stretchNone() }.disabled(!free)
             key("[") { model.setStart(model.time) }.disabled(!free)
             key("]") { model.setEnd(model.time) }.disabled(!free)
             if model.audible, free { key("m") { model.muted.toggle() } }
@@ -282,7 +286,7 @@ struct TimeInfo: View {
     static let pill: CGFloat = 132
     var body: some View {
         GeometryReader { g in
-            let w = g.size.width, x = grip + CGFloat(model.reel.joined(model.time) / model.duration) * (w - grip * 2)
+            let w = g.size.width, x = model.ruler(w).x(model.reel.joined(model.time))
             let left = Perch.left(x, Self.pill, w) + Self.pill > w - grip - own - 10
             HStack(spacing: 10) {
                 if left { TotalTime(model: model); CalmButton(model: model) } else { CalmButton(model: model); TotalTime(model: model) }

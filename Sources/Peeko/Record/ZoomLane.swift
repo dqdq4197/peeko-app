@@ -412,24 +412,25 @@ struct ZoomLane: View {
 
     var body: some View {
         GeometryReader { g in
-            let span = max(1, g.size.width - grip * 2), per = model.duration / span
-            let x = { (t: Double) in grip + CGFloat(model.reel.joined(t) / per) }
+            let span = max(1, g.size.width - grip * 2), ruler = model.ruler(g.size.width), per = ruler.per
+            let x = { (t: Double) in ruler.x(model.reel.joined(t)) }
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.06)).frame(width: span).offset(x: grip)
                 if model.zooms.isEmpty {
                     HStack(spacing: 4) { Image(systemName: "plus.magnifyingglass").font(.system(size: 10.5, weight: .medium)); Text("여기를 눌러 줌 넣기").font(.system(size: 11)) }.foregroundStyle(.secondary)
                         .frame(width: span, height: Self.height).offset(x: grip).opacity(hover == nil ? 1 : 0)
                 }
-                if drag == nil, let h = hover, let t = time(h, per), let gap = model.gap(at: t) {
+                if drag == nil, let h = hover, let t = time(h, ruler), let gap = model.gap(at: t) {
                     let w = CGFloat((gap.upperBound - gap.lowerBound) / per)
                     RoundedRectangle(cornerRadius: 7).strokeBorder(Color.zoom.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                         .background(Color.zoom.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
                         .overlay(Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.zoom))
-                        .frame(width: w).offset(x: grip + CGFloat(gap.lowerBound / per)).allowsHitTesting(false).transition(.opacity)
+                        .frame(width: w).offset(x: ruler.x(gap.lowerBound)).allowsHitTesting(false).transition(.opacity)
                 }
                 ForEach(model.zooms.filter { model.reel.joined($0).length >= 0.3 }) { z in
-                    block(z, x(z.end) - x(z.start)).offset(x: x(z.start))
-                        .transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                    if let r = ruler.cut(x(z.start), x(z.end)) {
+                        block(z, r.w).offset(x: r.x).transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                    }
                 }
             }
             // 줄 전체를 잡을 수 있게 양 끝의 여백까지 넓힌다. 그러지 않으면 맨 끝이 눌리지 않는다.
@@ -437,7 +438,7 @@ struct ZoomLane: View {
             .onContinuousHover { p in
                 if case let .active(at) = p { hover = at.x; cursor(part(at.x, x)?.part) } else { hover = nil; NSCursor.arrow.set() }
             }
-            .gesture(DragGesture(minimumDistance: 0).onChanged { change($0, per, x) }.onEnded { finish($0, per) })
+            .gesture(DragGesture(minimumDistance: 0).onChanged { change($0, g.size.width) }.onEnded { finish($0, ruler) })
             .animation(still ? nil : .snappy(duration: 0.22), value: model.zooms.map(\.id))
             .animation(still ? nil : .snappy(duration: 0.28), value: model.reel.clips.map { [$0.id.hashValue, $0.rate.hashValue] })
             .animation(.easeOut(duration: 0.12), value: hover == nil)
@@ -447,8 +448,8 @@ struct ZoomLane: View {
         .help(model.zooms.isEmpty ? "누른 곳에 줌이 생깁니다. 트랙패드에서는 영상 위에서 두 손가락을 벌려도 됩니다" : "")
     }
     /// 그 자리의 원본 때. 이은 동영상보다 뒤면 nil.
-    private func time(_ x: CGFloat, _ per: Double) -> Double? {
-        let u = Double(x - grip) * per
+    private func time(_ x: CGFloat, _ ruler: Ruler) -> Double? {
+        let u = ruler.u(x), per = ruler.per
         // 재생선 가까이는 재생하던 바로 그때로 본다.
         if abs(u - model.reel.joined(model.time)) < 7 * per { return model.time }
         return u > model.reel.total + 6 * per ? nil : model.reel.source(max(0, u))
@@ -493,7 +494,8 @@ struct ZoomLane: View {
         guard drag == nil else { return }
         switch p { case .start, .end: NSCursor.resizeLeftRight.set(); case .whole: NSCursor.openHand.set(); case nil: NSCursor.pointingHand.set() }
     }
-    private func change(_ v: DragGesture.Value, _ per: Double, _ x: (Double) -> CGFloat) {
+    private func change(_ v: DragGesture.Value, _ width: CGFloat) {
+        let ruler = model.ruler(width), per = ruler.per, x = { (t: Double) in ruler.x(model.reel.joined(t)) }
         if drag == nil, !moved {
             guard let hit = part(v.startLocation.x, x) else { return }
             drag = hit
@@ -505,7 +507,8 @@ struct ZoomLane: View {
             moved = true; model.stopPlaying(); model.beginEdit()
             if d.part == .whole { NSCursor.closedHand.set() }
         }
-        var by = Double(v.translation.width) * per
+        defer { model.pull(v.location.x, moved: v.translation.width, width) { change(v, width) } }
+        var by = Double(v.translation.width + model.tow.slid) * per
         // 재생 위치, 클릭한 때, 자른 끝에 가까우면 붙는다.
         let j = model.reel.joined(d.zoom), ends = d.part == .end ? [j.end] : d.part == .start ? [j.start] : [j.start, j.end]
         let marks = [model.reel.joined(model.anchor ?? model.time), model.trim.start, model.trim.end] + model.clicks.map { model.reel.joined($0.t) }
@@ -518,12 +521,13 @@ struct ZoomLane: View {
         // 바꾸는 끝의 장면을 보여 준다.
         if let z = model.pickedZoom, d.part != .whole { model.seek(d.part == .start ? z.start : z.end) }
     }
-    private func finish(_ v: DragGesture.Value, _ per: Double) {
+    private func finish(_ v: DragGesture.Value, _ ruler: Ruler) {
+        model.letGo()
         if let d = drag {
             if moved { model.endEdit(); if let z = model.pickedZoom { model.hold(z) } } else { model.pick(d.zoom.id) }
         } else if abs(v.translation.width) < 4 {
             var id: UUID?
-            if let t = time(v.startLocation.x, per) { model.edit { id = model.addZoom(at: t) } }
+            if let t = time(v.startLocation.x, ruler) { model.edit { id = model.addZoom(at: t) } }
             if let id { model.pick(id) } else { model.picked = nil }
         }
         drag = nil; moved = false; snapped = nil; model.anchor = nil
