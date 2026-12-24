@@ -5,12 +5,17 @@ import SwiftUI
 /// 녹화할 때 함께 남긴, 포인터를 고치는 데 필요한 것.
 struct PointerRaw: @unchecked Sendable {
     let screen: URL, asset: AVURLAsset, video: AVAssetTrack, track: PointerTrack, images: [CGImage?]
+    /// 편집하는 동안 이 원본을 지우지 않게 붙잡아 둔다.
+    var hold: RawHold? = nil
     static func load(_ movie: URL) async -> PointerRaw? {
         guard let r = RawStore.find(movie), let track = RawStore.track(r), !track.spots.isEmpty else { return nil }
-        let asset = AVURLAsset(url: r.screen)
+        let hold = RawHold(r), screen = r.screen
+        // 뒷부분이 따로 있으면 하나로 이을 때까지 기다린다.
+        guard screen == r.small || !FileManager.default.fileExists(atPath: r.tail.path) else { return nil }
+        let asset = AVURLAsset(url: screen)
         guard let video = try? await asset.loadTracks(withMediaType: .video).first, (try? await video.load(.timeRange, .preferredTransform)) != nil else { return nil }
         let images = track.shapes.map { s in CGImageSourceCreateWithData(s.png as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) } }
-        return PointerRaw(screen: r.screen, asset: asset, video: video, track: track, images: images)
+        return PointerRaw(screen: screen, asset: asset, video: video, track: track, images: images, hold: hold)
     }
 }
 

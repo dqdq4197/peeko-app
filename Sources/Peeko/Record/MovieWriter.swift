@@ -11,33 +11,40 @@ final class MovieWriter {
     private let video: AVAssetWriterInput
     private let adaptor: AVAssetWriterInputPixelBufferAdaptor
     private var audio: [Track: AVAssetWriterInput] = [:]
-    private var lastBuffer: CVPixelBuffer?
+    private(set) var lastBuffer: CVPixelBuffer?
     private var lastTime = CMTime.invalid
     private(set) var started = false
-    private var pausedAt: CMTime?
+    private(set) var pausedAt: CMTime?
     private var offset = CMTime.zero
     private(set) var origin = CMTime.zero
 
-    /// copy는 본 영상과 함께 찍는 편집용 원본. 우리만 읽으므로, 본 영상의 장면이 빠지지 않게 훨씬 빨리 압축되는 HEVC를 쓴다.
-    init(url: URL, width: Int, height: Int, fps: Int, tracks: [Track], copy: Bool = false) throws {
+    /// 본 영상은 어디서나 열리는 H.264. 함께 찍는 편집용 원본은 우리만 읽으므로 훨씬 빨리 압축되는 HEVC를 쓴다.
+    /// 넓은 화면에서는 그 둘이 한 장치를 나눠 쓰느라 모두 느려져, 따로 있는 장치가 압축하는 ProRes로 받아 두었다가 나중에 줄인다.
+    /// slim은 그것을 녹화가 끝난 뒤에 줄일 때. 서두르지 않아도 되므로 작은 글자가 흐려지지 않게 더 넉넉히 쓴다.
+    enum Kind { case main, copy, wide, slim }
+    static func settings(_ kind: Kind, width: Int, height: Int, fps: Int) -> [String: Any] {
+        var s: [String: Any] = [AVVideoWidthKey: width, AVVideoHeightKey: height, AVVideoColorPropertiesKey: [
+            AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+            AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+            AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2]]
+        if kind == .wide { s[AVVideoCodecKey] = AVVideoCodecType.proRes422; return s }   // 더 가벼운 Proxy와 LT는 작은 글자가 뭉개진다
+        var how: [String: Any] = [
+            AVVideoAverageBitRateKey: max(2_000_000, min(kind == .slim ? 80_000_000 : 40_000_000, width * height * fps / 10)), AVVideoExpectedSourceFrameRateKey: fps,
+            // 뒤 장면을 기다렸다 압축하면 화면이 쉬지 않고 바뀔 때 장면이 뭉텅이로 빠진다.
+            AVVideoAllowFrameReorderingKey: false]
+        if kind == .copy { how[kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality as String] = true }
+        if kind == .main { how[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel }
+        s[AVVideoCodecKey] = kind == .main ? AVVideoCodecType.h264 : .hevc
+        s[AVVideoCompressionPropertiesKey] = how
+        return s
+    }
+
+    init(url: URL, width: Int, height: Int, fps: Int, tracks: [Track], kind: Kind = .main) throws {
         writer = try AVAssetWriter(url: url, fileType: .mov)
         // 몇 초마다 파일에 매듭을 지어, 앱이 갑자기 꺼져도 그때까지의 영상을 읽을 수 있게 한다.
         writer.initialMovieFragmentInterval = CMTime(value: 1, timescale: 1)
         writer.movieFragmentInterval = CMTime(value: 3, timescale: 1)
-        var how: [String: Any] = [
-            AVVideoAverageBitRateKey: max(2_000_000, min(40_000_000, width * height * fps / 10)), AVVideoExpectedSourceFrameRateKey: fps,
-            // 뒤 장면을 기다렸다 압축하면 화면이 쉬지 않고 바뀔 때 장면이 뭉텅이로 빠진다.
-            AVVideoAllowFrameReorderingKey: false]
-        if copy {
-            how[kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality as String] = true
-        } else { how[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel }
-        video = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: copy ? AVVideoCodecType.hevc : .h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
-            AVVideoColorPropertiesKey: [
-                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
-                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
-            AVVideoCompressionPropertiesKey: how])
+        video = AVAssetWriterInput(mediaType: .video, outputSettings: Self.settings(kind, width: width, height: height, fps: fps))
         video.expectsMediaDataInRealTime = true
         adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: nil)
         writer.add(video)

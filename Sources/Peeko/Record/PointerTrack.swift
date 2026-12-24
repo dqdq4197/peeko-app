@@ -113,7 +113,15 @@ enum RawStore {
     static var folder: URL = Library.folder.deletingLastPathComponent().appendingPathComponent("originals", isDirectory: true)
     private static let tag = "io.github.dqdq4197.peeko.raw"
 
-    struct Raw { let folder: URL; var screen: URL { folder.appendingPathComponent("screen.mov") }; var pointer: URL { folder.appendingPathComponent("pointer.plist") } }
+    struct Raw { let folder: URL; 
+        /// 넓은 화면을 받아 둔 큰 파일. 줄인 것이 생기면 그것을 쓰고 이것은 지운다.
+        var wide: URL { folder.appendingPathComponent("wide.mov") }
+        /// 녹화하다 저장 공간이 줄어 작게 이어 받은 뒷부분. 줄일 때 하나로 잇는다.
+        var tail: URL { folder.appendingPathComponent("tail.mov") }
+        var small: URL { folder.appendingPathComponent("screen.mov") }
+        var screen: URL { let fm = FileManager.default; return !fm.fileExists(atPath: small.path) && fm.fileExists(atPath: wide.path) ? wide : small }
+        var pointer: URL { folder.appendingPathComponent("pointer.plist") }
+    }
 
     static func make() throws -> Raw {
         let r = Raw(folder: folder.appendingPathComponent(UUID().uuidString, isDirectory: true))

@@ -12,7 +12,7 @@ enum PointerShowTest {
     }
     /// 포인터 없는 화면 대신 쓰는 회색 영상. 본 영상과 색이 달라 어느 쪽으로 만들었는지 알 수 있다.
     private static func gray(_ url: URL) async throws {
-        let w = try MovieWriter(url: url, width: 640, height: 400, fps: 60, tracks: [], copy: true)
+        let w = try MovieWriter(url: url, width: 640, height: 400, fps: 60, tracks: [], kind: .copy)
         for i in 0..<9 {
             var b: CVPixelBuffer?
             CVPixelBufferCreate(nil, 640, 400, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [String: Any]()] as CFDictionary, &b)

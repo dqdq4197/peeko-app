@@ -89,7 +89,7 @@ enum TrackTest {
             var made: CVPixelBuffer?
             CVPixelBufferCreate(nil, 320, 200, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &made)
             let movie = media.appendingPathComponent("a.mov"), raw = try RawStore.make(), lost = try RawStore.make()
-            let main = try MovieWriter(url: movie, width: 320, height: 200, fps: 30, tracks: []), copy = try MovieWriter(url: raw.screen, width: 320, height: 200, fps: 30, tracks: [], copy: true)
+            let main = try MovieWriter(url: movie, width: 320, height: 200, fps: 30, tracks: []), copy = try MovieWriter(url: raw.screen, width: 320, height: 200, fps: 30, tracks: [], kind: .copy)
             func at(_ i: Int) -> CMTime { CMTime(value: CMTimeValue(i), timescale: 30) }
             // 원본이 조금 늦게 시작하고 도중에 멈췄다 이어도 길이가 같아야 한다.
             for i in 0..<60 {
@@ -117,6 +117,61 @@ enum TrackTest {
             RawStore.tidy(media, now: later)
             check("짝이 없는 원본만 하루 뒤 정리", fresh && safe && !fm.fileExists(atPath: lost.folder.path) && fm.fileExists(atPath: raw.screen.path) && fm.fileExists(atPath: other.path), "\(fresh) \(safe)")
         } catch { check("원본 보관", false, "\(error)") }
-        check("넓은 화면에서는 원본의 장면 수를 줄임", Recorder.cleanRate(2400 * 1600) == 60 && Recorder.cleanRate(3420 * 2224) == 30, "")
+        let big = 3420 * 2224, w = Recorder.cleanWay(big, engine: true, free: RawSlim.room), no = Recorder.cleanWay(big, engine: false, free: .max), tight = Recorder.cleanWay(big, engine: true, free: RawSlim.room - 1), narrow = Recorder.cleanWay(2400 * 1600, engine: true, free: .max)
+        check("넓은 화면은 크게 받고, 못 하면 장면 수를 줄임", w == (60, .wide) && no == (30, .copy) && tight == (30, .copy) && narrow == (60, .copy), "")
+        await slim(work: work, check: check)
+    }
+
+    /// 크게 받은 원본을 줄여도 장면과 때가 같고, 편집하는 동안에는 큰 파일을 지우지 않는다.
+    private static func slim(work: URL, check: (String, Bool, String) -> Void) async {
+        let fm = FileManager.default
+        RawStore.folder = work.appendingPathComponent("wide", isDirectory: true)
+        func film(_ r: RawStore.Raw) async throws {
+            let m = try MovieWriter(url: r.wide, width: 640, height: 400, fps: 60, tracks: [], kind: .wide)
+            for i in 0..<60 where i % 7 != 3 {   // 화면이 멈춘 때가 섞여 장면 사이가 고르지 않다
+                var b: CVPixelBuffer?; CVPixelBufferCreate(nil, 640, 400, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &b)
+                CVPixelBufferLockBaseAddress(b!, [])
+                memset(CVPixelBufferGetBaseAddressOfPlane(b!, 0)!, Int32(30 + i * 3), CVPixelBufferGetBytesPerRowOfPlane(b!, 0) * 400); memset(CVPixelBufferGetBaseAddressOfPlane(b!, 1)!, 128, CVPixelBufferGetBytesPerRowOfPlane(b!, 1) * 200)
+                CVPixelBufferUnlockBaseAddress(b!, [])
+                m.appendVideo(b!, at: CMTime(value: CMTimeValue(i), timescale: 60)); try await Task.sleep(for: .milliseconds(6))
+            }
+            try await m.finish(at: CMTime(value: 62, timescale: 60))
+        }
+        /// 장면마다의 때와 밝기.
+        func read(_ u: URL) async throws -> [(Double, Int)] {
+            let a = AVURLAsset(url: u), r = try AVAssetReader(asset: a), o = AVAssetReaderTrackOutput(track: try await a.loadTracks(withMediaType: .video)[0], outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
+            r.add(o); r.startReading(); var l: [(Double, Int)] = []
+            while let s = o.copyNextSampleBuffer() { guard let b = s.imageBuffer else { continue }; CVPixelBufferLockBaseAddress(b, .readOnly); l.append((s.presentationTimeStamp.seconds, Int(CVPixelBufferGetBaseAddressOfPlane(b, 0)!.load(fromByteOffset: 5000, as: UInt8.self)))); CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+            return l
+        }
+        do {
+            let r = try RawStore.make(); try await film(r)
+            try PropertyListEncoder().encode(PointerTrack(width: 320, height: 200)).write(to: r.pointer)
+            check("줄이기 전에는 큰 파일을 씀", r.screen == r.wide, "")
+            var hold: RawHold? = RawHold(r)
+            let was = try await read(r.wide), ok = await RawSlim.make(r), now = try await read(r.small)
+            let same = was.count == now.count && zip(was, now).allSatisfy { abs($0.0 - $1.0) < 0.0005 && abs($0.1 - $1.1) <= 3 }
+            check("줄여도 장면과 때가 같음", ok && was.count > 40 && same, "\(was.count)장, \(now.count)장")
+            check("편집하는 동안 큰 파일을 두고, 새로 여는 것은 작은 파일", fm.fileExists(atPath: r.wide.path) && r.screen == r.small, "")
+            do { var h: RawHold? = RawHold(r); withExtendedLifetime(h) {}; h = nil }
+            let kept = fm.fileExists(atPath: r.wide.path)
+            withExtendedLifetime(hold) {}; hold = nil
+            check("모두 닫아야 큰 파일을 지움", kept && !fm.fileExists(atPath: r.wide.path), "\(kept)")
+        } catch { check("원본 줄이기", false, "\(error)") }
+        do {
+            // 줄이는 도중에 꺼진 것, 녹화가 끊긴 것
+            let cut = try RawStore.make(); try await film(cut); try PropertyListEncoder().encode(PointerTrack(width: 320, height: 200)).write(to: cut.pointer)
+            let lost = try RawStore.make(); try Data([1]).write(to: lost.wide)
+            let part = cut.folder.appendingPathComponent("part-x.mov"); try Data([1]).write(to: part)
+            RawSlim.resume(); let young = fm.fileExists(atPath: lost.folder.path) && fm.fileExists(atPath: part.path)
+            for _ in 0..<60 where fm.fileExists(atPath: cut.wide.path) { try await Task.sleep(for: .milliseconds(50)) }
+            check("다시 켜면 이어서 줄임", fm.fileExists(atPath: cut.small.path) && !fm.fileExists(atPath: cut.wide.path), "")
+            RawSlim.resume(now: Date().addingTimeInterval(3600))
+            check("끊긴 녹화의 큰 파일은 치우고 온전한 것은 둠", young && !fm.fileExists(atPath: lost.folder.path) && !fm.fileExists(atPath: part.path) && fm.fileExists(atPath: cut.small.path), "")
+            let bad = try RawStore.make(); try Data([1, 2, 3]).write(to: bad.wide)
+            let made = await RawSlim.make(bad)
+            let left = try fm.contentsOfDirectory(atPath: bad.folder.path).count
+            check("줄이지 못하면 큰 파일을 그대로 둠", !made && fm.fileExists(atPath: bad.wide.path) && left == 1, "")
+        } catch { check("이어서 줄이기", false, "\(error)") }
     }
 }

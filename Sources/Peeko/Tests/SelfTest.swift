@@ -45,6 +45,7 @@ enum SelfTest {
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "sheet" { await SheetTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "show" { await PointerShowTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "snap" { await SnapTest.run(dir: dir, check: check); return failures == 0 }
+        if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "rescue" { await RescueTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "zoom" { await ZoomTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "track" { await TrackTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "pointer" { await PointerTest.run(dir: dir, check: check); return failures == 0 }

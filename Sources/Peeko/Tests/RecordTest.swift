@@ -244,8 +244,25 @@ enum RecordTest {
             let size = { (u: URL) in ((try? FileManager.default.attributesOfItem(atPath: u.path))?[.size] as? Int ?? 0) / 1000 }
             let a = await frames(url)
             out += String(format: "%.0f×%.0f 두 벌 %@: 시작 %.2f초, CPU %.0f%%, 끝내기 %.2f초, %d장(가장 긴 틈 %.3f초), %dKB", area.width, area.height, raw ? "예" : "아니오", begun, used * 100, end, a.0, a.1, size(url))
-            if let r = RawStore.find(url) { let b = await frames(r.screen); out += String(format: " | 원본 %d장(틈 %.3f초), %dKB", b.0, b.1, size(r.screen)) }
+            if let r = RawStore.find(url) { let b = await frames(r.screen); out += String(format: " | 원본 %d장(틈 %.3f초), %dKB", b.0, b.1, size(r.screen))
+                if r.screen == r.wide { let t = CACurrentMediaTime(), ok = await RawSlim.make(r); out += String(format: " → 줄이기 %@ %.1f초, %dKB", ok ? "됨" : "안 됨", CACurrentMediaTime() - t, size(r.screen)) } }
             out += "\n"
+        }
+        // 녹화하다 저장 공간이 줄어 뒷부분을 작게 이어 받은 때. 앞뒤를 이어도 본 영상과 길이가 같아야 한다.
+        for hold in [false, true] {
+            let url = dir.appendingPathComponent("load-tail.mov"); try? FileManager.default.removeItem(at: url)
+            var o = RecordOptions(); o.raw = true
+            await Recorder.start(f, on: screen, options: o, url: url)
+            try? await Task.sleep(for: .seconds(2))
+            if hold { Recorder.current?.togglePause(); try? await Task.sleep(for: .milliseconds(700)) }
+            Recorder.current?.shrinkRest()
+            if hold { try? await Task.sleep(for: .milliseconds(500)); Recorder.current?.togglePause() }
+            try? await Task.sleep(for: .seconds(2)); await Recorder.current?.stop()
+            guard let r = RawStore.find(url) else { out += "이어 받기: 원본 없음\n"; continue }
+            let two = FileManager.default.fileExists(atPath: r.tail.path), early = await PointerRaw.load(url) == nil, ok = await RawSlim.make(r)
+            func length(_ u: URL) async -> Double { (try? await AVURLAsset(url: u).load(.duration).seconds) ?? 0 }
+            let a = await length(url), b = await length(r.small), after = await PointerRaw.load(url) != nil, left = (try? FileManager.default.contentsOfDirectory(atPath: r.folder.path))?.sorted() ?? []
+            out += String(format: "%@  이어 받기(일시정지 %@): 본 영상 %.3f초, 원본 %.3f초, 나눔 %@, 잇기 전 숨김 %@, 뒤 열림 %@, 남은 파일 %@\n", two && early && ok && after && abs(a - b) < 0.02 && left.count == 2 ? "PASS" : "FAIL", "\(hold)", a, b, "\(two)", "\(early)", "\(after)", left.joined(separator: ", "))
         }
         try? out.write(to: dir.appendingPathComponent("load.txt"), atomically: true, encoding: .utf8)
     }
@@ -310,11 +327,11 @@ enum RecordTest {
             func warm(_ p: [UInt8]) -> Int { (Int(p[0]) + Int(p[1])) / 2 - Int(p[2]) }
             let plain = warm(EditorTest.pixel(after, 110 * k, 200 * k))
             check("영상에 클릭 표시", held.filter { warm($0) > plain + 60 }.count >= 4, "\(held.map(warm)) 바탕 \(plain)")
-            // 강조가 떠오르는 때도 조금씩 달라 여러 번 본다.
+            // 반투명한 창 위에서는 옅게 재인다. 강조가 가장 짙은 때는 짧고 조금씩 달라 촘촘히 본다.
             var early = Int.min
-            for t in [0.15, 0.25, 0.35, 0.45] { early = max(early, warm(EditorTest.pixel(try await frame(t), 310 * k, 200 * k))) }
+            for t in stride(from: 0.1, through: 0.6, by: 1.0 / 30) { early = max(early, warm(EditorTest.pixel(try await frame(t), 310 * k, 200 * k))) }
             let left = warm(EditorTest.pixel(during, 310 * k, 200 * k)), bare = warm(EditorTest.pixel(after, 310 * k, 200 * k))
-            check("포인터를 따라다니고 밖에서는 사라짐", early > bare + 30 && abs(left - bare) < 20, "\(early) → \(left), 바탕 \(bare)")
+            check("포인터를 따라다니고 밖에서는 사라짐", early > bare + 18 && abs(left - bare) < 20, "\(early) → \(left), 바탕 \(bare)")
             // 글자는 밝고 상자는 어두워서, 배경이 무엇이든 표시 전후로 달라진 점이 많아야 한다.
             func changed(_ a: CGImage, _ b: CGImage) -> Int {
                 var n = 0

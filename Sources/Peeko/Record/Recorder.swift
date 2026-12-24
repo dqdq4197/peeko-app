@@ -64,6 +64,7 @@ final class Recorder: ObservableObject {
     private(set) var overlay: RecordOverlay?
     private var stream: SCStream?
     private var sink: StreamSink?
+    private var wide = false, cleanConfig: SCStreamConfiguration?, headDone: Task<Bool, Never>?
     private var raw: RawStore.Raw?, cleanStart: Task<Void, Never>?
     private(set) var pointer: PointerWatch?
     private var panels: [KeyPanel] = []
@@ -106,9 +107,9 @@ final class Recorder: ObservableObject {
     }
 
     private func begin() async throws {
-        var roomy = true
+        var roomy = true, free: Int64 = 0
         if let n = DiskRoom.free(at: url) {
-            roomy = DiskRoom.level(n) == .fine
+            roomy = DiskRoom.level(n) == .fine; free = n
             switch DiskRoom.level(n) {
             case .fine: break
             case .low: HUD.show("저장 공간이 \(DiskRoom.text(n)) 남아 녹화가 일찍 끝날 수 있습니다"); warned = true
@@ -174,7 +175,7 @@ final class Recorder: ObservableObject {
         if #available(macOS 15, *), microphone {
             try stream.addStreamOutput(sink, type: .microphone, sampleHandlerQueue: sink.queue)
         }
-        if options.raw, !options.gif, roomy { startClean(sink, content: content, config: config, fps: Self.cleanRate(config.width * config.height)) }
+        if options.raw, !options.gif, roomy { startClean(sink, content: content, config: config, way: Self.cleanWay(config.width * config.height, engine: RawSlim.hasEngine, free: free)) }
         Rescue.begin(url)
         do { try await stream.startCapture() } catch { Rescue.end(url); await endClean(sink); dropRaw(); throw error }
         self.stream = stream
@@ -190,19 +191,23 @@ final class Recorder: ObservableObject {
         timer = t
     }
 
-    /// 두 벌을 함께 압축하면 넓은 화면에서는 인코더가 모자라 본 영상의 장면이 빠진다. 그때는 원본의 장면 수를 줄인다.
-    nonisolated static func cleanRate(_ pixels: Int) -> Int { pixels <= 4_000_000 ? 60 : 30 }
+    /// 두 벌을 함께 압축하면 넓은 화면에서는 압축 장치가 모자라 본 영상의 장면이 빠진다. 그때는 따로 있는 장치로 크게 받아 두었다가 나중에 줄인다.
+    /// 그 장치가 없거나 저장 공간이 넉넉하지 않으면 원본의 장면 수를 줄인다.
+    nonisolated static func cleanWay(_ pixels: Int, engine: Bool, free: Int64) -> (fps: Int, kind: MovieWriter.Kind) {
+        if pixels <= 4_000_000 { return (60, .copy) }
+        return engine && free >= RawSlim.room ? (60, .wide) : (30, .copy)
+    }
     /// 포인터와 그 강조만 뺀 같은 화면을 함께 찍고, 포인터의 움직임을 적기 시작한다. 할 수 없으면 조용히 그만둔다.
-    private func startClean(_ sink: StreamSink, content: SCShareableContent, config main: SCStreamConfiguration, fps: Int) {
+    private func startClean(_ sink: StreamSink, content: SCShareableContent, config main: SCStreamConfiguration, way: (fps: Int, kind: MovieWriter.Kind)) {
         guard let raw = try? RawStore.make() else { return }
         guard let config = main.copy() as? SCStreamConfiguration, let filter = try? Capture.filter(for: screen, content: content, without: overlay?.pointerWindow),
-              let writer = try? MovieWriter(url: raw.screen, width: main.width, height: main.height, fps: fps, tracks: [], copy: true) else { RawStore.drop(raw); return }
+              let writer = try? MovieWriter(url: way.kind == .wide ? raw.wide : raw.small, width: main.width, height: main.height, fps: way.fps, tracks: [], kind: way.kind) else { RawStore.drop(raw); return }
         config.showsCursor = false; config.capturesAudio = false
-        config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
+        config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(way.fps))
         if #available(macOS 15, *) { config.captureMicrophone = false }
         let stream = SCStream(filter: filter, configuration: config, delegate: sink)
         guard (try? stream.addStreamOutput(sink, type: .screen, sampleHandlerQueue: sink.queue)) != nil else { RawStore.drop(raw); return }
-        self.raw = raw
+        self.raw = raw; wide = way.kind == .wide; cleanConfig = config
         sink.clean = writer; sink.cleanStream = stream; sink.track = PointerTrack(width: rect.width, height: rect.height); sink.track?.look = PointerLook(options.pointer)
         cleanStart = Task { do { try await stream.startCapture() } catch { sink.queue.async { sink.dropClean() } } }
         pointer = PointerWatch(screen, found: { s in sink.queue.async { sink.track?.shapes.append(s) } }, moved: { [rect] p, shape, time in
@@ -268,7 +273,8 @@ final class Recorder: ObservableObject {
         Task {
             guard let n = await Task.detached(operation: { DiskRoom.free(at: url) }).value, stream != nil else { return }
             switch DiskRoom.level(n) {
-            case .fine: break
+            case .fine:
+                if n < RawSlim.least { shrinkRest() }
             case .low:
                 // 남은 자리를 본 영상에 쓴다.
                 if let sink { sink.queue.async { sink.dropClean() } }
@@ -278,6 +284,26 @@ final class Recorder: ObservableObject {
                 HUD.show("저장 공간이 부족해 녹화를 끝내고 저장했습니다")
             }
         }
+    }
+    /// 크게 받던 원본이 디스크를 채우기 전에, 나머지는 장면 수를 줄여 작게 이어 받는다.
+    func shrinkRest() {
+        guard wide, let sink, let raw, let stream = sink.cleanStream, let config = cleanConfig else { return }
+        guard let next = try? MovieWriter(url: raw.tail, width: config.width, height: config.height, fps: 30, tracks: [], kind: .copy) else { return }
+        wide = false
+        config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+        let now = CMClockGetTime(CMClockGetHostTimeClock()), was = paused
+        // 앞부분이 끝난 바로 그때부터, 마지막 장면을 처음으로 이어 간다.
+        let head: MovieWriter? = sink.queue.sync {
+            guard let old = sink.clean, old.started, let b = old.lastBuffer else { return nil }
+            let at = old.pausedAt ?? now
+            next.appendVideo(b, at: at, from: at)
+            if was { next.pause(at: at) }
+            sink.clean = next
+            return old
+        }
+        guard let head else { return }
+        headDone = Task { (try? await head.finish(at: now)) != nil }
+        Task { try? await stream.updateConfiguration(config) }
     }
     func togglePause() {
         guard let sink else { return }
@@ -350,7 +376,8 @@ final class Recorder: ObservableObject {
         let (clean, track) = sink.queue.sync { (sink.clean, sink.track) }
         async let copied: Bool = { guard let clean else { return false }; return (try? await clean.finish(at: end)) != nil }()
         do { try await sink.writer.finish(at: end) } catch { _ = await copied; throw error }
-        if await copied, let raw, let track, !track.spots.isEmpty, (try? RawStore.seal(raw, track, to: url)) != nil {} else { dropRaw() }
+        let whole = await headDone?.value ?? true
+        if await copied, whole, let raw, let track, !track.spots.isEmpty, (try? RawStore.seal(raw, track, to: url)) != nil { if custom == nil { RawSlim.shrink(raw) } } else { dropRaw() }
         MovieNote.setClicks(sink.queue.sync { sink.clicks }, url)
     }
 

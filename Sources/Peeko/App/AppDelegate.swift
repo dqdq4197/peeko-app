@@ -46,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !args.contains(where: { $0.hasSuffix("-test") }) {
             Look.atLaunch()
             WelcomeWindow.showIfNew(); Rescue.atLaunch()
-            Task.detached(priority: .background) { RawStore.tidy() }
+            Task.detached(priority: .background) { RawStore.tidy(); RawSlim.resume() }
             // 시작 안내에는 권한 단계가 따로 있다.
             if UserDefaults.standard.bool(forKey: Pref.welcomed) { PermissionWindow.atLaunch() }
         }
