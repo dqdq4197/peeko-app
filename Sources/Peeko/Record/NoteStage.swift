@@ -11,6 +11,7 @@ final class NoteStage: NSView, NSTextViewDelegate {
     private var shaped: (rect: CGSize, at: CGPoint, side: NoteTip.Side, radius: CGFloat, scale: CGFloat)?
     /// 지금 말풍선이 놓인 모습. 말풍선이 아니면 nil.
     private(set) var call: (tip: NoteTip, at: CGPoint, shape: NoteShape)?
+    let captions: CaptionStage
     private var view = CGRect.unit, penned: UUID?
     private var pen: NotePen?, drawn: (note: Note, card: CGSize, scale: CGFloat, step: Int?, writing: Bool)?, art: NoteArt?, rounded: CGFloat = 0
     /// 글 상자가 보이는 자리(왼쪽 위 기준). 보이지 않으면 nil.
@@ -20,7 +21,7 @@ final class NoteStage: NSView, NSTextViewDelegate {
     var over = false
 
     init(_ model: MovieModel) {
-        self.model = model
+        self.model = model; captions = CaptionStage(model)
         super.init(frame: .zero)
         wantsLayer = true; layer?.masksToBounds = true; layer?.zPosition = 10
         glass.material = .hudWindow; glass.blendingMode = .withinWindow; glass.state = .active; glass.appearance = NSAppearance(named: .darkAqua)
@@ -40,7 +41,7 @@ final class NoteStage: NSView, NSTextViewDelegate {
         trace.fillColor = nil; trace.lineWidth = 2; trace.isHidden = true; layer?.addSublayer(trace)
         pin.isHidden = true; addSubview(pin)
         if let l = pin.layer { l.backgroundColor = NSColor(srgbRed: 0.93, green: 0.3, blue: 0.55, alpha: 1).cgColor; l.cornerRadius = 7; l.borderWidth = 2; l.borderColor = .white; l.shadowOpacity = 0.4; l.shadowRadius = 2.5; l.shadowOffset = .zero }
-        dots.forEach(addSubview)
+        dots.forEach(addSubview); addSubview(captions)
         setAccessibilityElement(false)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -56,6 +57,8 @@ final class NoteStage: NSView, NSTextViewDelegate {
         CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
         if corner != rounded { rounded = corner; layer?.cornerRadius = corner }
         let card = bounds.size; self.view = view
+        if captions.frame != bounds { captions.frame = bounds }
+        captions.update(at: u, live: live)
         if let w = model.writing, model.note(at: model.reel.joined(model.time))?.id != w { model.finishWriting() }
         guard card.width > 20, let n = model.note(at: u) else { hide(); return }
         let beat = live ? NoteFilm.beat(n.id, n.start, n.end, u) : NoteFilm.Beat(id: n.id, alpha: 1, drop: 0)
@@ -75,7 +78,7 @@ final class NoteStage: NSView, NSTextViewDelegate {
         guard let art else { return }
         var r = art.frame(n.x, n.y)
         if n.style == .call {
-            let tip = art.settle(n.tip ?? NoteTip(), model.views(n)), q = tip.point(view, card), s = art.seat(tip, q, sides: [tip.side])
+            let tip = art.settle(n.tip ?? NoteTip(), model.views(joined: n)), q = tip.point(view, card), s = art.seat(tip, q, sides: [tip.side])
             r = s.rect; call = (tip, q, art.shape(r, s.side, q))
         } else { call = nil }
         let real = r, sunk = CGFloat(beat.drop) * NoteArt.unit(card) * 1.6
@@ -286,6 +289,13 @@ final class NotePen: NSTextView {
     override func paste(_ sender: Any?) { pasteAsPlainText(sender) }
     /// 이 앱에는 편집 메뉴가 없어 직접 받는다. 쓰는 동안에는 편집 창의 단축키로 새어 나가지 않는다.
     func take(_ e: NSEvent) -> Bool {
+        typed(e) { self.model?.finishWriting() }
+    }
+}
+
+extension NSTextView {
+    /// 글상자의 자판. leave는 쓰던 글을 담는 일이다.
+    func typed(_ e: NSEvent, leave: () -> Void) -> Bool {
         let m = e.modifierFlags.intersection([.command, .control, .option, .shift])
         guard m.contains(.command) else { keyDown(with: e); return true }
         switch (e.charactersIgnoringModifiers?.lowercased(), m) {
@@ -297,7 +307,7 @@ final class NotePen: NSTextView {
         case ("z", [.command, .shift]): undoManager?.redo()
         case (_, _) where [123, 124, 125, 126, 51].contains(e.keyCode): keyDown(with: e)
         // 저장이나 창 닫기는 쓰던 글을 담고 이어 간다.
-        case ("s", .command), ("w", .command), ("q", .command): model?.finishWriting(); return false
+        case ("s", .command), ("w", .command), ("q", .command): leave(); return false
         default: return !["\u{1b}"].contains(e.charactersIgnoringModifiers ?? "") && m == .command && e.charactersIgnoringModifiers?.count == 1 && "=-+0".contains(e.charactersIgnoringModifiers!)
         }
         return true

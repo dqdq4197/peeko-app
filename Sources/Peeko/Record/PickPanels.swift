@@ -20,10 +20,11 @@ extension MovieModel {
         renew()
     }
     /// 고른 것이 하나라도 있는지.
-    var hasPick: Bool { pickedZoom != nil || pickedClip != nil || pickedTune != nil || pickedEffect != nil || pickedSpan != nil || pickedWords != nil || pickedSay != nil }
-    func dropPick() { pickedSay = nil; picked = nil; pickedClip = nil; pickedTune = nil; pickedEffect = nil; pickedSpan = nil; pickedNote = nil }
+    var hasPick: Bool { pickedZoom != nil || pickedClip != nil || pickedTune != nil || pickedEffect != nil || pickedSpan != nil || pickedWords != nil || pickedSay != nil || pickedCaption != nil }
+    func dropPick() { pickedCaption = nil; pickedSay = nil; picked = nil; pickedClip = nil; pickedTune = nil; pickedEffect = nil; pickedSpan = nil; pickedNote = nil }
     func removePick() {
         if let s = pickedSay { removeSay(s); return }
+        if pickedLine != nil { removeCaption(); return }
         if pickedZoom != nil { removePicked() } else if let c = pickedClip { removeClip(c) } else if pickedTune != nil { removeMusic() }
         else if let e = pickedEffect { removeEffect(e) } else if pickedPart != nil { removeSpan() } else if pickedWords != nil { removeNote() }
     }

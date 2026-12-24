@@ -6,7 +6,7 @@ import CoreText
 struct Note: Codable, Equatable, Identifiable {
     enum Style: String, Codable, CaseIterable {
         case pill, call, title, sub
-        var name: String { switch self { case .pill: "알약"; case .call: "말풍선"; case .title: "제목"; case .sub: "자막" } }
+        var name: String { switch self { case .pill: "알약"; case .call: "말풍선"; case .title: "제목"; case .sub: "해설" } }
         /// 처음 놓이는 높이. 0은 위 끝, 1은 아래 끝이다.
         var rest: Double { self == .title ? 0.5 : 1 }
     }
@@ -242,11 +242,13 @@ struct NoteFilm: @unchecked Sendable {
     private struct Item { let id: UUID, start: Double, end: Double, style: Note.Style, box: CGRect, bleed: CGFloat, image: CGImage, mask: CGImage?, art: NoteArt, tip: NoteTip? }
     let card: CGSize
     private let space: CGColorSpace
+    /// 말소리에서 받아 적은 자막. 설명 글 위에 얹는다.
+    private let captions: CaptionFilm?
     private let items: [Item], context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
 
     /// notes는 이은 때로 옮긴 것.
-    init?(_ notes: [Note], card: CGSize, space: CGColorSpace) {
-        self.card = card; self.space = space
+    init?(_ notes: [Note], card: CGSize, space: CGColorSpace, captions: CaptionFilm? = nil) {
+        self.card = card; self.space = space; self.captions = captions
         let steps = Note.numbers(notes)
         items = notes.compactMap { n in
             let a = NoteArt(n, card: card, step: steps[n.id])
@@ -254,7 +256,7 @@ struct NoteFilm: @unchecked Sendable {
             let r = a.frame(n.x, n.y).integral, box = CGRect(origin: r.origin, size: a.box)
             return Item(id: n.id, start: n.start, end: n.end, style: n.style, box: box, bleed: a.bleed, image: image, mask: n.style == .pill ? Self.mask(box.size, a.radius) : nil, art: a, tip: n.style == .call ? n.tip ?? NoteTip() : nil)
         }
-        if items.isEmpty { return nil }
+        if items.isEmpty, captions == nil { return nil }
     }
     private static func mask(_ s: CGSize, _ radius: CGFloat) -> CGImage? {
         guard let c = CGContext(data: nil, width: Int(ceil(s.width)), height: Int(ceil(s.height)), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue) else { return nil }
@@ -268,9 +270,14 @@ struct NoteFilm: @unchecked Sendable {
     }
     func beat(_ t: Double) -> Beat? { items.last { t >= $0.start && t < $0.end }.flatMap { Self.beat($0.id, $0.start, $0.end, t) } }
 
+    /// 그때 보이는 것. 달라졌을 때만 새로 그린다.
+    struct Mark: Equatable { var note: Beat?, caption: CaptionFilm.Mark? }
+    func mark(_ t: Double) -> Mark? { let n = beat(t), c = captions?.mark(t); return n == nil && c == nil ? nil : Mark(note: n, caption: c) }
+
     /// 왼쪽 아래가 0인 화면 그림에 얹는다.
+    func lay(_ t: Double, view: CGRect = .unit, over under: CIImage) -> CIImage { let i = note(t, view: view, over: under); return captions?.lay(t, over: i) ?? i }
     /// view는 그때 보이는 원본의 자리. 말풍선이 가리키는 곳을 찾는 데 쓴다.
-    func lay(_ t: Double, view: CGRect = .unit, over under: CIImage) -> CIImage {
+    private func note(_ t: Double, view: CGRect, over under: CIImage) -> CIImage {
         guard let b = beat(t), b.alpha > 0.002, let i = items.first(where: { $0.id == b.id }) else { return under }
         let u = NoteArt.unit(card), all = CGRect(origin: .zero, size: card), a = CGFloat(b.alpha), sunk = b.drop
         let r = CGRect(x: i.box.minX, y: card.height - i.box.maxY - CGFloat(b.drop) * u * 1.6, width: i.box.width, height: i.box.height)
@@ -301,7 +308,7 @@ struct NoteFilm: @unchecked Sendable {
     }
     /// GIF의 한 장면에 얹는다. at은 화면이 놓인 자리.
     func paint(_ t: Double, view: CGRect = .unit, at: CGRect, _ c: CGContext) {
-        guard beat(t) != nil, let now = c.makeImage()?.cropping(to: CGRect(x: at.minX, y: CGFloat(c.height) - at.maxY, width: at.width, height: at.height)) else { return }
+        guard mark(t) != nil, let now = c.makeImage()?.cropping(to: CGRect(x: at.minX, y: CGFloat(c.height) - at.maxY, width: at.width, height: at.height)) else { return }
         let made = lay(t, view: view, over: CIImage(cgImage: now, options: [.colorSpace: NSNull()]))
         guard let m = context.createCGImage(made, from: CGRect(origin: .zero, size: at.size), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!) else { return }
         c.draw(m, in: at)

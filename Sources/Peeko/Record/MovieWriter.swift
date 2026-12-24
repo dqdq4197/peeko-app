@@ -166,7 +166,7 @@ enum GIF {
                     guard let made = c.makeImage() else { throw CaptureError("포인터를 그리지 못했습니다.") }
                     image = made
                 }
-                if plate == nil, let notes, notes.beat(t) != nil {
+                if plate == nil, let notes, notes.mark(t) != nil {
                     guard let c = Renderer.bitmap(image.width, image.height) else { throw CaptureError("글을 그리지 못했습니다.") }
                     let all = CGRect(x: 0, y: 0, width: image.width, height: image.height)
                     c.draw(image, in: all); notes.paint(t, view: zooms.view(t), at: all, c)

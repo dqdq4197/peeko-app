@@ -139,10 +139,11 @@ struct NotePanel: View {
     var body: some View {
         SidePanel(title: "글", key: "", close: close, needs: needs) { EmptyView() } content: {
             VStack(alignment: .leading, spacing: 14) {
-                if let n = model.pickedWords { picked(n).transition(.opacity) } else { idle.transition(.opacity) }
+                PanelChoice(name: "글", all: [false, true], value: model.captionTab, tint: .note, title: { $0 ? "자막" : "설명 글" }) { v in model.finishWriting(); model.pickedNote = nil; model.pickedCaption = nil; model.captionTab = v }
+                if model.captionTab { CaptionPanel(model: model).transition(.opacity) } else if let n = model.pickedWords { picked(n).transition(.opacity) } else { idle.transition(.opacity) }
             }.font(.system(size: 12.5))
         }
-        .animation(still ? nil : .easeOut(duration: 0.16), value: model.pickedWords == nil)
+        .animation(still ? nil : .easeOut(duration: 0.16), value: model.pickedWords == nil).animation(still ? nil : .easeOut(duration: 0.16), value: model.captionTab)
     }
     @ViewBuilder private func picked(_ n: Note) -> some View {
         PanelSection("모양") {

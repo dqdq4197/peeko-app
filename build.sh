@@ -24,6 +24,7 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>녹화에 마이크 소리를 넣거나 영상에 목소리를 입힐 때만 사용합니다.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>영상 속 말소리로 자막을 만들 때만 사용합니다. 소리는 이 Mac 밖으로 나가지 않습니다.</string>
 <key>NSCameraUsageDescription</key><string>녹화에 내 모습을 함께 담을 때만 사용합니다.</string>
 <key>NSCameraUseContinuityCameraDeviceType</key><true/>
 <key>CFBundleURLTypes</key><array><dict>

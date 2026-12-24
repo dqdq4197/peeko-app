@@ -1,0 +1,248 @@
+import AppKit
+import SwiftUI
+
+/// 받아 적는 동안의 모습.
+struct Writing: Equatable { var done = 0.0, waiting = false, lines: [String] = [] }
+/// 마지막으로 셈한 자막. 무엇이 바뀌었을 때만 다시 셈한다.
+struct CaptionMemo {
+    struct From: Equatable { var all: [Caption], reel: Reel, says: [Say] }
+    struct Dress: Equatable { var shown: [Caption.Shown], look: CaptionLook, card: CGSize, scale: CGFloat, notes: [Note] }
+    var shown: (from: From, all: [Caption.Shown])?, film: (from: Dress, film: CaptionFilm?)?
+}
+
+/// 말소리에서 자막을 만들고 고치는 일.
+extension MovieModel {
+    var shownCaptions: [Caption.Shown] {
+        if captions.isEmpty { return [] }
+        let from = CaptionMemo.From(all: captions, reel: reel, says: says)
+        if let m = captionMemo.shown, m.from == from { return m.all }
+        let all = Caption.placed(captions, reel, spoken); captionMemo.shown = (from, all); return all
+    }
+    /// 영상에 새길 자막.
+    var burned: [Caption.Shown] { captionLook.burn ? shownCaptions : [] }
+    var pickedLine: Caption.Shown? { pickedCaption.flatMap { k in shownCaptions.first { $0.id == k } } }
+    func caption(at u: Double) -> Caption.Shown? { shownCaptions.last { u >= $0.start - 0.001 && u < $0.end } }
+    /// 잘 못 들은 말의 수.
+    var doubts: Int { shownCaptions.reduce(0) { $0 + $1.words.filter(\.word.doubt).count } }
+
+    func captionFilm(card: CGSize, space: CGColorSpace) -> CaptionFilm? { let b = burned; return b.isEmpty ? nil : CaptionFilm(b, captionLook, card: card, space: space, busy: noteBoxes(card)) }
+    /// 미리보기에 쓸 것. 화면이나 글이 바뀔 때만 다시 짠다.
+    func captionFilm(preview card: CGSize, scale: CGFloat) -> CaptionFilm? {
+        let from = CaptionMemo.Dress(shown: burned, look: captionLook, card: card, scale: scale, notes: notes)
+        if let m = captionMemo.film, m.from == from { return m.film }
+        let f = CaptionFilm(from.shown, captionLook, card: card, space: ZoomPainter.film, scale: scale, busy: noteBoxes(card)); captionMemo.film = (from, f); return f
+    }
+
+    // MARK: 받아 적기
+
+    struct Source: Equatable { var file: String?, url: URL, track: Int }
+    /// 받아 적을 녹화 소리. 고르지 않았으면 내 목소리를, 목소리가 없으면 컴퓨터 소리를 듣는다.
+    var captionTrack: Int? {
+        if let t = askedTrack, sounds.indices.contains(t) { return t }
+        if let v = voice, levels.indices.contains(v), levels[v] > 0, !listened || !speech.isEmpty { return v }
+        return says.isEmpty ? levels.indices.first { $0 != voice && levels[$0] > 0 } : nil
+    }
+    var captionSources: [Source] {
+        var out: [Source] = []
+        if sayLevel > 0 { for p in spoken where !out.contains(where: { $0.file == p.say.file }) { out.append(Source(file: p.say.file, url: MusicStore.url(p.say.clean ?? p.say.file), track: 0)) } }
+        if let t = captionTrack { out.append(Source(file: nil, url: url, track: t)) }
+        return out
+    }
+    /// 자막을 만든 뒤에 새로 입힌 목소리.
+    var unheard: [Source] { captions.isEmpty ? [] : captionSources.filter { s in s.file.map { f in !heardFiles.contains(f) && !captions.contains { $0.file == f } } ?? false } }
+
+    /// 점검할 때 받아쓰기 대신 쓸 것.
+    static var scribe: (any Scribe)?
+    func makeCaptions(_ only: [Source]? = nil) {
+        guard progress == nil, take == nil, scribing == nil else { return }
+        let sources = only ?? captionSources, id = tongue
+        guard !sources.isEmpty else { return }
+        finishWriting(); popup.close(); captionTab = true
+        if side != .note { open(.note) }
+        scribing = Writing()
+        scribeWork = Task { [weak self] in
+            do {
+                let scribe: any Scribe
+                if let s = Self.scribe { scribe = s } else { scribe = try await Dictation.open(id) { Task { @MainActor in self?.scribing?.waiting = true } } }
+                self?.scribing?.waiting = false
+                var made: [Caption] = []
+                for (i, s) in sources.enumerated() {
+                    let sound = try await Task.detached(priority: .userInitiated) { try await Dictation.read(s.url, s.track) }.value
+                    try Task.checkCancellation()
+                    let heard = try await Dictation.run(sound, scribe) { [weak self] new, k in
+                        let lines = Caption.lines(new).map { Caption.text($0.words) }
+                        await MainActor.run { guard let self, self.scribing != nil else { return }; self.scribing?.done = (Double(i) + k) / Double(sources.count); self.scribing?.lines = Array(((self.scribing?.lines ?? []) + lines).suffix(6)) }
+                    }
+                    made += Caption.lines(heard, file: s.file)
+                }
+                try Task.checkCancellation()
+                guard let self, !self.closed else { return }
+                self.scribing = nil
+                self.heardFiles.formUnion(sources.compactMap(\.file))
+                guard !made.isEmpty else { HUD.show("말소리를 찾지 못했습니다"); return }
+                self.edit { self.captions = self.captions.filter { c in !sources.contains { $0.file == c.file } } + made }
+            } catch {
+                guard let self, !self.closed else { return }
+                self.scribing = nil
+                if !(error is CancellationError), !Task.isCancelled { HUD.show("자막을 만들지 못했습니다: \(error.localizedDescription)") }
+            }
+        }
+    }
+    func stopScribing() { scribeWork?.cancel(); scribeWork = nil; scribing = nil }
+    /// 받아 적을 말. 마지막에 고른 것을 기억한다.
+    var tongue: String {
+        get { let k = Self.defaults?.string(forKey: "captionTongue"); return Dictation.tongues.first { $0.id == k }?.id ?? Dictation.usual }
+        set { objectWillChange.send(); Self.defaults?.set(newValue, forKey: "captionTongue") }
+    }
+    /// 새 영상은 마지막에 고른 모양으로 시작한다.
+    static var lastCaption: CaptionLook {
+        get { var l = defaults?.data(forKey: "captionLook").flatMap { try? JSONDecoder().decode(CaptionLook.self, from: $0) }?.checked ?? CaptionLook(); l.burn = true; return l }
+        set { defaults?.set(try? JSONEncoder().encode(newValue), forKey: "captionLook") }
+    }
+    func changeCaptions(_ change: (inout CaptionLook) -> Void) {
+        var l = captionLook; change(&l)
+        guard progress == nil, l != captionLook else { return }
+        if before != nil { captionLook = l } else { edit { captionLook = l } }
+        Self.lastCaption = l
+    }
+
+    // MARK: 고르고 고치기
+
+    /// 줄을 고르고 그때로 간다.
+    func pickCaption(_ k: Caption.Key?) {
+        pickedCaption = k
+        guard let s = pickedLine else { return }
+        let u = reel.joined(time)
+        if u < s.start || u >= s.end - 0.01 { stopPlaying(); seek(reel.source(min(s.start + 0.02, s.end))) }
+    }
+    /// 글을 고치기 시작한다. caret은 커서가 놓일 자리이고, 없으면 맨 뒤다.
+    func typeCaption(_ k: Caption.Key, caret: Int? = nil) {
+        guard progress == nil, take == nil else { return }
+        stopPlaying(); pickCaption(k); captionCaret = caret; typedCaption = k
+        if !captionTab { captionTab = true }
+        if side != .note { open(.note) }
+    }
+    /// 다음이나 앞의 줄로 넘어간다.
+    func nextCaption(_ d: Int, _ text: String) {
+        guard let k = typedCaption, let i = shownCaptions.firstIndex(where: { $0.id == k }) else { return }
+        let to = shownCaptions.indices.contains(i + d) ? shownCaptions[i + d].id : nil
+        endTyping(text)
+        if let to { typeCaption(to) }
+    }
+    /// 고친 글을 담는다. 비었으면 줄을 지운다.
+    func endTyping(_ text: String) {
+        guard let k = typedCaption else { return }
+        typedCaption = nil
+        guard let s = shownCaptions.first(where: { $0.id == k }), text.trimmingCharacters(in: .whitespacesAndNewlines) != s.text else { return }
+        edit { retext(s, text) }
+        if pickedLine == nil { pickedCaption = nil }
+    }
+    private func retext(_ s: Caption.Shown, _ text: String) { put(s, Caption.retime(s.words.map(\.word), text)) }
+    /// 보이는 낱말만 바꾼다. 지운 장면에 든 낱말은 되살릴 때를 위해 남겨 둔다.
+    private func put(_ s: Caption.Shown, _ words: [Caption.Word]) {
+        guard let i = captions.firstIndex(where: { $0.id == s.cap }) else { return }
+        let gone = Set(s.words.map(\.index)), all = captions[i].words
+        let head = all.indices.filter { !gone.contains($0) && $0 < s.words[0].index }.map { all[$0] }, tail = all.indices.filter { !gone.contains($0) && $0 > s.words[0].index }.map { all[$0] }
+        captions[i].words = head + (tail + words).enumerated().sorted { ($0.element.start, $0.offset) < ($1.element.start, $1.offset) }.map(\.element)
+        if captions[i].words.isEmpty { captions.remove(at: i) }
+    }
+    /// 커서 자리에서 두 줄로 나눈다. 낱말 가운데면 그 낱말 앞에서 나눈다.
+    func splitCaption(_ text: String, at caret: Int) {
+        guard let k = typedCaption, let s = shownCaptions.first(where: { $0.id == k }) else { return }
+        let words = Caption.retime(s.words.map(\.word), text)
+        // 커서 앞에 든 낱말의 수.
+        var n = 0, at = 0
+        for w in words { let size = (w.tight || at == 0 ? 0 : 1) + (w.text as NSString).length; if at + size > caret { break }; at += size; n += 1 }
+        guard n > 0, n < words.count else { nextCaption(1, text); return }
+        typedCaption = nil
+        let new = Caption(file: s.file, words: Array(words[n...]))
+        edit { put(s, Array(words[..<n])); captions.append(new) }
+        if let to = shownCaptions.first(where: { $0.cap == new.id }) { typeCaption(to.id, caret: 0) }
+    }
+    /// 앞줄과 합친다.
+    func joinCaption(_ text: String) {
+        guard let k = typedCaption, let i = shownCaptions.firstIndex(where: { $0.id == k }), i > 0 else { return }
+        let s = shownCaptions[i], p = shownCaptions[i - 1]
+        guard p.file == s.file, p.cap != s.cap, let to = captions.firstIndex(where: { $0.id == p.cap }) else { NSSound.beep(); return }
+        typedCaption = nil
+        let words = Caption.retime(s.words.map(\.word), text), caret = (p.text as NSString).length
+        edit { captions[to].words += words; put(s, []) }
+        if let line = shownCaptions.first(where: { $0.cap == p.cap }) { typeCaption(line.id, caret: caret) }
+    }
+    func removeCaption() {
+        guard progress == nil, let s = pickedLine else { return }
+        pickedCaption = nil; typedCaption = nil; edit { put(s, []) }
+    }
+    func removeCaptions() { guard progress == nil, !captions.isEmpty else { return }; pickedCaption = nil; typedCaption = nil; edit { captions = [] } }
+    /// 잘 못 들은 말을 정한다. 그대로 두면 맞다고 본다.
+    func settleWord(_ s: Caption.Shown, _ index: Int, _ text: String? = nil) {
+        guard progress == nil, let i = captions.firstIndex(where: { $0.id == s.cap }), captions[i].words.indices.contains(index) else { return }
+        edit { captions[i].words[index].doubt = false; captions[i].words[index].others = []; if let text { captions[i].words[index].text = text } }
+    }
+    /// 다음에 살펴볼 말로 간다.
+    func nextDoubt() {
+        let all = shownCaptions.filter { $0.words.contains(where: \.word.doubt) }, i = shownCaptions.firstIndex { $0.id == pickedCaption } ?? -1
+        if let s = all.first(where: { s in shownCaptions.firstIndex(of: s)! > i }) ?? all.first { pickCaption(s.id); askedWord = s.words.first(where: \.word.doubt).map { .init(line: s.id, index: $0.index) } }
+    }
+    struct Ask: Equatable { var line: Caption.Key, index: Int }
+    /// 그 말만 다시 들려준다.
+    func hearWord(_ w: Caption.Shown.Spot) {
+        stopPlaying(); listening?.cancel()
+        let end = min(trim.end, w.end + 0.35); seek(reel.source(max(trim.start, w.start - 0.35)))
+        togglePlay()
+        listening = Task { [weak self] in
+            for _ in 0..<1500 { try? await Task.sleep(for: .milliseconds(20)); guard let self, !Task.isCancelled, !self.closed else { return }; if self.playing, self.player.rate > 0, !self.seeking, self.playhead >= end { self.stopPlaying(); return } }
+        }
+    }
+    func saveSRT(to folder: URL? = nil) {
+        let folder = folder ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+        let out = Library.unique(folder.appendingPathComponent(url.deletingPathExtension().lastPathComponent + ".srt"))
+        do { try Caption.srt(shownCaptions, trim).write(to: out, atomically: true, encoding: .utf8); HUD.show("자막 파일을 데스크탑에 저장했습니다") } catch { HUD.show("자막 파일을 저장하지 못했습니다: \(error.localizedDescription)") }
+    }
+}
+
+/// 미리보기 위의 자막. 유리는 macOS의 것을 쓰고, 글자는 저장할 때와 같은 그림을 얹는다.
+@MainActor
+final class CaptionStage: NSView {
+    private let model: MovieModel, glass = NSVisualEffectView(), tint = NSView(), picture = NSView(), ring = NSView()
+    private var masked: CGFloat = 0, drawn: (film: CaptionFilm, mark: CaptionFilm.Mark)?
+    /// 자막이 보이는 자리(왼쪽 위 기준)와 그 줄.
+    private(set) var spot: (box: CGRect, line: Caption.Key)?
+    var over = false
+    init(_ model: MovieModel) {
+        self.model = model; super.init(frame: .zero)
+        wantsLayer = true
+        glass.material = .hudWindow; glass.blendingMode = .withinWindow; glass.state = .active; glass.appearance = NSAppearance(named: .darkAqua)
+        for v in [tint, picture, ring] { v.wantsLayer = true }
+        tint.layer?.backgroundColor = CGColor(srgbRed: 0.09, green: 0.09, blue: 0.105, alpha: 0.42); picture.layer?.contentsGravity = .resize; ring.layer?.borderWidth = 2
+        for v in [glass, tint, picture, ring] { v.isHidden = true; addSubview(v) }
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    override func hitTest(_ p: NSPoint) -> NSView? { nil }
+    func update(at u: Double, live: Bool) {
+        let scale = window?.backingScaleFactor ?? 2
+        guard !model.captions.isEmpty, bounds.width > 20, let film = model.captionFilm(preview: bounds.size, scale: scale), let i = film.item(u), var m = film.mark(u) else {
+            if spot != nil { spot = nil; drawn = nil; for v in subviews { v.isHidden = true } }; return
+        }
+        // 멈춰 있을 때는 나타나는 중이어도 또렷하게 보인다.
+        if !live { m.alpha = 24 }
+        spot = (i.box, i.shown.id)
+        if drawn.map({ $0.film !== film || $0.mark != m }) ?? true {
+            if drawn.map({ $0.film !== film || $0.mark.id != m.id || $0.mark.state != m.state }) ?? true { picture.layer?.contents = film.image(i, m.state) }
+            drawn = (film, m)
+            let k = i.art.radius.rounded(.down)
+            if k != masked, k > 0 {
+                masked = k
+                let shape = NSImage(size: CGSize(width: k * 2 + 1, height: k * 2 + 1), flipped: false) { NSColor.black.setFill(); NSBezierPath(roundedRect: $0, xRadius: k, yRadius: k).fill(); return true }
+                shape.capInsets = NSEdgeInsets(top: k, left: k, bottom: k, right: k); shape.resizingMode = .stretch; glass.maskImage = shape
+            }
+            tint.layer?.cornerRadius = i.art.radius; ring.layer?.cornerRadius = i.art.radius + 4
+            for v in [glass, tint, picture] { if v.isHidden { v.isHidden = false }; if v.frame != i.box { v.frame = i.box }; v.alphaValue = CGFloat(m.alpha) / 24 }
+        }
+        let picked = model.pickedCaption == i.shown.id, on = !live && !model.playing && model.progress == nil && (picked || over)
+        if ring.isHidden == on { ring.isHidden = !on }
+        if on { ring.frame = i.box.insetBy(dx: -4, dy: -4); ring.alphaValue = picked ? 1 : 0.55; ring.layer?.borderColor = NSColor(srgbRed: 0.98, green: 0.45, blue: 0.66, alpha: 1).cgColor }
+    }
+}

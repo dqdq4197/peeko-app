@@ -51,8 +51,8 @@ enum MovieExport {
         var face: FaceReader?
         var notes: NoteFilm?
         /// 화면이 멈춰 있어도 새로 그려야 하는지 가린다.
-        struct Moment: Equatable { var view: CGRect, scene: PointerShow.Scene?, beat: Int?, note: NoteFilm.Beat? }
-        func moment(_ t: Double) -> Moment { Moment(view: view(t), scene: pointer?.scene(t), beat: face?.beat(t, view: view(t)), note: notes?.beat(t)) }
+        struct Moment: Equatable { var view: CGRect, scene: PointerShow.Scene?, beat: Int?, note: NoteFilm.Mark? }
+        func moment(_ t: Double) -> Moment { Moment(view: view(t), scene: pointer?.scene(t), beat: face?.beat(t, view: view(t)), note: notes?.mark(t)) }
         func mark(_ t: Double) -> (image: CGImage, frame: CGRect)? {
             pointer?.draw(t, view: view(t), card: painter.card, space: ZoomPainter.film)
         }
@@ -62,7 +62,7 @@ enum MovieExport {
         func crop(_ t: Double) -> CGRect? {
             let v = view(t), all = CGRect(origin: .zero, size: natural).applying(transform)
             if plate { return CGRect(x: v.minX * all.width, y: v.minY * all.height, width: v.width * all.width, height: v.height * all.height) }
-            guard v != .unit || pointer != nil || face != nil || notes?.beat(t) != nil else { return nil }
+            guard v != .unit || pointer != nil || face != nil || notes?.mark(t) != nil else { return nil }
             return CGRect(x: all.minX + v.minX * all.width, y: all.minY + v.minY * all.height, width: v.width * all.width, height: v.height * all.height).applying(transform.inverted())
         }
     }

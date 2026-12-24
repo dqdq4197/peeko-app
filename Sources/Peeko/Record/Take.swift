@@ -284,7 +284,7 @@ extension MovieModel {
         return true
     }
     func record() {
-        guard progress == nil, take == nil else { return }
+        guard progress == nil, take == nil, scribing == nil else { return }
         finishWriting(); stopPlaying(); popup.close(); endEdit(); dropPick(); choosing = false
         if side != .sound { open(.sound) }
         refresh()

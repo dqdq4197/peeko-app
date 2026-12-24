@@ -26,7 +26,7 @@ extension MovieModel {
         return z.paced(clicks) { show.place($0).map { CGPoint(x: $0.x / w, y: $0.y / h) } }
     }
     func paced(_ z: Zoom) -> Zoom { paced.first { $0.id == z.id } ?? z }
-    private var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips, stage: stage == Stage() ? nil : stage, pointer: look, sound: levels.contains { $0 != 1 } ? levels : nil, tunes: tunes.isEmpty ? nil : tunes, effects: effects.isEmpty ? nil : effects, effectLevel: effectLevel == 1 ? nil : effectLevel, face: face == faceBase ? nil : face, pan: panWork == PanWork() ? nil : panWork, notes: notes.isEmpty ? nil : notes, says: says.isEmpty ? nil : says, sayLevel: sayLevel == 1 ? nil : sayLevel, raw: polished ? nil : true) }
+    private var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips, stage: stage == Stage() ? nil : stage, pointer: look, sound: levels.contains { $0 != 1 } ? levels : nil, tunes: tunes.isEmpty ? nil : tunes, effects: effects.isEmpty ? nil : effects, effectLevel: effectLevel == 1 ? nil : effectLevel, face: face == faceBase ? nil : face, pan: panWork == PanWork() ? nil : panWork, notes: notes.isEmpty ? nil : notes, captions: captions.isEmpty ? nil : captions, captionLook: captions.isEmpty ? nil : captionLook, says: says.isEmpty ? nil : says, sayLevel: sayLevel == 1 ? nil : sayLevel, raw: polished ? nil : true) }
     func keep() { MovieNote.setWork(now, url) }
     var pickedZoom: Zoom? { zoomOn ? zooms.first { $0.id == picked } : nil }
     /// 미리보기를 끌어 보여 줄 곳을 맞출 수 있는지.
@@ -57,7 +57,7 @@ extension MovieModel {
     private func step(_ from: inout [MovieNote.Work], _ to: inout [MovieNote.Work]) {
         guard before == nil, progress == nil, let w = from.popLast() else { return }
         to.append(now); stageTouch = nil; lookTouch = nil; faceTouch = nil
-        face = w.face ?? faceBase; notes = w.notes ?? []; look = w.pointer; levels = Loudness.checked(w.sound, count: levels.count); tunes = w.tunes ?? []; effects = w.effects ?? []; effectLevel = w.effectLevel ?? 1; says = w.says ?? []; sayLevel = w.sayLevel ?? 1; polished = w.raw != true; stage = w.stage ?? Stage(); panWork = w.pan ?? PanWork(); zoomOn = w.on; zooms = w.zooms; reel = Reel(duration: duration, clips: w.clips)
+        face = w.face ?? faceBase; notes = w.notes ?? []; captions = w.captions ?? []; if let l = w.captionLook { captionLook = l }; look = w.pointer; levels = Loudness.checked(w.sound, count: levels.count); tunes = w.tunes ?? []; effects = w.effects ?? []; effectLevel = w.effectLevel ?? 1; says = w.says ?? []; sayLevel = w.sayLevel ?? 1; polished = w.raw != true; stage = w.stage ?? Stage(); panWork = w.pan ?? PanWork(); zoomOn = w.on; zooms = w.zooms; reel = Reel(duration: duration, clips: w.clips)
         settle()
         if pickedZoom == nil { picked = nil }
         if tune?.id != pickedTune { pickedTune = nil }
@@ -65,6 +65,7 @@ extension MovieModel {
         if !says.contains(where: { $0.id == pickedSay }) { pickedSay = nil }
         if pickedPart == nil { pickedSpan = nil }
         if pickedWords == nil { pickedNote = nil }
+        if pickedLine == nil { pickedCaption = nil }; askedWord = nil
         MovieNote.setWork(w, url)
     }
 
@@ -275,6 +276,10 @@ struct MovieStage: NSViewRepresentable {
         }
         /// 멈춰 있을 때 글 상자가 놓인 자리.
         var noteSpot: CGRect? { model.playing || model.progress != nil ? nil : words.box.map { convert($0, from: words) } }
+        /// 멈춰 있을 때 자막이 놓인 자리와 그 줄.
+        var captionSpot: (box: CGRect, line: Caption.Key)? { model.playing || model.progress != nil || model.take != nil ? nil : words.captions.spot.map { (convert($0.box, from: words), $0.line) } }
+        /// 자막을 잡고 있는 손. 위아래로 끌면 세 자리 가운데 가까운 곳에 붙는다.
+        private var lift: (line: Caption.Key, from: CGPoint, moved: Bool)?
         private var live: Bool { model.playing && model.player.rate != 0 }
         private func follow() {
             let moved = settle()
@@ -332,12 +337,13 @@ struct MovieStage: NSViewRepresentable {
         }
         override func mouseMoved(with e: NSEvent) {
             let p = convert(e.locationInWindow, from: nil)
-            over = grab?.contains(p) == true; words.over = noteSpot?.contains(p) == true
+            over = grab?.contains(p) == true; words.over = noteSpot?.contains(p) == true; words.captions.over = !words.over && captionSpot?.box.contains(p) == true
+            if words.captions.over { NSCursor.openHand.set(); handed = true; return }
             if noteSpot != nil, words.pinned(words.convert(p, from: self)) { words.over = true; NSCursor.openHand.set(); handed = true; return }
             if noteSpot != nil, let g = words.grip(words.convert(p, from: self)) { words.over = true; Self.slant(g).set(); handed = true; return }
             hand(words.over || aiming && room.contains(p) && !over && faceSpot?.contains(p) != true && knob?.contains(p) != true)
         }
-        override func mouseExited(with e: NSEvent) { over = false; words.over = false; hand(false) }
+        override func mouseExited(with e: NSEvent) { over = false; words.over = false; words.captions.over = false; hand(false) }
 
         // MARK: 손
 
@@ -373,6 +379,7 @@ struct MovieStage: NSViewRepresentable {
             if let r = noteSpot, r.insetBy(dx: -4, dy: -4).contains(spot), let n = model.note(at: model.reel.joined(model.time)) {
                 hold = (n.id, e.locationInWindow, words.convert(CGPoint(x: r.midX, y: r.midY), from: self), false); return
             }
+            if let c = captionSpot, c.box.contains(spot) { lift = (c.line, spot, false); return }
             if let g = grab, g.contains(convert(e.locationInWindow, from: nil)) {
                 if e.clickCount == 2 { pull = nil; model.changeLook { $0.size = model.base.size }; return }
                 pull = (model.shownLook.size, e.locationInWindow); model.beginEdit(); return
@@ -388,6 +395,13 @@ struct MovieStage: NSViewRepresentable {
         /// 말풍선이 가리킬 곳을 끄는 손.
         private var aim: (from: CGPoint, at: CGPoint, rest: CGRect?, moved: Bool)?
         override func mouseDragged(with e: NSEvent) {
+            if var l = lift {
+                let p = convert(e.locationInWindow, from: nil)
+                if !l.moved { guard abs(p.y - l.from.y) > 6 else { return }; l.moved = true; lift = l; model.beginEdit(); NSCursor.closedHand.set() }
+                let k = 1 - (p.y - room.minY) / max(1, room.height), y = k < 0.36 ? 0 : k > 0.64 ? 1 : 0.5
+                if y != model.captionLook.y { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now); model.changeCaptions { $0.y = y } }
+                return
+            }
             if var a = aim {
                 let p = words.convert(convert(e.locationInWindow, from: nil), from: self)
                 if !a.moved { guard hypot(p.x - a.from.x, p.y - a.from.y) > 2 else { return }; a.moved = true; aim = a; model.beginEdit(); model.noted = true }
@@ -446,6 +460,7 @@ struct MovieStage: NSViewRepresentable {
             model.aimed = true
         }
         override func mouseUp(with e: NSEvent) {
+            if let l = lift { lift = nil; if l.moved { model.endEdit(); NSCursor.openHand.set() } else { model.typeCaption(l.line) }; return }
             if let a = aim { aim = nil; if a.moved { model.endEdit() }; NSCursor.openHand.set(); return }
             if let g = tug { tug = nil; words.guides = (nil, nil); if g.moved { model.endEdit() }; return }
             if let h = hold {

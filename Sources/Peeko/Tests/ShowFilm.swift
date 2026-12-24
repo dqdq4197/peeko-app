@@ -64,6 +64,8 @@ enum ShowFilm {
     private struct Story {
         var baked = true, shaky = 0.0, color = 5
         var begin: (MovieModel) -> Void
+        /// 찍기 전에 기다려야 하는 준비.
+        var ready: (@MainActor (MovieModel) async -> Void)?
         var play: @MainActor (Stagehand) async -> Void
     }
     /// 창의 자리와 자주 하는 동작.
@@ -119,6 +121,7 @@ enum ShowFilm {
         case "pointer": await shoot(dir, frames, look ? pointerLook(dir) : pointer)
         case "call": await shoot(dir, frames, call)
         case "voice": await shoot(dir, frames, voice(dir))
+        case "caption": await shoot(dir, frames, caption(dir))
         case "note": await shoot(dir, frames, look ? noteLook(dir) : note)
         default: break
         }
@@ -250,6 +253,30 @@ enum ShowFilm {
         })
     }
 
+    /// 입힌 목소리로 자막을 만들고, 모양을 바꾸고, 줄을 합친다. 받아쓰기는 진짜다. dir에 words.wav를 두고 부른다.
+    private static func caption(_ dir: URL) -> Story {
+        Story(color: 1, begin: { $0.seek(0) }, ready: { m in
+            let words = dir.appendingPathComponent("words.wav")
+            guard let file = try? MusicStore.add(words, keep: true), let song = try? await Song.load(words) else { return }
+            m.songs[file] = song; m.edit { m.reel.hold(at: 7.2, 4.4); m.says = [Say(file: file, at: 0.1, length: song.seconds)] }; m.captionLook = CaptionLook(); m.dropPick(); m.open(.note)
+        }, play: { s in
+            let hand = s.hand, m = s.m, lanes = 24.0 + 34 + 12
+            @MainActor func hear(_ kind: String) { s.say("PLAY \(kind) \(FakeEar.now) \(m.playhead)"); for v in m.voiceShots { s.say("SHOT \(kind) \(v.at) \(v.skip) \(v.length) \(MusicStore.url(v.file).path)") } }
+            @MainActor func run(_ kind: String, _ t: Double) async { await hand.click(s.playPoint(lanes), 0.85); for _ in 0..<200 where m.player.rate == 0 { await hand.wait(0.01) }; await hand.wait(0.12); hear(kind) }
+            @MainActor func reach(_ t: Double) async { for _ in 0..<2500 where m.playing && m.playhead < t { await hand.wait(0.01) } }
+            @MainActor func halt(_ kind: String) async { m.stopPlaying(); s.say("STOP \(kind) \(FakeEar.now)"); await hand.wait(0.3) }
+            await s.shot(dir, "a"); await hand.click(CGPoint(x: s.W - 118, y: 104), 0.8); await hand.wait(0.6); await s.shot(dir, "b")
+            await hand.click(CGPoint(x: s.W - 224, y: 190), 0.7); for _ in 0..<1500 where m.scribing != nil { await hand.wait(0.01) }; await hand.wait(1); s.say("줄 \(m.shownCaptions.map(\.text))"); await s.shot(dir, "c")
+            m.seek(0); await run("one", 0); await hand.go(CGPoint(x: s.W - 180, y: 496), 0.8); await reach(m.shownCaptions[1].start + 0.1); await hand.click(CGPoint(x: s.W - 180, y: 496), 0.1); await s.shot(dir, "d")
+            await hand.go(CGPoint(x: s.W - 97, y: 496), 0.7); await reach(m.shownCaptions[2].start + 0.1); await hand.click(CGPoint(x: s.W - 97, y: 496), 0.1); await reach(m.shownCaptions[3].start - 0.1); await halt("one"); await s.shot(dir, "e"); s.say("모양 \(m.captionLook.style)")
+            // 둘로 나뉜 줄을 하나로 합친다.
+            await hand.click(CGPoint(x: s.W - 200, y: 304), 0.9); await hand.wait(0.6)
+            if let pen = s.w.firstResponder as? LinePen { pen.setSelectedRange(NSRange(location: 0, length: 0)); await hand.wait(0.7); await s.shot(dir, "f"); await s.key("\u{7f}", 51); await hand.wait(1); await s.shot(dir, "g"); await s.key("\u{1b}", 53) } else { s.say("글상자 없음") }
+            await hand.wait(0.4); m.dropPick(); s.say("합침 \(m.shownCaptions.count)"); if m.shownCaptions.count > 3 { m.seek(m.reel.source(m.shownCaptions[3].start - 0.15)) }; await hand.wait(0.4)
+            await run("two", 0); await hand.go(CGPoint(x: 150, y: s.H - 190 - lanes), 0.7); await reach((m.shownCaptions.last?.end ?? 0) - 0.05); await halt("two"); await s.shot(dir, "h"); await hand.wait(0.5)
+        })
+    }
+
     private static func shoot(_ dir: URL, _ frames: URL, _ story: Story) async {
         MovieModel.defaults = nil; MovieModel.board = NSPasteboard(name: .init("peeko-film")); MusicStore.folder = dir.appendingPathComponent("music", isDirectory: true)
         PictureStore.folder = dir.appendingPathComponent("pictures", isDirectory: true) // 사용자가 넣어 둔 사진이 찍히지 않게
@@ -263,7 +290,7 @@ enum ShowFilm {
             MovieEditor.open(url)
             for _ in 0..<80 where MovieEditor.open[url] == nil { try await Task.sleep(for: .milliseconds(50)) }
             guard let m = MovieEditor.open[url]?.model, let w = NSApp.windows.first(where: { $0.title == url.lastPathComponent }) else { say("창 없음"); return }
-            w.appearance = NSAppearance(named: .darkAqua); story.begin(m); try await Task.sleep(for: .seconds(1))
+            w.appearance = NSAppearance(named: .darkAqua); story.begin(m); await story.ready?(m); try await Task.sleep(for: .seconds(1))
             w.setContentSize(CGSize(width: 1400, height: 860)); w.center(); try await Task.sleep(for: .seconds(1.2))
             let area = w.frame.size, W = area.width, H = area.height; say("창 \(area)")
             // 창만 찍는다. 뒤의 다른 창이나 바탕화면은 담기지 않는다.

@@ -6,7 +6,7 @@ extension Color { static let note = Color(red: 0.78, green: 0.25, blue: 0.45), n
 /// 설명 글을 넣고 고치는 일.
 extension MovieModel {
     /// 글이 있거나 글 패널을 연 동안에만 줄을 보인다.
-    var showsNotes: Bool { side == .note || !notes.isEmpty }
+    var showsNotes: Bool { side == .note && !captionTab || !notes.isEmpty }
     var pickedWords: Note? { notes.first { $0.id == pickedNote } }
     func joined(_ n: Note) -> Note { var n = n; n.start = reel.joined(n.start); n.end = reel.joined(n.end); return n }
     /// 이은 때로 옮긴 글. 거의 다 지워진 것은 뺀다.
@@ -14,10 +14,21 @@ extension MovieModel {
     /// 이은 때 u에 보이는 글.
     func note(at u: Double) -> Note? { joinedNotes.last { u >= $0.start - 0.001 && u < $0.end || u <= $0.end && $0.end >= reel.total - 0.02 && u >= $0.start } }
     func noteFilm(card: CGSize, space: CGColorSpace) -> NoteFilm? {
-        notes.isEmpty ? nil : NoteFilm(joinedNotes.map { n in
+        let words = captionFilm(card: card, space: space)
+        return notes.isEmpty && words == nil ? nil : NoteFilm(joinedNotes.map { n in
             guard n.style == .call else { return n }
             var n = n; n.tip = NoteArt(n, card: card, step: steps[n.id]).settle(n.tip ?? NoteTip(), views(joined: n)); return n
-        }, card: card, space: space)
+        }, card: card, space: space, captions: words)
+    }
+    /// 설명 글이 놓인 때와 자리. 자막이 비켜 갈 곳이다.
+    func noteBoxes(_ card: CGSize) -> [(start: Double, end: Double, box: CGRect)] {
+        let steps = steps
+        return joinedNotes.map { n in
+            let a = NoteArt(n, card: card, step: steps[n.id])
+            guard n.style == .call else { return (n.start, n.end, a.frame(n.x, n.y)) }
+            let all = views(joined: n), t = a.settle(n.tip ?? NoteTip(), all)
+            return (n.start, n.end, a.seat(t, t.point(all[1], card), sides: [t.side]).rect)
+        }
     }
 
     // MARK: 말풍선
@@ -26,7 +37,7 @@ extension MovieModel {
     var steps: [UUID: Int] { Note.numbers(joinedNotes) }
     /// 글이 보이는 동안의 화면 몇 장.
     func views(_ n: Note) -> [CGRect] { views(joined: joined(n)) }
-    private func views(joined n: Note) -> [CGRect] { [0.12, 0.5, 0.9].map { view(n.start + n.length * $0) } }
+    func views(joined n: Note) -> [CGRect] { [0.12, 0.5, 0.9].map { view(n.start + n.length * $0) } }
     /// 원본의 때 a부터 b 사이에 가리킬 만한 곳. 클릭한 곳, 포인터가 있던 곳, 화면 가운데 차례로 찾는다.
     func target(_ a: Double, _ b: Double) -> (x: Double, y: Double, click: Bool) {
         if let c = clicks.filter({ $0.t >= a - 0.7 && $0.t <= b && !reel.isCut($0.t) }).min(by: { abs($0.t - a) < abs($1.t - a) }) { return (c.x, c.y, true) }

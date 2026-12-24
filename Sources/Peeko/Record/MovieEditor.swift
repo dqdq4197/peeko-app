@@ -44,6 +44,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
             guard let window, e.window === window else { return e }
             // 글을 쓰는 동안에는 글상자가 모두 받는다.
             if let pen = window.firstResponder as? NotePen { return pen.take(e) ? nil : e }
+            if let pen = window.firstResponder as? LinePen { return pen.take(e) ? nil : e }
             if let model, MainActor.assumeIsolated({ model.take != nil }) { return MainActor.assumeIsolated { model.takeKey(Self.latin(e)) } ? nil : e }
             return MainActor.assumeIsolated { (model?.arrow(e) == true || model?.noteKey(e) == true || model?.eraseKey(e) == true) } ? nil : Self.latin(e)
         }
@@ -113,9 +114,24 @@ final class MovieModel: ObservableObject {
     @Published var pickedTune: UUID? { didSet { if pickedTune != nil { alone(.tune) } } }
     @Published var pickedEffect: UUID? { didSet { if pickedEffect != nil { alone(.effect) } } }
     @Published var pickedSpan: UUID? { didSet { if pickedSpan != nil { alone(.span) } } }
-    @Published var pickedNote: UUID? { didSet { if pickedNote != nil { alone(.note) }; if let w = writing, w != pickedNote { finishWriting() } } }
+    @Published var pickedNote: UUID? { didSet { if pickedNote != nil { alone(.note); if captionTab { captionTab = false } }; if let w = writing, w != pickedNote { finishWriting() } } }
     /// 영상 위에 얹은 설명 글.
     @Published var notes: [Note] = []
+    /// 말소리에서 받아 적은 자막과 그 모양.
+    @Published var captions: [Caption] = []
+    @Published var captionLook = CaptionLook()
+    @Published var pickedCaption: Caption.Key? { didSet { if pickedCaption != nil { alone(.caption); captionTab = true } } }
+    /// 고쳐 쓰고 있는 줄과 커서를 놓을 자리.
+    @Published var typedCaption: Caption.Key?
+    var captionCaret: Int?
+    /// 맞는지 묻고 있는 낱말.
+    @Published var askedWord: Ask?
+    /// 받아 적는 동안의 모습.
+    @Published var scribing: Writing?
+    var scribeWork: Task<Void, Never>?, listening: Task<Void, Never>?, heardFiles: Set<String> = [], captionMemo = CaptionMemo()
+    @Published var askedTrack: Int?
+    /// 글 패널에서 자막을 보고 있는지.
+    @Published var captionTab = false
     /// 지금 쓰고 있는 글과 그 글상자.
     @Published var writing: UUID?
     weak var pen: NotePen?
@@ -265,7 +281,7 @@ final class MovieModel: ObservableObject {
         clicks = MovieNote.clicks(url)
         if let w = note { zoomOn = w.on; zooms = w.zooms; stage = w.stage ?? Stage(); panWork = w.pan ?? PanWork(); if raw != nil { look = w.pointer } }
         player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
-        face = note?.face ?? faceBase; notes = note?.notes ?? []
+        face = note?.face ?? faceBase; notes = note?.notes ?? []; captions = note?.captions ?? []; captionLook = note?.captionLook ?? Self.lastCaption
         tunes = note?.tunes ?? []; if let v = tunes.first?.level, v > 0 { loudTune = v }
         effects = note?.effects ?? []; effectLevel = note?.effectLevel ?? 1; if effectLevel > 0 { loudEffect = effectLevel }
         says = note?.says ?? []; sayLevel = note?.sayLevel ?? 1; if sayLevel > 0 { loudSay = sayLevel }; polished = note?.raw != true
@@ -383,7 +399,7 @@ final class MovieModel: ObservableObject {
         }
     }
     func close() {
-        recital?.cancel(); finishWriting(); endEdit()
+        recital?.cancel(); scribeWork?.cancel(); listening?.cancel(); finishWriting(); endEdit()
         facePlayer?.pause()
         sharpening?.cancel(); tow.run(0) { _ in false }
         looking?.cancel(); hearing?.cancel(); adding?.cancel()
@@ -441,7 +457,7 @@ final class MovieModel: ObservableObject {
 
     // MARK: 내보내기
 
-    var changed: Bool { !reel.isWhole || quality != .original || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !says.isEmpty || !activeZooms.isEmpty || dressed.backdrop != nil || !notes.isEmpty || remakes }
+    var changed: Bool { !reel.isWhole || quality != .original || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !says.isEmpty || !activeZooms.isEmpty || dressed.backdrop != nil || !notes.isEmpty || !burned.isEmpty || remakes }
 
     private func start(_ job: @escaping @MainActor () async throws -> Void) {
         guard progress == nil else { return }
@@ -462,7 +478,7 @@ final class MovieModel: ObservableObject {
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: temp) }
         // 돌려서 보여 주는 동영상은 바로 세워 놓고 글을 얹는다.
-        let turned = !notes.isEmpty && !tracks[0].preferredTransform.isIdentity ? Plate.clear(frame(quality)) : nil, plate = plate() ?? turned
+        let turned = !(notes.isEmpty && burned.isEmpty) && !tracks[0].preferredTransform.isIdentity ? Plate.clear(frame(quality)) : nil, plate = plate() ?? turned
         try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, levels: levels, zooms: joinedZooms, pan: pan, plan: reel.plan, plate: plate, pointer: pointerFilm, face: faceFilm, notes: noteFilm(card: plate?.card.size ?? frame(quality), space: ZoomPainter.film), music: backing) { [weak self] p in
             Task { @MainActor in if self?.progress != nil { self?.progress = p } }
         }
@@ -572,6 +588,7 @@ struct MovieEditorView: View {
                         if model.showsSpans { FaceLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                         if model.zoomOn { ZoomLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                         if model.showsNotes { NoteLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
+                        if model.scribing != nil || !model.captions.isEmpty { CaptionLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                         if model.take != nil || !model.says.isEmpty { SayLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                         if model.tune != nil || model.incoming != nil && model.landing == nil { MusicLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                         if !model.effects.isEmpty || model.landing != nil { EffectLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
@@ -584,7 +601,7 @@ struct MovieEditorView: View {
                     .onChange(of: model.time) { old, new in model.chase(old, new, strip) }
                 }
             }.padding(.horizontal, 14).padding(.top, 14 + Perch.room - 8).background { MovieKeys(model: model) }
-            .animation(still ? nil : .snappy(duration: 0.24), value: [model.zoomOn, model.showsSpans, model.showsNotes])
+            .animation(still ? nil : .snappy(duration: 0.24), value: [model.zoomOn, model.showsSpans, model.showsNotes, model.scribing != nil || !model.captions.isEmpty])
             .animation(still ? nil : .snappy(duration: 0.24), value: [model.take != nil || !model.says.isEmpty, model.tune != nil || model.incoming != nil && model.landing == nil, !model.effects.isEmpty || model.landing != nil])
             }
                 if let side = model.side {
