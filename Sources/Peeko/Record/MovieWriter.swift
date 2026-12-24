@@ -104,9 +104,9 @@ final class MovieWriter {
 }
 
 enum GIF {
-    static func convert(_ movie: URL, to url: URL, fps: Double = 12, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = []) async throws {
+    static func convert(_ movie: URL, to url: URL, fps: Double = 12, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = [], plan: [Clip] = []) async throws {
         try await Task.detached(priority: .userInitiated) {
-            let asset = AVURLAsset(url: movie)
+            let asset = try await Reel.asset(movie, plan)
             let full = try await asset.load(.duration).seconds
             let from = trim?.start ?? 0, seconds = trim?.length ?? full
             let count = max(1, Int(seconds * fps + 0.001))

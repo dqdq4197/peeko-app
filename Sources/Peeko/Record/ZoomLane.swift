@@ -7,24 +7,30 @@ extension Color { static let zoom = Color(red: 0.49, green: 0.34, blue: 0.9) }
 /// 줌을 고치는 일. 끌거나 벌리는 동안의 변화는 한 번의 취소로 되돌린다.
 extension MovieModel {
     var activeZooms: [Zoom] { zoomOn ? zooms : [] }
+    /// 이은 때로 옮긴 줌. 지운 곳을 지나도 다가가고 돌아오는 움직임이 끊기지 않는다. 거의 다 지워진 줌은 뺀다.
+    var joinedZooms: [Zoom] { activeZooms.map { reel.joined($0) }.filter { $0.length >= 0.3 } }
+    private var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips) }
     var pickedZoom: Zoom? { zoomOn ? zooms.first { $0.id == picked } : nil }
     /// 미리보기를 끌어 보여 줄 곳을 맞출 수 있는지.
     var canAim: Bool { !playing && progress == nil && pickedZoom.map { time >= $0.start && time <= $0.end } == true }
     /// 클릭한 곳대로의 줌에서 달라졌는지.
     var strayed: Bool {
-        let a = Zoom.auto(clicks, duration: trim.duration)
+        let a = Zoom.auto(clicks, duration: duration)
         return a.count != zooms.count || zip(a, zooms).contains { $0.start != $1.start || $0.end != $1.end || $0.scale != $1.scale || $0.stops != $1.stops }
     }
 
-    func beginEdit() { if before == nil { before = .init(on: zoomOn, zooms: zooms) } }
+    func beginEdit() { if before == nil { before = now } }
     func endEdit() {
         guard let b = before else { return }
         before = nil
-        let now = MovieNote.Work(on: zoomOn, zooms: zooms)
+        let now = now
         guard b != now else { return }
         undone = []; done.append(b)
         MovieNote.setWork(now, url)
+        if b.clips != now.clips { settle() }
     }
+    /// 조각이 바뀐 뒤 재생할 동영상과 위치를 맞춘다.
+    private func settle() { refresh(); if pickedClip != nil, !reel.clips.contains(where: { $0.id == pickedClip }) { pickedClip = nil }; seek(time) }
     func edit(_ run: () -> Void) { beginEdit(); run(); endEdit() }
     var canUndo: Bool { !done.isEmpty }
     var canRedo: Bool { !undone.isEmpty }
@@ -32,18 +38,19 @@ extension MovieModel {
     func redo() { step(&undone, &done) }
     private func step(_ from: inout [MovieNote.Work], _ to: inout [MovieNote.Work]) {
         guard before == nil, progress == nil, let w = from.popLast() else { return }
-        to.append(.init(on: zoomOn, zooms: zooms))
-        zoomOn = w.on; zooms = w.zooms
+        to.append(now)
+        zoomOn = w.on; zooms = w.zooms; reel = Reel(duration: duration, clips: w.clips)
+        settle()
         if pickedZoom == nil { picked = nil }
         MovieNote.setWork(w, url)
     }
 
     /// 처음 켜면 클릭한 곳에 줌을 놓는다. 끄면 고친 것은 그대로 두고 쓰지만 않는다.
     func setZoom(_ on: Bool) {
-        edit { zoomOn = on; if on, zooms.isEmpty { zooms = Zoom.auto(clicks, duration: trim.duration) } }
+        edit { zoomOn = on; if on, zooms.isEmpty { zooms = Zoom.auto(clicks, duration: duration) } }
         if !on { picked = nil }
     }
-    func resetZooms() { edit { zooms = Zoom.auto(clicks, duration: trim.duration) }; picked = nil }
+    func resetZooms() { edit { zooms = Zoom.auto(clicks, duration: duration) }; picked = nil }
 
     /// 고른 줌이 보이게 재생 위치도 그 안으로 옮긴다.
     func pick(_ id: UUID?) {
@@ -52,12 +59,14 @@ extension MovieModel {
     }
     /// 다 다가간 때로 옮긴다.
     func hold(_ z: Zoom) {
-        guard !z.held.contains(time) else { return }
+        let held = reel.joined(z).held, u = reel.joined(time)
+        guard !held.contains(u) else { return }
         stopPlaying()
-        seek(min(z.held.upperBound, max(z.held.lowerBound, time)))
+        seek(reel.source(min(held.upperBound, max(held.lowerBound, u))))
     }
     @discardableResult func addZoom(at t: Double, scale: Double = 2, center: CGPoint? = nil) -> UUID? {
-        guard let g = zooms.gap(at: t, duration: trim.duration) else { return nil }
+        guard let j = gap(at: t) else { return nil }
+        let from = reel.source(j.lowerBound), g = from...max(from + 0.1, reel.source(j.upperBound, before: true))
         // 가까이에 클릭이 있으면 그곳을, 없으면 가운데를 본다.
         let near = clicks.filter { g.contains($0.t) }.min { abs($0.t - t) < abs($1.t - t) }
         let c = center ?? near.map { CGPoint(x: $0.x, y: $0.y) } ?? CGPoint(x: 0.5, y: 0.5)
@@ -65,6 +74,9 @@ extension MovieModel {
         zooms = (zooms + [z]).sorted { $0.start < $1.start }
         return z.id
     }
+    func insertZoom() { guard progress == nil else { return }; stopPlaying(); var id: UUID?; edit { id = addZoom(at: time) }; if let id { pick(id) } }
+    /// 새 줌을 넣을 빈 자리(이은 때).
+    func gap(at t: Double) -> ClosedRange<Double>? { zooms.map { reel.joined($0) }.gap(at: reel.joined(t), duration: reel.total) }
     func removePicked() {
         guard let p = picked, progress == nil else { return }
         edit { zooms.removeAll { $0.id == p } }
@@ -73,22 +85,28 @@ extension MovieModel {
     func setScale(_ s: Double) { guard let i = index(picked) else { return }; zooms[i].scale = min(Zoom.scales.upperBound, max(Zoom.scales.lowerBound, s)) }
 
     enum Part { case start, end, whole }
-    /// 이웃한 줌과 겹치지 않는 데까지만 바꾼다. from은 끌기 시작할 때의 줌.
+    /// 이웃한 줌과 겹치지 않는 데까지만 바꾼다. d는 이은 때, from은 끌기 시작할 때의 줌.
     func drag(_ from: Zoom, _ part: Part, by d: Double) {
         guard let i = index(from.id) else { return }
-        let lo = i > 0 ? zooms[i - 1].end : 0, hi = i + 1 < zooms.count ? zooms[i + 1].start : trim.duration
+        let lo = i > 0 ? reel.joined(zooms[i - 1].end) : 0, hi = i + 1 < zooms.count ? reel.joined(zooms[i + 1].start) : reel.total
+        let old = from, from = reel.joined(from)
         var z = from
         switch part {
         case .whole: z.shift(min(hi - from.end, max(lo - from.start, d)))
         case .start: z.start = min(from.end - Zoom.shortest, max(lo, from.start + d))
         case .end: z.end = max(from.start + Zoom.shortest, min(hi, from.end + d))
         }
-        zooms[i] = z
+        // 움직인 끝만 원본의 때로 되돌린다.
+        var out = old
+        if part != .end { out.start = reel.source(z.start) }
+        if part != .start { out.end = reel.source(z.end, before: true) }
+        if part == .whole { for i in out.stops.indices { out.stops[i].t = reel.source(z.stops[i].t) } }
+        zooms[i] = out
     }
     /// 보이는 화면을 끈 만큼(보이는 크기의 비율) 보여 줄 곳을 옮긴다.
     func aim(_ dx: Double, _ dy: Double) {
         guard let i = index(picked) else { return }
-        let n = zooms[i].stop(at: time), v = zooms[i].view(time), half = 0.5 / zooms[i].scale
+        let n = zooms[i].stop(at: time), v = reel.joined(zooms[i]).view(reel.joined(time)), half = 0.5 / zooms[i].scale
         func moved(_ c: Double, _ d: Double, _ w: Double) -> Double { min(1 - half, max(half, min(1 - half, max(half, c)) - d * w)) }
         zooms[i].stops[n].x = moved(zooms[i].stops[n].x, dx, v.width)
         zooms[i].stops[n].y = moved(zooms[i].stops[n].y, dy, v.height)
@@ -106,7 +124,9 @@ struct MovieStage: NSViewRepresentable {
     static func dismantleNSView(_ v: Stage, coordinator: ()) { v.stop() }
 
     final class Stage: NSView {
-        private let model: MovieModel, clip = CALayer(), film: AVPlayerLayer
+        private let model: MovieModel, clip = CALayer()
+        /// old는 이은 동영상을 바꿔 끼우는 동안 보이던 장면.
+        private var film: AVPlayerLayer, old: AVPlayerLayer?
         private var ticker: FrameTicker?
         private(set) var shown = CGRect.unit
         var aiming = false
@@ -116,11 +136,19 @@ struct MovieStage: NSViewRepresentable {
             super.init(frame: .zero)
             wantsLayer = true
             clip.masksToBounds = true
-            film.videoGravity = .resize; film.anchorPoint = .zero
-            clip.addSublayer(film); layer?.addSublayer(clip)
+            add(film); layer?.addSublayer(clip)
             setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("동영상 미리 보기")
         }
         required init?(coder: NSCoder) { fatalError() }
+        private func add(_ f: AVPlayerLayer) { f.videoGravity = .resize; f.anchorPoint = .zero; clip.insertSublayer(f, at: 0) }
+        /// 새 장면이 준비된 뒤에 옛 장면을 걷어 깜빡이지 않는다.
+        private func swap() {
+            guard old != nil || film.player !== model.player else { return }
+            // 층을 넣고 뺄 때 저절로 생기는 흐려짐을 끈다.
+            CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+            if film.player !== model.player { old?.removeFromSuperlayer(); old = film; film = AVPlayerLayer(player: model.player); add(film); place() }
+            if old != nil, film.isReadyForDisplay, !model.seeking { old?.removeFromSuperlayer(); old = nil }
+        }
         override func viewDidMoveToWindow() { stop(); if window != nil { ticker = FrameTicker(self) { [weak self] in self?.tick() } } }
         func stop() { ticker?.stop(); ticker = nil }
         /// 영상이 놓인 자리.
@@ -131,15 +159,18 @@ struct MovieStage: NSViewRepresentable {
             guard r.width > 0 else { return }
             CATransaction.begin(); CATransaction.setDisableActions(true)
             clip.frame = r
-            film.bounds = CGRect(origin: .zero, size: r.size)
-            film.position = CGPoint(x: -shown.minX * s * r.width, y: -(1 - shown.maxY) * s * r.height)
-            film.transform = CATransform3DMakeScale(s, s, 1)
+            for f in [film, old].compactMap({ $0 }) {
+                f.bounds = CGRect(origin: .zero, size: r.size)
+                f.position = CGPoint(x: -shown.minX * s * r.width, y: -(1 - shown.maxY) * s * r.height)
+                f.transform = CATransform3DMakeScale(s, s, 1)
+            }
             CATransaction.commit()
         }
         private var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
         /// 재생 중에는 때에 맞춰, 멈춘 채 배율이나 자리를 바꾸면 부드럽게 따라간다.
         func tick() {
-            let live = model.playing && model.player.rate != 0, goal = model.activeZooms.view(live ? model.player.currentTime().seconds : model.time)
+            swap()
+            let live = model.playing && model.player.rate != 0, goal = model.joinedZooms.view(live ? model.player.currentTime().seconds : model.reel.joined(model.time))
             guard goal != shown else { return }
             let k = still || last != nil || pinch != nil ? 1 : live ? 0.6 : 0.24
             func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { abs(b - a) < 0.0004 ? b : a + (b - a) * k }
@@ -211,23 +242,23 @@ struct ZoomLane: View {
 
     var body: some View {
         GeometryReader { g in
-            let span = max(1, g.size.width - grip * 2), per = model.trim.duration / span
-            let x = { (t: Double) in grip + CGFloat(t / per) }
+            let span = max(1, g.size.width - grip * 2), per = model.duration / span
+            let x = { (t: Double) in grip + CGFloat(model.reel.joined(t) / per) }
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.06)).frame(width: span).offset(x: grip)
                 if model.zooms.isEmpty {
                     Text("눌러서 줌을 넣거나, 영상 위에서 두 손가락으로 벌리세요").font(.system(size: 11)).foregroundStyle(.secondary)
                         .frame(width: span, height: Self.height).offset(x: grip).opacity(hover == nil ? 1 : 0)
                 }
-                if drag == nil, let h = hover, let gap = model.zooms.gap(at: time(h, per), duration: model.trim.duration) {
+                if drag == nil, let h = hover, let t = time(h, per), let gap = model.gap(at: t) {
                     let w = CGFloat((gap.upperBound - gap.lowerBound) / per)
                     RoundedRectangle(cornerRadius: 7).strokeBorder(Color.zoom.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                         .background(Color.zoom.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
                         .overlay(Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.zoom))
-                        .frame(width: w).offset(x: x(gap.lowerBound)).allowsHitTesting(false).transition(.opacity)
+                        .frame(width: w).offset(x: grip + CGFloat(gap.lowerBound / per)).allowsHitTesting(false).transition(.opacity)
                 }
-                ForEach(model.zooms) { z in
-                    block(z, CGFloat(z.length / per)).offset(x: x(z.start))
+                ForEach(model.zooms.filter { model.reel.joined($0).length >= 0.3 }) { z in
+                    block(z, x(z.end) - x(z.start)).offset(x: x(z.start))
                         .transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
                 }
             }
@@ -237,11 +268,13 @@ struct ZoomLane: View {
             }
             .gesture(DragGesture(minimumDistance: 0).onChanged { change($0, per, x) }.onEnded { finish($0, per) })
             .animation(still ? nil : .snappy(duration: 0.22), value: model.zooms.map(\.id))
+            .animation(still ? nil : .snappy(duration: 0.28), value: model.reel.clips.map { [$0.id.hashValue, $0.rate.hashValue] })
             .animation(.easeOut(duration: 0.12), value: hover == nil)
         }
         .frame(height: Self.height).disabled(model.progress != nil)
     }
-    private func time(_ x: CGFloat, _ per: Double) -> Double { min(model.trim.duration, max(0, Double(x - grip) * per)) }
+    /// 그 자리의 원본 때. 이은 동영상보다 뒤면 nil.
+    private func time(_ x: CGFloat, _ per: Double) -> Double? { let u = Double(x - grip) * per; return u > model.reel.total + 6 * per ? nil : model.reel.source(max(0, u)) }
 
     private func block(_ z: Zoom, _ w: CGFloat) -> some View {
         let on = z.id == model.picked, now = model.time >= z.start && model.time <= z.end, over = hover.map { _ in drag?.zoom.id == z.id } ?? false
@@ -249,7 +282,7 @@ struct ZoomLane: View {
             .overlay {
                 HStack(spacing: 0) {
                     edge; Spacer(minLength: 0)
-                    if w > 46 { Text(Self.name(z.scale)).font(.system(size: 11, weight: .semibold).monospacedDigit()).contentTransition(still ? .identity : .numericText()).fixedSize() }
+                    if w > 46 { Text(w > 64 ? "줌 \(Self.name(z.scale))" : Self.name(z.scale)).font(.system(size: 11, weight: .semibold).monospacedDigit()).contentTransition(still ? .identity : .numericText()).fixedSize() }
                     Spacer(minLength: 0); edge
                 }.foregroundStyle(.white).padding(.horizontal, 5)
             }
@@ -271,7 +304,7 @@ struct ZoomLane: View {
 
     /// 그 자리의 줌과 잡은 곳. 짧은 칸에서도 가운데를 잡을 수 있게 끝의 폭을 줄인다.
     private func part(_ p: CGFloat, _ x: (Double) -> CGFloat) -> (zoom: Zoom, part: MovieModel.Part)? {
-        for z in model.zooms {
+        for z in model.zooms where model.reel.joined(z).length >= 0.3 {
             let a = x(z.start), b = x(z.end), e = min(9, (b - a) / 4)
             if p >= a - 3, p <= b + 3 { return (z, p < a + e ? .start : p > b - e ? .end : .whole) }
         }
@@ -295,8 +328,8 @@ struct ZoomLane: View {
         }
         var by = Double(v.translation.width) * per
         // 재생 위치, 클릭한 때, 자른 끝에 가까우면 붙는다.
-        let ends = d.part == .end ? [d.zoom.end] : d.part == .start ? [d.zoom.start] : [d.zoom.start, d.zoom.end]
-        let marks = [model.anchor ?? model.time, model.trim.start, model.trim.end] + model.clicks.map(\.t)
+        let j = model.reel.joined(d.zoom), ends = d.part == .end ? [j.end] : d.part == .start ? [j.start] : [j.start, j.end]
+        let marks = [model.reel.joined(model.anchor ?? model.time), model.trim.start, model.trim.end] + model.clicks.map { model.reel.joined($0.t) }
         var best: (gap: Double, mark: Double)?
         for e in ends { for m in marks { let gap = m - (e + by); if abs(gap) < 5 * per, abs(gap) < abs(best?.gap ?? .infinity) { best = (gap, m) } } }
         if let b = best { by += b.gap; if snapped != b.mark { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) } }
@@ -311,7 +344,7 @@ struct ZoomLane: View {
             if moved { model.endEdit(); if let z = model.pickedZoom { model.hold(z) } } else { model.pick(d.zoom.id) }
         } else if abs(v.translation.width) < 4 {
             var id: UUID?
-            model.edit { id = model.addZoom(at: time(v.startLocation.x, per)) }
+            if let t = time(v.startLocation.x, per) { model.edit { id = model.addZoom(at: t) } }
             if let id { model.pick(id) } else { model.picked = nil }
         }
         drag = nil; moved = false; snapped = nil; model.anchor = nil
@@ -326,6 +359,7 @@ struct ZoomControls: View {
         HStack(spacing: 8) {
             if let z = model.pickedZoom {
                 HStack(spacing: 2) {
+                    Text("줌 \(MovieModel.seconds(model.reel.joined(z).length)) · 확대").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary).fixedSize().padding(.trailing, 5)
                     ForEach([1.5, 2, 2.5], id: \.self) { s in
                         let on = abs(z.scale - s) < 0.05
                         Button { model.edit { model.setScale(s) } } label: {
@@ -336,7 +370,7 @@ struct ZoomControls: View {
                     Button { model.removePicked() } label: { Image(systemName: "trash").font(.system(size: 12, weight: .medium)).frame(width: 30, height: 24).contentShape(Rectangle()) }
                         .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("줌 지우기 (Delete)").accessibilityLabel("줌 지우기")
                 }.transition(.opacity.combined(with: .offset(x: still ? 0 : 8)))
-            } else if model.zoomOn, !model.clicks.isEmpty, model.strayed {
+            } else if model.pickedClip == nil, model.zoomOn, !model.clicks.isEmpty, model.strayed {
                 Button { model.resetZooms() } label: { Label("클릭한 곳대로", systemImage: "arrow.counterclockwise").font(.system(size: 11.5, weight: .medium)).padding(.horizontal, 8).frame(height: 24).contentShape(Rectangle()) }
                     .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("녹화하면서 클릭한 곳에 줌을 다시 놓기").transition(.opacity)
             }

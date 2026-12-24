@@ -1,0 +1,134 @@
+import AVFoundation
+
+/// 남긴 조각 하나. 때는 원본 동영상에서 잰다.
+struct Clip: Codable, Equatable, Identifiable {
+    static let shortest = 0.1, rates: [Double] = [1, 1.5, 2, 4]
+    var id = UUID()
+    var start: Double, end: Double, rate = 1.0
+    /// 빠르기를 반영한 길이.
+    var length: Double { (end - start) / rate }
+}
+
+/// 조각을 이어 붙인 동영상. 조각 사이의 빈 곳이 지운 곳이라 언제든 되살릴 수 있다.
+///
+/// 때를 재는 방법이 둘이다. '원본'은 녹화한 동영상에서의 때, '이은 때'는 지운 곳을 당겨 붙이고 빠르기를 반영한 때다.
+/// 앞뒤로 잘라 낸 곳은 흐리게 보여 주므로 이은 때에도 들어 있다.
+struct Reel: Equatable {
+    let duration: Double
+    /// 하나 이상. 때 순서대로 두고 겹치지 않는다.
+    private(set) var clips: [Clip]
+
+    init(duration: Double) { self.duration = duration; clips = [Clip(start: 0, end: duration)] }
+    /// 손상된 값이면 자르지 않은 동영상으로 본다.
+    init(duration: Double, clips: [Clip]?) {
+        self.init(duration: duration)
+        guard let c = clips?.sorted(by: { $0.start < $1.start }), !c.isEmpty, c[0].start >= 0, c.last!.end <= duration + 0.01,
+              c.allSatisfy({ $0.end > $0.start && (0.25...8).contains($0.rate) }), zip(c, c.dropFirst()).allSatisfy({ $0.end <= $1.start + 1e-6 }) else { return }
+        self.clips = c
+        self.clips[c.count - 1].end = min(duration, c.last!.end)
+    }
+
+    /// 앞뒤로 잘라 낸 곳까지 넣은 조각. 재생할 동영상은 이것으로 만들어, 양 끝을 당기는 동안에는 바뀌지 않는다.
+    var runs: [Clip] { var r = clips; r[0].start = 0; r[r.count - 1].end = duration; return r }
+    var total: Double { runs.reduce(0) { $0 + $1.length } }
+    var isWhole: Bool { clips.count == 1 && clips[0].start == 0 && clips[0].end == duration && clips[0].rate == 1 }
+    /// 남길 구간을 이은 때로.
+    var window: Trim { var t = Trim(duration: total); t.setEnd(joined(clips.last!.end)); t.setStart(joined(clips[0].start)); return t }
+
+    /// 원본의 때를 이은 때로. 지운 곳은 이음매가 된다.
+    func joined(_ t: Double) -> Double {
+        var at = 0.0
+        for r in runs {
+            if t < r.start { return at }
+            if t <= r.end { return r.rate == 1 && at == r.start ? t : at + (t - r.start) / r.rate }
+            at += r.length
+        }
+        return at
+    }
+    /// 이은 때를 원본의 때로. 이음매에서는 뒤 조각의 시작, before면 앞 조각의 끝.
+    func source(_ u: Double, before: Bool = false) -> Double {
+        var at = 0.0, all = runs
+        let last = all.removeLast()
+        for r in all {
+            let end = at + r.length
+            if before ? u <= end : u < end - 1e-6 { return r.rate == 1 && at == r.start ? max(0, u) : min(r.end, max(r.start, r.start + (u - at) * r.rate)) }
+            at = end
+        }
+        return last.rate == 1 && at == last.start ? min(duration, max(last.start, u)) : min(duration, max(last.start, last.start + (u - at) * last.rate))
+    }
+    func joined(_ z: Zoom) -> Zoom {
+        var z = z
+        z.start = joined(z.start); z.end = joined(z.end)
+        for i in z.stops.indices { z.stops[i].t = joined(z.stops[i].t) }
+        return z
+    }
+    /// 지운 곳에 든 때인지.
+    func isCut(_ t: Double) -> Bool { !runs.contains { t >= $0.start && t <= $0.end } }
+    func index(at t: Double) -> Int? { clips.firstIndex { t >= $0.start && t < $0.end } }
+
+    // MARK: 고치기
+
+    func canSplit(_ t: Double) -> Bool { index(at: t).map { t - clips[$0].start >= Clip.shortest && clips[$0].end - t >= Clip.shortest } ?? false }
+    mutating func split(_ t: Double) {
+        guard canSplit(t), let i = index(at: t) else { return }
+        var right = clips[i]
+        right.id = UUID(); right.start = t; clips[i].end = t
+        clips.insert(right, at: i + 1)
+    }
+    mutating func remove(_ id: UUID) { if clips.count > 1 { clips.removeAll { $0.id == id } } }
+    /// i번째 조각 뒤에 지운 길이.
+    func cut(after i: Int) -> Double { i + 1 < clips.count ? clips[i + 1].start - clips[i].end : 0 }
+    mutating func restore(after i: Int) { if cut(after: i) > 0 { clips.insert(Clip(start: clips[i].end, end: clips[i + 1].start), at: i + 1) } }
+    /// 나누기만 하고 지우지 않은 이음매를 다시 붙인다.
+    func canJoin(_ i: Int) -> Bool { i >= 0 && i + 1 < clips.count && cut(after: i) < 1e-6 && clips[i].rate == clips[i + 1].rate }
+    mutating func join(_ i: Int) { if canJoin(i) { clips[i].end = clips[i + 1].end; clips.remove(at: i + 1) } }
+    mutating func setRate(_ id: UUID, _ r: Double) { if let i = clips.firstIndex(where: { $0.id == id }) { clips[i].rate = r } }
+    /// 첫 조각이나 끝 조각이 너무 짧아지지 않는 데까지만 당긴다.
+    mutating func setStart(_ t: Double) { clips[0].start = max(0, min(t, clips[0].end - min(0.2, clips[0].end - clips[0].start, duration))) }
+    mutating func setEnd(_ t: Double) { let i = clips.count - 1; clips[i].end = min(duration, max(t, clips[i].start + min(0.2, clips[i].end - clips[i].start, duration))) }
+    /// 이 때의 앞이나 뒤를 통째로 버린다.
+    mutating func dropBefore(_ t: Double) { while clips.count > 1, clips[0].end <= t + 0.01 { clips.removeFirst() }; setStart(t) }
+    mutating func dropAfter(_ t: Double) { while clips.count > 1, clips.last!.start >= t - 0.01 { clips.removeLast() }; setEnd(t) }
+
+    // MARK: 동영상
+
+    /// 재생하고 내보낼 때 쓸 이은 동영상의 짜임새. 나누기만 한 곳은 하나로 본다. 비었으면 원본 그대로다.
+    var plan: [Clip] {
+        var out: [Clip] = []
+        for r in runs {
+            if let l = out.last, l.rate == r.rate, r.start - l.end < 1e-6 { out[out.count - 1].end = r.end } else { out.append(r) }
+        }
+        return out.count == 1 && out[0].rate == 1 ? [] : out
+    }
+    static func compose(_ tracks: [AVAssetTrack], _ plan: [Clip]) throws -> AVComposition {
+        let film = AVMutableComposition()
+        func time(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600_000) }
+        let made = try tracks.map { t -> (AVAssetTrack, AVMutableCompositionTrack) in
+            guard let c = film.addMutableTrack(withMediaType: t.mediaType, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw CaptureError("동영상을 이을 수 없습니다.") }
+            c.preferredTransform = t.preferredTransform
+            return (t, c)
+        }
+        var at = CMTime.zero
+        for p in plan {
+            let range = CMTimeRange(start: time(p.start), end: time(p.end))
+            for (from, to) in made {
+                // 소리가 화면보다 짧을 수 있다. 있는 만큼만 넣는다.
+                let have = range.intersection(from.timeRange)
+                if have.duration > .zero { try to.insertTimeRange(have, of: from, at: at + (have.start - range.start)) }
+            }
+            var length = range.duration
+            if p.rate != 1 { length = time(p.length); film.scaleTimeRange(CMTimeRange(start: at, duration: range.duration), toDuration: length) }
+            at = at + length
+        }
+        return film
+    }
+    /// 다른 스레드에서 쓸 수 있게 파일에서 새로 읽어 만든다.
+    static func asset(_ url: URL, _ plan: [Clip]) async throws -> AVAsset {
+        let asset = AVURLAsset(url: url)
+        guard !plan.isEmpty else { return asset }
+        var tracks = Array(try await asset.loadTracks(withMediaType: .video).prefix(1))
+        tracks += try await asset.loadTracks(withMediaType: .audio)
+        for t in tracks { _ = try await t.load(.timeRange, .preferredTransform) }
+        return try compose(tracks, plan)
+    }
+}

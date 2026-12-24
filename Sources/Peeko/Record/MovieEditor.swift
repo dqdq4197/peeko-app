@@ -29,7 +29,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         self.model = model
         let visible = NSScreen.main!.visibleFrame, k = min(1, 900 / max(1, model.size.width), 520 / max(1, model.size.height))
         window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: min(visible.width * 0.9, max(720, model.size.width * k)),
-                                              height: min(visible.height * 0.9, max(240, model.size.height * k) + 165)),
+                                              height: min(visible.height * 0.9, max(240, model.size.height * k) + 180)),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
         window.title = model.url.lastPathComponent
@@ -51,8 +51,13 @@ final class MovieEditor: NSObject, NSWindowDelegate {
 @MainActor
 final class MovieModel: ObservableObject {
     let url: URL, size: CGSize, bytes: Int, hasSound: Bool
-    let player: AVPlayer
-    @Published private(set) var trim: Trim
+    let duration: Double
+    /// 조각을 자르거나 빠르기를 바꾸면 이은 동영상으로 새로 만든다. 재생 위치는 이은 때로 잰다.
+    private(set) var player: AVPlayer
+    @Published var reel: Reel
+    /// 남길 구간(이은 때).
+    var trim: Trim { reel.window }
+    /// 재생 위치(원본의 때).
     @Published private(set) var time = 0.0
     @Published private(set) var playing = false
     @Published private(set) var thumbs: [CGImage] = []
@@ -64,7 +69,9 @@ final class MovieModel: ObservableObject {
     let clicks: [ClickSpot]
     @Published var zoomOn = false
     @Published var zooms: [Zoom] = []
-    @Published var picked: UUID?
+    /// 고른 줌. 줌과 조각은 한 번에 하나만 고른다.
+    @Published var picked: UUID? { didSet { if picked != nil, pickedClip != nil { pickedClip = nil } } }
+    @Published var pickedClip: UUID? { didSet { if pickedClip != nil, picked != nil { picked = nil } } }
     /// 한 번 맞춰 보았으면 끌어 보라는 안내를 거둔다.
     @Published var aimed = false
     /// 줌 칸을 끌기 시작할 때의 재생 위치.
@@ -72,10 +79,14 @@ final class MovieModel: ObservableObject {
     @Published var done: [MovieNote.Work] = []
     @Published var undone: [MovieNote.Work] = []
     var before: MovieNote.Work?
+    /// 마우스가 시간 줄 가까이에 있는지. 가위는 이때만 나온다.
+    @Published var near = false
     private var observer: Any?
     private var rate: NSKeyValueObservation?
     private var work: Task<Void, Never>?
-    private var seeking = false
+    private(set) var seeking = false
+    private let tracks: [AVAssetTrack], asset: AVURLAsset
+    private var plan: [Clip] = []
     private var wanted: Double?
     /// 위치를 옮긴 뒤에 재생한다. 끝점에서 바로 재생하면 옮기기도 전에 끝나 버린다.
     private var playAfterSeek = false
@@ -85,37 +96,61 @@ final class MovieModel: ObservableObject {
         guard let seconds = try? await asset.load(.duration).seconds, seconds.isFinite, seconds > 0,
               let track = try? await asset.loadTracks(withMediaType: .video).first,
               let (natural, transform) = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
-        let sound = (try? await asset.loadTracks(withMediaType: .audio).isEmpty) == false
+        let sounds = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
+        for t in [track] + sounds { _ = try? await t.load(.timeRange, .preferredTransform) }
         let r = CGRect(origin: .zero, size: natural).applying(transform)
-        return MovieModel(url: url, asset: asset, duration: seconds, size: CGSize(width: abs(r.width), height: abs(r.height)), hasSound: sound)
+        return MovieModel(url: url, asset: asset, duration: seconds, size: CGSize(width: abs(r.width), height: abs(r.height)), tracks: [track] + sounds)
     }
-    private init(url: URL, asset: AVURLAsset, duration: Double, size: CGSize, hasSound: Bool) {
-        self.url = url; self.size = size; self.hasSound = hasSound
+    private init(url: URL, asset: AVURLAsset, duration: Double, size: CGSize, tracks: [AVAssetTrack]) {
+        self.url = url; self.size = size; hasSound = tracks.count > 1; self.tracks = tracks; self.asset = asset; self.duration = duration
         bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        trim = Trim(duration: duration)
+        let note = MovieNote.work(url, duration: duration)
+        reel = Reel(duration: duration, clips: note?.clips)
         clicks = MovieNote.clicks(url)
-        if let w = MovieNote.work(url, duration: duration) { zoomOn = w.on; zooms = w.zooms }
+        if let w = note { zoomOn = w.on; zooms = w.zooms }
         player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+        watch()
+        refresh()
+        if trim.start > 0 { seek(reel.clips[0].start) }
+        Task { [weak self] in await self?.loadThumbs(asset) }
+    }
+    /// 조각이나 빠르기가 바뀌었으면 이은 동영상으로 바꿔 끼운다. 보이던 장면은 새 장면이 준비될 때까지 남는다.
+    func refresh() {
+        guard reel.plan.map({ [$0.start, $0.end, $0.rate] }) != plan.map({ [$0.start, $0.end, $0.rate] }) else { return }
+        let next = reel.plan
+        guard let film: AVAsset = next.isEmpty ? asset : try? Reel.compose(tracks, next) else { HUD.show("동영상을 이을 수 없습니다"); return }
+        plan = next
+        pause(); unwatch()
+        let item = AVPlayerItem(asset: film)
+        item.audioTimePitchAlgorithm = .spectral
+        player = AVPlayer(playerItem: item)
+        player.isMuted = muted
+        watch()
+    }
+    private func unwatch() { if let observer { player.removeTimeObserver(observer) }; observer = nil; rate = nil }
+    private func watch() {
         player.actionAtItemEnd = .pause
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if !self.seeking { self.time = min(self.trim.duration, max(0, t.seconds)) }
+                if !self.seeking { self.time = self.reel.source(max(0, t.seconds)) }
             }
         }
         // 끝점에서 저절로 멈춘 것도 버튼에 반영한다. 알림은 다른 스레드에서 올 수 있다.
         rate = player.observe(\.rate) { [weak self] _, _ in
             Task { @MainActor in if let self { self.playing = self.player.rate != 0 || self.playAfterSeek } }
         }
-        Task { [weak self] in await self?.loadThumbs(asset) }
     }
     private func loadThumbs(_ asset: AVAsset) async {
         let g = AVAssetImageGenerator(asset: asset)
         g.appliesPreferredTrackTransform = true
         g.maximumSize = CGSize(width: 240, height: 120)
+        // 기본값은 멀리 있는 첫 장면을 가져오기도 해서, 띠가 모두 같은 그림이 된다.
+        let near = CMTime(seconds: duration / 60, preferredTimescale: 600)
+        g.requestedTimeToleranceBefore = near; g.requestedTimeToleranceAfter = near
         for i in 0..<12 {
-            guard observer != nil else { return }
-            let t = CMTime(seconds: trim.duration * (Double(i) + 0.5) / 12, preferredTimescale: 600)
+            guard !closed else { return }
+            let t = CMTime(seconds: duration * (Double(i) + 0.5) / 12, preferredTimescale: 600)
             if let image = try? await g.image(at: t).image { thumbs.append(image) }
         }
     }
@@ -123,10 +158,10 @@ final class MovieModel: ObservableObject {
         endEdit()
         work?.cancel()
         pause()
-        if let observer { player.removeTimeObserver(observer) }
-        observer = nil
-        rate = nil
+        unwatch()
+        closed = true
     }
+    private var closed = false
 
     // MARK: 재생
 
@@ -134,14 +169,15 @@ final class MovieModel: ObservableObject {
         if playing { pause(); return }
         player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: trim.end, preferredTimescale: 600)
         playing = true
-        if time < trim.start - 0.01 || time >= trim.end - 0.05 { seek(trim.start) }
+        let now = reel.joined(time)
+        if now < trim.start - 0.01 || now >= trim.end - 0.05 { seek(reel.clips[0].start) }
         if seeking { playAfterSeek = true } else { player.play() }
     }
-    /// 끄는 동안 요청이 밀리지 않도록 마지막 위치만 따라간다.
+    /// 원본의 때로 옮긴다. 끄는 동안 요청이 밀리지 않도록 마지막 위치만 따라간다.
     func seek(_ t: Double) {
-        let t = min(trim.duration, max(0, t))
-        time = t
-        wanted = t
+        let u = reel.joined(min(duration, max(0, t)))
+        time = reel.isCut(t) ? reel.source(u) : min(duration, max(0, t))
+        wanted = u
         guard !seeking else { return }
         seeking = true
         Task {
@@ -153,14 +189,23 @@ final class MovieModel: ObservableObject {
             if playAfterSeek { playAfterSeek = false; player.play() }
         }
     }
-    func setStart(_ t: Double) { pause(); trim.setStart(t); seek(trim.start) }
-    func setEnd(_ t: Double) { pause(); trim.setEnd(t); seek(trim.end) }
+    /// 끄는 중(beginEdit 뒤)에는 첫 조각 안에서만 당기고, 단추로 정하면 그 앞의 조각을 모두 버린다.
+    func setStart(_ t: Double) {
+        pause()
+        if before != nil { reel.setStart(t) } else { edit { reel.dropBefore(t) } }
+        seek(reel.clips[0].start)
+    }
+    func setEnd(_ t: Double) {
+        pause()
+        if before != nil { reel.setEnd(t) } else { edit { reel.dropAfter(t) } }
+        seek(reel.clips.last!.end)
+    }
     func stopPlaying() { if playing { pause() } }
     private func pause() { playAfterSeek = false; player.pause(); playing = false }
 
     // MARK: 내보내기
 
-    var changed: Bool { !trim.isFull || quality != .original || (muted && hasSound) || !activeZooms.isEmpty }
+    var changed: Bool { !reel.isWhole || quality != .original || (muted && hasSound) || !activeZooms.isEmpty }
 
     private func start(_ job: @escaping @MainActor () async throws -> Void) {
         guard progress == nil else { return }
@@ -180,7 +225,7 @@ final class MovieModel: ObservableObject {
         guard changed else { return url }
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: temp) }
-        try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, zooms: activeZooms) { [weak self] p in
+        try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, zooms: joinedZooms, plan: reel.plan) { [weak self] p in
             Task { @MainActor in if self?.progress != nil { self?.progress = p } }
         }
         let out = Library.newURL("mov")
@@ -209,8 +254,8 @@ final class MovieModel: ObservableObject {
         start { [self] in
             let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).gif")
             defer { try? FileManager.default.removeItem(at: temp) }
-            let source = url, range = trim, zooms = activeZooms
-            let task = Task.detached { try await GIF.convert(source, to: temp, trim: range, zooms: zooms) }
+            let source = url, range = trim, zooms = joinedZooms, plan = reel.plan
+            let task = Task.detached { try await GIF.convert(source, to: temp, trim: range, zooms: zooms, plan: plan) }
             try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             let out = Library.newURL("gif")
             try FileManager.default.moveItem(at: temp, to: out)
@@ -239,22 +284,29 @@ struct MovieEditorView: View {
                 .animation(.easeOut(duration: 0.2), value: model.canAim && !model.aimed)
             VStack(spacing: 12) {
                 HStack(alignment: .top, spacing: 10) {
+                    VStack(spacing: 8) {
                     Button { model.togglePlay() } label: { Image(systemName: model.playing ? "pause.fill" : "play.fill").frame(width: 18, height: 18) }
                         .keyboardShortcut(.space, modifiers: []).help("재생/일시정지 (Space)").accessibilityLabel(model.playing ? "일시정지" : "재생").frame(height: 48)
+                        // 이 줄이 무엇인지 알려 준다. 누르면 재생 위치에 줌을 넣는다.
+                        if model.zoomOn {
+                            Button { model.insertZoom() } label: { HStack(spacing: 3) { Image(systemName: "plus.magnifyingglass"); Text("줌") }.font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.zoom).fixedSize().frame(height: ZoomLane.height).contentShape(Rectangle()) }
+                                .buttonStyle(.plain).help("재생 위치에 줌 넣기").accessibilityLabel("재생 위치에 줌 넣기").disabled(model.gap(at: model.time) == nil).transition(.opacity)
+                        }
+                    }.frame(width: 44)
                     VStack(spacing: 8) {
                         MovieTimeline(model: model).frame(height: 48)
                         if model.zoomOn { ZoomLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                     }
                 }
                 HStack(spacing: 8) {
-                    Text("\(clock(model.time))  /  \(clock(model.trim.length))").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    Text("\(clock(min(model.trim.length, max(0, model.reel.joined(model.time) - model.trim.start))))  /  \(clock(model.trim.length))").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                         .help("현재 위치 / 남길 길이").fixedSize()
-                    Button("여기부터") { model.setStart(model.time) }.keyboardShortcut("[", modifiers: []).help("지금 위치를 시작점으로 ([)")
-                    Button("여기까지") { model.setEnd(model.time) }.keyboardShortcut("]", modifiers: []).help("지금 위치를 끝점으로 (])")
                     Spacer(minLength: 0)
+                    ClipControls(model: model)
                     ZoomControls(model: model)
                 }
-            }.padding(14)
+            }.padding(14).padding(.top, 14)
+            .onHover { model.near = $0 }
             .animation(still ? nil : .snappy(duration: 0.24), value: model.zoomOn)
         }
         .background(Color(nsColor: .windowBackgroundColor))
@@ -292,61 +344,4 @@ struct MovieEditorView: View {
         return "\(q.rawValue) (\(Int(s.width))×\(Int(s.height)))"
     }
     private func clock(_ t: Double) -> String { String(format: "%d:%04.1f", Int(t) / 60, t.truncatingRemainder(dividingBy: 60)) }
-}
-
-/// 썸네일 띠. 양쪽 손잡이로 자르고, 가운데를 끌면 위치를 옮긴다.
-private struct MovieTimeline: View {
-    @ObservedObject var model: MovieModel
-    @LocalState private var target: Target?
-    private enum Target { case start, end, head }
-    static let grip: CGFloat = 12
-    private var grip: CGFloat { Self.grip }
-
-    var body: some View {
-        GeometryReader { g in
-            let span = max(1, g.size.width - grip * 2), h = g.size.height
-            let x = { (t: Double) in grip + span * CGFloat(t / model.trim.duration) }
-            let a = x(model.trim.start), b = x(model.trim.end)
-            ZStack(alignment: .topLeading) {
-                HStack(spacing: 0) {
-                    ForEach(model.thumbs.indices, id: \.self) { i in
-                        Image(decorative: model.thumbs[i], scale: 1).resizable().scaledToFill().frame(width: span / 12, height: h).clipped()
-                    }
-                }.frame(width: span, height: h, alignment: .leading).background(.quaternary).offset(x: grip)
-                Rectangle().fill(.black.opacity(0.6)).frame(width: a - grip, height: h).offset(x: grip)
-                Rectangle().fill(.black.opacity(0.6)).frame(width: grip + span - b, height: h).offset(x: b)
-                RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: 3).frame(width: b - a + grip * 2, height: h).offset(x: a - grip)
-                handle("chevron.compact.left", h).offset(x: a - grip)
-                handle("chevron.compact.right", h).offset(x: b)
-                if model.zoomOn {
-                    ForEach(model.clicks.indices, id: \.self) { i in
-                        Circle().fill(Color(red: 0.98, green: 0.76, blue: 0.18)).overlay(Circle().strokeBorder(.white, lineWidth: 1.5)).shadow(color: .black.opacity(0.35), radius: 1.5)
-                            .frame(width: 9, height: 9).offset(x: x(model.clicks[i].t) - 4.5, y: h / 2 - 4.5)
-                    }.transition(.opacity)
-                }
-                Capsule().fill(.white).frame(width: 3, height: h + 6).shadow(radius: 2).offset(x: x(model.time) - 1.5, y: -3)
-            }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                let t = Double((v.location.x - grip) / span) * model.trim.duration
-                if target == nil {
-                    let s = v.startLocation.x
-                    target = s < a + 3 && s > a - grip - 6 ? .start : s > b - 3 && s < b + grip + 6 ? .end : .head
-                }
-                switch target! {
-                case .start: model.setStart(t)
-                case .end: model.setEnd(t)
-                case .head: model.seek(t)
-                }
-            }.onEnded { _ in target = nil })
-        }
-        .disabled(model.progress != nil)
-        .accessibilityElement()
-        .accessibilityLabel("남길 구간")
-        .accessibilityValue(String(format: "%.1f초부터 %.1f초까지", model.trim.start, model.trim.end))
-    }
-    private func handle(_ symbol: String, _ h: CGFloat) -> some View {
-        Image(systemName: symbol).font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-            .frame(width: grip, height: h).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 5))
-    }
 }

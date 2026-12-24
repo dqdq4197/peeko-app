@@ -1,0 +1,212 @@
+import AVFoundation
+import AppKit
+import SwiftUI
+
+/// 가운데 잘라내기와 빨리 감기: 때 계산, 이은 동영상, 내보내기, 시간 줄의 조작.
+@MainActor
+enum ReelTest {
+    private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+
+    /// 1초마다 밝기가 다르고 삐 소리가 나는 10초짜리. 장면은 1초에 하나뿐이라 멈춘 화면을 자르는 것도 본다.
+    static func movie(_ url: URL) async throws {
+        let w = 640, h = 400, silent = url.deletingLastPathComponent().appendingPathComponent("reel-silent.mov"), wav = url.deletingLastPathComponent().appendingPathComponent("reel.caf")
+        for u in [silent, wav, url] { try? FileManager.default.removeItem(at: u) }
+        let writer = try MovieWriter(url: silent, width: w, height: h, fps: 60, tracks: [])
+        for i in 0..<10 {
+            var b: CVPixelBuffer?
+            CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [String: Any]()] as CFDictionary, &b)
+            CVPixelBufferLockBaseAddress(b!, [])
+            let c = CGContext(data: CVPixelBufferGetBaseAddress(b!), width: w, height: h, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b!), space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                              bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+            c.setFillColor(CGColor(gray: 0.08 + CGFloat(i) * 0.09, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            c.setFillColor(CGColor(srgbRed: 0.2, green: 0.5, blue: 1, alpha: 1)); c.fill(CGRect(x: 20 + i * 60, y: 20, width: 40, height: 40))
+            CVPixelBufferUnlockBaseAddress(b!, [])
+            writer.appendVideo(b!, at: CMTime(value: CMTimeValue(i), timescale: 1)); await nap(8)
+        }
+        try await writer.finish(at: CMTime(value: 10, timescale: 1))
+        // 소리: 440Hz가 이어진다. 빨리 감아도 높이가 같아야 한다.
+        do {
+            let f = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!, n = AVAudioFrameCount(480_000), p = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: n)!
+            p.frameLength = n
+            for i in 0..<Int(n) { p.floatChannelData![0][i] = 0.4 * sinf(Float(i) * 2 * .pi * 440 / 48_000) }
+            try AVAudioFile(forWriting: wav, settings: f.settings).write(from: p)
+        }
+        let mix = AVMutableComposition(), a = AVURLAsset(url: silent), s = AVURLAsset(url: wav), all = CMTimeRange(start: .zero, duration: CMTime(value: 10, timescale: 1))
+        try mix.addMutableTrack(withMediaType: .video, preferredTrackID: 1)!.insertTimeRange(all, of: try await a.loadTracks(withMediaType: .video)[0], at: .zero)
+        try mix.addMutableTrack(withMediaType: .audio, preferredTrackID: 2)!.insertTimeRange(all, of: try await s.loadTracks(withMediaType: .audio)[0], at: .zero)
+        let e = AVAssetExportSession(asset: mix, presetName: AVAssetExportPresetPassthrough)!
+        e.outputURL = url; e.outputFileType = .mov
+        await e.export()
+        if let error = e.error { throw error }
+    }
+    private static func grays(_ url: URL, _ at: [Double]) async throws -> [Int] {
+        let g = AVAssetImageGenerator(asset: AVURLAsset(url: url)); g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
+        var out: [Int] = []
+        for t in at { let i = try await g.image(at: CMTime(seconds: t, preferredTimescale: 600)).image; out.append(Int(EditorTest.pixel(i, i.width / 2, i.height * 3 / 4)[0])) }
+        return out
+    }
+    /// 그때의 장면 번호(0~9). 원본의 장면마다의 밝기와 견준다.
+    private static func scenes(_ url: URL, _ at: [Double], like movie: URL) async throws -> [Int] {
+        let table = try await grays(movie, (0..<10).map { Double($0) + 0.5 })
+        return try await grays(url, at).map { v in table.indices.min { abs(table[$0] - v) < abs(table[$1] - v) }! }
+    }
+    /// 소리의 높이(Hz)와 길이.
+    private static func pitch(_ url: URL, from: Double, to: Double) async throws -> Double {
+        let a = AVURLAsset(url: url), r = try AVAssetReader(asset: a), t = try await a.loadTracks(withMediaType: .audio)[0]
+        r.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 48_000), end: CMTime(seconds: to, preferredTimescale: 48_000))
+        let o = AVAssetReaderTrackOutput(track: t, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false, AVNumberOfChannelsKey: 1, AVSampleRateKey: 48_000])
+        r.add(o); r.startReading(); var v: [Int16] = []
+        while let s = o.copyNextSampleBuffer(), let b = s.dataBuffer { var d = [Int16](repeating: 0, count: b.dataLength / 2); CMBlockBufferCopyDataBytes(b, atOffset: 0, dataLength: b.dataLength, destination: &d); v += d }
+        let ups = zip(v, v.dropFirst()).filter { $0 < 0 && $1 >= 0 }.count
+        return Double(ups) / (Double(max(1, v.count)) / 48_000)
+    }
+
+    static func run(dir: URL, check: (String, Bool, String) -> Void) async {
+        // 때 계산
+        var r = Reel(duration: 10)
+        r.split(3); r.split(6); let middle = r.clips[1].id
+        check("나누기만 하면 동영상은 그대로", r.clips.count == 3 && r.plan.isEmpty && !r.isWhole && r.total == 10, "")
+        r.split(3.05); check("너무 짧게는 나누지 않음", r.clips.count == 3 && !r.canSplit(3) && !r.canSplit(6.05), "")
+        r.remove(middle)
+        check("지우면 뒤가 당겨짐", r.total == 7 && r.joined(8) == 5 && r.source(5) == 8 && r.joined(4.5) == 3 && r.source(3) == 6 && r.source(3, before: true) == 3 && r.cut(after: 0) == 3, "\(r.total)")
+        let last = r.clips[1].id; r.setRate(last, 2)
+        check("빨리 감으면 짧아짐", r.total == 5 && r.joined(8) == 4 && r.source(4.5) == 9 && r.plan.count == 2, "\(r.total)")
+        var off = 0.0; for i in 0...1000 { let t = Double(i) / 100; if !r.isCut(t), t != 3 { off = max(off, abs(r.source(r.joined(t)) - t)) } }
+        check("두 때가 서로 맞음", off < 1e-5, "\(off)")
+        r.setStart(1); r.setEnd(9)
+        check("양 끝을 잘라도 짜임새는 그대로", r.plan.count == 2 && r.window.start == 1 && abs(r.window.length - 3.5) < 1e-9 && r.total == 5, "\(r.window.length)")
+        var back = r; back.restore(after: 0)
+        check("되살리기", back.clips.count == 3 && back.cut(after: 0) == 0 && back.total == 8, "\(back.total)")
+        var j = Reel(duration: 10); j.split(4); j.join(0); check("나눈 곳 붙이기", j.clips.count == 1 && j.isWhole, "")
+        var one = Reel(duration: 10); one.remove(one.clips[0].id); check("하나 남은 조각은 지우지 않음", one.clips.count == 1, "")
+        var d = Reel(duration: 10); d.split(3); d.split(6); d.dropBefore(7); check("여기부터: 앞 조각을 모두 버림", d.clips.count == 1 && d.clips[0].start == 7, "")
+        check("손상된 조각은 버림", Reel(duration: 10, clips: [Clip(start: 5, end: 12)]).isWhole && Reel(duration: 10, clips: [Clip(start: 0, end: 6), Clip(start: 5, end: 9)]).isWhole && Reel(duration: 10, clips: []).isWhole, "")
+        // 줌: 지운 곳을 지나도 튀지 않는다.
+        let zoom = r.joined(Zoom(start: 2, end: 8, stops: [.init(t: 2, x: 0.2, y: 0.2)])); var jump = 0.0, v = [zoom].view(0)
+        for i in 1...600 { let n = [zoom].view(Double(i) / 120); jump = max(jump, abs(n.width - v.width)); v = n }
+        check("지운 곳을 지나도 줌이 튀지 않음", jump < 0.03 && zoom.start == 2 && zoom.end == 4, String(format: "%.4f", jump))
+
+        let url = dir.appendingPathComponent("reel.mov")
+        do { try await movie(url) } catch { check("자르기 점검용 동영상", false, "\(error)"); return }
+        do {
+            // 0~2.5, (2.5~6.5 지움), 6.5~10을 2배로 → 2.5 + 1.75
+            var e = Reel(duration: 10); e.split(2.5); e.split(6.5); e.remove(e.clips[1].id); e.setRate(e.clips[1].id, 2)
+            let out = dir.appendingPathComponent("reel-out.mov")
+            try await MovieExport.run(url, to: out, trim: e.window, quality: .original, muted: false, plan: e.plan)
+            let a = AVURLAsset(url: out), length = try await a.load(.duration).seconds, s = try await scenes(out, [0.5, 1.5, 2.3, 2.6, 2.9, 3.5, 4.1], like: url)
+            check("가운데를 지우고 빨리 감은 영상", abs(length - 4.25) < 0.05 && s == [0, 1, 2, 6, 7, 8, 9], String(format: "%.2f초 \(s)", length))
+            let p1 = try await pitch(out, from: 0.5, to: 2), p2 = try await pitch(out, from: 2.9, to: 4)
+            check("빨리 감아도 소리 높이는 그대로", abs(p1 - 440) < 8 && abs(p2 - 440) < 20, String(format: "%.0fHz, %.0fHz", p1, p2))
+            e.setStart(1.2); e.setEnd(9.2)
+            try await MovieExport.run(url, to: out, trim: e.window, quality: .tiny, muted: true, plan: e.plan)
+            let l2 = try await AVURLAsset(url: out).load(.duration).seconds, s2 = try await scenes(out, [0.2, 1.1, 1.4, 1.8, 2.5], like: url)
+            check("양 끝도 함께 자르기", abs(l2 - 2.65) < 0.05 && s2 == [1, 2, 6, 7, 8], String(format: "%.2f초 \(s2)", l2))
+            let gif = dir.appendingPathComponent("reel.gif"); try await GIF.convert(url, to: gif, trim: e.window, plan: e.plan)
+            let n = CGImageSourceGetCount(CGImageSourceCreateWithURL(gif as CFURL, nil)!)
+            check("GIF에도 들어감", n == 31, "\(n)장")
+        } catch { check("조각 내보내기", false, "\(error)") }
+        await window(url, dir: dir, check: check)
+    }
+
+    /// 실제 화면에서 조각을 지우고 되살리며 깜빡이지 않는지 본다: open build/Peeko.app --args --reel-test <폴더>
+    static func live(dir: URL) async {
+        var lines: [String] = []
+        func check(_ name: String, _ ok: Bool, _ note: String) { lines.append("\(ok ? "PASS" : "FAIL")  \(name)  \(note)"); try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("reel.txt"), atomically: true, encoding: .utf8) }
+        let url = dir.appendingPathComponent("reel-live.mov")
+        do { try await movie(url) } catch { check("동영상", false, "\(error)"); return }
+        MovieEditor.open(url)
+        for _ in 0..<60 where MovieEditor.open[url] == nil { await nap(50) }
+        guard let m = MovieEditor.open[url]?.model, let w = NSApp.windows.first(where: { $0.title == url.lastPathComponent }) else { check("편집 창", false, ""); return }
+        await nap(900); m.muted = true
+        func shot() async -> CGImage? { try? await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 1) }
+        func save(_ n: String) async { if let i = await shot() { try? Library.writePNG(i, to: dir.appendingPathComponent("live-\(n).png"), scale: 1) } }
+        /// 미리보기 가운데의 밝기.
+        func gray(_ i: CGImage) -> Int { Int(EditorTest.pixel(i, i.width / 2, i.height * 2 / 3)[0]) }
+        m.seek(5.5); await nap(300); m.edit { m.reel.split(3); m.reel.split(6) }; m.near = true; await nap(350); await save("split")
+        let before = await shot().map(gray) ?? 0
+        m.pickClip(m.reel.clips[1].id); m.removeClip(m.reel.clips[1].id)
+        var seen: [Int] = []; for _ in 0..<14 { if let i = await shot() { seen.append(gray(i)) }; await nap(8) }
+        await save("cut"); m.seek(8.5); await nap(250); let bright = await shot().map(gray) ?? 0
+        check("조각을 지울 때 깜빡이지 않음", before > 60 && seen.allSatisfy { $0 >= before - 6 } && bright > before, "\(before) → \(seen) → \(bright)")
+        m.pickClip(m.reel.clips[1].id); m.setRate(m.reel.clips[1].id, 2); m.seek(2.2); await nap(400); await save("fast")
+        m.togglePlay(); var times: [Double] = []; for _ in 0..<110 { await nap(16); times.append(m.time) }
+        m.togglePlay(); let late = zip(times, times.dropFirst()).filter { $1 == $0 }.count, stuck = times.last ?? 0
+        check("이음매에서 멈칫하지 않음", stuck > 7.2 && !times.contains { $0 > 3.05 && $0 < 5.95 }, String(format: "%.2f초까지, 같은 때 %d번", stuck, late))
+        m.restore(after: 0); await nap(500); await save("back")
+        check("되살림", m.reel.clips.count == 3 && m.reel.cut(after: 0) == 0, "")
+        w.close()
+    }
+
+    private static func window(_ url: URL, dir: URL, check: (String, Bool, String) -> Void) async {
+        MovieNote.setClicks([ClickSpot(t: 1.5, x: 0.2, y: 0.3), ClickSpot(t: 8, x: 0.8, y: 0.6)], url)
+        guard let m = await MovieModel.load(url) else { check("조각 편집 창", false, ""); return }
+        let knew = MovieModel.knowsSplit; MovieModel.knowsSplit = false
+        let host = FirstMouseHost(rootView: MovieEditorView(model: m)), w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 900, height: 700), styleMask: .borderless, backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false; w.contentView = host; w.appearance = NSAppearance(named: .darkAqua); w.orderFrontRegardless()
+        defer { w.close(); m.close(); MovieModel.knowsSplit = knew }
+        for _ in 0..<40 where m.thumbs.count < 12 { await nap(50) }
+        func snap(_ n: String) { EditorTest.snapshot(host, dir.appendingPathComponent("reel-\(n).png")) }
+        func find<T: NSView>(_ v: NSView, _ t: T.Type) -> T? { v as? T ?? v.subviews.lazy.compactMap { find($0, t) }.first }
+        guard let s = find(host, MovieStage.Stage.self) else { check("미리보기", false, ""); return }
+        func ticks(_ n: Int) async { for _ in 0..<n { s.tick(); await nap(16) } }
+        let shades = m.thumbs.map { Int(EditorTest.pixel($0, $0.width / 2, $0.height * 3 / 4)[0]) }
+        check("썸네일이 그때의 장면", zip(shades, shades.dropFirst()).allSatisfy { $0 <= $1 } && Set(shades).count >= 9, "\(shades)")
+        m.near = true; m.setZoom(true); m.seek(4); await nap(350); snap("scissors")
+        // 시간 줄은 재생 단추(44)와 간격(10) 오른쪽, 손잡이(12) 안쪽이다.
+        let left: CGFloat = 14 + 44 + 10 + 12, per = 10 / (900 - 14 - 12 - left), y: CGFloat = 14 + 28 + 12 + 26 + 8 + 24
+        func x(_ u: Double) -> CGFloat { left + CGFloat(u) / per }
+        func mouse(_ t: NSEvent.EventType, _ px: CGFloat, _ py: CGFloat) { w.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: px, y: py), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
+        func click(_ px: CGFloat, _ py: CGFloat) async { mouse(.leftMouseDown, px, py); await nap(20); mouse(.leftMouseUp, px, py); await nap(380) }
+        func drag(_ a: CGFloat, _ b: CGFloat, hold: String? = nil) async {
+            mouse(.leftMouseDown, a, y); await nap(20)
+            for i in 1...8 { mouse(.leftMouseDragged, a + (b - a) * CGFloat(i) / 8, y); await nap(16) }
+            if let hold { await nap(200); snap(hold) }
+            mouse(.leftMouseUp, b, y); await nap(150)
+        }
+        func key(_ c: String, _ code: UInt16, _ f: NSEvent.ModifierFlags = []) async { _ = w.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)!); await nap(350) }
+        await click(x(5), y)
+        check("조각이 하나면 누르면 위치만 옮김", m.pickedClip == nil && abs(m.time - 5) < 0.05, String(format: "%.2f", m.time))
+        await drag(x(5), x(4), hold: "bubble")
+        check("끌면 재생 위치가 따라옴", abs(m.time - 4) < 0.05 && !m.canUndo == false, String(format: "%.2f", m.time))
+        m.seek(4); await nap(100)
+        await click(x(4), y + 24 + 17)
+        check("가위를 누르면 나뉨", m.reel.clips.count == 2 && abs((m.reel.clips.first?.end ?? 0) - 4) < 0.05, "\(m.reel.clips.map(\.end))")
+        m.seek(7); await nap(100); await key("s", 1)
+        check("S로 나누기", m.reel.clips.count == 3 && m.player.currentItem?.asset is AVURLAsset, "\(m.reel.clips.count)")
+        guard m.reel.clips.count == 3 else { return }
+        await click(x(5.5), y); snap("picked")
+        check("누르면 조각을 고름", m.pickedClip == m.reel.clips[1].id && m.picked == nil, "")
+        let old = m.player; await ticks(3)
+        await key("\u{8}", 51); await ticks(30); snap("cut")
+        check("Delete로 지우고 뒤가 당겨짐", m.reel.clips.count == 2 && abs(m.reel.total - 7) < 0.02 && m.player !== old && m.pickedClip == nil, "\(m.reel.total)")
+        await click(x(5), y)
+        check("지운 뒤에도 누른 곳이 맞음", m.pickedClip == m.reel.clips[1].id && abs(m.time - 8) < 0.06 && abs(m.player.currentTime().seconds - 5) < 0.06, String(format: "%.2f, %.2f", m.time, m.player.currentTime().seconds))
+        if let id = m.pickedClip { m.setRate(id, 2) }; await ticks(30); snap("fast")
+        check("2배로 짧아짐", abs(m.reel.total - 5.5) < 0.02 && m.changed, "\(m.reel.total)")
+        // 재생: 이음매를 지나 끝까지 간다.
+        m.seek(3.5); await ticks(12); m.togglePlay(); var seen: [Double] = []
+        for _ in 0..<170 { s.tick(); await nap(16); if m.playing { seen.append(m.time) } }
+        let hole = seen.filter { $0 > 4.05 && $0 < 6.95 }.count
+        check("지운 곳을 건너뛰고 끝에서 멈춤", hole == 0 && seen.contains { $0 > 9 } && !m.playing && abs(m.player.currentTime().seconds - m.trim.end) < 0.1, String(format: "%.2f초에서 멈춤, 지운 곳 %d번", m.player.currentTime().seconds, hole))
+        // 줌 칸은 이은 때에서 움직인다.
+        if let z = m.zooms.last { let a = m.reel.joined(z).start; m.edit { m.drag(z, .whole, by: -0.3) }; check("줌도 이은 때로 옮김", abs(m.reel.joined(m.zooms.last!).start - a + 0.3) < 0.02, "") ; m.undo() }
+        // 되살리기 단추
+        m.pickClip(nil); await click(x(4), y + 24 + 1)
+        check("이음매를 누르면 되살아남", m.reel.clips.count == 3 && m.reel.cut(after: 0) < 0.01, "\(m.reel.clips.count)")
+        await key("z", 6, .command)
+        check("되돌리기", m.reel.clips.count == 2 && abs(m.reel.total - 5.5) < 0.02, "\(m.reel.clips.count)")
+        // 양 끝은 한 번의 끌기가 취소 한 번
+        let before = m.reel; await drag(x(0) - 5, x(1) - 5, hold: "trim")
+        check("왼쪽 손잡이로 자르기", abs(m.reel.clips[0].start - 1) < 0.1 && m.trim.start > 0.9, String(format: "%.2f", m.reel.clips[0].start))
+        m.undo(); check("자르기도 한 번에 되돌림", m.reel == before, "")
+        // 단추를 뺀 뒤에도 [ 와 ] 는 듣는다.
+        m.seek(1); await nap(80); await key("[", 33); m.seek(9); await nap(80); await key("]", 30)
+        check("[ 와 ] 로 앞뒤 자르기", abs(m.reel.clips[0].start - 1) < 0.05 && abs(m.reel.clips.last!.end - 9) < 0.05, "\(m.reel.clips[0].start)~\(m.reel.clips.last!.end)"); snap("trimmed")
+        m.undo(); m.undo(); check("키로 자른 것도 되돌림", m.reel == before, "")
+        w.appearance = NSAppearance(named: .aqua); m.pickClip(m.reel.clips[0].id); await nap(350); snap("light")
+        let kept = m.reel, again = await MovieModel.load(url)
+        check("다시 열어도 조각 그대로", again?.reel == kept && again?.player.currentItem?.asset is AVComposition, ""); again?.close()
+        while m.canUndo { m.undo() }
+        check("모두 되돌리면 원본", m.reel.isWhole && m.player.currentItem?.asset is AVURLAsset, "")
+    }
+}
