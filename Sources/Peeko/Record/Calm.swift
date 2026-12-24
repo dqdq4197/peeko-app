@@ -98,7 +98,7 @@ struct CalmMap: Sendable {
         } }
         return n > 8 && right - left >= 4
     }
-    private static func volumes(_ asset: AVAsset, _ track: AVAssetTrack) async -> [Double]? {
+    static func volumes(_ asset: AVAsset, _ track: AVAssetTrack) async -> [Double]? {
         guard let r = try? AVAssetReader(asset: asset), let range = try? await track.load(.timeRange) else { return nil }
         let rate = 8000, box = Int(Double(rate) * tick)
         let o = AVAssetReaderTrackOutput(track: track, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
@@ -150,7 +150,7 @@ struct CalmButton: View {
     @ObservedObject var model: MovieModel
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        let c = model.idle, on = !c.isEmpty && model.pickedClip == nil && model.picked == nil && model.progress == nil
+        let c = model.idle, on = !c.isEmpty && model.pickedClip == nil && model.picked == nil && model.pickedTune == nil && model.progress == nil
         ZStack {
             if on {
                 let gain = MovieModel.seconds(MovieModel.saved(c))

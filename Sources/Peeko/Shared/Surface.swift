@@ -56,6 +56,7 @@ struct FillSlider: View {
     var text: ((CGFloat) -> String)?
     /// 잡고 놓을 때 알린다.
     var held: ((Bool) -> Void)?
+    var tint = Color.accentColor
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.isEnabled) private var enabled
     @LocalState private var hovering = false
@@ -71,8 +72,8 @@ struct FillSlider: View {
             let w = g.size.width, x = part(value) * w, live = hovering || dragging
             ZStack(alignment: .leading) {
                 Rectangle().fill(.primary.opacity(live ? 0.09 : 0.06))
-                Rectangle().fill(Color.accentColor.opacity(live ? 0.32 : 0.24)).frame(width: x)
-                Capsule().fill(Color.accentColor).frame(width: 3, height: dragging ? 24 : 18).offset(x: min(max(2, x - 5), w - 5))
+                Rectangle().fill(tint.opacity(live ? 0.32 : 0.24)).frame(width: x)
+                Capsule().fill(tint).frame(width: 3, height: dragging ? 24 : 18).offset(x: min(max(2, x - 5), w - 5))
                     .opacity(x > 14 && x < label + 20 || x > w - 40 && x < w - 8 ? 0.35 : 1)   // 글자와 겹치면 물러난다
                 if let normal, live, abs(normal - value) > 0.0001 {   // 기본값의 자리
                     Circle().fill(.primary.opacity(0.35)).frame(width: 3, height: 3).offset(x: min(max(2, part(normal) * w - 5), w - 5), y: 13)

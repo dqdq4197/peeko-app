@@ -104,7 +104,7 @@ struct Reel: Equatable {
         }
         return out.count == 1 && out[0].rate == 1 ? [] : out
     }
-    static func compose(_ tracks: [AVAssetTrack], _ plan: [Clip]) throws -> AVComposition {
+    static func compose(_ tracks: [AVAssetTrack], _ plan: [Clip]) throws -> AVMutableComposition {
         let film = AVMutableComposition()
         func time(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600_000) }
         let made = try tracks.map { t -> (AVAssetTrack, AVMutableCompositionTrack) in
@@ -127,13 +127,15 @@ struct Reel: Equatable {
         return film
     }
     /// 다른 스레드에서 쓸 수 있게 파일에서 새로 읽어 만든다. screen을 주면 화면은 거기에서, 소리는 본 영상에서 가져온다.
-    static func asset(_ url: URL, _ plan: [Clip], screen: URL? = nil) async throws -> AVAsset {
+    static func asset(_ url: URL, _ plan: [Clip], screen: URL? = nil, music: Backing? = nil) async throws -> AVAsset {
         let asset = AVURLAsset(url: url)
-        guard !plan.isEmpty || screen != nil else { return asset }
+        guard !plan.isEmpty || screen != nil || music != nil else { return asset }
         let film = screen.map { AVURLAsset(url: $0) } ?? asset
         var tracks = Array(try await film.loadTracks(withMediaType: .video).prefix(1))
         tracks += try await asset.loadTracks(withMediaType: .audio)
         for t in tracks { _ = try await t.load(.timeRange, .preferredTransform) }
-        return try compose(tracks, plan.isEmpty ? [Clip(start: 0, end: try await asset.load(.duration).seconds)] : plan)
+        let made = try compose(tracks, plan.isEmpty ? [Clip(start: 0, end: try await asset.load(.duration).seconds)] : plan)
+        if let music { let (keep, t) = try await Song.track(music.url); try withExtendedLifetime(keep) { try lay(t, music.score, into: made) } }
+        return made
     }
 }

@@ -18,9 +18,19 @@ final class FakeDrag: NSObject, NSDraggingInfo {
     var draggingFormation: NSDraggingFormation = .default
     var animatesToDestination = false
     var numberOfValidItemsForDrop = 1
-    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any], using block: @escaping (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any], using block: @escaping (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {
+        // SwiftUI는 무엇을 끄는지 여기서 읽는다.
+        let all = classes.flatMap { c in (draggingPasteboard.readObjects(forClasses: [c], options: searchOptions) ?? []) }
+        var stop = ObjCBool(false)
+        for (i, o) in all.enumerated() where !stop.boolValue { if let w = o as? NSPasteboardWriting { block(NSDraggingItem(pasteboardWriter: w), i, &stop) } }
+    }
     var springLoadingHighlight: NSSpringLoadingHighlight { .none }
     func resetSpringLoading() {}
+    /// macOS가 진짜 끌기에만 있는 값을 물으면 0으로 답한다.
+    override class func resolveInstanceMethod(_ s: Selector!) -> Bool {
+        guard let s, NSStringFromSelector(s).hasPrefix("_"), !NSStringFromSelector(s).contains(":") else { return super.resolveInstanceMethod(s) }
+        return class_addMethod(self, s, imp_implementationWithBlock({ _ in 0 } as @convention(block) (AnyObject) -> UInt), "Q@:")
+    }
 }
 
 /// 이미지 합치기와 내보내기.

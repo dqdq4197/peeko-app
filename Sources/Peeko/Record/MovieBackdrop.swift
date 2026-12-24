@@ -92,7 +92,7 @@ struct SideButton: View {
         .buttonStyle(BarButtonStyle(fill: open ? 0.09 : 0, tint: .primary)).keyboardShortcut(KeyEquivalent(side.key), modifiers: [])
         .background {
             // 고른 줌이나 조각이 있으면 Esc는 그것을 먼저 놓는다.
-            if open, model.pickedZoom == nil, model.pickedClip == nil, model.progress == nil {
+            if open, model.pickedZoom == nil, model.pickedClip == nil, model.pickedTune == nil, model.progress == nil {
                 Button("") { model.toggle(side) }.keyboardShortcut(.escape, modifiers: []).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
             }
         }

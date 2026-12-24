@@ -130,11 +130,11 @@ enum MovieExport {
         }
     }
 
-    static func run(_ source: URL, to url: URL, trim: Trim, quality: Quality, muted: Bool, levels: [Double] = [], zooms: [Zoom] = [], plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil,
+    static func run(_ source: URL, to url: URL, trim: Trim, quality: Quality, muted: Bool, levels: [Double] = [], zooms: [Zoom] = [], plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, music: Backing? = nil,
                     progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         guard let original = try await AVURLAsset(url: source).loadTracks(withMediaType: .video).first else { throw CaptureError("동영상이 아닙니다.") }
         let (natural, transform, rate) = try await original.load(.naturalSize, .preferredTransform, .estimatedDataRate)
-        let asset = try await Reel.asset(source, plan, screen: pointer?.screen)
+        let asset = try await Reel.asset(source, plan, screen: pointer?.screen, music: muted ? nil : music)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw CaptureError("동영상이 아닙니다.") }
         // 빨리 감으면 장면이 촘촘해진다. 눈에 보이지 않는 장면까지 담지 않는다.
         let fps = plan.contains { $0.rate > 1 } ? min(60, quality.fps) : quality.fps
@@ -172,7 +172,7 @@ enum MovieExport {
                 AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
             // 빨리 감아도 목소리 높이는 그대로 둔다.
             mix.audioTimePitchAlgorithm = .spectral
-            mix.audioMix = Loudness.mix(sounds, levels)
+            mix.audioMix = Loudness.mix(sounds, levels, music: music)
             reader.add(mix)
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2,

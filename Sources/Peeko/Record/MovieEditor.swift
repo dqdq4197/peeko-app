@@ -84,8 +84,24 @@ final class MovieModel: ObservableObject {
     @Published var zoomOn = false
     @Published var zooms: [Zoom] = []
     /// 고른 줌. 줌과 조각은 한 번에 하나만 고른다.
-    @Published var picked: UUID? { didSet { if picked != nil, pickedClip != nil { pickedClip = nil } } }
-    @Published var pickedClip: UUID? { didSet { if pickedClip != nil, picked != nil { picked = nil } } }
+    @Published var picked: UUID? { didSet { if picked != nil { if pickedClip != nil { pickedClip = nil }; if pickedTune != nil { pickedTune = nil } } } }
+    @Published var pickedClip: UUID? { didSet { if pickedClip != nil { if picked != nil { picked = nil }; if pickedTune != nil { pickedTune = nil } } } }
+    @Published var pickedTune: UUID? { didSet { if pickedTune != nil { if picked != nil { picked = nil }; if pickedClip != nil { pickedClip = nil } } } }
+    /// 얹은 음악. 나중에 여러 소리를 담을 수 있게 목록으로 둔다.
+    @Published var tunes: [Tune] = [] { didSet { if tunes != oldValue { if let v = tune?.level, v > 0 { loudTune = v }; hear() } } }
+    private(set) var loudTune = 0.6
+    /// 읽어 둔 곡. 뺀 음악을 되돌릴 때도 쓴다.
+    var songs: [String: Song]
+    /// 끌어 왔거나 읽고 있는 음악의 이름. 들어갈 자리를 미리 보여 준다.
+    @Published var incoming: String?
+    /// 음악 파일을 창 위로 끌고 있는지.
+    @Published var pulling = false
+    var adding: Task<Void, Never>?
+    /// 말소리만 녹음한 소리의 번호와, 말하는 동안(원본의 때).
+    let voice: Int?
+    @Published private(set) var speech: [Calm] = []
+    private struct Placed: Equatable { let file: String, at: Double, length: Double }
+    private var placed: Placed?
     /// 한 번 맞춰 보았으면 끌어 보라는 안내를 거둔다.
     @Published var aimed = false
     /// 줌 칸을 끌기 시작할 때의 재생 위치.
@@ -144,21 +160,25 @@ final class MovieModel: ObservableObject {
         let raw = await PointerRaw.load(url)
         var channels: [Int] = []
         for t in sounds { channels.append(((try? await t.load(.formatDescriptions))?.first?.audioStreamBasicDescription).map { Int($0.mChannelsPerFrame) } ?? 0) }
-        return MovieModel(url: url, asset: asset, duration: seconds, size: size, tracks: [track] + sounds, poster: poster, raw: raw, sounds: names(channels))
+        var note = MovieNote.work(url, duration: seconds), songs: [String: Song] = [:]
+        for t in note?.tunes ?? [] { songs[t.file] = try? await Song.load(MusicStore.url(t.file)); MusicStore.touch(t.file) }
+        if let t = note?.tunes, t.contains(where: { songs[$0.file] == nil }) { note?.tunes = t.filter { songs[$0.file] != nil }; HUD.show("넣었던 음악 파일을 찾을 수 없습니다") }
+        return MovieModel(url: url, asset: asset, duration: seconds, size: size, tracks: [track] + sounds, poster: poster, raw: raw, sounds: names(channels), voice: channels == [2, 1] ? 1 : channels == [1] ? 0 : nil, note: note, songs: songs)
     }
-    private init(url: URL, asset: AVURLAsset, duration: Double, size: CGSize, tracks: [AVAssetTrack], poster: CGImage, raw: PointerRaw?, sounds: [String]) {
+    private init(url: URL, asset: AVURLAsset, duration: Double, size: CGSize, tracks: [AVAssetTrack], poster: CGImage, raw: PointerRaw?, sounds: [String], voice: Int?, note: MovieNote.Work?, songs: [String: Song]) {
+        self.voice = voice; self.songs = songs
         self.sounds = sounds
         self.raw = raw
         renderer = Renderer(poster)
         self.url = url; self.size = size; hasSound = tracks.count > 1; self.tracks = tracks; self.asset = asset; self.duration = duration
         bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        let note = MovieNote.work(url, duration: duration)
         reel = Reel(duration: duration, clips: note?.clips)
         let heard = Loudness.checked(note?.sound, count: sounds.count)
         levels = heard; loud = heard.map { $0 == 0 ? 1 : $0 }
         clicks = MovieNote.clicks(url)
         if let w = note { zoomOn = w.on; zooms = w.zooms; stage = w.stage ?? Stage(); if raw != nil { look = w.pointer } }
         player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+        tunes = note?.tunes ?? []; if let v = tunes.first?.level, v > 0 { loudTune = v }
         watch()
         refresh(); hear()
         if trim.start > 0 { seek(reel.clips[0].start) }
@@ -169,26 +189,43 @@ final class MovieModel: ObservableObject {
             let map = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
             if let self, !self.closed { self.calmMap = map; self.looked = true }
         }
+        if let voice {
+            let track = tracks[voice + 1]
+            hearing = Task { [weak self] in
+                let job = Task.detached(priority: .utility) { await CalmMap.volumes(asset, track).map { Speech.spans(CalmMap.loud($0)) } }
+                let found = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
+                if let self, !self.closed { self.speech = found ?? []; self.listened = true; if self.tune != nil { self.hear() } }
+            }
+        } else { listened = true }
     }
-    private(set) var looked = false
+    private(set) var looked = false, listened = false
+    private var hearing: Task<Void, Never>?
     /// 소리를 끄거나 켜면 멈춘 곳도 달라진다.
     private func listen() { let next = calmMap?.spans(heard: levels.map { $0 > 0 }) ?? []; if next != calm { calm = next } }
     /// 조각이나 빠르기가 바뀌었으면 이은 동영상으로 바꿔 끼운다. 보이던 장면은 새 장면이 준비될 때까지 남는다.
-    func refresh() {
+    @discardableResult func refresh() -> Bool {
         let bare = clean || raw != nil && (look != nil || side == .pointer)
-        guard bare != clean || reel.plan.map({ [$0.start, $0.end, $0.rate] }) != plan.map({ [$0.start, $0.end, $0.rate] }) else { return }
+        let spot = tune.flatMap { t in score.map { Placed(file: t.file, at: $0.at, length: $0.length) } }
+        guard bare != clean || spot != placed || reel.plan.map({ [$0.start, $0.end, $0.rate] }) != plan.map({ [$0.start, $0.end, $0.rate] }) else { return false }
         let next = reel.plan, from = bare ? [raw!.video] + tracks.dropFirst() : tracks
-        guard let film: AVAsset = next.isEmpty && !bare ? asset : try? Reel.compose(from, next.isEmpty ? [Clip(start: 0, end: duration)] : next) else { HUD.show("동영상을 이을 수 없습니다"); return }
-        plan = next; clean = bare
+        func build() throws -> AVAsset {
+            if next.isEmpty, !bare, spot == nil { return asset }
+            let film = try Reel.compose(from, next.isEmpty ? [Clip(start: 0, end: duration)] : next)
+            if spot != nil, let song, let score { try Reel.lay(song.track, score, into: film) }
+            return film
+        }
+        guard let film = try? build() else { HUD.show("동영상을 이을 수 없습니다"); return false }
+        plan = next; clean = bare; placed = spot
         pause(); unwatch()
         let item = AVPlayerItem(asset: film)
         item.audioTimePitchAlgorithm = .spectral
         player = AVPlayer(playerItem: item)
         watch()
         hear()
+        return true
     }
     /// 재생 중에 바꿔도 바로 들린다.
-    private func hear() { listen(); if let item = player.currentItem { item.audioMix = Loudness.mix(item.asset.tracks(withMediaType: .audio), levels) } }
+    private func hear() { listen(); if let item = player.currentItem { item.audioMix = Loudness.mix(item.asset.tracks(withMediaType: .audio), levels, music: placed == nil ? nil : backing) } }
     private func unwatch() { if let observer { player.removeTimeObserver(observer) }; observer = nil; rate = nil }
     private func watch() {
         player.actionAtItemEnd = .pause
@@ -218,13 +255,13 @@ final class MovieModel: ObservableObject {
     }
     func close() {
         endEdit()
-        looking?.cancel()
+        looking?.cancel(); hearing?.cancel(); adding?.cancel()
         work?.cancel()
         pause()
         unwatch()
         closed = true
     }
-    private var closed = false
+    private(set) var closed = false
 
     // MARK: 재생
 
@@ -268,7 +305,7 @@ final class MovieModel: ObservableObject {
 
     // MARK: 내보내기
 
-    var changed: Bool { !reel.isWhole || quality != .original || levels.contains { $0 != 1 } || !activeZooms.isEmpty || stage.backdrop != nil || look != nil }
+    var changed: Bool { !reel.isWhole || quality != .original || levels.contains { $0 != 1 } || tune != nil || !activeZooms.isEmpty || stage.backdrop != nil || look != nil }
 
     private func start(_ job: @escaping @MainActor () async throws -> Void) {
         guard progress == nil else { return }
@@ -288,7 +325,7 @@ final class MovieModel: ObservableObject {
         guard changed else { return url }
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: temp) }
-        try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, levels: levels, zooms: joinedZooms, plan: reel.plan, plate: plate(), pointer: pointerFilm) { [weak self] p in
+        try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, levels: levels, zooms: joinedZooms, plan: reel.plan, plate: plate(), pointer: pointerFilm, music: backing) { [weak self] p in
             Task { @MainActor in if self?.progress != nil { self?.progress = p } }
         }
         let out = Library.newURL("mov")
@@ -361,28 +398,24 @@ struct MovieEditorView: View {
             Divider().opacity(desk ? 1 : 0)
             VStack(spacing: 12) {
                 HStack(alignment: .top, spacing: 10) {
-                    VStack(spacing: 8) {
                     PlayButton(model: model)
-                        // 이 줄이 무엇인지 알려 준다. 누르면 재생 위치에 줌을 넣는다.
-                        if model.zoomOn {
-                            Button { model.insertZoom() } label: { HStack(spacing: 3) { Image(systemName: "plus.magnifyingglass"); Text("줌") }.font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.zoom).fixedSize().frame(height: ZoomLane.height).contentShape(Rectangle()) }
-                                .buttonStyle(.plain).help("재생 위치에 줌 넣기").accessibilityLabel("재생 위치에 줌 넣기").disabled(model.gap(at: model.time) == nil).transition(.opacity)
-                        }
-                    }.frame(width: 44)
                     VStack(spacing: 8) {
                         MovieTimeline(model: model).frame(height: 48)
                         if model.zoomOn { ZoomLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
+                        if model.tune != nil || model.incoming != nil { MusicLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                     }
                 }
                 HStack(spacing: 8) {
                     CalmButton(model: model)
                     Spacer(minLength: 0)
                     ClipControls(model: model)
+                    MusicControls(model: model)
                     ZoomControls(model: model)
                     TotalTime(model: model)
                 }.padding(.leading, 54 + MovieTimeline.grip).padding(.trailing, MovieTimeline.grip).frame(height: 24)
             }.padding(14).padding(.top, Perch.room - 8)
             .animation(still ? nil : .snappy(duration: 0.24), value: model.zoomOn)
+            .animation(still ? nil : .snappy(duration: 0.24), value: model.tune != nil || model.incoming != nil)
             }
                 if let side = model.side {
                     // 다른 패널로 바꿀 때는 자리는 그대로 두고 내용만 겹치며 바뀐다.
@@ -405,6 +438,9 @@ struct MovieEditorView: View {
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
+        .overlay { if model.pulling { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.music, lineWidth: 3).padding(1.5).allowsHitTesting(false).transition(.opacity) } }
+        .animation(.easeOut(duration: 0.14), value: model.pulling)
+        .onDrop(of: [.fileURL], delegate: MusicDrop(model: model))
     }
     /// 배경을 다룰 때는 이미지 편집기처럼 회색 작업대에 올린다. 검은 자리는 어두운 배경과 섞여 어디까지 저장되는지 알기 어렵다.
     private var desk: Bool { model.showsBackdrop || model.stage.backdrop != nil }

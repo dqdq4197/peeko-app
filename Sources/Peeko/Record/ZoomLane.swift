@@ -21,7 +21,7 @@ extension MovieModel {
         return to
     }
     private func paced(_ z: Zoom) -> Zoom { paced.first { $0.id == z.id } ?? z }
-    private var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips, stage: stage == Stage() ? nil : stage, pointer: look, sound: levels.contains { $0 != 1 } ? levels : nil) }
+    private var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips, stage: stage == Stage() ? nil : stage, pointer: look, sound: levels.contains { $0 != 1 } ? levels : nil, tunes: tunes.isEmpty ? nil : tunes) }
     func keep() { MovieNote.setWork(now, url) }
     var pickedZoom: Zoom? { zoomOn ? zooms.first { $0.id == picked } : nil }
     /// 미리보기를 끌어 보여 줄 곳을 맞출 수 있는지.
@@ -40,7 +40,7 @@ extension MovieModel {
         guard b != now else { return }
         undone = []; done.append(b)
         MovieNote.setWork(now, url)
-        if b.clips != now.clips { settle() }
+        if b.clips != now.clips { settle() } else if b.tunes != now.tunes, refresh() { seek(time) }
     }
     /// 조각이 바뀐 뒤 재생할 동영상과 위치를 맞춘다.
     private func settle() { refresh(); if pickedClip != nil, !reel.clips.contains(where: { $0.id == pickedClip }) { pickedClip = nil }; seek(time) }
@@ -52,9 +52,10 @@ extension MovieModel {
     private func step(_ from: inout [MovieNote.Work], _ to: inout [MovieNote.Work]) {
         guard before == nil, progress == nil, let w = from.popLast() else { return }
         to.append(now); stageTouch = nil; lookTouch = nil
-        look = w.pointer; levels = Loudness.checked(w.sound, count: levels.count); stage = w.stage ?? Stage(); zoomOn = w.on; zooms = w.zooms; reel = Reel(duration: duration, clips: w.clips)
+        look = w.pointer; levels = Loudness.checked(w.sound, count: levels.count); tunes = w.tunes ?? []; stage = w.stage ?? Stage(); zoomOn = w.on; zooms = w.zooms; reel = Reel(duration: duration, clips: w.clips)
         settle()
         if pickedZoom == nil { picked = nil }
+        if tune?.id != pickedTune { pickedTune = nil }
         MovieNote.setWork(w, url)
     }
 
@@ -355,7 +356,7 @@ struct ZoomLane: View {
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.06)).frame(width: span).offset(x: grip)
                 if model.zooms.isEmpty {
-                    Text("여기를 눌러 줌 넣기").font(.system(size: 11)).foregroundStyle(.secondary)
+                    HStack(spacing: 4) { Image(systemName: "plus.magnifyingglass").font(.system(size: 10.5, weight: .medium)); Text("여기를 눌러 줌 넣기").font(.system(size: 11)) }.foregroundStyle(.secondary)
                         .frame(width: span, height: Self.height).offset(x: grip).opacity(hover == nil ? 1 : 0)
                 }
                 if drag == nil, let h = hover, let t = time(h, per), let gap = model.gap(at: t) {
@@ -370,7 +371,8 @@ struct ZoomLane: View {
                         .transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
                 }
             }
-            .frame(height: Self.height).contentShape(Rectangle())
+            // 줄 전체를 잡을 수 있게 양 끝의 여백까지 넓힌다. 그러지 않으면 맨 끝이 눌리지 않는다.
+            .frame(width: g.size.width, height: Self.height, alignment: .topLeading).contentShape(Rectangle())
             .onContinuousHover { p in
                 if case let .active(at) = p { hover = at.x; cursor(part(at.x, x)?.part) } else { hover = nil; NSCursor.arrow.set() }
             }
@@ -380,10 +382,16 @@ struct ZoomLane: View {
             .animation(.easeOut(duration: 0.12), value: hover == nil)
         }
         .frame(height: Self.height).disabled(model.progress != nil)
+        .accessibilityAction(named: "재생 위치에 줌 넣기") { model.insertZoom() }
         .help(model.zooms.isEmpty ? "누른 곳에 줌이 생깁니다. 트랙패드에서는 영상 위에서 두 손가락을 벌려도 됩니다" : "")
     }
     /// 그 자리의 원본 때. 이은 동영상보다 뒤면 nil.
-    private func time(_ x: CGFloat, _ per: Double) -> Double? { let u = Double(x - grip) * per; return u > model.reel.total + 6 * per ? nil : model.reel.source(max(0, u)) }
+    private func time(_ x: CGFloat, _ per: Double) -> Double? {
+        let u = Double(x - grip) * per
+        // 재생선 가까이는 재생하던 바로 그때로 본다.
+        if abs(u - model.reel.joined(model.time)) < 7 * per { return model.time }
+        return u > model.reel.total + 6 * per ? nil : model.reel.source(max(0, u))
+    }
 
     private func block(_ z: Zoom, _ w: CGFloat) -> some View {
         let on = z.id == model.picked, now = model.time >= z.start && model.time <= z.end, over = hover.map { _ in drag?.zoom.id == z.id } ?? false
@@ -391,7 +399,8 @@ struct ZoomLane: View {
             .overlay {
                 HStack(spacing: 0) {
                     edge; Spacer(minLength: 0)
-                    if w > 46 { Text(w > 64 ? "줌 \(Self.name(z.scale))" : Self.name(z.scale)).font(.system(size: 11, weight: .semibold).monospacedDigit()).contentTransition(still ? .identity : .numericText()).fixedSize() }
+                    if w > 62 { Image(systemName: "plus.magnifyingglass").font(.system(size: 10.5, weight: .semibold)).padding(.trailing, 3) }
+                    if w > 46 { Text(Self.name(z.scale)).font(.system(size: 11, weight: .semibold).monospacedDigit()).contentTransition(still ? .identity : .numericText()).fixedSize() }
                     Spacer(minLength: 0); edge
                 }.foregroundStyle(.white).padding(.horizontal, 5)
             }
@@ -479,7 +488,7 @@ struct ZoomControls: View {
                     Button { model.removePicked() } label: { Image(systemName: "trash").font(.system(size: 12, weight: .medium)).frame(width: 30, height: 24).contentShape(Rectangle()) }
                         .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("줌 지우기 (Delete)").accessibilityLabel("줌 지우기")
                 }.transition(.opacity.combined(with: .offset(x: still ? 0 : 8)))
-            } else if model.pickedClip == nil, model.zoomOn, !model.clicks.isEmpty, model.strayed {
+            } else if model.pickedClip == nil, model.pickedTune == nil, model.zoomOn, !model.clicks.isEmpty, model.strayed {
                 Button { model.resetZooms() } label: { Label("클릭한 곳대로", systemImage: "arrow.counterclockwise").font(.system(size: 11.5, weight: .medium)).padding(.horizontal, 8).frame(height: 24).contentShape(Rectangle()) }
                     .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("녹화하면서 클릭한 곳에 줌을 다시 놓기").transition(.opacity)
             }
