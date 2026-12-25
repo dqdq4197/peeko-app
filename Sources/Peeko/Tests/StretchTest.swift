@@ -76,6 +76,8 @@ enum StretchTest {
         mouse(.leftMouseDown, 300, film); await nap(20); for i in 1...6 { mouse(.leftMouseDragged, 300 + (all - 310) * CGFloat(i) / 6, film); await nap(16) }
         await nap(500); let ran = m.ruler(all), at = m.reel.joined(m.time); mouse(.leftMouseUp, all - 10, film); await nap(150)
         check("끝까지 끌면 줄이 흐르고 재생선이 따라감", ran.lead > lead + 0.3 && abs(ran.x(at) - min(all - 10, ran.x(10))) < 8, String(format: "%.2f → %.2f", lead, ran.lead))
+        let runs = [60, 30, 12].map { n in (0..<n).reduce(CGFloat(0)) { d, _ in d + Tow.shift(1, 1 / Double(n)) } }
+        check("바쁜 Mac에서도 같은 빠르기로 흐름", runs.allSatisfy { abs($0 - 540) < 0.5 } && Tow.shift(1, 3) == 135 && Tow.shift(-0.5, 0.05) == -13.5, "\(runs)")
         let rest = m.ruler(all).lead; await nap(200); check("놓으면 멈춤", m.ruler(all).lead == rest && !m.tow.held && m.tow.slid == 0, "")
         // 효과음을 끝까지 끌어도 포인터에 붙어 있다
         m.seek(5); await nap(500); m.reach.lead = 4.4; await nap(100)
@@ -98,7 +100,9 @@ enum StretchTest {
         // 아래의 전체 보기
         let own = all - 24 - 16 - StretchBar.width, t = StripMap.thumb(m.ruler(all), total: 10, own), far = StripMap.thumb(Ruler(width: 800, grip: 12, per: 0.001, lead: 599), total: 600, 776)
         check("전체 보기의 보이는 곳", abs(t.w - own / 4) < 1 && far.w == 28 && far.x <= 748 && far.x > 740, "\(t) \(far)")
-        mouse(.leftMouseDown, 12 + own - 20, 12); await nap(30); mouse(.leftMouseUp, 12 + own - 20, 12); await nap(200); check("전체 보기를 누르면 그리로", m.ruler(all).lead > 6.5, "\(m.ruler(all).lead)")
+        mouse(.leftMouseDown, 12 + own - 20, 12); await nap(30); mouse(.leftMouseUp, 12 + own - 20, 12); for _ in 0..<SelfTest.patient(50) where m.ruler(all).lead <= 6.5 { await nap(20) }; check("전체 보기를 누르면 그리로", m.ruler(all).lead > 6.5, "\(m.ruler(all).lead)")
+        let far2 = m.ruler(all).lead; m.sought = false; m.chase(m.time - 0.2, m.time, all); let stayed = m.ruler(all).lead == far2
+        m.sought = true; m.chase(m.time - 0.2, m.time, all); check("멈춘 뒤 늦게 온 때는 줄을 끌어오지 않음", stayed && m.ruler(all).shows(m.reel.joined(m.time)) && !m.sought, "\(far2) \(m.ruler(all).lead)"); m.reach.lead = far2
         // 늘리는 막대: 가운데를 누르면 두 배씩 센 가운데, 왼쪽 끝이면 전체
         let bar = all - 12 - StretchBar.side - StretchBar.track; m.seek(5); await nap(400)
         mouse(.leftMouseDown, bar + StretchBar.track / 2, 12); await nap(40); let half = m.reach.scale; mouse(.leftMouseDragged, bar - 5, 12); await nap(40); let none = m.reach.stretched; mouse(.leftMouseUp, bar - 5, 12); await nap(100)

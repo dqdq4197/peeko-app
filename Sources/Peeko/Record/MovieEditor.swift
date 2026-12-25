@@ -174,6 +174,8 @@ final class MovieModel: ObservableObject {
     /// 시간 줄을 늘려 보는 정도와 자리.
     @Published var reach = Reach()
     let tow = Tow()
+    /// 때를 직접 옮겼는지. 재생기가 뒤늦게 알려 온 때와 가린다.
+    var sought = false
     /// 늘렸을 때 더 촘촘히 읽은 그림. 바깥 열쇠는 전체를 나눈 칸의 수다.
     @Published var closeups: [Int: [Int: CGImage]] = [:]
     var sharpening: Task<Void, Never>?
@@ -370,7 +372,7 @@ final class MovieModel: ObservableObject {
     /// 녹음을 시작하거나 끝낼 때 소리를 다시 맞춘다.
     func hearTake() { hear() }
     /// 녹음하는 동안의 재생 위치.
-    func show(_ t: Double) { if take != nil, time != t { time = t } }
+    func show(_ t: Double) { if take != nil, time != t { sought = true; time = t } }
     private func unwatch() { if let observer { player.removeTimeObserver(observer) }; observer = nil; rate = nil }
     private func watch() {
         player.actionAtItemEnd = .pause
@@ -425,6 +427,7 @@ final class MovieModel: ObservableObject {
     /// 원본의 때로 옮긴다. 끄는 동안 요청이 밀리지 않도록 마지막 위치만 따라간다.
     func seek(_ t: Double) {
         let u = reel.joined(min(duration, max(0, t)))
+        sought = true
         time = reel.isCut(t) ? reel.source(u) : min(duration, max(0, t))
         wanted = u
         guard !seeking else { return }

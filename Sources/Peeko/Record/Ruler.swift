@@ -62,13 +62,14 @@ extension MovieModel {
     }
     /// 재생하는 동안에는 재생선이 4분의 3을 넘지 않게 줄이 흐른다. 다른 곳을 보려고 밀어 두었으면 쫓아가지 않는다.
     func chase(_ old: Double, _ new: Double, _ width: CGFloat) {
+        let asked = sought; sought = false
         guard reach.stretched, !tow.held else { return }
         let r = ruler(width), u = reel.joined(new)
         if playing, !seeking {
             let edge = Self.grip + CGFloat(span(width)) * 0.75
             if r.shows(reel.joined(old)), r.x(u) > edge { slide(r.x(u) - edge, width) }
-        // 멈춘 뒤에 때가 조금 바로잡히는 것은 옮긴 것으로 치지 않는다.
-        } else if !r.shows(u), abs(new - old) > 0.05 { withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .snappy(duration: 0.28)) { reveal(u, width) } }
+        // 멈춘 뒤에 재생기가 때를 바로잡는 것은 옮긴 것으로 치지 않는다. Mac이 바쁘면 꽤 늦게, 크게 바뀌어 온다.
+        } else if asked, !r.shows(u), abs(new - old) > 0.05 { withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .snappy(duration: 0.28)) { reveal(u, width) } }
     }
 
     // MARK: 끌면서 밀기
@@ -134,16 +135,23 @@ extension MovieModel {
 @MainActor
 final class Tow {
     var held = false, slid: CGFloat = 0
-    private var timer: Timer?, speed: CGFloat = 0, step: ((CGFloat) -> Bool)?
+    private var timer: Timer?, speed: CGFloat = 0, last = 0.0, step: ((CGFloat) -> Bool)?
     func run(_ s: CGFloat, _ move: @escaping (CGFloat) -> Bool) {
         speed = s; step = move
         guard s != 0 else { timer?.invalidate(); timer = nil; step = nil; return }
         guard timer == nil else { return }
-        let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+        last = CACurrentMediaTime()
+        let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick(CACurrentMediaTime()) } }
         RunLoop.main.add(t, forMode: .common); timer = t
     }
-    /// 가장자리에 깊이 들어갈수록 빠르다.
-    func tick() { if let step, !step(speed * 9) { timer?.invalidate(); timer = nil } }
+    /// 가장자리에 깊이 들어갈수록 빠르다. Mac이 바빠 시계가 늦게 울려도 지난 시간만큼 흘러 빠르기가 같다. 오래 멈췄다 이어지면 훌쩍 뛰지 않게 조금만 간다.
+    func tick(_ now: Double) {
+        guard let step else { return }
+        let by = Self.shift(speed, now - last); last = now
+        if !step(by) { timer?.invalidate(); timer = nil }
+    }
+    /// 그동안 흐르는 거리(pt). 끝까지 들어가면 1초에 540pt다.
+    static func shift(_ speed: CGFloat, _ gone: Double) -> CGFloat { speed * 540 * CGFloat(min(0.25, max(0, gone))) }
     deinit { timer?.invalidate() }
 }
 
