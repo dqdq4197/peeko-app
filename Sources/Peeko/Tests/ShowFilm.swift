@@ -5,7 +5,7 @@ import SwiftUI
 
 /// 기능 소개 영상을 찍는다. 진짜 편집 창을 열어 누르고 끌면서 그 창만 녹화한 뒤, Peeko로 배경과 포인터를 입혀 저장한다.
 /// 사용자의 포인터는 움직이지 않고, 자료와 설정도 폴더 안에서만 쓴다.
-/// open -n -W Peeko.app --args --show-film <폴더> <화면 그림 폴더> <fill, zoom, pointer, note, call>
+/// open -n -W Peeko.app --args --show-film <폴더> <화면 그림 폴더> <fill, zoom, pointer, note, call, tilt, tone>. 이미지 편집기는 화면 그림 폴더의 photo.png를 연다.
 @MainActor
 enum ShowFilm {
     /// 창을 찍어 파일로 남긴다.
@@ -30,8 +30,13 @@ enum ShowFilm {
         }
     }
     /// 창 안에서 포인터가 간 길. 왼쪽 위가 0이다.
-    @MainActor private final class Hand {
+    @MainActor final class Hand {
         let window: NSWindow; var at: CGPoint, spots: [PointerTrack.Spot] = [], presses: [PointerTrack.Press] = [], down = false
+        /// 단추에 마우스를 올린 모습까지 보인다.
+        var hovers = false
+        func hover() {
+            if let e = NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: at.x, y: window.frame.height - at.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { window.contentView?.mouseMoved(with: e) }
+        }
         init(_ w: NSWindow, _ p: CGPoint) { window = w; at = p }
         var now: Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
         func send(_ t: NSEvent.EventType) {
@@ -43,7 +48,7 @@ enum ShowFilm {
             while true {
                 let k = min(1, (now - t0) / seconds), e = Zoom.ease(k), a = sin(e * .pi) * min(bend, d * 0.08)
                 at = CGPoint(x: from.x + (p.x - from.x) * e + nx * a, y: from.y + (p.y - from.y) * e + ny * a)
-                spots.append(.init(t: now, x: at.x, y: at.y, shape: 0)); if down { send(.leftMouseDragged) }
+                spots.append(.init(t: now, x: at.x, y: at.y, shape: 0)); if down { send(.leftMouseDragged) } else if hovers { hover() }
                 if k >= 1 { break }
                 try? await Task.sleep(for: .milliseconds(7))
             }
@@ -116,6 +121,8 @@ enum ShowFilm {
     static func run(_ name: String, dir: URL, frames: URL) async {
         let look = ProcessInfo.processInfo.arguments.contains("--look")
         switch name {
+        case "tilt": await photo(dir, frames, tilt)
+        case "tone": await photo(dir, frames, tone)
         case "fill": await shoot(dir, frames, fill)
         case "zoom": await shoot(dir, frames, look ? zoomLook(dir) : zoom)
         case "pointer": await shoot(dir, frames, look ? pointerLook(dir) : pointer)
@@ -292,35 +299,42 @@ enum ShowFilm {
             guard let m = MovieEditor.open[url]?.model, let w = NSApp.windows.first(where: { $0.title == url.lastPathComponent }) else { say("창 없음"); return }
             w.appearance = NSAppearance(named: .darkAqua); story.begin(m); await story.ready?(m); try await Task.sleep(for: .seconds(1))
             w.setContentSize(CGSize(width: 1400, height: 860)); w.center(); try await Task.sleep(for: .seconds(1.2))
-            let area = w.frame.size, W = area.width, H = area.height; say("창 \(area)")
-            // 창만 찍는다. 뒤의 다른 창이나 바탕화면은 담기지 않는다.
-            guard let target = try await Capture.content().windows.first(where: { $0.windowID == CGWindowID(w.windowNumber) }) else { say("찍을 창 없음"); return }
-            let c = SCStreamConfiguration(); c.width = Int(W * 2); c.height = Int(H * 2); c.showsCursor = false; c.ignoreShadowsSingleWindow = true; c.minimumFrameInterval = CMTime(value: 1, timescale: 60); c.queueDepth = 8; c.pixelFormat = kCVPixelFormatType_32BGRA; c.colorSpaceName = CGColorSpace.sRGB
-            let raw = try RawStore.make(), cam = Camera(try MovieWriter(url: raw.screen, width: c.width, height: c.height, fps: 60, tracks: [])), stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: target), configuration: c, delegate: nil)
-            cam.lights = try await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 2).cropping(to: CGRect(x: 16, y: 16, width: 150, height: 60))
-            try stream.addStreamOutput(cam, type: .screen, sampleHandlerQueue: DispatchQueue(label: "show-film")); try await stream.startCapture()
-            for _ in 0..<60 where cam.first == nil { try await Task.sleep(for: .milliseconds(30)) }
-
-            let hand = Hand(w, CGPoint(x: W * 0.52, y: H * 0.5)); hand.spots.append(.init(t: hand.now, x: hand.at.x, y: hand.at.y, shape: 0))
-            await hand.wait(0.7)
-            await story.play(Stagehand(m: m, dir: dir, hand: hand, W: W, H: H, w: w, say: say))
-            if ProcessInfo.processInfo.arguments.contains("--look") { try await stream.stopCapture(); say("완성"); return }
-            let stop = hand.now; try await stream.stopCapture(); try await cam.writer.finish(at: CMTime(seconds: stop, preferredTimescale: 600)); say("장면 \(cam.frames), 끝 창 \(w.frame.size)")
-            let t0 = cam.first!.seconds; say("ZERO \(t0)")
-            try await MovieExport.run(url, to: dir.appendingPathComponent("result.mov"), trim: m.trim, quality: .original, muted: true, zooms: m.joinedZooms, pan: m.pan, plan: m.reel.plan, plate: m.plate(), pointer: m.pointerFilm, notes: m.noteFilm(card: m.plate()?.card.size ?? m.frame(.original), space: ZoomPainter.film))
-            w.close()
-
-            // 찍은 창에 배경과 포인터를 입힌다.
-            var track = PointerTrack(width: W, height: H); track.shapes = DemoFilm.track().shapes
-            track.spots = hand.spots.map { var s = $0; s.t = max(0, s.t - t0); s.x /= W; s.y /= H; return s }; track.presses = hand.presses.map { var p = $0; p.t -= t0; p.x /= W; p.y /= H; p.end = p.end.map { $0 - t0 }; return p }
-            let take = dir.appendingPathComponent("take.mov"); try? FileManager.default.removeItem(at: take); try FileManager.default.copyItem(at: raw.screen, to: take)
-            try RawStore.seal(raw, track, to: take)
-            guard let s = await MovieModel.load(take) else { say("찍은 것을 열지 못함"); return }
-            s.changeStage { $0.backdrop = story.color; $0.padding = 0.06; $0.corner = 0.014; $0.shadow = 0.5; $0.ratio = 1.6; $0.fills = false }
-            s.changeLook { $0.size = 1.5 }
-            let out = dir.appendingPathComponent("film.mov"); try? FileManager.default.removeItem(at: out)
-            try await MovieExport.run(take, to: out, trim: s.trim, quality: .original, muted: true, zooms: [], pan: s.pan, plan: s.reel.plan, plate: s.plate(), pointer: s.pointerFilm)
-            say("완성 \(s.duration)초, \(s.layout.out.size)"); s.close()
+            try await roll(w, dir, color: story.color, say, play: { hand, W, H in await story.play(Stagehand(m: m, dir: dir, hand: hand, W: W, H: H, w: w, say: say)) }, after: {
+                try await MovieExport.run(url, to: dir.appendingPathComponent("result.mov"), trim: m.trim, quality: .original, muted: true, zooms: m.joinedZooms, pan: m.pan, plan: m.reel.plan, plate: m.plate(), pointer: m.pointerFilm, notes: m.noteFilm(card: m.plate()?.card.size ?? m.frame(.original), space: ZoomPainter.film))
+            })
         } catch { say("오류 \(error)") }
+    }
+
+    /// 열어 둔 창에서 손이 움직이는 동안 그 창만 찍고, Peeko로 배경과 포인터를 입힌다.
+    static func roll(_ w: NSWindow, _ dir: URL, color: Int, _ say: (String) -> Void, play: @MainActor (Hand, CGFloat, CGFloat) async -> Void, after: @MainActor () async throws -> Void) async throws {
+        let area = w.frame.size, W = area.width, H = area.height; say("창 \(area)")
+        // 창만 찍는다. 뒤의 다른 창이나 바탕화면은 담기지 않는다.
+        guard let target = try await Capture.content().windows.first(where: { $0.windowID == CGWindowID(w.windowNumber) }) else { say("찍을 창 없음"); return }
+        let c = SCStreamConfiguration(); c.width = Int(W * 2); c.height = Int(H * 2); c.showsCursor = false; c.ignoreShadowsSingleWindow = true; c.minimumFrameInterval = CMTime(value: 1, timescale: 60); c.queueDepth = 8; c.pixelFormat = kCVPixelFormatType_32BGRA; c.colorSpaceName = CGColorSpace.sRGB
+        let raw = try RawStore.make(), cam = Camera(try MovieWriter(url: raw.screen, width: c.width, height: c.height, fps: 60, tracks: [])), stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: target), configuration: c, delegate: nil)
+        cam.lights = try await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 2).cropping(to: CGRect(x: 16, y: 16, width: 150, height: 60))
+        try stream.addStreamOutput(cam, type: .screen, sampleHandlerQueue: DispatchQueue(label: "show-film")); try await stream.startCapture()
+        for _ in 0..<60 where cam.first == nil { try await Task.sleep(for: .milliseconds(30)) }
+
+        let hand = Hand(w, CGPoint(x: W * 0.52, y: H * 0.5)); hand.spots.append(.init(t: hand.now, x: hand.at.x, y: hand.at.y, shape: 0))
+        await hand.wait(0.7)
+        await play(hand, W, H)
+        if ProcessInfo.processInfo.arguments.contains("--look") { try await stream.stopCapture(); say("완성"); return }
+        let stop = hand.now; try await stream.stopCapture(); try await cam.writer.finish(at: CMTime(seconds: stop, preferredTimescale: 600)); say("장면 \(cam.frames), 끝 창 \(w.frame.size)")
+        let t0 = cam.first!.seconds; say("ZERO \(t0)")
+        try await after()
+        w.close()
+
+        // 찍은 창에 배경과 포인터를 입힌다.
+        var track = PointerTrack(width: W, height: H); track.shapes = DemoFilm.track().shapes
+        track.spots = hand.spots.map { var s = $0; s.t = max(0, s.t - t0); s.x /= W; s.y /= H; return s }; track.presses = hand.presses.map { var p = $0; p.t -= t0; p.x /= W; p.y /= H; p.end = p.end.map { $0 - t0 }; return p }
+        let take = dir.appendingPathComponent("take.mov"); try? FileManager.default.removeItem(at: take); try FileManager.default.copyItem(at: raw.screen, to: take)
+        try RawStore.seal(raw, track, to: take)
+        guard let s = await MovieModel.load(take) else { say("찍은 것을 열지 못함"); return }
+        s.changeStage { $0.backdrop = color; $0.padding = 0.06; $0.corner = 0.014; $0.shadow = 0.5; $0.ratio = 1.6; $0.fills = false }
+        s.changeLook { $0.size = 1.5 }
+        let out = dir.appendingPathComponent("film.mov"); try? FileManager.default.removeItem(at: out)
+        try await MovieExport.run(take, to: out, trim: s.trim, quality: .original, muted: true, zooms: [], pan: s.pan, plan: s.reel.plan, plate: s.plate(), pointer: s.pointerFilm)
+        say("완성 \(s.duration)초, \(s.layout.out.size)"); s.close()
     }
 }
