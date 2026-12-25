@@ -151,7 +151,7 @@ struct PointerPanel: View {
     private var base: PointerLook { model.base }
 
     var body: some View {
-        SidePanel(title: "포인터", key: "P", close: close, needs: needs) {
+        SidePanel(title: "포인터", key: "P", reset: model.raw != nil && (moved || marked) ? { model.changeLook { $0 = base } } : nil, close: close, needs: needs) {
             if model.raw != nil, model.look == nil {
                 PanelChip(name: "추천 모습", hint: "포인터를 조금 키우고 움직임을 부드럽게") { model.changeLook { $0.size = 1.6; $0.smooth = 0.5 } }.transition(.opacity)
             }
@@ -163,31 +163,23 @@ struct PointerPanel: View {
     }
 
     private var sections: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            PanelSection("모습", reset: moved ? { model.changeLook { $0.size = base.size; $0.smooth = base.smooth; $0.hide = base.hide } } : nil) {
-                VStack(spacing: 4) {
-                    FillSlider(name: "크기", value: bind(\.size), range: 1...3, normal: base.size, text: { String(format: "%.1f배", $0) })
-                    FillSlider(name: "부드럽게", value: bind(\.smooth), range: 0...1, normal: base.smooth, held: { model.smoothing = $0 })
-                }
-                PanelRow("멈추면 숨기기", note: "2초 동안 움직이지 않으면") {
-                    Toggle("멈추면 숨기기", isOn: Binding(get: { look.hide }, set: { v in model.changeLook { $0.hide = v } })).labelsHidden().toggleStyle(.switch).controlSize(.mini)
-                }
-            }
-            PanelSection("강조", reset: marked ? { model.changeLook { $0.mode = base.mode; $0.shape = base.shape; $0.tint = base.tint; $0.radius = base.radius } } : nil) {
-                Segments(count: PointerStyle.Mode.allCases.count, selected: look.mode.rawValue, tint: .primary, cell: nil, name: { "강조 \(PointerStyle.Mode.allCases[$0].title)" },
-                         pick: { i in model.changeLook { $0.mode = PointerStyle.Mode.allCases[i] } }) { Text(PointerStyle.Mode.allCases[$0].title).font(.system(size: 11.5, weight: .medium)) }
-                if look.mode != .off {
-                    HStack(spacing: 6) {
-                        ForEach(PointerStyle.Shape.allCases, id: \.self) { s in
-                            PictureTile(title: s.title, label: "강조 모양 \(s.title)", on: look.shape == s) { model.changeLook { $0.shape = s } } picture: { _ in
-                                PointerThumb(shape: s, tint: look.tint, mode: look.mode, zoom: 0.8).frame(maxWidth: .infinity).frame(height: 50)
-                                    .background(.primary.opacity(0.07)).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            }
+        VStack(alignment: .leading, spacing: 8) {
+            FillSlider(name: "크기", value: bind(\.size), range: 1...3, normal: base.size, text: { String(format: "%.1f배", $0) })
+            FillSlider(name: "부드럽게", value: bind(\.smooth), range: 0...1, normal: base.smooth, held: { model.smoothing = $0 })
+            PanelRow("2초 멈추면 숨기기") { PanelSwitch(name: "2초 멈추면 숨기기", on: Binding(get: { look.hide }, set: { v in model.changeLook { $0.hide = v } })) }
+            PanelRule()
+            PanelChoice(name: "강조", all: PointerStyle.Mode.allCases, value: look.mode, title: \.title) { m in model.changeLook { $0.mode = m } }
+            if look.mode != .off {
+                HStack(spacing: 4) {
+                    ForEach(PointerStyle.Shape.allCases, id: \.self) { s in
+                        PictureTile(title: s.title, label: "강조 모양 \(s.title)", on: look.shape == s) { model.changeLook { $0.shape = s } } picture: { _ in
+                            PointerThumb(shape: s, tint: look.tint, mode: look.mode, zoom: 0.8).frame(maxWidth: .infinity).frame(height: 50)
+                                .background(.primary.opacity(0.07)).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         }
-                    }.transition(.opacity)
-                    PointerTints(selected: look.tint, ring: .accentColor) { t in model.changeLook { $0.tint = t } }.frame(maxWidth: .infinity).padding(.vertical, 1).transition(.opacity)
-                    FillSlider(name: "강조 크기", value: bind(\.radius), range: 12...44, normal: base.radius, shown: { Int((($0 - 12) / 32 * 100).rounded()) }).transition(.opacity)
-                }
+                    }
+                }.padding(.horizontal, -3).transition(.opacity)
+                PointerTints(selected: look.tint, ring: .accentColor) { t in model.changeLook { $0.tint = t } }.frame(maxWidth: .infinity).padding(.vertical, 1).transition(.opacity)
+                FillSlider(name: "강조 크기", value: bind(\.radius), range: 12...44, normal: base.radius, shown: { Int((($0 - 12) / 32 * 100).rounded()) }).transition(.opacity)
             }
         }.font(.system(size: 12.5))
     }

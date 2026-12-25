@@ -46,6 +46,7 @@ struct GlassGroup<Content: View>: View {
 
 /// 줄 전체가 막대인 슬라이더. 이름과 값이 안에 있고, 어디를 잡고 끌어도 된다. 두 번 클릭하면 기본값으로 돌아간다.
 struct FillSlider: View {
+    static let height: CGFloat = 30
     let name: String
     @Binding var value: CGFloat
     let range: ClosedRange<CGFloat>
@@ -73,10 +74,10 @@ struct FillSlider: View {
             ZStack(alignment: .leading) {
                 Rectangle().fill(.primary.opacity(live ? 0.09 : 0.06))
                 Rectangle().fill(tint.opacity(live ? 0.32 : 0.24)).frame(width: x)
-                Capsule().fill(tint).frame(width: 3, height: dragging ? 24 : 18).offset(x: min(max(2, x - 5), w - 5))
+                Capsule().fill(tint).frame(width: 3, height: dragging ? 22 : 16).offset(x: min(max(2, x - 5), w - 5))
                     .opacity(x > 14 && x < label + 20 || x > w - 40 && x < w - 8 ? 0.35 : 1)   // 글자와 겹치면 물러난다
                 if let normal, live, abs(normal - value) > 0.0001 {   // 기본값의 자리
-                    Circle().fill(.primary.opacity(0.35)).frame(width: 3, height: 3).offset(x: min(max(2, part(normal) * w - 5), w - 5), y: 13)
+                    Circle().fill(.primary.opacity(0.35)).frame(width: 3, height: 3).offset(x: min(max(2, part(normal) * w - 5), w - 5), y: 11)
                 }
                 HStack {
                     Text(name).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { label = $0 }
@@ -97,7 +98,7 @@ struct FillSlider: View {
                 lastClick = Date()
             })
         }
-        .frame(height: 34).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .frame(height: Self.height).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .opacity(enabled ? 1 : 0.4)
         .animation(.easeOut(duration: 0.12), value: hovering)
         .animation(still ? nil : .snappy(duration: 0.16), value: dragging)

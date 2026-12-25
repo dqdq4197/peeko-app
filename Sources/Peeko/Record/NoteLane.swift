@@ -137,75 +137,57 @@ struct NotePanel: View {
     var close: () -> Void = {}, needs: (CGFloat) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        SidePanel(title: "글", key: "", close: close, needs: needs) { EmptyView() } content: {
-            VStack(alignment: .leading, spacing: 14) {
-                PanelChoice(name: "글", all: [false, true], value: model.captionTab, tint: .note, title: { $0 ? "자막" : "설명 글" }) { v in model.finishWriting(); model.pickedNote = nil; model.pickedCaption = nil; model.captionTab = v }
+        SidePanel(title: "글", key: "", tabs: AnyView(tabs), close: close, needs: needs) { if model.captionTab, !model.captions.isEmpty, model.scribing == nil { CaptionMenu(model: model) } } content: {
+            VStack(alignment: .leading, spacing: 10) {
                 if model.captionTab { CaptionPanel(model: model).transition(.opacity) } else if let n = model.pickedWords { picked(n).transition(.opacity) } else { idle.transition(.opacity) }
-            }.font(.system(size: 12.5))
+            }.padding(.top, 4).font(.system(size: 12.5))
         }
         .animation(still ? nil : .easeOut(duration: 0.16), value: model.pickedWords == nil).animation(still ? nil : .easeOut(duration: 0.16), value: model.captionTab)
     }
-    @ViewBuilder private func picked(_ n: Note) -> some View {
-        PanelSection("모양") {
-            HStack(spacing: 6) { ForEach(Note.Style.allCases, id: \.self) { card($0, on: n.style == $0) } }
-            PanelChoice(name: "크기", all: Note.sizes, value: n.size, tint: .note, title: Note.name) { model.setNote(size: $0) }
-            PanelHint(Note.sizes.contains(n.size) ? "영상 위에서 모서리를 끌어 크기를 바꿀 수도 있습니다." : "지금 크기 \(Int((n.size * 100).rounded()))%. 영상 위에서 모서리를 끌어 바꿉니다.")
-        }
-        if n.style == .call {
-            PanelSection("말풍선") {
-                PanelRow("번호 붙이기", note: n.numbered ? model.steps[n.id].map { "\($0)번째 단계입니다. 순서가 바뀌면 다시 매깁니다" } ?? "" : "나오는 차례대로 매깁니다") {
-                    Toggle("", isOn: Binding(get: { n.numbered }, set: { v in model.changeNote { $0.step = v } })).toggleStyle(.switch).controlSize(.mini).labelsHidden()
-                }.disabled(n.text.isEmpty && n.numbered)
-                if model.nearClick != nil { PanelButton(title: "클릭한 곳 가리키기", symbol: "cursorarrow.click") { model.aimClick() } }
-                PanelHint("영상 위의 분홍 점을 끌면 가리킬 곳이, 상자를 끌면 자리가 바뀝니다. 멀리 두면 가는 선으로 이어집니다.")
-            }
-        } else { PanelSection("자리") {
-            HStack(spacing: 10) {
-                SeatGrid(x: n.x, y: n.y) { x, y in model.changeNote { $0.x = x; $0.y = y } }
-                PanelHint("크기나 내용을 바꿔도 맞춘 자리는 그대로입니다.")
-            }
-        } }
-        PanelSection("단축키") {
-            HStack(spacing: 5) { ForEach(["⌘", "⇧", "⌥", "⌃", "⏎"], id: \.self) { KeyButton(name: $0) { k in model.typeKey(k) } } }
-            PanelHint("⌘C나 cmd+C처럼 적으면 자판 모양으로 바뀝니다.")
-        }
-        PanelButton(title: "이 글 지우기", symbol: "trash", key: "⌫") { model.removeNote() }
+    private var tabs: some View {
+        PanelTabs(name: "글", all: [false, true], value: model.captionTab, title: { $0 ? "자막" : "설명 글" }) { v in model.finishWriting(); model.pickedNote = nil; model.pickedCaption = nil; model.captionTab = v }
     }
-    private var idle: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            PanelHint(model.notes.isEmpty ? "영상 위에 짧은 설명을 얹습니다. 화면이 확대되어도 글은 그 자리에 있습니다." : "분홍색 칸을 누르면 모양을, 영상 위의 글을 누르면 내용을 고칠 수 있습니다.")
-            PanelButton(title: "재생선 자리에 글 넣기", symbol: "plus", key: "T", tint: .noteText) { model.insertNote() }
-            let n = model.stepGaps.count
-            if n > 0 {
-                PanelButton(title: "클릭한 곳마다 번호 붙이기 (\(n)곳)", symbol: "list.number") { model.numberClicks() }
-                PanelHint("클릭한 순서대로 번호가 붙습니다. Tab을 누르면 다음 번호로 넘어갑니다.")
-            }
+    @ViewBuilder private func picked(_ n: Note) -> some View {
+        HStack(spacing: 4) { ForEach(Note.Style.allCases, id: \.self) { card($0, on: n.style == $0) } }.padding(.horizontal, -3)
+        PanelChoice(name: Note.sizes.contains(n.size) ? "크기" : "크기 \(Int((n.size * 100).rounded()))%", all: Note.sizes, value: n.size, title: Note.name) { model.setNote(size: $0) }
+        if n.style == .call {
+            PanelRow(n.numbered ? model.steps[n.id].map { "번호 붙이기  \($0)" } ?? "번호 붙이기" : "번호 붙이기", help: PanelHelp(name: "번호 붙이기", text: "나오는 차례대로 번호를 매깁니다. 순서가 바뀌면 저절로 다시 매깁니다.", popup: model.popup)) {
+                PanelSwitch(name: "번호 붙이기", on: Binding(get: { n.numbered }, set: { v in model.changeNote { $0.step = v } }))
+            }.disabled(n.text.isEmpty && n.numbered)
+            if model.nearClick != nil { PanelButton(title: "클릭한 곳 가리키기", symbol: "cursorarrow.click") { model.aimClick() } }
+        } else {
+            PanelRow("자리") { SeatGrid(x: n.x, y: n.y) { x, y in model.changeNote { $0.x = x; $0.y = y } } }
+        }
+        PanelRow("키 넣기", help: PanelHelp(name: "키 넣기", text: "쓰던 자리에 기호를 넣습니다. 글에 ⌘C나 cmd+C처럼 적어도 자판 모양으로 바뀝니다.", popup: model.popup)) {
+            HStack(spacing: 4) { ForEach(["⌘", "⇧", "⌥", "⌃", "⏎"], id: \.self) { KeyButton(name: $0) { k in model.typeKey(k) } } }
+        }
+        PanelDelete(title: "이 글 지우기") { model.removeNote() }
+    }
+    @ViewBuilder private var idle: some View {
+        PanelHint(model.notes.isEmpty ? "영상 위에 짧은 설명을 얹습니다. 화면이 확대되어도 글은 그 자리에 있습니다." : "시간 줄의 글 칸을 누르면 모양을, 영상 위의 글을 누르면 내용을 고칠 수 있습니다.")
+        PanelButton(title: "재생선 자리에 글 넣기", symbol: "plus", key: "T", main: true) { model.insertNote() }
+        let n = model.stepGaps.count
+        if n > 0 {
+            PanelButton(title: "클릭한 곳마다 번호 붙이기 (\(n)곳)", symbol: "list.number") { model.numberClicks() }.help("클릭한 순서대로 번호가 붙습니다. Tab을 누르면 다음 번호로 넘어갑니다")
         }
     }
     /// 작은 화면에 그 모양을 놓아 보인다.
     private func card(_ s: Note.Style, on: Bool) -> some View {
-        Button { model.setNote(s) } label: {
-            VStack(spacing: 5) {
-                RoundedRectangle(cornerRadius: 5).fill(Color(white: s == .title ? 0.3 : 0.62)).frame(height: 38)
-                    .overlay(alignment: s == .title ? .center : .bottom) {
-                        switch s {
-                        case .pill: Text("글").font(.system(size: 9, weight: .semibold)).padding(.horizontal, 10).frame(height: 15).background(Color(white: 0.16), in: Capsule()).padding(.bottom, 5)
-                        case .call:
-                            VStack(spacing: 0) {
-                                Text("글").font(.system(size: 9, weight: .semibold)).padding(.horizontal, 9).frame(height: 15).background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 5))
-                                Path { p in p.move(to: CGPoint(x: 0, y: 0)); p.addQuadCurve(to: CGPoint(x: 5, y: 5), control: CGPoint(x: 3.5, y: 1)); p.addQuadCurve(to: CGPoint(x: 10, y: 0), control: CGPoint(x: 6.5, y: 1)) }.fill(Color(white: 0.16)).frame(width: 10, height: 5)
-                            }.padding(.bottom, 8)
-                        case .title: Text("글").font(.system(size: 18, weight: .bold))
-                        case .sub: Text("글").font(.system(size: 9, weight: .semibold)).padding(.horizontal, 12).frame(height: 13).background(.black, in: RoundedRectangle(cornerRadius: 2)).padding(.bottom, 4)
-                        }
-                    }.foregroundStyle(.white)
-                Text(s.name).font(.system(size: 11.5, weight: .medium)).opacity(on ? 1 : 0.7)
-            }
-            .padding(5).frame(maxWidth: .infinity)
-            .background(on ? Color.note.opacity(0.16) : .primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.note, lineWidth: 2).opacity(on ? 1 : 0)).contentShape(Rectangle())
+        PictureTile(title: s.name, label: "모양 \(s.name)", on: on) { model.setNote(s) } picture: { _ in
+            RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(white: s == .title ? 0.3 : 0.62)).frame(height: 44)
+                .overlay(alignment: s == .title ? .center : .bottom) {
+                    switch s {
+                    case .pill: Text("글").font(.system(size: 9, weight: .semibold)).padding(.horizontal, 10).frame(height: 15).background(Color(white: 0.16), in: Capsule()).padding(.bottom, 7)
+                    case .call:
+                        VStack(spacing: 0) {
+                            Text("글").font(.system(size: 9, weight: .semibold)).padding(.horizontal, 9).frame(height: 15).background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 5))
+                            Path { p in p.move(to: CGPoint(x: 0, y: 0)); p.addQuadCurve(to: CGPoint(x: 5, y: 5), control: CGPoint(x: 3.5, y: 1)); p.addQuadCurve(to: CGPoint(x: 10, y: 0), control: CGPoint(x: 6.5, y: 1)) }.fill(Color(white: 0.16)).frame(width: 10, height: 5)
+                        }.padding(.bottom, 10)
+                    case .title: Text("글").font(.system(size: 18, weight: .bold))
+                    case .sub: Text("글").font(.system(size: 9, weight: .semibold)).padding(.horizontal, 12).frame(height: 13).background(.black, in: RoundedRectangle(cornerRadius: 2)).padding(.bottom, 5)
+                    }
+                }.foregroundStyle(.white)
         }
-        .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).accessibilityLabel("모양 \(s.name)").accessibilityAddTraits(on ? .isSelected : []).animation(still ? nil : .easeOut(duration: 0.15), value: on)
     }
 }
 
@@ -222,7 +204,7 @@ private struct SeatGrid: View {
                     ForEach(0..<3, id: \.self) { c in
                         let on = x == Self.spots[c] && y == Self.spots[r], i = r * 3 + c
                         Button { pick(Self.spots[c], Self.spots[r]) } label: {
-                            Capsule().fill(on ? Color.note : .primary.opacity(over == i ? 0.55 : 0.22)).frame(width: on || over == i ? 18 : 6, height: 6)
+                            Capsule().fill(on ? Color.accentColor : .primary.opacity(over == i ? 0.55 : 0.22)).frame(width: on || over == i ? 18 : 6, height: 6)
                                 .frame(width: 30, height: 19).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).onHover { if $0 { over = i } else if over == i { over = nil } }
@@ -242,7 +224,7 @@ private struct KeyButton: View {
     @LocalState private var over = false
     var body: some View {
         Button { press(name) } label: {
-            Text(name).font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity).frame(height: 28)
+            Text(name).font(.system(size: 12.5, weight: .medium)).frame(width: 26, height: 25)
                 .background(.primary.opacity(over ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
         }.buttonStyle(.plain).onHover { over = $0 }.animation(.easeOut(duration: 0.12), value: over).help("쓰던 자리에 \(name) 넣기").accessibilityLabel("\(name) 넣기")
     }

@@ -174,7 +174,7 @@ enum VoiceTest {
         check("멈춘 장면과 목소리가 함께 들어감", h.length > 1.1 && near(s.length, m.reel.joined(m.time), 0.05) && s.at == 0 && m.done.count == 1 && m.pickedSay == s.id && !m.player.isMuted, "멈춤 \(h.length) 말 \(s.length)")
 
         let off = try drift(s), all = m.ruler(m.stripWidth); check("길어져도 시간 줄에 다 담김", all.x(m.reel.total) <= all.width - all.grip + 1, "\(all.x(m.reel.total)) / \(all.width)"); check("화면과 목소리의 때가 맞음", off.count >= 2 && off.allSatisfy { abs($0) < 0.04 }, off.map { String(format: "%.0fms", $0 * 1000) }.joined(separator: " "))
-        await nap(400); snap("done"); w.appearance = NSAppearance(named: .aqua); await nap(300); snap("light"); w.appearance = NSAppearance(named: .darkAqua)
+        await nap(400); snap("done"); check("녹음하면 목소리 줄이 펼쳐짐", m.layer == .voice, ""); w.appearance = NSAppearance(named: .aqua); await nap(300); snap("light"); w.appearance = NSAppearance(named: .darkAqua)
         // 가운데부터 다시. 앞의 말을 듣고 이어 말한다.
         let before = m.says, total = m.reel.total; m.seek(m.reel.source(3)); await nap(250); log = []; m.record()
         for _ in 0..<SelfTest.patient(300) where m.take?.phase != .leading { await nap(10) }
@@ -218,6 +218,17 @@ enum VoiceTest {
         press("s", 1); press("[", 33); press("]", 30); press("t", 17); press("\u{7f}", 51); check("녹음하는 동안 다른 단축키는 쉼", m.reel.clips.count == 3 && m.take != nil && m.notes.isEmpty && near(m.trim.start, 0) && m.reel.clips.last!.end > 9.9, "\(m.reel.clips.count)")
         press(" ", 49); for _ in 0..<SelfTest.patient(300) where m.take != nil { await nap(20) }
         await nap(600); check("Space로 멈추면 목소리가 들어감", m.says.count == 1 && m.says[0].clean != nil, "\(m.says.first?.length ?? 0)"); await save("done")
+        // 물음표를 눌러 전과 뒤를 들어 본다.
+        func help() -> NSWindow? { NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Popover") } }
+        func tap(_ v: NSWindow, _ p: CGPoint) async { for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { if let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: v.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { NSApp.sendEvent(e) }; await nap(30) } }
+        let x = w.frame.width - SideRail.width - PanelSize.width + 1 + PanelSize.inset + 34 + 34 + 5 + 6, y = w.frame.height - (47 + 40 + CGFloat(m.levels.count + (m.doubled == nil ? 0 : 1)) * 35 + 6 + 30 + 8 + 15)
+        await tap(w, CGPoint(x: x, y: y)); await nap(700); let h = help(); check("물음표를 누르면 설명이 열림", h != nil, "\(Int(x)) \(Int(y))")
+        if let h {
+            if let i = try? await Capture.image(ofWindow: CGWindowID(h.windowNumber), scale: 2) { try? Library.writePNG(i, to: dir.appendingPathComponent("live-help.png"), scale: 2) }
+            await nap(700); check("다른 데로 가지 않아도 열린 채", help() != nil, ""); m.popup.close(); await nap(500); check("설명이 닫힘", help() == nil, "")
+        }
+        let voice = m.says[0], polished = m.polished; Compare.shared.play(voice, clean: false); await nap(300); let a = Compare.shared.side; Compare.shared.play(voice, clean: true); let b = Compare.shared.side
+        check("원래와 다듬은 뒤를 바꿔 들음", a == false && b == true && m.polished == polished, ""); Compare.shared.play(voice, clean: true); check("다시 누르면 멈춤", Compare.shared.side == nil, "")
         press("z", 6, .command); await nap(400); check("⌘Z로 한 번에 되돌림", m.says.isEmpty && m.reel.isWhole, ""); press("z", 6, [.command, .shift]); await nap(400); check("⇧⌘Z로 다시", m.says.count == 1, "")
         m.seek(m.reel.source(2.6)); await nap(300); press("v", 9); for _ in 0..<SelfTest.patient(500) where m.take?.phase != .leading { await nap(10) }
         await nap(600); await save("lead"); for _ in 0..<SelfTest.patient(500) where m.take?.hot != true { await nap(10) }

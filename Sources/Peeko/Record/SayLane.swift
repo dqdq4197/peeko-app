@@ -127,61 +127,6 @@ struct SayWave: View, Equatable {
     }
 }
 
-/// 소리 패널 맨 위의 목소리 자리.
-struct VoiceRow: View {
-    @ObservedObject var model: MovieModel
-    @LocalState private var over = false
-    var body: some View {
-        VStack(spacing: 6) {
-            if let t = model.take { TakeCard(model: model, take: t).transition(.opacity) } else {
-                if !model.says.isEmpty {
-                    let v = model.sayLevel
-                    HStack(spacing: 6) {
-                        Button { model.silenceSays() } label: {
-                            Image(systemName: v == 0 ? "mic.slash.fill" : "mic.fill").font(.system(size: 13, weight: .medium)).foregroundStyle(v == 0 ? Color.secondary : .sayText).contentTransition(.symbolEffect(.replace)).frame(width: 34, height: 34).contentShape(Rectangle())
-                        }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help(v == 0 ? "목소리 켜기" : "목소리 끄기").accessibilityLabel(v == 0 ? "목소리 켜기" : "목소리 끄기")
-                        FillSlider(name: "목소리", value: Binding(get: { CGFloat(model.sayLevel) }, set: { model.setSayLevel(Double($0)) }), range: 0...2, normal: 1,
-                                   text: { "\(Int(($0 * 100).rounded()))%" }, held: { $0 ? model.beginEdit() : model.endEdit() }, tint: .say)
-                    }
-                    Toggle(isOn: Binding(get: { model.polished }, set: { model.setPolished($0) })) { Text("목소리 다듬기").frame(maxWidth: .infinity, alignment: .leading) }
-                        .toggleStyle(.switch).controlSize(.small).tint(.say).padding(.leading, 52).padding(.trailing, 6).frame(height: 28).help("주변 잡음을 줄이고 목소리 크기를 고르게 맞춥니다")
-                }
-                button
-                mic
-                if let i = model.doubled { PanelButton(title: "녹화할 때의 목소리 끄기", symbol: "mic.slash") { model.setLevel(i, 0) }.help("입힌 목소리와 겹쳐 들리지 않게 합니다") }
-            }
-        }.animation(.easeOut(duration: 0.16), value: model.take == nil)
-    }
-    private var button: some View {
-        let first = model.says.isEmpty, again = !first && model.retakes
-        return Button { model.record() } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Image(systemName: first ? "mic.fill" : again ? "arrow.counterclockwise" : "mic.badge.plus").font(.system(size: 12, weight: .bold)).frame(width: 16)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(first ? "목소리 녹음" : again ? "재생선부터 다시 녹음" : "재생선부터 이어 녹음").fontWeight(.semibold)
-                    Text(first ? "영상을 보면서 설명을 입힙니다" : again ? "녹음한 만큼만 바뀝니다" : "지금 자리부터 이어 말합니다").font(.system(size: 11)).foregroundStyle(Color.secondary)
-                }
-                Spacer(minLength: 0)
-                Text("V").foregroundStyle(.secondary)
-            }.foregroundStyle(Color.sayText).padding(.horizontal, 12).padding(.vertical, 8).background(Color.say.opacity(over ? 0.34 : 0.22), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).contentShape(Rectangle())
-        }.buttonStyle(.plain).onHover { over = $0 }.animation(.easeOut(duration: 0.12), value: over)
-    }
-    private var mic: some View {
-        Menu {
-            ForEach(Microphone.all()) { m in Toggle(m.name, isOn: Binding(get: { MicEar.device(model.micID)?.uniqueID == m.id }, set: { _ in model.micID = m.id })) }
-            Divider()
-            Toggle("영상 소리 들으며 녹음 (이어폰을 낄 때)", isOn: Binding(get: { model.monitors }, set: { model.monitors = $0 }))
-        } label: {
-            HStack(spacing: 7) {
-                Text(MicEar.device(model.micID)?.localizedName ?? "마이크 없음").lineLimit(1).truncationMode(.middle)
-                if model.monitors { Image(systemName: "headphones").font(.system(size: 11)).foregroundStyle(Color.sayText) }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
-            }.font(.system(size: 12)).foregroundStyle(.secondary).padding(.leading, 35).padding(.trailing, 12).frame(height: 26).contentShape(Rectangle())
-        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).help("녹음할 마이크 고르기").accessibilityLabel("마이크")
-    }
-}
-
 /// 녹음하는 동안 패널에 보이는 것: 들어오는 소리, 지난 시간, 멈춰 두기와 멈추기.
 struct TakeCard: View {
     @ObservedObject var model: MovieModel
@@ -194,20 +139,22 @@ struct TakeCard: View {
                 Spacer(minLength: 0)
                 if take.hot || take.phase == .ending { Text(MovieModel.clock(take.length, fine: true)).foregroundStyle(.secondary).monospacedDigit() }
             }.padding(.horizontal, 4)
+            // 녹음을 시작하기 전에 어느 마이크인지 보고 바꿀 수 있다.
+            if !take.hot, take.phase != .ending { MicMenu(model: model).font(.system(size: 12)).padding(.horizontal, 4).transition(.opacity) }
             Meter(loud: take.loud, ticks: take.hot ? take.ticks : []).frame(height: 34).padding(.horizontal, 4)
             if take.phase == .ending { ProgressView().controlSize(.small).frame(maxWidth: .infinity).frame(height: 34) } else {
                 VStack(spacing: 6) {
-                    PanelButton(title: take.holding ? "장면 다시 재생" : "장면 멈춰 두기", symbol: take.holding ? "play.fill" : "pause.rectangle", key: "H", tint: take.holding ? .saved : nil) { model.recital?.toggle() }.disabled(!take.hot || take.tail)
+                    PanelButton(title: take.holding ? "장면 다시 재생" : "장면 멈춰 두기", symbol: take.holding ? "play.fill" : "pause.rectangle", key: "H", main: take.holding) { model.recital?.toggle() }.disabled(!take.hot || take.tail)
                     Button { if take.hot { model.recital?.finish() } else { model.recital?.cancel() } } label: {
                         HStack(spacing: 8) {
                             Image(systemName: take.hot ? "stop.fill" : "xmark").font(.system(size: 12, weight: .bold)).frame(width: 16)
                             Text(take.hot ? "멈추기" : "그만두기").fontWeight(.semibold); Spacer(minLength: 0); Text(take.hot ? "Space" : "Esc").opacity(0.75)
-                        }.foregroundStyle(.white).padding(.horizontal, 12).frame(height: 34).background(Color.take, in: RoundedRectangle(cornerRadius: 9, style: .continuous)).contentShape(Rectangle())
+                        }.foregroundStyle(.white).padding(.horizontal, 12).frame(height: 32).background(Color.take, in: RoundedRectangle(cornerRadius: 9, style: .continuous)).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
-                PanelHint(take.hot ? "Esc를 누르면 녹음을 버립니다" : "말해 보세요. 막대가 움직이면 잘 들리는 것입니다.")
+                PanelHint(take.hot ? "Esc를 누르면 녹음을 버립니다." : "말해 보세요. 막대가 움직이면 잘 들리는 것입니다.").padding(.horizontal, 4)
             }
-        }.padding(8).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }.padding(8).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 11, style: .continuous)).padding(.horizontal, -10)
     }
     private var title: String {
         switch take.phase { case .opening: "마이크 켜는 중"; case .counting, .leading: "곧 녹음합니다"; case .rolling: take.holding ? "장면을 멈추고 녹음 중" : "녹음 중"; case .ending: "목소리 다듬는 중" }

@@ -202,7 +202,7 @@ enum MusicTest {
         let near = m.zooms.first; m.edit { m.zooms = [] }; m.insertZoom(); check("재생선 가까이를 누르면 재생선에 맞음", near != nil && near?.start == m.zooms.first?.start, "\(near?.start ?? -1)"); await nap(300); snap("zoom")
         for (n, on) in [("panel", true), ("panel-add", false)] {
             if !on { m.removeMusic() }
-            let p = NSHostingView(rootView: SoundPanel(model: m).frame(width: 252).padding(10).background(Color(nsColor: .windowBackgroundColor))); p.appearance = NSAppearance(named: .darkAqua); p.frame = CGRect(origin: .zero, size: p.fittingSize); await nap(150); EditorTest.snapshot(p, dir.appendingPathComponent("music-\(n).png"))
+            let p = NSHostingView(rootView: SoundPanel(model: m).frame(width: 235).padding(18).background(Color(nsColor: .windowBackgroundColor))); p.appearance = NSAppearance(named: .darkAqua); p.frame = CGRect(origin: .zero, size: p.fittingSize); await nap(150); EditorTest.snapshot(p, dir.appendingPathComponent("music-\(n).png"))
         }
         // 물결은 들리는 크기와 같게 낮아진다.
         m.undo(); m.changeTune { $0.start = 0; $0.end = nil }

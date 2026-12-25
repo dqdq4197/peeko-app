@@ -169,7 +169,7 @@ struct FillPicker: View {
         VStack(spacing: 6) {
             HStack(spacing: 6) { card(false); card(true) }
             if model.filling {
-                PanelRow(model.clicks.isEmpty ? "포인터 따라가기" : "클릭한 곳 따라가기", note: model.panWork.follow ? "영상을 끌어 고칠 수 있습니다" : "영상을 끌어 자리를 고릅니다") {
+                PanelRow(model.clicks.isEmpty ? "포인터 따라가기" : "클릭한 곳 따라가기", note: model.panWork.follow ? nil : "영상을 끌어 자리를 고릅니다") {
                     Toggle("클릭한 곳 따라가기", isOn: Binding(get: { model.panWork.follow }, set: { model.setFollow($0) })).labelsHidden().toggleStyle(.switch).controlSize(.mini)
                 }.transition(.opacity)
             }

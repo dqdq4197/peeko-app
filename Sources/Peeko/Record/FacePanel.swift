@@ -11,38 +11,32 @@ struct FacePanel: View {
     private var base: FaceLook { model.faceBase.look }
 
     var body: some View {
-        SidePanel(title: "내 모습", key: "F", close: close, needs: needs) { EmptyView() } content: {
-            VStack(alignment: .leading, spacing: 14) {
+        SidePanel(title: "내 모습", key: "F", reset: look.shown && changed ? { model.changeFace { let on = $0.shown; $0 = base; $0.shown = on } } : nil, close: close, needs: needs) { EmptyView() } content: {
+            VStack(alignment: .leading, spacing: 10) {
+                if look.shown { PickedSpan(model: model) }
                 PanelRow("영상에 보이기") { toggle("영상에 내 모습 보이기", \.shown) }
-                if look.shown { PickedSpan(model: model); sections.transition(.opacity) }
+                if look.shown { sections.transition(.opacity) }
             }.font(.system(size: 12.5))
         }
         .animation(still ? nil : .snappy(duration: 0.22), value: look.shown)
     }
-    private var sections: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            PanelSection("모양", reset: look.shape != base.shape || look.border != base.border || look.flipped != base.flipped ? { model.changeFace { $0.shape = base.shape; $0.border = base.border; $0.flipped = base.flipped } } : nil) {
-                HStack(spacing: 6) {
-                    ForEach(FaceLook.Shape.allCases, id: \.self) { s in
-                        PictureTile(title: s.title, label: "모양 \(s.title)", on: look.shape == s) { model.changeFace { $0.shape = s } } picture: { _ in
-                            FaceThumb(image: model.raw?.face?.poster, shape: s, height: s == .wide ? 34 : 40, flipped: look.flipped).frame(maxWidth: .infinity).frame(height: 54)
-                                .background(.primary.opacity(0.07)).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        }
-                    }
-                }
-                VStack(spacing: 4) {
-                    FillSlider(name: "테두리", value: bind(\.border), range: 0...1, normal: base.border)
-                    PanelRow("좌우 뒤집기") { toggle("좌우 뒤집기", \.flipped) }
+    private var changed: Bool { var l = look; l.shown = base.shown; return l != base }
+    @ViewBuilder private var sections: some View {
+        PanelRule()
+        HStack(spacing: 4) {
+            ForEach(FaceLook.Shape.allCases, id: \.self) { s in
+                PictureTile(title: s.title, label: "모양 \(s.title)", on: look.shape == s) { model.changeFace { $0.shape = s } } picture: { _ in
+                    FaceThumb(image: model.raw?.face?.poster, shape: s, height: s == .wide ? 34 : 40, flipped: look.flipped).frame(maxWidth: .infinity).frame(height: 54)
+                        .background(.primary.opacity(0.07)).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
             }
-            PanelSection("자리", reset: look.corner != base.corner || look.size != base.size || look.shrinks != base.shrinks ? { model.changeFace { $0.corner = base.corner; $0.size = base.size; $0.shrinks = base.shrinks } } : nil) {
-                CornerPad(look: look, aspect: model.layout.card.width / max(1, model.layout.card.height), image: model.raw?.face?.poster) { c in model.changeFace { $0.corner = c } }
-                VStack(spacing: 4) {
-                    FillSlider(name: "크기", value: bind(\.size), range: CGFloat(FaceLook.sizes.lowerBound)...CGFloat(FaceLook.sizes.upperBound), normal: base.size, text: { "\(Int(($0 * 100).rounded()))%" })
-                    PanelRow("줌할 때 작게", note: "화면 내용을 덜 가립니다") { toggle("줌할 때 작게", \.shrinks) }
-                }
-            }
-        }
+        }.padding(.horizontal, -3)
+        FillSlider(name: "테두리", value: bind(\.border), range: 0...1, normal: base.border)
+        PanelRow("좌우 뒤집기") { toggle("좌우 뒤집기", \.flipped) }
+        PanelRule()
+        CornerPad(look: look, aspect: model.layout.card.width / max(1, model.layout.card.height), image: model.raw?.face?.poster) { c in model.changeFace { $0.corner = c } }
+        FillSlider(name: "크기", value: bind(\.size), range: CGFloat(FaceLook.sizes.lowerBound)...CGFloat(FaceLook.sizes.upperBound), normal: base.size, text: { "\(Int(($0 * 100).rounded()))%" })
+        PanelRow("줌할 때 작게", help: PanelHelp(name: "줌할 때 작게", text: "화면이 다가가는 동안 내 모습을 줄여, 보여 주려는 내용을 덜 가립니다.", popup: model.popup, show: AnyView(ShrinkPicture(shape: look.shape, image: model.raw?.face?.poster, flipped: look.flipped)))) { toggle("줌할 때 작게", \.shrinks) }
     }
     private func toggle(_ name: String, _ key: WritableKeyPath<FaceLook, Bool>) -> some View {
         Toggle(name, isOn: Binding(get: { model.face.look[keyPath: key] }, set: { v in model.changeFace { $0[keyPath: key] = v } })).labelsHidden().toggleStyle(.switch).controlSize(.mini)
@@ -98,5 +92,22 @@ struct CornerPad: View {
     private func cell(_ c: FaceLook.Corner) -> some View {
         Button { pick(c) } label: { Color.clear.contentShape(Rectangle()) }.buttonStyle(.plain).onHover { if $0 { over = c } else if over == c { over = nil } }
             .help(c.title).accessibilityLabel("자리 \(c.title)").accessibilityAddTraits(c == look.corner ? .isSelected : [])
+    }
+}
+
+/// 화면이 다가가면 얼굴이 작아지는 그림.
+private struct ShrinkPicture: View {
+    let shape: FaceLook.Shape, image: CGImage?, flipped: Bool
+    @LocalState private var near = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach([0.55, 0.8, 0.4, 0.7], id: \.self) { w in Capsule().fill(.primary.opacity(0.28)).frame(width: 150 * w, height: 6) }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity).scaleEffect(near ? 1.9 : 1, anchor: .topLeading)
+            FaceThumb(image: image, shape: shape, height: 38, flipped: flipped).scaleEffect(near ? 0.55 : 1, anchor: .bottomTrailing).padding(8)
+        }
+        .frame(height: 96).background(.primary.opacity(0.06)).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)).accessibilityHidden(true)
+        .task { guard !still else { near = true; return }; while !Task.isCancelled { try? await Task.sleep(for: .seconds(1.1)); guard !Task.isCancelled else { return }; withAnimation(.smooth(duration: 0.7)) { near.toggle() } } }
     }
 }

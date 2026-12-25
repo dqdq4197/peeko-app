@@ -164,16 +164,16 @@ enum PointerShowTest {
         await key("b", 11); let swapped = m.side == .backdrop && m.showsBackdrop; await key("p", 35)
         check("패널은 한 번에 하나", swapped && m.side == .pointer, "")
         // 추천 모습 → 크기 막대
-        let left = 1000 - SideRail.width - PanelSize.width + 1 + 18, right = CGFloat(1000) - SideRail.width - 18, top = CGFloat(780) - TitleBar.height - 1 - 40 - 24 - 8
+        let left = 1000 - SideRail.width - PanelSize.width + 1 + 18, right = CGFloat(1000) - SideRail.width - 18, top = CGFloat(780) - TitleBar.height - 1 - 40
         await click(CGPoint(x: 1000 - SideRail.width - 10 - 24 - 6 - 30, y: 780 - TitleBar.height - 1 - 20)); snap("nice")
         check("추천 모습을 한 번에", m.look?.size == 1.6 && m.look?.smooth == 0.5 && m.done.count == 1, "\(m.shownLook)")
         await nap(850)
-        mouse(.leftMouseDown, CGPoint(x: left + 60, y: top - 17)); for x in stride(from: 60.0, through: 190, by: 10) { mouse(.leftMouseDragged, CGPoint(x: left + x, y: top - 17)); await ticks(1) }; mouse(.leftMouseUp, CGPoint(x: left + 190, y: top - 17)); await nap(100)
+        mouse(.leftMouseDown, CGPoint(x: left + 60, y: top - 15)); for x in stride(from: 60.0, through: 190, by: 10) { mouse(.leftMouseDragged, CGPoint(x: left + x, y: top - 15)); await ticks(1) }; mouse(.leftMouseUp, CGPoint(x: left + 190, y: top - 15)); await nap(100)
         check("막대로 크기를 바꿈", m.shownLook.size > 2.4 && m.done.count == 2, "\(m.shownLook.size), \(m.done.count), 폭 \(right - left)")
         // 부드럽게를 잡고 있는 동안에만 길이 보인다.
         m.seek(0.6); await nap(200)
-        mouse(.leftMouseDown, CGPoint(x: left + 170, y: top - 38 - 17)); await nap(60); mouse(.leftMouseDragged, CGPoint(x: left + 180, y: top - 38 - 17)); await nap(60); let held = m.smoothing; await ticks(30); snap("trail")
-        mouse(.leftMouseUp, CGPoint(x: left + 180, y: top - 38 - 17)); await nap(80)
+        mouse(.leftMouseDown, CGPoint(x: left + 170, y: top - 38 - 15)); await nap(60); mouse(.leftMouseDragged, CGPoint(x: left + 180, y: top - 38 - 15)); await nap(60); let held = m.smoothing; await ticks(30); snap("trail")
+        mouse(.leftMouseUp, CGPoint(x: left + 180, y: top - 38 - 15)); await nap(80)
         check("부드럽게를 잡고 있는 동안에만 길이 보임", held && !m.smoothing && m.shownLook.smooth > 0.6, "\(held) \(m.smoothing) \(m.shownLook.smooth)")
         // 화면 속 포인터를 끈다.
         m.seek(3); await nap(900); await ticks(4)

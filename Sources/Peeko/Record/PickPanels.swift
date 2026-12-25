@@ -70,32 +70,45 @@ struct MovieKeys: View {
     private func key(_ k: KeyEquivalent, _ m: EventModifiers = [], _ run: @escaping () -> Void) -> some View { Button("", action: run).keyboardShortcut(k, modifiers: m) }
 }
 
-/// 몇 가지 가운데 하나를 고르는 줄. 고른 자리로 색이 미끄러진다.
+/// 몇 가지 가운데 하나를 고르는 줄. 이름은 왼쪽, 고를 것은 오른쪽에 둔다. 고른 자리로 칸이 미끄러진다.
 struct PanelChoice<T: Hashable>: View {
-    let name: String, all: [T], value: T?, tint: Color
-    var ink = Color.white
+    let name: String, all: [T], value: T?
+    var help: PanelHelp?
+    let title: (T) -> String, pick: (T) -> Void
+    var body: some View { PanelRow(name, help: help) { PanelTabs(name: name, all: all, value: value, title: title, pick: pick) } }
+}
+
+/// 글자로 된 것 가운데 하나를 고르는 회색 칸. 패널 머리의 탭도 같은 모양이다.
+struct PanelTabs<T: Hashable>: View {
+    let name: String, all: [T], value: T?
     let title: (T) -> String, pick: (T) -> Void
     @Namespace private var space
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(all, id: \.self) { v in
-                let on = v == value
-                Button { pick(v) } label: {
-                    Text(title(v)).font(.system(size: 12, weight: .semibold)).lineLimit(1).foregroundStyle(on ? ink : .primary.opacity(0.75)).frame(maxWidth: .infinity).frame(height: 28)
-                        .background { if on { RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tint).matchedGeometryEffect(id: "on", in: space) } }.contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("\(name) \(title(v))").accessibilityAddTraits(on ? .isSelected : [])
-            }
+        HStack(spacing: 1) {
+            ForEach(all, id: \.self) { v in PanelTab(title: title(v), label: "\(name) \(title(v))", on: v == value, space: space) { pick(v) } }
         }
-        .padding(3).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .padding(2).background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous)).fixedSize()
         .animation(still ? nil : .snappy(duration: 0.2), value: value)
     }
 }
+private struct PanelTab: View {
+    let title: String, label: String, on: Bool, space: Namespace.ID, pick: () -> Void
+    @LocalState private var over = false
+    var body: some View {
+        Button(action: pick) {
+            Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).foregroundStyle(.primary.opacity(on ? 1 : over ? 0.85 : 0.62)).padding(.horizontal, 10).frame(height: 24)
+                .background { if on { RoundedRectangle(cornerRadius: 6.5, style: .continuous).fill(.primary.opacity(0.15)).matchedGeometryEffect(id: "on", in: space) } }.contentShape(Rectangle())
+        }.buttonStyle(.plain).onHover { over = $0 }.animation(.easeOut(duration: 0.12), value: over).accessibilityLabel(label).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
 
-/// 패널 안에서 한 줄을 다 쓰는 단추.
+/// 패널 안에서 한 줄을 다 쓰는 단추. 그 화면에서 가장 먼저 할 일 하나만 파랗게 둔다.
 struct PanelButton: View {
     let title: String, symbol: String
-    var key: String?, tint: Color?
+    var key: String?, main = false
+    /// 지우기처럼 한발 물러나 있을 일.
+    var quiet = false
     let run: () -> Void
     @LocalState private var over = false
     @Environment(\.isEnabled) private var enabled
@@ -103,21 +116,35 @@ struct PanelButton: View {
         Button(action: run) {
             HStack(spacing: 8) {
                 Image(systemName: symbol).font(.system(size: 12, weight: .medium)).frame(width: 16)
-                Text(title).fontWeight(.medium).lineLimit(1)
+                Text(title).fontWeight(main ? .semibold : .regular).lineLimit(1)
                 Spacer(minLength: 0)
-                if let key { Text(key).font(.system(size: 12.5)).foregroundStyle(.secondary) }
+                if let key { Text(key).font(.system(size: 12)).foregroundStyle(.secondary) }
             }
-            .foregroundStyle(tint ?? .primary.opacity(0.85)).padding(.horizontal, 12).frame(height: 34)
-            .background((tint ?? .primary).opacity(over && enabled ? 0.14 : 0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).contentShape(Rectangle())
+            .foregroundStyle(main ? AnyShapeStyle(Color.linkText) : AnyShapeStyle(.primary.opacity(quiet && !over ? 0.62 : 0.9))).padding(.horizontal, main ? 10 : 8).frame(height: main ? 32 : 30)
+            .background(main ? Color.accentColor.opacity(over && enabled ? 0.27 : 0.18) : .primary.opacity(over && enabled ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 8, style: .continuous)).contentShape(Rectangle())
+            .padding(.horizontal, main ? 0 : -8)
         }.buttonStyle(.plain).opacity(enabled ? 1 : 0.4).onHover { over = $0 }.animation(.easeOut(duration: 0.12), value: over)
     }
 }
 
-/// 아무것도 고르지 않았을 때의 안내.
+/// 처음 보는 화면이나 막힌 까닭을 알리는 글. 해 보면 바로 보이는 것은 적지 않는다.
 struct PanelHint: View {
     let text: String
     init(_ text: String) { self.text = text }
-    var body: some View { Text(text).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading) }
+    var body: some View { Text(text).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
+}
+
+/// 고른 것을 지우는 줄. 잘못 누르지 않게 늘 맨 아래, 선 밑에 둔다.
+struct PanelDelete: View {
+    let title: String, run: () -> Void
+    var body: some View { PanelRule(); PanelButton(title: title, symbol: "trash", key: "⌫", quiet: true, run: run) }
+}
+
+/// 패널의 스위치.
+struct PanelSwitch: View {
+    let name: String
+    @Binding var on: Bool
+    var body: some View { Toggle(name, isOn: $on).labelsHidden().toggleStyle(.switch).controlSize(.mini) }
 }
 
 // MARK: 줌
@@ -128,29 +155,26 @@ struct ZoomPanel: View {
     @Environment(\.accessibilityReduceMotion) private var still
     static let scales = [1.5, 2, 2.5, 3]
     var body: some View {
-        SidePanel(title: "줌", key: "Z", close: close, needs: needs) { EmptyView() } content: {
-            VStack(alignment: .leading, spacing: 14) {
-                PanelRow("영상에 줌 쓰기", note: model.clicks.isEmpty ? "원하는 곳을 크게 보여 줍니다" : "클릭한 곳으로 다가갔다 돌아옵니다") {
-                    Toggle("영상에 줌 쓰기", isOn: Binding(get: { model.zoomOn }, set: { model.setZoom($0) })).labelsHidden().toggleStyle(.switch).controlSize(.mini).tint(.zoom)
+        let z = model.zoomOn ? model.pickedZoom : nil
+        SidePanel(title: "줌", key: "Z", aside: z.map { MovieModel.seconds(model.reel.joined($0).length) }, close: close, needs: needs) { EmptyView() } content: {
+            VStack(alignment: .leading, spacing: 10) {
+                if let z { picked(z).transition(.opacity) } else {
+                    PanelRow("영상에 줌 쓰기") { PanelSwitch(name: "영상에 줌 쓰기", on: Binding(get: { model.zoomOn }, set: { model.setZoom($0) })) }
+                    if model.zoomOn { idle.transition(.opacity) } else { PanelHint(model.clicks.isEmpty ? "원하는 곳을 크게 보여 줍니다." : "클릭한 곳으로 다가갔다 돌아옵니다.").transition(.opacity) }
                 }
-                if let z = model.pickedZoom { picked(z).transition(.opacity) } else if model.zoomOn { idle.transition(.opacity) }
             }.font(.system(size: 12.5))
         }
         .animation(still ? nil : .snappy(duration: 0.22), value: model.zoomOn).animation(still ? nil : .easeOut(duration: 0.16), value: model.pickedZoom == nil)
     }
-    private func picked(_ z: Zoom) -> some View {
-        PanelSection("고른 줌  \(MovieModel.seconds(model.reel.joined(z).length))") {
-            PanelChoice(name: "확대", all: Self.scales, value: Self.scales.first { abs($0 - z.scale) < 0.05 }, tint: .zoom, title: ZoomLane.name) { s in model.edit { model.setScale(s) } }
-            AimPad(model: model, zoom: z)
-            PanelButton(title: "이 줌 지우기", symbol: "trash", key: "⌫") { model.removePicked() }
-        }
+    @ViewBuilder private func picked(_ z: Zoom) -> some View {
+        PanelChoice(name: "확대", all: Self.scales, value: Self.scales.first { abs($0 - z.scale) < 0.05 }, title: ZoomLane.name) { s in model.edit { model.setScale(s) } }
+        AimPad(model: model, zoom: z)
+        PanelDelete(title: "이 줌 지우기") { model.removePicked() }
     }
-    private var idle: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            PanelHint(model.zooms.isEmpty ? "시간 줄 아래 빈 줄을 누르면 그 자리에 줌이 생깁니다." : "보라색 칸을 누르면 배율과 보여 줄 곳을 여기서 고칠 수 있습니다.")
-            PanelButton(title: "재생선 자리에 줌 넣기", symbol: "plus", tint: .zoomText) { model.insertZoom() }.disabled(model.gap(at: model.time) == nil)
-            if !model.clicks.isEmpty, model.strayed { PanelButton(title: "클릭한 곳대로 되돌리기", symbol: "arrow.counterclockwise") { model.resetZooms() } }
-        }
+    @ViewBuilder private var idle: some View {
+        PanelHint(model.zooms.isEmpty ? "시간 줄 아래 빈 줄을 누르면 그 자리에 줌이 생깁니다." : "시간 줄의 줌 칸을 누르면 배율과 보여 줄 곳을 고칠 수 있습니다.")
+        PanelButton(title: "재생선 자리에 줌 넣기", symbol: "plus", main: true) { model.insertZoom() }.disabled(model.gap(at: model.time) == nil)
+        if !model.clicks.isEmpty, model.strayed { PanelButton(title: "클릭한 곳대로 되돌리기", symbol: "arrow.counterclockwise") { model.resetZooms() } }
     }
 }
 
@@ -179,7 +203,7 @@ struct AimPad: View {
                         let o = box(zoom.stops[i], w, h)
                         RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5])).frame(width: o.width, height: o.height).offset(x: o.minX, y: o.minY)
                     }
-                    RoundedRectangle(cornerRadius: 4).strokeBorder(Color.zoom, lineWidth: grip != nil || over ? 3 : 2).background(RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.8), lineWidth: 1).padding(-1))
+                    RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor, lineWidth: grip != nil || over ? 3 : 2).background(RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.8), lineWidth: 1).padding(-1))
                         .frame(width: r.width, height: r.height).offset(x: r.minX, y: r.minY)
                 }
                 .frame(width: w, height: h).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous)).contentShape(Rectangle())
@@ -197,7 +221,7 @@ struct AimPad: View {
                 }
                 .frame(maxWidth: .infinity).animation(still || grip != nil ? nil : .snappy(duration: 0.24), value: r)
             }.aspectRatio(max(1.2, aspect), contentMode: .fit)
-            Text(many ? "보여 줄 곳 \(n + 1)/\(zoom.stops.count). 재생선을 옮기면 다음 자리를 맞춥니다" : "네모를 끌어 보여 줄 곳을 맞춥니다").font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
+            if many { PanelHint("보여 줄 곳 \(n + 1)/\(zoom.stops.count). 재생선을 옮기면 다음 자리를 맞춥니다.") }
         }
         .task(id: [zoom.id.hashValue, n, Int(zoom.held.lowerBound * 4)]) { await load(n) }
         .accessibilityElement(children: .ignore).accessibilityLabel("보여 줄 곳").accessibilityValue("가로 \(Int(zoom.stops[n].x * 100))%, 세로 \(Int(zoom.stops[n].y * 100))%")
@@ -224,66 +248,26 @@ struct ClipPanel: View {
     var close: () -> Void = {}, needs: (CGFloat) -> Void = { _ in }
     private var clip: Clip? { model.reel.clips.first { $0.id == model.pickedClip } }
     var body: some View {
-        SidePanel(title: "조각", key: "C", close: close, needs: needs) { EmptyView() } content: {
-            VStack(alignment: .leading, spacing: 14) {
+        SidePanel(title: clip?.isHold == true ? "멈춘 장면" : "조각", key: "C", aside: clip.flatMap { $0.isHold ? nil : MovieModel.seconds($0.length) }, close: close, needs: needs) { EmptyView() } content: {
+            VStack(alignment: .leading, spacing: 10) {
                 if let c = clip, c.isHold {
-                    PanelSection("멈춘 장면") {
-                        // 짧은 시간을 고르기 쉽게 두 배씩 늘어나는 막대로 둔다.
-                        FillSlider(name: "멈춰 두는 시간", value: Binding(get: { log2(CGFloat(model.pickedHold?.length ?? 2)) }, set: { model.setHold(c.id, (Double(exp2($0)) * 10).rounded() / 10) }), range: -1...log2(CGFloat(max(16, c.length.rounded(.up)))), normal: 1,
-                                   text: { MovieModel.seconds((Double(exp2($0)) * 10).rounded() / 10) }, held: { $0 ? model.beginEdit() : model.endEdit() }, tint: .clip)
-                        PanelHint("화면만 멈추고 목소리와 음악은 이어집니다. 시간 줄에서 오른쪽 끝을 당겨도 됩니다.")
-                        PanelButton(title: "멈춤 빼기", symbol: "trash", key: "⌫") { model.removeClip(c.id) }.disabled(!model.canRemoveClip)
-                    }
+                    // 짧은 시간을 고르기 쉽게 두 배씩 늘어나는 막대로 둔다.
+                    FillSlider(name: "멈춰 두는 시간", value: Binding(get: { log2(CGFloat(model.pickedHold?.length ?? 2)) }, set: { model.setHold(c.id, (Double(exp2($0)) * 10).rounded() / 10) }), range: -1...log2(CGFloat(max(16, c.length.rounded(.up)))), normal: 1,
+                               text: { MovieModel.seconds((Double(exp2($0)) * 10).rounded() / 10) }, held: { $0 ? model.beginEdit() : model.endEdit() })
+                    PanelHint("화면만 멈추고 목소리와 음악은 이어집니다.")
                 } else if let c = clip {
-                    PanelSection("고른 조각  \(MovieModel.seconds(c.length)) · 빠르기") {
-                        PanelChoice(name: "빠르기", all: Clip.rates, value: c.rate, tint: .clip, ink: .black, title: ZoomLane.name) { model.setRate(c.id, $0) }
-                        PanelButton(title: "이 조각 지우기", symbol: "trash", key: "⌫") { model.removeClip(c.id) }.disabled(!model.canRemoveClip)
-                    }
+                    PanelChoice(name: "빠르기", all: Clip.rates, value: c.rate, title: ZoomLane.name) { model.setRate(c.id, $0) }
                 } else {
                     PanelHint(model.reel.clips.count > 1 ? "필름에서 조각을 누르면 빠르기를 바꾸거나 지울 수 있습니다." : "영상을 나누면 조각마다 빠르기를 바꾸거나 지울 수 있습니다.")
                 }
-                VStack(spacing: 6) {
-                    PanelButton(title: "재생선에서 나누기", symbol: "scissors", key: "S") { model.split() }.disabled(!model.canSplit)
+                if clip != nil { PanelRule() }
+                VStack(spacing: 2) {
+                    PanelButton(title: "재생선에서 나누기", symbol: "scissors", key: "S", main: clip == nil) { model.split() }.disabled(!model.canSplit)
                     PanelButton(title: "재생선에서 멈춰 두기", symbol: "pause.rectangle", key: "H") { model.freeze() }
                 }
+                if let c = clip { PanelDelete(title: c.isHold ? "멈춤 빼기" : "이 조각 지우기") { model.removeClip(c.id) }.disabled(!model.canRemoveClip) }
             }.font(.system(size: 12.5))
         }
-    }
-}
-
-// MARK: 소리
-
-struct SoundSide: View {
-    @ObservedObject var model: MovieModel
-    var close: () -> Void = {}, needs: (CGFloat) -> Void = { _ in }
-    var body: some View { SidePanel(title: "소리", key: "A", close: close, needs: needs) { EmptyView() } content: { SoundPanel(model: model) } }
-}
-
-/// 고른 음악이나 효과음.
-struct PickedSound: View {
-    @ObservedObject var model: MovieModel
-    var body: some View {
-        if let t = model.tune, t.id == model.pickedTune, let s = model.score {
-            PanelSection("고른 음악  \(MovieModel.whole(s.length))") {
-                name("music.note", t.name)
-                PanelButton(title: "음악 빼기", symbol: "trash", key: "⌫") { model.removeMusic() }
-            }
-        } else if let p = model.spoken.first(where: { $0.say.id == model.pickedSay }) {
-            PanelSection("고른 목소리  \(MovieModel.seconds(p.length))") {
-                PanelButton(title: "목소리 빼기", symbol: "trash", key: "⌫") { model.removeSay(p.say.id) }
-            }
-        } else if let e = model.effects.first(where: { $0.id == model.pickedEffect }) {
-            PanelSection("고른 효과음") {
-                name("bell.fill", e.name)
-                PanelButton(title: "들어 보기", symbol: "play.fill") { Listen.play(e.file, model.effectLevel) }
-                PanelButton(title: "하나 더 놓기", symbol: "plus.square.on.square") { model.copyEffect(e) }
-                PanelButton(title: "효과음 빼기", symbol: "trash", key: "⌫") { model.removeEffect(e.id) }
-            }
-        }
-    }
-    private func name(_ symbol: String, _ s: String) -> some View {
-        HStack(spacing: 8) { Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.musicText).frame(width: 16); Text(s).fontWeight(.semibold).lineLimit(2).truncationMode(.middle) }
-            .padding(.horizontal, 12).frame(minHeight: 28)
     }
 }
 
@@ -293,11 +277,9 @@ struct PickedSpan: View {
     @ObservedObject var model: MovieModel
     var body: some View {
         if let s = model.pickedPart {
-            PanelSection("고른 구간  \(MovieModel.seconds(model.joined(s).length))") {
-                PanelChoice(name: "이 구간에서", all: FaceSpan.Kind.allCases, value: s.kind, tint: .face, title: \.title) { model.setSpan($0) }
-                PanelHint(s.kind == .big ? "내 모습으로 화면을 채웁니다" : "내 모습을 감춥니다")
-                PanelButton(title: "이 구간 지우기", symbol: "trash", key: "⌫") { model.removeSpan() }
-            }
+            PanelChoice(name: "이 구간에서", all: FaceSpan.Kind.allCases, value: s.kind, title: \.title) { model.setSpan($0) }
+            PanelButton(title: "이 구간 지우기", symbol: "trash", key: "⌫", quiet: true) { model.removeSpan() }
+            PanelRule()
         }
     }
 }
@@ -326,6 +308,6 @@ struct TimeInfo: View {
 }
 
 extension Color {
-    /// 줌 글자. 바탕에 따라 읽히는 짙기가 다르다.
-    static let zoomText = Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(srgbRed: 0.75, green: 0.66, blue: 1, alpha: 1) : NSColor(srgbRed: 0.36, green: 0.22, blue: 0.78, alpha: 1) })
+    /// 옅은 파랑 위에 놓는 파란 글자. 바탕에 따라 읽히는 짙기가 다르다.
+    static let linkText = Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(srgbRed: 0.52, green: 0.71, blue: 1, alpha: 1) : NSColor(srgbRed: 0, green: 0.33, blue: 0.8, alpha: 1) })
 }

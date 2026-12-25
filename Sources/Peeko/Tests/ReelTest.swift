@@ -93,7 +93,7 @@ enum ReelTest {
             m.silence(1); let only = m.levels; let again = await MovieModel.load(url)
             check("다시 열어도 소리 크기 그대로", only == [0.25, 0] && again?.levels == only, "\(again?.levels ?? [])"); again?.silence(1)
             check("다시 연 뒤에 켜면 녹음한 크기", again?.levels == [0.25, 1], "\(again?.levels ?? [])"); again?.close()
-            let host = NSHostingView(rootView: SoundPanel(model: m).frame(width: 252).padding(10).background(Color(nsColor: .windowBackgroundColor))); host.frame = CGRect(origin: .zero, size: host.fittingSize)
+            let host = NSHostingView(rootView: SoundPanel(model: m).frame(width: 235).padding(18).background(Color(nsColor: .windowBackgroundColor))); host.frame = CGRect(origin: .zero, size: host.fittingSize)
             await nap(200); EditorTest.snapshot(host, dir.appendingPathComponent("sound-panel.png"))
             while m.canUndo { m.undo() }
             check("모두 되돌리면 녹음한 그대로", m.levels == [1, 1] && !m.changed && m.player.currentItem?.audioMix == nil, "\(m.levels)"); m.close()

@@ -121,8 +121,6 @@ extension Color {
     private static func pair(_ light: NSColor, _ dark: NSColor) -> Color { Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light }) }
     /// 재생선과 거기 붙은 때. 밝은 창에서 희면 배경에 묻힌다.
     static let head = pair(NSColor(white: 0.13, alpha: 1), .white), headText = pair(.white, NSColor(white: 0.13, alpha: 1)), headEdge = pair(NSColor(white: 1, alpha: 0.9), NSColor(white: 0, alpha: 0.35))
-    /// 음악 추가 글자. 밝은 창에서는 더 짙게 쓴다.
-    static let musicText = pair(NSColor(srgbRed: 0.03, green: 0.42, blue: 0.36, alpha: 1), NSColor(srgbRed: 0.31, green: 0.85, blue: 0.76, alpha: 1))
     /// 목소리 글자.
     static let sayText = pair(NSColor(srgbRed: 0.04, green: 0.34, blue: 0.5, alpha: 1), NSColor(srgbRed: 0.5, green: 0.82, blue: 0.95, alpha: 1))
     /// 줄어든 길이. 밝은 창에서는 노란 글자가 흐려 보여 더 짙게 쓴다.

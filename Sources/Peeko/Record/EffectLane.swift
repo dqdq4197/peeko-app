@@ -146,57 +146,18 @@ struct EffectWave: View, Equatable {
     }
 }
 
-/// 소리 패널의 효과음 자리. 놓은 것이 있으면 크기 막대가 함께 나온다.
-struct EffectRow: View {
-    @ObservedObject var model: MovieModel
-    let open: () -> Void
-    @LocalState private var over = false
-    var body: some View {
-        VStack(spacing: 6) {
-            if !model.effects.isEmpty {
-                let v = model.effectLevel
-                HStack(spacing: 6) {
-                    Button { model.silenceEffects() } label: {
-                        Image(systemName: v == 0 ? "bell.slash.fill" : "bell.fill").font(.system(size: 13, weight: .medium)).foregroundStyle(v == 0 ? Color.secondary : .music).opacity(v == 0 ? 0.6 : 1)
-                            .contentTransition(.symbolEffect(.replace)).frame(width: 34, height: 34).contentShape(Rectangle())
-                    }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help(v == 0 ? "효과음 켜기" : "효과음 끄기").accessibilityLabel(v == 0 ? "효과음 켜기" : "효과음 끄기")
-                    FillSlider(name: "효과음", value: Binding(get: { CGFloat(model.effectLevel) }, set: { model.setEffectLevel(Double($0)) }), range: 0...2, normal: 1,
-                               text: { "\(Int(($0 * 100).rounded()))%" }, held: { $0 ? model.beginEdit() : model.endEdit() }, tint: .music)
-                }
-            }
-            Button(action: open) {
-                HStack(spacing: 7) {
-                    Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.musicText)
-                    Text("효과음 추가").fontWeight(.semibold).foregroundStyle(Color.musicText)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
-                }.padding(.horizontal, 12).frame(height: 34).background(Color.music.opacity(over ? 0.24 : 0.15), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).contentShape(Rectangle())
-            }.buttonStyle(.plain).onHover { over = $0 }.animation(.easeOut(duration: 0.12), value: over)
-        }
-    }
-}
-
 /// 효과음 고르기. 누르면 들리고, +로 넣는다. 시간 줄로 끌어도 된다.
 struct ChimePicker: View {
     @ObservedObject var model: MovieModel
-    let back: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 2) {
-                Button(action: back) { Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 28).contentShape(Rectangle()) }
-                    .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("소리로 돌아가기").accessibilityLabel("뒤로")
-                Text("효과음").font(.system(size: 13, weight: .semibold))
-                Spacer(minLength: 0)
-                Button { model.chooseEffect() } label: { Text("내 파일…").font(.system(size: 12, weight: .medium)).padding(.horizontal, 9).frame(height: 28).contentShape(Rectangle()) }
-                    .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("내 소리 파일을 효과음으로 넣기")
-            }
             ForEach(Chime.groups, id: \.name) { g in
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(g.name).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).padding(.leading, 3)
+                    Text(g.name).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 3), spacing: 5) { ForEach(g.all) { ChimeChip(model: model, chime: $0) } }
                 }
             }
-            Text("누르면 들립니다. +를 누르면 재생선 자리에 들어가고, 시간 줄로 끌어다 놓아도 됩니다.").font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 3)
+            Text("누르면 들립니다. +를 누르면 재생선 자리에 들어가고, 시간 줄로 끌어다 놓아도 됩니다.").font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -212,11 +173,11 @@ struct ChimeChip: View {
         HStack(spacing: 0) {
             Text(chime.name).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85).padding(.leading, 9).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             Button { model.stopPlaying(); model.addEffect(chime) } label: {
-                Image(systemName: "plus").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Color.musicText).frame(width: 24, height: 24)
-                    .background(Color.music.opacity(overAdd ? 0.3 : 0), in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
+                Image(systemName: "plus").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Color.linkText).frame(width: 24, height: 24)
+                    .background(Color.accentColor.opacity(overAdd ? 0.25 : 0), in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
             }.buttonStyle(.plain).onHover { overAdd = $0 }.padding(.trailing, 3).help("재생선 자리에 넣기").accessibilityLabel("\(chime.name) 넣기")
         }
-        .frame(height: 32).background(Color.primary.opacity(over ? 0.12 : 0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous)).contentShape(Rectangle())
+        .frame(height: 30).background(Color.primary.opacity(over ? 0.12 : 0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous)).contentShape(Rectangle())
         .keyframeAnimator(initialValue: 1.0, trigger: beat) { v, s in v.scaleEffect(still ? 1 : s) } keyframes: { _ in CubicKeyframe(0.95, duration: 0.07); SpringKeyframe(1, duration: 0.3, spring: .bouncy) }
         .onHover { over = $0 }.animation(.easeOut(duration: 0.1), value: over)
         .onTapGesture { beat += 1; model.stopPlaying(); Listen.play(chime.file, model.effectLevel == 0 ? 1 : model.effectLevel) }

@@ -190,42 +190,6 @@ struct MusicWave: View, Equatable {
     }
 }
 
-/// 소리 패널의 음악 자리. 넣기 전에는 추가 단추, 넣은 뒤에는 크기 막대다.
-struct MusicRow: View {
-    @ObservedObject var model: MovieModel
-    @LocalState private var over = false
-    @Environment(\.accessibilityReduceMotion) private var still
-    var body: some View {
-        VStack(spacing: 6) {
-            if let t = model.tune {
-                HStack(spacing: 6) {
-                    Button { model.silenceMusic() } label: {
-                        Image(systemName: "music.note").font(.system(size: 14, weight: .semibold)).foregroundStyle(t.level == 0 ? Color.secondary : .music).opacity(t.level == 0 ? 0.6 : 1).frame(width: 34, height: 34).contentShape(Rectangle())
-                    }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help(t.level == 0 ? "음악 켜기" : "음악 끄기").accessibilityLabel(t.level == 0 ? "음악 켜기" : "음악 끄기")
-                    FillSlider(name: "음악", value: Binding(get: { CGFloat(model.tune?.level ?? 0) }, set: { model.setMusicLevel(Double($0)) }), range: 0...2, normal: 1,
-                               text: { "\(Int(($0 * 100).rounded()))%" }, held: { $0 ? model.beginEdit() : model.endEdit() }, tint: .music)
-                }
-                if model.canHush {
-                    Toggle(isOn: Binding(get: { t.ducks }, set: { v in model.changeTune { $0.ducks = v } })) { Text("말할 때 음악 작게").frame(maxWidth: .infinity, alignment: .leading) }
-                        .toggleStyle(.switch).controlSize(.small).tint(.music).padding(.leading, 52).padding(.trailing, 6).frame(height: 28).help("말소리가 있는 동안 음악을 줄입니다")
-                }
-            } else {
-                Button { model.chooseMusic() } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        Image(systemName: "plus").font(.system(size: 11, weight: .bold))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("음악 추가…").fontWeight(.semibold)
-                            Text("파일을 창에 끌어다 놓아도 됩니다").font(.system(size: 11)).foregroundStyle(Color.secondary)
-                        }
-                        Spacer(minLength: 0)
-                    }.foregroundStyle(Color.musicText).padding(.horizontal, 12).padding(.vertical, 8).background(Color.music.opacity(over ? 0.24 : 0.15), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).contentShape(Rectangle())
-                }.buttonStyle(Press()).onHover { over = $0 }.animation(.easeOut(duration: 0.12), value: over)
-            }
-        }
-    }
-    private struct Press: ButtonStyle { func makeBody(configuration c: Configuration) -> some View { c.label.scaleEffect(c.isPressed ? 0.97 : 1).opacity(c.isPressed ? 0.7 : 1).animation(.easeOut(duration: 0.1), value: c.isPressed) } }
-}
-
 extension MovieModel {
     func chooseMusic() {
         guard progress == nil else { return }

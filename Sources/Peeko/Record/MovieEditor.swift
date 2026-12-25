@@ -212,6 +212,8 @@ final class MovieModel: ObservableObject {
     var hushed = false
     /// 소리 패널에서 효과음을 고르고 있는지.
     @Published var choosing = false
+    /// 소리 패널에서 펼친 줄.
+    @Published var layer: Layer?
     var showsBackdrop: Bool { side == .backdrop }
     /// 고친 포인터. 녹화한 그대로면 nil.
     @Published var look: PointerLook?

@@ -68,35 +68,3 @@ extension MovieModel {
     func silence(_ i: Int) { setLevel(i, levels[i] == 0 ? loud[i] : 0) }
 }
 
-/// 소리의 크기와 음악, 효과음. 옆 패널에 들어간다.
-struct SoundPanel: View {
-    @ObservedObject var model: MovieModel
-    @Environment(\.accessibilityReduceMotion) private var still
-    var body: some View {
-        ZStack(alignment: .top) {
-            if model.choosing { ChimePicker(model: model) { model.choosing = false }.transition(still ? .opacity : .move(edge: .trailing).combined(with: .opacity)) }
-            else { levels.transition(still ? .opacity : .move(edge: .leading).combined(with: .opacity)) }
-        }
-        .animation(still ? .easeOut(duration: 0.12) : .snappy(duration: 0.26), value: model.choosing).animation(still ? nil : .easeOut(duration: 0.16), value: [model.pickedTune, model.pickedEffect]).font(.system(size: 12.5))
-    }
-    private var levels: some View {
-        VStack(spacing: 6) {
-            if model.take == nil { PickedSound(model: model).padding(.bottom, 8) }
-            VoiceRow(model: model)
-            Divider().padding(.vertical, 2)
-            ForEach(model.levels.indices, id: \.self) { i in
-                let v = model.levels[i], name = model.sounds[i]
-                HStack(spacing: 6) {
-                    Button { model.silence(i) } label: {
-                        Image(systemName: name == "마이크" ? (v == 0 ? "mic.slash.fill" : "mic.fill") : Loudness.symbol(v)).font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(v == 0 ? Color.secondary : .primary.opacity(0.8)).contentTransition(.symbolEffect(.replace)).frame(width: 34, height: 34).contentShape(Rectangle())
-                    }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help(v == 0 ? "\(name) 켜기" : "\(name) 끄기").accessibilityLabel(v == 0 ? "\(name) 켜기" : "\(name) 끄기")
-                    FillSlider(name: name, value: Binding(get: { CGFloat(model.levels[i]) }, set: { model.setLevel(i, Double($0)) }), range: 0...2, normal: 1,
-                               text: { "\(Int(($0 * 100).rounded()))%" }, held: { $0 ? model.beginEdit() : model.endEdit() })
-                }.disabled(model.take != nil).opacity(model.take == nil ? 1 : 0.45)
-            }
-
-            Group { MusicRow(model: model); EffectRow(model: model) { model.choosing = true } }.disabled(model.take != nil).opacity(model.take == nil ? 1 : 0.45)
-        }
-    }
-}

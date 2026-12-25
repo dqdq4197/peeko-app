@@ -1,27 +1,43 @@
 import SwiftUI
 
-/// 오른쪽에서 밀려 나오는 패널. 배경과 포인터가 같은 틀을 쓴다.
+/// 오른쪽에서 밀려 나오는 패널. 편집 창의 모든 설정이 같은 틀을 쓴다.
+/// 상자를 겹치지 않고 여백과 가는 선으로 나눈다. 이름은 왼쪽, 조절은 오른쪽에 둔다.
+/// 고른 것은 어디서나 그림이면 파란 테두리, 글자면 밝은 회색 칸, 켜고 끄는 것이면 파란 스위치다.
 struct SidePanel<Extra: View, Content: View>: View {
-    let title: String, key: String, close: () -> Void
+    let title: String, key: String
+    /// 고른 것의 길이처럼 제목 옆에 흐리게 붙는 말.
+    var aside: String?
+    /// 제목 자리에 놓는 탭.
+    var tabs: AnyView?
+    /// 기본값과 달라졌을 때만 준다.
+    var reset: (() -> Void)?
+    let close: () -> Void
     /// 스크롤하지 않고 다 보이는 데 필요한 높이를 알린다.
     var needs: (CGFloat) -> Void = { _ in }
     @ViewBuilder let extra: () -> Extra
     @ViewBuilder let content: () -> Content
     @LocalState private var more = false
+    static var inset: CGFloat { PanelSize.inset }
 
     var body: some View {
         HStack(spacing: 0) {
             Divider()
             VStack(spacing: 0) {
-                HStack(spacing: 6) {
-                    Text(title).font(.system(size: 13, weight: .semibold))
-                    Spacer()
+                HStack(spacing: 4) {
+                    if let tabs { tabs } else {
+                        Text(title).font(.system(size: 13, weight: .semibold))
+                        if let aside { Text(aside).font(.system(size: 13)).monospacedDigit().foregroundStyle(.secondary).padding(.leading, 2).contentTransition(.numericText()) }
+                    }
+                    Spacer(minLength: 0)
                     extra()
-                    Button(action: close) { Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary).frame(width: 24, height: 24).contentShape(Rectangle()) }
-                        .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("닫기  \(key)").accessibilityLabel("\(title) 설정 닫기")
-                }.padding(.leading, 18).padding(.trailing, 10).frame(height: 40)
+                    if let reset {
+                        PanelIcon(symbol: "arrow.counterclockwise", name: "처음 모습으로", run: reset).transition(.opacity)
+                    }
+                    PanelIcon(symbol: "xmark", name: "\(title) 설정 닫기", hint: key.isEmpty ? "닫기" : "닫기  \(key)", run: close)
+                }.padding(.leading, tabs == nil ? Self.inset : Self.inset - 4).padding(.trailing, 10).frame(height: 40)
+                    .animation(.easeOut(duration: 0.15), value: reset == nil)
                 ScrollView {
-                    content().padding(.horizontal, 10).padding(.bottom, 14)
+                    content().padding(.horizontal, Self.inset).padding(.bottom, 14)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { needs($0 + 40) }
                         .onGeometryChange(for: Bool.self) { g in g.frame(in: .scrollView).maxY > (g.bounds(of: .scrollView)?.height ?? .infinity) + 6 } action: { more = $0 }
                 }
@@ -37,6 +53,17 @@ struct SidePanel<Extra: View, Content: View>: View {
     }
 }
 
+/// 패널 머리의 그림 단추.
+struct PanelIcon: View {
+    let symbol: String, name: String
+    var hint: String?
+    let run: () -> Void
+    var body: some View {
+        Button(action: run) { Image(systemName: symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary).frame(width: 24, height: 24).contentShape(Rectangle()) }
+            .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help(hint ?? name).accessibilityLabel(name)
+    }
+}
+
 /// 패널 머리에 놓는 작은 단추.
 struct PanelChip: View {
     let name: String, hint: String, action: () -> Void
@@ -46,20 +73,17 @@ struct PanelChip: View {
     }
 }
 
-struct PanelCard<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8, content: content).padding(8).frame(maxWidth: .infinity, alignment: .leading)
-            .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
+/// 관심사가 바뀌는 곳을 나누는 가는 선.
+struct PanelRule: View {
+    var body: some View { Divider().padding(.horizontal, -PanelSize.inset).padding(.vertical, 2) }
 }
 
-/// 이름이 붙은 카드. 기본값과 달라지면 되돌리기 버튼이 나온다.
+/// 이름이 붙은 묶음. 이름이 없어도 알 수 있는 곳에는 쓰지 않는다. 기본값과 달라지면 되돌리기 버튼이 나온다.
 struct PanelSection<Content: View>: View {
     let name: String, reset: (() -> Void)?, content: () -> Content
     init(_ name: String, reset: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) { self.name = name; self.reset = reset; self.content = content }
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                 Spacer()
@@ -67,26 +91,69 @@ struct PanelSection<Content: View>: View {
                     Button(action: reset) { Image(systemName: "arrow.counterclockwise").font(.system(size: 10.5, weight: .bold)).foregroundStyle(.secondary).frame(width: 24, height: 20).contentShape(Rectangle()) }
                         .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("\(name) 기본값으로").accessibilityLabel("\(name) 기본값으로").transition(.opacity)
                 }
-            }.frame(height: 20).padding(.leading, 8).padding(.trailing, 4)
+            }.frame(height: 20).padding(.trailing, -6)
             .animation(.easeOut(duration: 0.15), value: reset == nil)
-            PanelCard(content: content)
+            VStack(alignment: .leading, spacing: 8, content: content).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
 
-/// 막대와 높이가 같은 한 줄.
+/// 이름은 왼쪽, 조절은 오른쪽인 한 줄.
 struct PanelRow<Control: View>: View {
-    let name: String, note: String?, control: () -> Control
-    init(_ name: String, note: String? = nil, @ViewBuilder control: @escaping () -> Control) { self.name = name; self.note = note; self.control = control }
+    let name: String, note: String?, help: PanelHelp?, control: () -> Control
+    init(_ name: String, note: String? = nil, help: PanelHelp? = nil, @ViewBuilder control: @escaping () -> Control) { self.name = name; self.note = note; self.help = help; self.control = control }
     var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(name)
-                if let note { Text(note).font(.system(size: 10.5)).foregroundStyle(.secondary) }
+                HStack(spacing: 5) { Text(name).lineLimit(1); help }
+                if let note { Text(note).font(.system(size: 11)).foregroundStyle(.secondary).transition(.opacity) }
             }
             Spacer(minLength: 0)
             control()
-        }.padding(.leading, 12).padding(.trailing, 10).frame(minHeight: 34).padding(.vertical, note == nil ? 0 : 3)
-            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }.frame(minHeight: 30)
+    }
+}
+
+/// 이름만으로는 무슨 일이 일어나는지 알기 어려운 설정에 붙는 물음표. 잠깐 올려 두면 열리고, 누르면 열린 채로 남는다.
+struct PanelHelp: View {
+    let name: String, text: String
+    var popup: PopupState?
+    /// 글 아래에 놓는 보기나 들어 보기.
+    var show: AnyView?
+    /// 닫힐 때 들려주던 소리를 멈춘다.
+    var ended: () -> Void = {}
+    @LocalState private var open = false
+    @LocalState private var pinned = false
+    @LocalState private var over = false
+    @LocalState private var inside = false
+    @LocalState private var wait: Task<Void, Never>?
+    var body: some View {
+        Button { wait?.cancel(); if open, pinned { open = false } else { pinned = true; open = true } } label: {
+            Text("?").font(.system(size: 9, weight: .bold)).foregroundStyle(open ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)).frame(width: 13, height: 13)
+                .background(open ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary.opacity(over ? 0.2 : 0.11)), in: Circle())
+                // 보이는 것보다 넓게 잡힌다.
+                .padding(7).contentShape(Rectangle()).padding(-7)
+        }
+        .buttonStyle(.plain).onHover { over = $0; settle() }.animation(.easeOut(duration: 0.12), value: over)
+        .accessibilityLabel("\(name) 설명").accessibilityHint(text)
+        .popup($open, .leading, popup ?? PopupState()) {
+            card.onHover { inside = $0; settle() }
+        }
+        .onChange(of: open) { _, on in if !on { pinned = false; inside = false; ended() } }
+        .onDisappear { wait?.cancel() }
+    }
+    var card: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(name).font(.system(size: 13, weight: .semibold))
+            Text(text).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let show { show.padding(.top, 6) }
+        }.frame(width: 216, alignment: .leading).padding(14)
+    }
+    /// 지나가는 것만으로 열리지 않고, 설명 쪽으로 옮겨 가는 동안에는 닫히지 않는다.
+    private func settle() {
+        wait?.cancel()
+        let want = over || inside
+        guard want != open, !pinned else { return }
+        wait = Task { try? await Task.sleep(for: .milliseconds(want ? 350 : 220)); if !Task.isCancelled { open = want } }
     }
 }

@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// 오른쪽에서 밀려 나오는 배경 설정. 이미지를 가리지 않아 바꾸는 대로 결과가 보인다.
-enum PanelSize { static let width: CGFloat = 272 }
+enum PanelSize { static let width: CGFloat = 272, inset: CGFloat = 18 }
 struct BackdropPanel<Host: BackdropHost>: View {
     @ObservedObject var editor: Host
     @ObservedObject var presets: PresetStore
@@ -37,9 +37,9 @@ struct BackdropPanel<Host: BackdropHost>: View {
     }
 
     private var sections: some View {
-        VStack(alignment: .leading, spacing: editor.moves ? 12 : 14) {
-            if editor.moves { ratio }
-            PanelCard {
+        VStack(alignment: .leading, spacing: 8) {
+            if editor.moves { ratio; PanelRule() }
+            VStack(alignment: .leading, spacing: 8) {
                 LazyVGrid(columns: Self.grid, spacing: 6) {
                     tile("없음", stage.backdrop == nil) { Image(systemName: "nosign").foregroundStyle(.secondary) } action: { pick(nil) }
                     fill("\(noun)에서 뽑은 색", Stage.autoColor, badge: "eyedropper.halffull")
@@ -56,7 +56,7 @@ struct BackdropPanel<Host: BackdropHost>: View {
                             HStack(spacing: 7) {
                                 Text("#\(HSB.hex(solid))").font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(.secondary)
                                 RoundedRectangle(cornerRadius: 6, style: .continuous).fill(solid).overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.primary.opacity(0.18))).frame(width: 34, height: 20)
-                            }.padding(.horizontal, 5).frame(height: 28).contentShape(Rectangle())
+                            }.padding(.leading, 5).frame(height: 28).contentShape(Rectangle())
                         }
                         .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).accessibilityLabel("단색 고르기")
                         .popup($picking, .leading, editor.popup) {
@@ -68,6 +68,7 @@ struct BackdropPanel<Host: BackdropHost>: View {
                     }.transition(.opacity)
                 }
             }
+            PanelRule()
             PanelSection("사진") {
                 LazyVGrid(columns: Self.grid, spacing: 6) {
                     tile("지금 바탕화면", false) { Image(systemName: "desktopcomputer").foregroundStyle(.secondary) } action: { useDesktop() }
@@ -82,6 +83,7 @@ struct BackdropPanel<Host: BackdropHost>: View {
                 }
                 if stage.backdrop == Stage.picked { slider("흐리게", \.blur, 0...1).transition(.opacity) }
             }
+            PanelRule()
             PanelSection(noun, reset: shaped ? { editor.changeStage { d in Self.shapes.forEach { d[keyPath: $0] = Stage()[keyPath: $0] }; d.balance = false } } : nil) {
                 VStack(spacing: 4) {
                     slider("여백", \.padding, 0...0.3)
@@ -97,7 +99,8 @@ struct BackdropPanel<Host: BackdropHost>: View {
                     }.help("빈 둘레를 네 방향 똑같이 맞춥니다")
                 }
             }.disabled(!on && !editor.moves)
-            if !editor.moves { ratio }
+            if !editor.moves { PanelRule(); ratio }
+            PanelRule()
             PanelSection("내 설정") { mine }
         }.font(.system(size: 12.5))
     }
