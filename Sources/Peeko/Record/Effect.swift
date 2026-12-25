@@ -69,6 +69,7 @@ extension MovieModel {
     enum Mark { case zoom, clip, tune, effect, span, note, say, caption }
     /// 한 번에 하나만 고른다.
     func alone(_ m: Mark) {
+        switch m { case .zoom: unfold(.zoom); case .tune: unfold(.music); case .effect: unfold(.effect); case .span: unfold(.face); case .say: unfold(.say); case .caption: unfold(.caption); case .note: unfold(.note); case .clip: break }
         if m != .zoom, picked != nil { picked = nil }
         if m != .clip, pickedClip != nil { pickedClip = nil }
         if m != .tune, pickedTune != nil { pickedTune = nil }

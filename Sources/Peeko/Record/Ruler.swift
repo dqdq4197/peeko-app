@@ -220,7 +220,7 @@ struct StripFoot: View {
     @ObservedObject var model: MovieModel
     static let height: CGFloat = 24
     var body: some View {
-        HStack(spacing: 16) { StripMap(model: model); StretchBar(model: model) }
+        HStack(spacing: 16) { StripMap(model: model); HStack(spacing: 8) { if model.lanes.count > 2 { FoldButton(model: model).transition(.opacity) }; StretchBar(model: model) } }
             .padding(.horizontal, MovieModel.grip).frame(height: Self.height).disabled(model.progress != nil)
     }
 }

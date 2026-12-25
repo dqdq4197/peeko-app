@@ -302,7 +302,7 @@ final class LinePen: NSTextView {
 
 /// 자막의 줄. 말한 때에 놓여 있어 옮기지는 않고, 누르면 그 줄로 간다.
 struct CaptionLane: View {
-    static let height: CGFloat = 24
+    static let height: CGFloat = 26
     @ObservedObject var model: MovieModel
     let grip: CGFloat
     @LocalState private var over: Caption.Key?

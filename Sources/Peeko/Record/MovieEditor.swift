@@ -131,7 +131,7 @@ final class MovieModel: ObservableObject {
     var scribeWork: Task<Void, Never>?, listening: Task<Void, Never>?, heardFiles: Set<String> = [], captionMemo = CaptionMemo()
     @Published var askedTrack: Int?
     /// 글 패널에서 자막을 보고 있는지.
-    @Published var captionTab = false
+    @Published var captionTab = false { didSet { if captionTab != oldValue, side == .note { unfold(captionTab ? .caption : .note) } } }
     /// 지금 쓰고 있는 글과 그 글상자.
     @Published var writing: UUID?
     weak var pen: NotePen?
@@ -158,7 +158,7 @@ final class MovieModel: ObservableObject {
     @Published var polished = true
     @Published var pickedSay: UUID? { didSet { if pickedSay != nil { alone(.say) } } }
     /// 목소리를 녹음하는 동안의 모습.
-    @Published var take: Take?
+    @Published var take: Take? { didSet { if take == nil, oldValue != nil { unfold(.say) } } }
     var recital: Recital?
     /// 읽어 둔 곡. 뺀 음악을 되돌릴 때도 쓴다.
     var songs: [String: Song]
@@ -207,13 +207,24 @@ final class MovieModel: ObservableObject {
     /// 누르지 않은 녹화에서 포인터가 머문 곳.
     lazy var rests: [ClickSpot] = raw.map { r in Pan.rests(r.track.spots.map { ($0.t, $0.x / r.track.width, $0.y / r.track.height) }, duration: duration) } ?? []
     /// 옆에 열린 패널. 한 번에 하나만 연다.
-    @Published var side: Side?
+    @Published var side: Side? {
+        didSet {
+            guard side != oldValue else { return }
+            switch side { case .zoom: unfold(.zoom); case .note: unfold(captionTab ? .caption : .note); case .face: unfold(.face); default: break }
+        }
+    }
+    /// 다루는 줄. 줄이 많으면 이 줄만 제 높이로 보인다.
+    @Published var lane: LaneKind?
+    /// 누르고 있어 아직 펼치지 않은 줄.
+    @Published var lifted: LaneKind?
+    /// 줄을 모두 펼쳐 볼지.
+    @Published var roomy = MovieModel.keptRoomy
     /// 조각 패널을 직접 닫았는지.
     var hushed = false
     /// 소리 패널에서 효과음을 고르고 있는지.
     @Published var choosing = false
     /// 소리 패널에서 펼친 줄.
-    @Published var layer: Layer?
+    @Published var layer: Layer? { didSet { if let l = layer, l != oldValue { unfold(l == .voice ? .say : l == .music ? .music : .effect) } } }
     var showsBackdrop: Bool { side == .backdrop }
     /// 고친 포인터. 녹화한 그대로면 nil.
     @Published var look: PointerLook?
@@ -590,13 +601,7 @@ struct MovieEditorView: View {
                         MovieTimeline(model: model).frame(height: 48)
                             .background(alignment: .top) { TimeInfo(model: model, grip: MovieTimeline.grip) }
                             .background { GeometryReader { g in Color.clear.onAppear { model.strip = g.frame(in: .named("movie")) }.onChange(of: g.frame(in: .named("movie"))) { _, r in model.strip = r } } }
-                        if model.showsSpans { FaceLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
-                        if model.zoomOn { ZoomLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
-                        if model.showsNotes { NoteLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
-                        if model.scribing != nil || !model.captions.isEmpty { CaptionLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
-                        if model.take != nil || !model.says.isEmpty { SayLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
-                        if model.tune != nil || model.incoming != nil && model.landing == nil { MusicLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
-                        if !model.effects.isEmpty || model.landing != nil { EffectLane(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
+                        if !model.lanes.isEmpty { LaneShelf(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                     }
                     .allowsHitTesting(model.take == nil)
                     .modifier(StripEdges(model: model, width: strip))
@@ -606,8 +611,7 @@ struct MovieEditorView: View {
                     .onChange(of: model.time) { old, new in model.chase(old, new, strip) }
                 }
             }.padding(.horizontal, 14).padding(.top, 14 + Perch.room - 8).background { MovieKeys(model: model) }
-            .animation(still ? nil : .snappy(duration: 0.24), value: [model.zoomOn, model.showsSpans, model.showsNotes, model.scribing != nil || !model.captions.isEmpty])
-            .animation(still ? nil : .snappy(duration: 0.24), value: [model.take != nil || !model.says.isEmpty, model.tune != nil || model.incoming != nil && model.landing == nil, !model.effects.isEmpty || model.landing != nil])
+            .animation(still ? nil : .snappy(duration: 0.24), value: model.lanes).animation(still ? nil : .snappy(duration: 0.24), value: [model.openLane.map { "\($0)" } ?? "", model.roomy ? "+" : "-"])
             }
                 if let side = model.side {
                     // 다른 패널로 바꿀 때는 자리는 그대로 두고 내용만 겹치며 바뀐다.

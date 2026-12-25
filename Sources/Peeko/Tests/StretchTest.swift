@@ -55,6 +55,7 @@ enum StretchTest {
         m.stretch(to: 1, at: 0, all)
 
         // 줄마다 넣고 늘려 본다
+        m.roomy = true
         m.setZoom(true); m.addEffect(.whoosh, at: 5.2); m.addEffect(.ding, at: 8)
         let song = dir.appendingPathComponent("stretch-song.wav"); try MusicTest.tone(song, 500, 12) { 0.2 + 0.6 * abs(sin($0 * 3)) }; m.addSound(song, at: nil)
         for _ in 0..<SelfTest.patient(150) where m.tune == nil || m.effects.count < 2 { await nap(20) }
@@ -98,7 +99,7 @@ enum StretchTest {
         check("재생하면 줄이 흐름", here > 1.9 && run.lead > 0.1 && spot < all * 0.79 && spot > all * 0.6, String(format: "%.2f초 %.0f/%.0f", here, spot, all))
 
         // 아래의 전체 보기
-        let own = all - 24 - 16 - StretchBar.width, t = StripMap.thumb(m.ruler(all), total: 10, own), far = StripMap.thumb(Ruler(width: 800, grip: 12, per: 0.001, lead: 599), total: 600, 776)
+        let own = all - 24 - 16 - StretchBar.width - FoldButton.width - 8, t = StripMap.thumb(m.ruler(all), total: 10, own), far = StripMap.thumb(Ruler(width: 800, grip: 12, per: 0.001, lead: 599), total: 600, 776)
         check("전체 보기의 보이는 곳", abs(t.w - own / 4) < 1 && far.w == 28 && far.x <= 748 && far.x > 740, "\(t) \(far)")
         mouse(.leftMouseDown, 12 + own - 20, 12); await nap(30); mouse(.leftMouseUp, 12 + own - 20, 12); for _ in 0..<SelfTest.patient(50) where m.ruler(all).lead <= 6.5 { await nap(20) }; check("전체 보기를 누르면 그리로", m.ruler(all).lead > 6.5, "\(m.ruler(all).lead)")
         let far2 = m.ruler(all).lead; m.sought = false; m.chase(m.time - 0.2, m.time, all); let stayed = m.ruler(all).lead == far2
