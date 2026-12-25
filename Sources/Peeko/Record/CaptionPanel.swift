@@ -77,7 +77,7 @@ struct CaptionPanel: View {
 
     private var styles: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 4) { ForEach(CaptionLook.Style.allCases, id: \.self) { StyleCard(style: $0, tint: model.captionLook.tint, on: model.captionLook.style == $0) { s in model.changeCaptions { $0.style = s } } } }.padding(.horizontal, -3)
+            HStack(spacing: 4) { ForEach(CaptionLook.Style.allCases, id: \.self) { StyleCard(style: $0, tint: model.captionLook.tint, on: model.captionLook.style == $0, look: { model.glance($0) }) { s in model.changeCaptions { $0.style = s } } } }.padding(.horizontal, -3)
             if model.captionLook.style == .spot {
                 PanelRow("짚는 색") {
                     HStack(spacing: 2) {
@@ -135,7 +135,7 @@ extension CaptionLook { static func color(_ i: Int) -> Color { let c = tints[i].
 
 /// 작은 화면에서 그 모양이 움직이는 것을 보여 준다. 가리키거나 골랐을 때만 움직인다.
 private struct StyleCard: View {
-    let style: CaptionLook.Style, tint: Int, on: Bool, pick: (CaptionLook.Style) -> Void
+    let style: CaptionLook.Style, tint: Int, on: Bool, look: (CaptionLook.Style?) -> Void, pick: (CaptionLook.Style) -> Void
     @LocalState private var over = false
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
@@ -146,7 +146,7 @@ private struct StyleCard: View {
                 }
             }
         }
-        .onHover { over = $0 }.help(style == .plain ? "글자만 보입니다" : style == .flow ? "말한 낱말부터 또렷해집니다" : "말하는 낱말을 색으로 짚습니다")
+        .onHover { over = $0; look($0 ? style : nil) }.onDisappear { if over { look(nil) } }.help(style == .plain ? "글자만 보입니다" : style == .flow ? "말한 낱말부터 또렷해집니다" : "말하는 낱말을 색으로 짚습니다")
     }
     private func sample(_ n: Int) -> some View {
         HStack(spacing: style == .spot ? 0 : 2.5) {

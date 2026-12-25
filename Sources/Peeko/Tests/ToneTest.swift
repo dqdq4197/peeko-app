@@ -148,13 +148,13 @@ enum ToneTest {
         let kept = e.drawing, undo = e.canUndo
         func corner() -> [Int] { let i = NSImage(size: c.bounds.size); if let b = c.bitmapImageRepForCachingDisplay(in: c.bounds) { c.cacheDisplay(in: c.bounds, to: b); i.addRepresentation(b); return px(b.cgImage, b.pixelsWide / 2, b.pixelsHigh * 3 / 4) }; return [] }
         let before = corner()
-        e.look(.tone(Tone.looks[3].tone)); await nap(60); e.look(nil); await nap(250); let passed = e.trial == nil
-        e.look(.tone(Tone.looks[3].tone)); await nap(500); let seen = corner(), saved = px(e.renderer.export(e.drawing), 100, 100)
+        e.look(.tone(Tone.looks[3].tone)); await nap(250); let early = e.trial == nil; e.look(nil); await nap(350); let passed = early && e.trial == nil
+        e.look(.tone(Tone.looks[3].tone)); await nap(800); let seen = corner(), saved = px(e.renderer.export(e.drawing), 100, 100)
         e.look(.tone(Tone.looks[1].tone)); let next = e.trial == .tone(Tone.looks[1].tone)
         e.look(nil); await nap(700); let after = corner()
         check("마우스를 올리면 미리 보이고 떼면 돌아옴", passed && next && e.drawing == kept && e.canUndo == undo && !close(before, seen, 6) && close(before, after, 2) && saved == safe, "\(before) → \(seen) → \(after)")
         var frame = e.stage; frame.backdrop = 2
-        e.glance(frame); await nap(500); let framed = e.trial == .stage(frame) && e.drawing.backdrop == nil
+        e.glance(frame); await nap(700); let framed = e.trial == .stage(frame) && e.drawing.backdrop == nil
         e.changeStage { $0 = frame }
         check("미리 본 배경을 누르면 정해짐", framed && e.trial == nil && e.drawing.backdrop == 2, "")
         e.undo(); await nap(300)
@@ -162,7 +162,7 @@ enum ToneTest {
         // 실제 칸에 마우스 이벤트를 보내 본다. 사용자의 포인터는 움직이지 않는다.
         func over(_ x: CGFloat, _ y: CGFloat) async {
             let v = NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: x, y: size.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!
-            host.mouseMoved(with: v); await nap(350)
+            host.mouseMoved(with: v); await nap(650)
         }
         e.showsTone = true; await nap(500)
         await over(825, 247); let warmer = e.trial

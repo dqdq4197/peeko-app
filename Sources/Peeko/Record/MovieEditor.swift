@@ -96,7 +96,10 @@ final class MovieModel: Observable {
     var trim: Trim { reel.window }
     /// 재생 위치(원본의 때).
     @Watched private(set) var time = 0.0 { didSet { if time != oldValue { look() } } }
-    @Watched private(set) var playing = false
+    @Watched private(set) var playing = false { didSet { if playing { glances.end() } } }
+    /// 누르기 전에 화면에만 비춰 보는 것. 화면이 매번 읽어 가므로 다른 곳은 다시 그리지 않는다.
+    enum Trial: Equatable { case stage(Stage), caption(CaptionLook.Style) }
+    let glances = Glance<Trial>()
     @Watched private(set) var thumbs: [CGImage] = []
     @Watched var quality = MovieExport.Quality.original
     /// 소리마다의 크기. 1이 녹음한 그대로다.
@@ -236,6 +239,7 @@ final class MovieModel: Observable {
     @Watched var side: Side? {
         didSet {
             guard side != oldValue else { return }
+            glances.end()
             switch side { case .zoom: unfold(.zoom); case .note: unfold(captionTab ? .caption : .note); case .face: unfold(.face); default: break }
         }
     }

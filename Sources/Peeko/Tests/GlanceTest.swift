@@ -1,0 +1,88 @@
+import AppKit
+import SwiftUI
+
+/// 동영상에서 누르기 전에 미리 보기: 머물 때만 나오고, 영상의 크기와 재생 위치, 편집한 것은 그대로인지.
+@MainActor
+enum GlanceTest {
+    private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    static func run(dir: URL, check: (String, Bool, String) -> Void) async {
+        // 박자. 스치거나 바로 누르면 아무것도 나오지 않는다.
+        var seen: [Int?] = []
+        let g = Glance<Int> { seen.append($0) }
+        g.over(1); await nap(200); g.over(nil); await nap(400); let passed = seen.isEmpty
+        g.over(1); await nap(200); g.end(); await nap(400); let pressed = seen.isEmpty
+        g.over(1); await nap(650); g.over(nil); await nap(20); g.over(2); await nap(200); let slid = seen == [1, 2]
+        g.over(nil); await nap(250)
+        check("머물 때만 비추고, 옆 칸으로는 바로 이어짐", passed && pressed && slid && seen == [1, 2, nil], "\(passed) \(pressed) \(seen)")
+        let old = MovieModel.defaults; MovieModel.defaults = nil; Listen.silent = true; defer { MovieModel.defaults = old; Listen.silent = false }
+        do { try await window(dir, check) } catch { check("동영상 미리 보기", false, "\(error)") }
+    }
+    private static func window(_ dir: URL, _ check: (String, Bool, String) -> Void) async throws {
+        let given = ProcessInfo.processInfo.environment["PEEKO_FILM"].map { URL(fileURLWithPath: $0) }, url: URL
+        if let given { url = dir.appendingPathComponent("glance.mov"); try? FileManager.default.removeItem(at: url); try FileManager.default.copyItem(at: given, to: url) } else { url = try await MusicTest.film(dir, "glance.mov") }
+        guard let m = await MovieModel.load(url) else { check("미리 보기 창", false, ""); return }
+        let size = CGSize(width: 1240, height: 820)
+        let host = FirstMouseHost(rootView: MovieEditorView(model: m)), w = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: size), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false; w.contentView = host; w.setContentSize(size); w.appearance = NSAppearance(named: .darkAqua); w.orderFrontRegardless()
+        defer { w.close(); m.close() }
+        for _ in 0..<SelfTest.patient(100) where m.thumbs.count < 12 { await nap(30) }
+        func find<T: NSView>(_ v: NSView, _ t: T.Type) -> T? { v as? T ?? v.subviews.lazy.compactMap { find($0, t) }.first }
+        guard let s = find(host, MovieStage.Screen.self), let c = find(host, CaptionStage.self) else { check("영상 자리", false, ""); return }
+        func run(_ ms: Int) async { for _ in 0..<ms / 16 { s.tick(); await nap(16) } }
+        func snap(_ n: String) { EditorTest.snapshot(host, dir.appendingPathComponent("glance-\(n).png")) }
+        let said: [(Double, [String])] = [(0.4, ["먼저", "이번", "주", "매출부터", "볼게요"]), (3.2, ["새로", "들어온", "주문을", "누르면"]), (7, ["손님이", "남긴", "말이", "보입니다"])]
+        // 넘겨받은 영상에 남은 편집이 있어도 같은 데서 시작한다.
+        m.captionLook = CaptionLook(); m.stage = Stage(); m.zooms = []; m.notes = []
+        m.edit { m.captions = said.map { l in Caption(file: nil, words: l.1.enumerated().map { Caption.Word($1, l.0 + Double($0) * 0.4, l.0 + Double($0) * 0.4 + 0.38) }) } }
+        m.captionTab = true; m.open(.note); m.dropPick(); m.seek(3.7); await run(600)
+
+        // 자막 모양
+        let work = m.captionLook, n = m.done.count, time = m.time, line = c.spot?.line
+        m.glance(CaptionLook.Style.spot); await run(250); let early = c.trial == nil
+        var lit: [CGRect] = []
+        for _ in 0..<150 { s.tick(); await nap(16); if let t = c.trial, let f = m.triedFilm(t.style, c.bounds.size, scale: w.backingScaleFactor) { let u = c.acting; if let k = f.mark(u)?.state.chip, lit.last != k { lit.append(k) } } }
+        snap("spot")
+        check("자막 모양을 비추면 낱말이 말하듯 지나감", early && Set(lit.map { Int($0.midX) }).count > 6 && zip(lit, lit.dropFirst()).allSatisfy { $1.midX >= $0.midX - 0.5 }, "칸이 옮겨 간 자리 \(Set(lit.map { Int($0.midX) }).count)")
+        let last = c.acting; await run(400)
+        check("한 번 지나간 뒤 멈춤", c.acting == last && c.trial != nil, "\(last)")
+        check("재생 위치와 고친 것은 그대로", m.time == time && !m.playing && m.captionLook == work && m.done.count == n && m.noteFilm(card: m.size, space: ZoomPainter.film) != nil && c.spot?.line == line, "")
+        m.glance(CaptionLook.Style?.none); await run(300)
+        check("떼면 원래 모양", c.trial == nil && c.spot?.line == line, "")
+        m.seek(6.2); await run(400); let bare = c.spot == nil
+        m.glance(CaptionLook.Style.flow); await run(800); let lent = c.trial?.line.id == m.shownCaptions[2].id && c.spot != nil; snap("lent")
+        m.glance(CaptionLook.Style?.none); await run(300)
+        check("자막이 없는 곳에서는 가까운 줄을 잠깐 빌려 옴", bare && lent && c.spot == nil && m.time == 6.2, "\(bare) \(lent)")
+
+        // 배경
+        let room = s.room
+        var frame = m.stage; frame.backdrop = 1
+        m.glance(frame); await run(700); let none = m.glances.value == nil && s.room == room
+        check("배경이 없을 때는 영상이 움직이지 않음", none, "")
+        m.changeStage { $0.backdrop = 0 }; m.open(.backdrop); await run(900)
+        let kept = m.stage, spot = s.room, edits = m.done.count
+        var wide = kept; wide.backdrop = 1; wide.padding = 0.2; m.glance(wide); await run(600); let same = m.glances.value == nil
+        var other = kept; other.backdrop = 1; m.glance(other); await run(900); let on = m.worn.backdrop == 1 && s.room == spot; snap("back")
+        check("배경은 색만 비추고 크기는 그대로", same && on && m.stage == kept && m.dressed == kept && m.done.count == edits && m.plate() != nil, "\(same) \(on)")
+        m.togglePlay(); await run(300); let quiet = m.playing && m.glances.value == nil; m.glance(other); await run(600)
+        check("재생하면 거두고, 재생 중에는 나오지 않음", quiet && m.glances.value == nil && m.worn == m.dressed, "\(quiet)")
+        m.stopPlaying(); await run(400)
+        m.glance(other); await run(600); m.changeStage { $0.backdrop = 1 }; let set = m.glances.value == nil && m.stage.backdrop == 1 && m.done.count == edits + 1
+        m.undo(); await run(300); check("누르면 정해지고 한 번에 취소", set && m.stage.backdrop == 0, "")
+        m.glance(other); await run(600); m.open(nil); check("패널을 닫으면 거둠", m.glances.value == nil, "")
+
+        // 실제 칸에 마우스 이벤트를 보낸다. 사용자의 포인터는 움직이지 않는다.
+        func over(_ x: CGFloat, _ y: CGFloat) { host.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: x, y: size.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!) }
+        /// 패널을 위에서 아래로 훑어 처음 비춰 보려는 칸을 찾는다.
+        func reach(_ x: CGFloat) async -> MovieModel.Trial? {
+            for y in stride(from: CGFloat(60), to: size.height - 20, by: 14) { over(x, y); await nap(60); if m.glances.asked != nil { await run(650); return m.glances.value } }
+            return nil
+        }
+        // 화면 밖의 창에는 올린 것이 전해지지 않아 잠깐 화면 안에 둔다.
+        w.setFrameOrigin(CGPoint(x: 60, y: 60)); await nap(200)
+        let left = size.width - SideRail.width - PanelSize.width
+        m.seek(3.7); m.open(.note); await run(600); let a = await reach(left + PanelSize.width / 2); snap("hover"); over(300, 300); await run(250); let gone = m.glances.value == nil
+        m.open(.backdrop); await run(600); let b = await reach(left + PanelSize.inset + 17 + 40 * 2); over(300, 300); await run(250)
+        var hue = false; if case .stage(let t) = b { hue = t.backdrop != 0 && t.padding == kept.padding }
+        check("칸에 마우스를 올려 두면 나옴", a == .caption(.flow) && gone && hue && m.glances.value == nil, "\(String(describing: a)) \(gone) \(hue)")
+    }
+}

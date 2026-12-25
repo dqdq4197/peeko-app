@@ -89,16 +89,9 @@ final class Editor: ObservableObject {
     /// 마우스를 올린 것을 누르기 전에 화면에만 비춰 본 모습. 그림은 그대로라 저장과 실행 취소에 남지 않는다.
     enum Trial: Equatable { case tone(Tone), stage(Stage) }
     @Published private(set) var trial: Trial?
-    private var looking: Task<Void, Never>?
-    /// 지나가기만 할 때는 바뀌지 않게 잠깐 기다리고, 옆 칸으로 옮길 때는 원래 모습으로 깜빡이지 않게 이어 준다.
-    func look(_ t: Trial?) {
-        looking?.cancel()
-        guard t != trial else { return }
-        let wait = t == nil ? 90 : trial == nil ? 180 : 0
-        if wait == 0 { trial = t; return }
-        looking = Task { [weak self] in try? await Task.sleep(for: .milliseconds(wait)); if !Task.isCancelled { self?.trial = t } }
-    }
-    func endLook() { looking?.cancel(); if trial != nil { trial = nil } }
+    private lazy var glances = Glance<Trial> { [weak self] in self?.trial = $0 }
+    func look(_ t: Trial?) { glances.over(t) }
+    func endLook() { glances.end() }
     /// 보정 막대를 끄는 중인지. 캔버스는 이때 손을 바로 따라가고, 그 밖에는 부드럽게 바뀐다.
     private(set) var slides = false
     private var slid = false

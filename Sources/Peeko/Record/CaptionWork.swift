@@ -10,6 +10,8 @@ struct CaptionMemo {
     /// turn은 자막을 다시 셈할 때마다 는다.
     var doubts = 0, turn = 0
     var shown: (from: From, all: [Caption.Shown])?, film: (from: Dress, film: CaptionFilm?)?
+    /// 비춰 보는 모양으로 짠 것.
+    var tried: (from: Dress, film: CaptionFilm?)?
 }
 
 /// 말소리에서 자막을 만들고 고치는 일.
@@ -39,6 +41,26 @@ extension MovieModel {
         if let m = captionMemo.film, m.from == from { return m.film }
         let f = CaptionFilm(shown, captionLook, card: card, space: ZoomPainter.film, scale: scale, busy: noteBoxes(card)); captionMemo.film = (from, f); return f
     }
+
+    /// 멈춰 있을 때 자막 모양을 비춰 본다.
+    func glance(_ style: CaptionLook.Style?) {
+        guard let style, !playing, progress == nil, captionLook.burn, style != captionLook.style, !captions.isEmpty else { glances.over(nil); return }
+        glances.over(.caption(style))
+    }
+    func triedFilm(_ style: CaptionLook.Style, _ card: CGSize, scale: CGFloat) -> CaptionFilm? {
+        var look = captionLook; look.style = style
+        let shown = burned, from = CaptionMemo.Dress(shown: captionMemo.turn, burn: look.burn, look: look, card: card, scale: scale, notes: settled.notes)
+        if let m = captionMemo.tried, m.from == from { return m.film }
+        let f = CaptionFilm(shown, look, card: card, space: ZoomPainter.film, scale: scale, busy: noteBoxes(card)); captionMemo.tried = (from, f); return f
+    }
+    /// 비춰 볼 줄. 재생 위치에 자막이 없으면 가장 가까운 줄을 빌려 온다.
+    func nearestCaption(_ u: Double) -> Caption.Shown? {
+        if let s = caption(at: u) { return s }
+        let all = shownCaptions; var lo = 0, hi = all.count
+        while lo < hi { let m = (lo + hi) / 2; if all[m].start <= u { lo = m + 1 } else { hi = m } }
+        return [lo - 1, lo].filter(all.indices.contains).map { all[$0] }.min { gap($0, u) < gap($1, u) }
+    }
+    private func gap(_ s: Caption.Shown, _ u: Double) -> Double { max(s.start - u, u - s.end, 0) }
 
     // MARK: 받아 적기
 
@@ -112,7 +134,7 @@ extension MovieModel {
         var l = captionLook; change(&l)
         guard progress == nil, l != captionLook else { return }
         if before != nil { captionLook = l } else { edit { captionLook = l } }
-        Self.lastCaption = l
+        Self.lastCaption = l; glances.end()
     }
 
     // MARK: 고르고 고치기
@@ -230,13 +252,32 @@ final class CaptionStage: NSView {
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     override func hitTest(_ p: NSPoint) -> NSView? { nil }
-    func update(at u: Double, live: Bool) {
-        let scale = window?.backingScaleFactor ?? 2
-        guard !model.captions.isEmpty, bounds.width > 20, let film = model.captionFilm(preview: bounds.size, scale: scale), let i = film.item(u), var m = film.mark(u) else {
+    /// 비춰 보기 시작한 모양과 때, 그 줄.
+    private(set) var trial: (style: CaptionLook.Style, since: Double, line: Caption.Shown, lent: Bool)?
+    /// 지금 보이는 자막의 때.
+    private(set) var acting = 0.0
+    /// 비춰 보는 동안 보일 때. 재생 위치는 그대로 두고 그 줄을 한 번만 말하듯 지나간 뒤 멈춘다.
+    private func rehearse(_ u: Double, live: Bool) -> Double? {
+        guard !live, case .caption(let style) = model.glances.value else { trial = nil; return nil }
+        if trial?.style != style {
+            guard let s = model.nearestCaption(u) else { trial = nil; return nil }
+            trial = (style, CACurrentMediaTime(), s, model.caption(at: u) == nil)
+        }
+        guard let t = trial else { return nil }
+        let from = t.line.start + 0.001, last = max(from, (t.line.words.last?.start ?? from) + 0.2), to = min(last, t.line.end - 0.001)
+        if style == .plain || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return t.lent ? (from + to) / 2 : u }
+        // 긴 줄은 조금 빨리 지나가 2.5초를 넘지 않는다.
+        return min(to, from + (CACurrentMediaTime() - t.since) * max(1, (to - from) / 2.5))
+    }
+    func update(at now: Double, live: Bool) {
+        let scale = window?.backingScaleFactor ?? 2, act = rehearse(now, live: live), u = act ?? now
+        acting = u
+        guard !model.captions.isEmpty, bounds.width > 20, let film = act == nil ? model.captionFilm(preview: bounds.size, scale: scale) : model.triedFilm(trial!.style, bounds.size, scale: scale), let i = film.item(u), var m = film.mark(u) else {
             if spot != nil { spot = nil; drawn = nil; for v in subviews { v.isHidden = true } }; return
         }
         // 멈춰 있을 때는 나타나는 중이어도 또렷하게 보인다.
         if !live { m.alpha = 24 }
+        if let t = trial, t.lent { m.alpha = UInt8(min(1, (CACurrentMediaTime() - t.since) / 0.16) * 24) }
         spot = (i.box, i.shown.id)
         if drawn.map({ $0.film !== film || $0.mark != m }) ?? true {
             if drawn.map({ $0.film !== film || $0.mark.id != m.id || $0.mark.state != m.state }) ?? true { picture.layer?.contents = film.image(i, m.state) }

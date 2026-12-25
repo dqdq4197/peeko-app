@@ -18,8 +18,16 @@ extension MovieModel: BackdropHost {
         guard s != stage else { return }
         if let t = stageTouch, Date().timeIntervalSince(t) < 0.8, before == nil, !done.isEmpty { stage = s; undone = []; keep() } else { edit { stage = s } }
         stageTouch = Date(); lookTouch = nil; faceTouch = nil
-        presets.remember(s)
+        presets.remember(s); glances.end()
     }
+    /// 멈춰 있을 때 배경의 색만 비춰 본다. 영상의 자리나 크기가 달라지는 것은 화면이 크게 움직여 보여 주지 않는다.
+    func glance(_ s: Stage?) {
+        guard let s = s.map(fitted), !playing, progress == nil, stage.backdrop != nil, s.backdrop != nil, !s.sameFill(stage) else { glances.over(nil); return }
+        var d = Drawing(); d.stage = s
+        glances.over(renderer.layout(d) == layout ? .stage(s) : nil)
+    }
+    /// 화면에 보일 배경. 저장할 때는 늘 dressed를 쓴다.
+    var worn: Stage { if case .stage(let s) = glances.value, stage.backdrop != nil { return s }; return dressed }
     func toggleBackdrop() { toggle(.backdrop) }
     /// 내보낼 화면 크기.
     func frame(_ q: MovieExport.Quality) -> CGSize { dressed.backdrop == nil ? q.size(size) : q.size(MovieExport.limit(layout.out.size, source: size)) }

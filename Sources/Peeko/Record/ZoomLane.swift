@@ -243,7 +243,7 @@ struct MovieStage: NSViewRepresentable {
             sheet.frame = whole.frame
             clip.frame = r.offsetBy(dx: -whole.frame.minX, dy: -whole.frame.minY)
             round(whole.k)
-            backdrop.fill(model.dressed, model.renderer, aspect: whole.frame.width / whole.frame.height, still: still)
+            backdrop.fill(model.worn, model.renderer, aspect: whole.frame.width / whole.frame.height, still: still)
             backdrop.place(spot, out: whole.frame, card: clip.frame, k: whole.k)
             for f in [film, old].compactMap({ $0 }) {
                 f.bounds = CGRect(origin: .zero, size: r.size)
@@ -267,8 +267,8 @@ struct MovieStage: NSViewRepresentable {
         /// 배경을 바꾼 만큼 자리를 옮긴다.
         private func settle() -> Bool {
             let goal = model.layout, wide: CGFloat = model.dressed.backdrop == nil ? 0 : 1
-            guard goal != spot || air != wide || tint != model.dressed else { ticked = CACurrentMediaTime(); warm = 0; return false }
-            tint = model.dressed
+            guard goal != spot || air != wide || tint != model.worn else { ticked = CACurrentMediaTime(); warm = 0; return false }
+            tint = model.worn
             // 화면 주사율이 달라도 같은 빠르기로 다가간다. 멈춰 있다가 떠날 때는 살며시 떠난다.
             let now = CACurrentMediaTime(), dt = min(0.02, max(0.004, now - ticked))
             warm = min(1, warm + dt / 0.1)
