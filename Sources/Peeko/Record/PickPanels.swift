@@ -39,7 +39,7 @@ extension MovieModel {
 
 /// 편집 창의 단축키. 보이는 단추가 없는 일을 모아 둔다.
 struct MovieKeys: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     var body: some View {
         let free = model.progress == nil
         // 녹음하는 동안의 자판은 창이 직접 받는다: takeKey
@@ -47,7 +47,7 @@ struct MovieKeys: View {
             key("v") { model.record() }.disabled(!free)
             key("z", .command) { model.undo() }.disabled(!model.canUndo)
             key("z", [.command, .shift]) { model.redo() }.disabled(!model.canRedo)
-            key("s") { model.split() }.disabled(!model.canSplit)
+            key("s") { model.split() }.disabled(!model.splits)
             key("t") { model.insertNote() }.disabled(!free)
             key("h") { model.freeze() }.disabled(!free)
             // 손잡이를 당기는 것과 같은 일이라 단추로는 두지 않는다.
@@ -150,7 +150,7 @@ struct PanelSwitch: View {
 // MARK: 줌
 
 struct ZoomPanel: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     var close: () -> Void = {}, needs: (CGFloat) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var still
     static let scales = [1.5, 2, 2.5, 3]
@@ -173,14 +173,14 @@ struct ZoomPanel: View {
     }
     @ViewBuilder private var idle: some View {
         PanelHint(model.zooms.isEmpty ? "시간 줄 아래 빈 줄을 누르면 그 자리에 줌이 생깁니다." : "시간 줄의 줌 칸을 누르면 배율과 보여 줄 곳을 고칠 수 있습니다.")
-        PanelButton(title: "재생선 자리에 줌 넣기", symbol: "plus", main: true) { model.insertZoom() }.disabled(model.gap(at: model.time) == nil)
+        Own { PanelButton(title: "재생선 자리에 줌 넣기", symbol: "plus", main: true) { model.insertZoom() }.disabled(model.gap(at: model.time) == nil) }
         if !model.clicks.isEmpty, model.strayed { PanelButton(title: "클릭한 곳대로 되돌리기", symbol: "arrow.counterclockwise") { model.resetZooms() } }
     }
 }
 
 /// 고른 줌이 보여 줄 곳을 맞추는 작은 화면.
 struct AimPad: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let picked: Zoom
     init(model: MovieModel, zoom: Zoom) { self.model = model; picked = zoom }
     /// 채우느라 더 들르는 곳까지 넣은 줌.
@@ -244,7 +244,7 @@ struct AimPad: View {
 // MARK: 조각
 
 struct ClipPanel: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     var close: () -> Void = {}, needs: (CGFloat) -> Void = { _ in }
     private var clip: Clip? { model.reel.clips.first { $0.id == model.pickedClip } }
     var body: some View {
@@ -262,7 +262,7 @@ struct ClipPanel: View {
                 }
                 if clip != nil { PanelRule() }
                 VStack(spacing: 2) {
-                    PanelButton(title: "재생선에서 나누기", symbol: "scissors", key: "S", main: clip == nil) { model.split() }.disabled(!model.canSplit)
+                    PanelButton(title: "재생선에서 나누기", symbol: "scissors", key: "S", main: clip == nil) { model.split() }.disabled(!model.splits)
                     PanelButton(title: "재생선에서 멈춰 두기", symbol: "pause.rectangle", key: "H") { model.freeze() }
                 }
                 if let c = clip { PanelDelete(title: c.isHold ? "멈춤 빼기" : "이 조각 지우기") { model.removeClip(c.id) }.disabled(!model.canRemoveClip) }
@@ -274,7 +274,7 @@ struct ClipPanel: View {
 // MARK: 내 모습의 구간
 
 struct PickedSpan: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     var body: some View {
         if let s = model.pickedPart {
             PanelChoice(name: "이 구간에서", all: FaceSpan.Kind.allCases, value: s.kind, title: \.title) { model.setSpan($0) }
@@ -286,7 +286,7 @@ struct PickedSpan: View {
 
 /// 재생선 위의 빈자리에 놓는 저장될 길이와 제안. 때와 겹치면 반대쪽으로 비켜난다.
 struct TimeInfo: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let grip: CGFloat
     @LocalState private var own: CGFloat = 90
     @Environment(\.accessibilityReduceMotion) private var still

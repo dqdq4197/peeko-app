@@ -8,7 +8,21 @@ extension Color { static let zoom = Color(red: 0.49, green: 0.34, blue: 0.9) }
 extension MovieModel {
     var activeZooms: [Zoom] { zoomOn ? zooms : [] }
     /// 이은 때로 옮긴 줌. 지운 곳을 지나도 다가가고 돌아오는 움직임이 끊기지 않는다. 거의 다 지워진 줌은 뺀다.
-    var joinedZooms: [Zoom] { paced.map { reel.joined($0) }.filter { $0.length >= 0.3 } }
+    var joinedZooms: [Zoom] {
+        guard zoomOn, !zooms.isEmpty else { return [] }
+        let key = zoomKey
+        if let m = settled.shown, m.key == key { return m.all }
+        let all = paced.map { reel.joined($0) }.filter { $0.length >= 0.3 }; settled.shown = (key, all); return all
+    }
+    var zoomKey: Placed.ZoomKey { .init(reel: reelTurn, zooms: settled.zooms, on: zoomOn, slot: slot, smooth: raw == nil ? 0 : shownLook.smooth) }
+    /// 조각이 바뀐 횟수. 번호만 읽으면 화면이 조각을 지켜보지 못하므로 조각도 함께 읽는다.
+    var reelTurn: Int { _ = reel; return settled.reel }
+    /// 시간 줄에 놓인 줌(이은 때). 거의 다 지워진 줌은 뺀다.
+    var laidZooms: [Zoom] {
+        let z = zooms, key = Placed.NoteKey(reel: reelTurn, notes: settled.zooms)
+        if let m = settled.laid, m.key == key { return m.all }
+        let all = z.map { reel.joined($0) }.filter { $0.length >= 0.3 }; settled.laid = (key, all); return all
+    }
     /// 보이는 포인터에 맞춘 줌(원본의 때). 화면을 그릴 때마다 쓰므로 바뀔 때만 다시 구한다.
     private var paced: [Zoom] {
         let b = slot, now = b == CGSize(width: 1, height: 1) ? activeZooms : activeZooms.map { $0.widened(clicks, b) }
@@ -57,7 +71,7 @@ extension MovieModel {
     private func step(_ from: inout [MovieNote.Work], _ to: inout [MovieNote.Work]) {
         guard before == nil, progress == nil, let w = from.popLast() else { return }
         to.append(now); stageTouch = nil; lookTouch = nil; faceTouch = nil
-        face = w.face ?? faceBase; notes = w.notes ?? []; captions = w.captions ?? []; if let l = w.captionLook { captionLook = l }; look = w.pointer; levels = Loudness.checked(w.sound, count: levels.count); tunes = w.tunes ?? []; effects = w.effects ?? []; effectLevel = w.effectLevel ?? 1; says = w.says ?? []; sayLevel = w.sayLevel ?? 1; polished = w.raw != true; stage = w.stage ?? Stage(); panWork = w.pan ?? PanWork(); zoomOn = w.on; zooms = w.zooms; reel = Reel(duration: duration, clips: w.clips)
+        face = w.face ?? faceBase; notes = w.notes ?? []; if captions != w.captions ?? [] { captions = w.captions ?? [] }; if let l = w.captionLook { captionLook = l }; look = w.pointer; levels = Loudness.checked(w.sound, count: levels.count); tunes = w.tunes ?? []; effects = w.effects ?? []; effectLevel = w.effectLevel ?? 1; says = w.says ?? []; sayLevel = w.sayLevel ?? 1; polished = w.raw != true; stage = w.stage ?? Stage(); panWork = w.pan ?? PanWork(); zoomOn = w.on; if zooms != w.zooms { zooms = w.zooms }; reel = Reel(duration: duration, clips: w.clips)
         settle()
         if pickedZoom == nil { picked = nil }
         if tune?.id != pickedTune { pickedTune = nil }
@@ -510,7 +524,7 @@ struct MovieStage: NSViewRepresentable {
 /// 시간 줄 아래의 줌 칸. 끌어 옮기고, 끝을 당겨 길이를 바꾸고, 빈 곳을 누르면 새로 놓는다.
 struct ZoomLane: View {
     static let height: CGFloat = 26
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let grip: CGFloat
     @LocalState private var drag: (zoom: Zoom, part: MovieModel.Part)?
     @LocalState private var moved = false
@@ -528,17 +542,20 @@ struct ZoomLane: View {
                     HStack(spacing: 4) { Image(systemName: "plus.magnifyingglass").font(.system(size: 10.5, weight: .medium)); Text("여기를 눌러 줌 넣기").font(.system(size: 11)) }.foregroundStyle(.secondary)
                         .frame(width: span, height: Self.height).offset(x: grip).opacity(hover == nil ? 1 : 0)
                 }
-                if drag == nil, let h = hover, let t = time(h, ruler), let gap = model.gap(at: t) {
-                    let w = CGFloat((gap.upperBound - gap.lowerBound) / per)
-                    RoundedRectangle(cornerRadius: 7).strokeBorder(Color.zoom.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                        .background(Color.zoom.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
-                        .overlay(Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.zoom))
-                        .frame(width: w).offset(x: ruler.x(gap.lowerBound)).allowsHitTesting(false).transition(.opacity)
-                }
-                ForEach(model.zooms.filter { model.reel.joined($0).length >= 0.3 }) { z in
-                    if let r = ruler.cut(x(z.start), x(z.end)) {
-                        block(z, r.w).offset(x: r.x).transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                // 재생하는 동안 포인터가 줄 위에 있어도 여기만 다시 그린다.
+                Own {
+                    if drag == nil, let h = hover, let t = time(h, ruler), let gap = model.gap(at: t) {
+                        let w = CGFloat((gap.upperBound - gap.lowerBound) / per)
+                        RoundedRectangle(cornerRadius: 7).strokeBorder(Color.zoom.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                            .background(Color.zoom.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+                            .overlay(Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.zoom))
+                            .frame(width: w).offset(x: ruler.x(gap.lowerBound)).allowsHitTesting(false).transition(.opacity)
                     }
+                }
+                let all = Crowd.split(model.zooms.compactMap { z in model.reel.joined(z).length < 0.3 ? nil : ruler.cut(x(z.start), x(z.end)).map { Crowd.Seat(item: z, x: $0.x, w: $0.w) } }) { $0.id == model.picked || $0.id == drag?.zoom.id }
+                CrowdBars(all: all.bars, color: .zoom, name: "줌")
+                ForEach(all.seats) { s in
+                    Own { block(s.item, s.w) }.offset(x: s.x).transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
                 }
             }
             // 줄 전체를 잡을 수 있게 양 끝의 여백까지 넓힌다. 그러지 않으면 맨 끝이 눌리지 않는다.
@@ -564,7 +581,7 @@ struct ZoomLane: View {
     }
 
     private func block(_ z: Zoom, _ w: CGFloat) -> some View {
-        let on = z.id == model.picked, now = model.time >= z.start && model.time <= z.end, over = hover.map { _ in drag?.zoom.id == z.id } ?? false
+        let on = z.id == model.picked, now = model.litZoom == z.id, over = hover.map { _ in drag?.zoom.id == z.id } ?? false
         return RoundedRectangle(cornerRadius: 7).fill(Color.zoom.opacity(on || now ? 1 : 0.62))
             .overlay {
                 HStack(spacing: 0) {

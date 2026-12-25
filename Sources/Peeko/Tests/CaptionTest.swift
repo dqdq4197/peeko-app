@@ -189,8 +189,8 @@ enum CaptionTest {
         let zooms = m.zoomOn, clips = m.reel.clips.count; press("s", 1); press("z", 6); await nap(300); check("쓰는 동안 단축키가 새지 않음", m.zoomOn == zooms && m.reel.clips.count == clips && pen?.string == s.text + "sz", pen?.string ?? ""); press("\u{7f}", 51); press("\u{7f}", 51); await nap(200)
         pen?.setSelectedRange(NSRange(location: (s.words[0].word.text as NSString).length, length: 0)); let n = m.shownCaptions.count; press("\r", 36); await nap(500)
         check("⏎로 나누고 뒷줄로 커서가 감", m.shownCaptions.count == n + 1 && (w.firstResponder as? LinePen)?.selectedRange().location == 0, "\(m.shownCaptions.count)"); await save("split")
-        press("\u{7f}", 51); await nap(500); check("⌫로 다시 합침", m.shownCaptions.count == n && (w.firstResponder as? LinePen)?.string == s.text, "")
-        press("\u{1b}", 53); await nap(400); check("Esc로 마치면 줄만 골라진 채", m.typedCaption == nil && m.pickedCaption != nil && m.side == .note, "")
+        press("\u{7f}", 51); await nap(500); check("⌫로 다시 합침", m.shownCaptions.count == n && (w.firstResponder as? LinePen)?.string == s.text, "\(m.shownCaptions.count)줄 [\((w.firstResponder as? LinePen)?.string ?? "\(type(of: w.firstResponder))")] [\(s.text)] 고치는 중 \(m.typedCaption != nil)")
+        press("\u{1b}", 53); await nap(400); check("Esc로 마치면 줄만 골라진 채", m.typedCaption == nil && m.pickedCaption != nil && m.side == .note, "\(m.typedCaption == nil) \(m.pickedCaption != nil) \(m.side.map { "\($0)" } ?? "없음")")
         press("z", 6, .command); await nap(300); press("z", 6, .command); await nap(300); check("⌘Z로 되돌림", m.shownCaptions.count == n, "")
         // 재생하면서 미리보기가 매끄러운지.
         m.dropPick(); m.seek(0); await nap(300); m.togglePlay(); var seen: Set<Caption.Key> = []; let p0 = Date(); while Date().timeIntervalSince(p0) < 6 { await nap(30); if let k = m.caption(at: m.playhead)?.id { seen.insert(k) } }; m.stopPlaying()

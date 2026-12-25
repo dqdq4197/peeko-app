@@ -5,8 +5,10 @@ import SwiftUI
 struct Writing: Equatable { var done = 0.0, waiting = false, lines: [String] = [] }
 /// 마지막으로 셈한 자막. 무엇이 바뀌었을 때만 다시 셈한다.
 struct CaptionMemo {
-    struct From: Equatable { var all: [Caption], reel: Reel, says: [Say] }
-    struct Dress: Equatable { var shown: [Caption.Shown], look: CaptionLook, card: CGSize, scale: CGFloat, notes: [Note] }
+    struct From: Equatable { var reel: Int, captions: Int, says: Int }
+    struct Dress: Equatable { var shown: Int, burn: Bool, look: CaptionLook, card: CGSize, scale: CGFloat, notes: Int }
+    /// turn은 자막을 다시 셈할 때마다 는다.
+    var doubts = 0, turn = 0
     var shown: (from: From, all: [Caption.Shown])?, film: (from: Dress, film: CaptionFilm?)?
 }
 
@@ -14,23 +16,28 @@ struct CaptionMemo {
 extension MovieModel {
     var shownCaptions: [Caption.Shown] {
         if captions.isEmpty { return [] }
-        let from = CaptionMemo.From(all: captions, reel: reel, says: says)
+        _ = says
+        let from = CaptionMemo.From(reel: reelTurn, captions: settled.captions, says: settled.says)
         if let m = captionMemo.shown, m.from == from { return m.all }
-        let all = Caption.placed(captions, reel, spoken); captionMemo.shown = (from, all); return all
+        let all = Caption.placed(captions, reel, spoken); captionMemo.shown = (from, all); captionMemo.turn += 1; captionMemo.doubts = all.reduce(0) { $0 + $1.words.filter(\.word.doubt).count }; return all
     }
     /// 영상에 새길 자막.
     var burned: [Caption.Shown] { captionLook.burn ? shownCaptions : [] }
     var pickedLine: Caption.Shown? { pickedCaption.flatMap { k in shownCaptions.first { $0.id == k } } }
-    func caption(at u: Double) -> Caption.Shown? { shownCaptions.last { u >= $0.start - 0.001 && u < $0.end } }
+    func caption(at u: Double) -> Caption.Shown? {
+        let all = shownCaptions; var lo = 0, hi = all.count
+        while lo < hi { let m = (lo + hi) / 2; if all[m].start - 0.001 <= u { lo = m + 1 } else { hi = m } }
+        return lo > 0 && u < all[lo - 1].end ? all[lo - 1] : nil
+    }
     /// 잘 못 들은 말의 수.
-    var doubts: Int { shownCaptions.reduce(0) { $0 + $1.words.filter(\.word.doubt).count } }
+    var doubts: Int { shownCaptions.isEmpty ? 0 : captionMemo.doubts }
 
     func captionFilm(card: CGSize, space: CGColorSpace) -> CaptionFilm? { let b = burned; return b.isEmpty ? nil : CaptionFilm(b, captionLook, card: card, space: space, busy: noteBoxes(card)) }
     /// 미리보기에 쓸 것. 화면이나 글이 바뀔 때만 다시 짠다.
     func captionFilm(preview card: CGSize, scale: CGFloat) -> CaptionFilm? {
-        let from = CaptionMemo.Dress(shown: burned, look: captionLook, card: card, scale: scale, notes: notes)
+        let shown = burned, from = CaptionMemo.Dress(shown: captionMemo.turn, burn: captionLook.burn, look: captionLook, card: card, scale: scale, notes: settled.notes)
         if let m = captionMemo.film, m.from == from { return m.film }
-        let f = CaptionFilm(from.shown, captionLook, card: card, space: ZoomPainter.film, scale: scale, busy: noteBoxes(card)); captionMemo.film = (from, f); return f
+        let f = CaptionFilm(shown, captionLook, card: card, space: ZoomPainter.film, scale: scale, busy: noteBoxes(card)); captionMemo.film = (from, f); return f
     }
 
     // MARK: 받아 적기
@@ -61,6 +68,8 @@ extension MovieModel {
         if side != .note { open(.note) }
         scribing = Writing()
         scribeWork = Task { [weak self] in
+            let busy = Busy("자막 만들기")
+            defer { busy.end() }
             do {
                 let scribe: any Scribe
                 if let s = Self.scribe { scribe = s } else { scribe = try await Dictation.open(id) { Task { @MainActor in self?.scribing?.waiting = true } } }
@@ -91,8 +100,8 @@ extension MovieModel {
     func stopScribing() { scribeWork?.cancel(); scribeWork = nil; scribing = nil }
     /// 받아 적을 말. 마지막에 고른 것을 기억한다.
     var tongue: String {
-        get { let k = Self.defaults?.string(forKey: "captionTongue"); return Dictation.tongues.first { $0.id == k }?.id ?? Dictation.usual }
-        set { objectWillChange.send(); Self.defaults?.set(newValue, forKey: "captionTongue") }
+        get { _ = settings; let k = Self.defaults?.string(forKey: "captionTongue"); return Dictation.tongues.first { $0.id == k }?.id ?? Dictation.usual }
+        set { settings += 1; Self.defaults?.set(newValue, forKey: "captionTongue") }
     }
     /// 새 영상은 마지막에 고른 모양으로 시작한다.
     static var lastCaption: CaptionLook {

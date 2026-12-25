@@ -4,7 +4,7 @@ import SwiftUI
 /// 입힌 목소리가 놓이는 줄. 끌어서 옮기고, 양 끝을 당겨 줄인다. 녹음하는 동안에는 말하는 대로 자란다.
 struct SayLane: View {
     static let height: CGFloat = 26
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let grip: CGFloat
     @LocalState private var held: (spot: Say.Spot, part: MovieModel.Hold)?
     @LocalState private var moved = false
@@ -129,7 +129,7 @@ struct SayWave: View, Equatable {
 
 /// 녹음하는 동안 패널에 보이는 것: 들어오는 소리, 지난 시간, 멈춰 두기와 멈추기.
 struct TakeCard: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let take: Take
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -179,7 +179,7 @@ struct TakeCard: View {
 
 /// 녹음하는 동안 영상 위에 보이는 것. 저장한 영상에는 나오지 않는다.
 struct TakeStage: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         ZStack {

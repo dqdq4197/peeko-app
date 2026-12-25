@@ -11,7 +11,7 @@ extension MovieModel {
 /// 내 모습을 크게 보이거나 숨기는 구간의 줄. 끌어 옮기고, 끝을 당겨 길이를 바꾸고, 빈 곳을 누르면 새로 놓는다.
 struct FaceLane: View {
     static let height: CGFloat = 26
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let grip: CGFloat
     @LocalState private var held: (span: FaceSpan, part: MovieModel.Part)?
     @LocalState private var moved = false
@@ -29,15 +29,18 @@ struct FaceLane: View {
                     HStack(spacing: 4) { Image(systemName: "person.fill").font(.system(size: 10.5, weight: .medium)); Text("여기를 눌러 내 모습 크게 보이기") .font(.system(size: 11)) }.foregroundStyle(.secondary)
                         .frame(width: span, height: Self.height).offset(x: grip).opacity(hover == nil ? 1 : 0)
                 }
-                if held == nil, let h = hover, let t = time(h, ruler), let gap = model.spanGap(at: t) {
-                    RoundedRectangle(cornerRadius: 7).strokeBorder(Color.face.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                        .background(Color.face.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
-                        .overlay(Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.face))
-                        .frame(width: CGFloat((gap.upperBound - gap.lowerBound) / per)).offset(x: ruler.x(gap.lowerBound)).allowsHitTesting(false).transition(.opacity)
+                // 재생하는 동안 포인터가 줄 위에 있어도 여기만 다시 그린다.
+                Own {
+                    if held == nil, let h = hover, let t = time(h, ruler), let gap = model.spanGap(at: t) {
+                        RoundedRectangle(cornerRadius: 7).strokeBorder(Color.face.opacity(0.8), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                            .background(Color.face.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
+                            .overlay(Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.face))
+                            .frame(width: CGFloat((gap.upperBound - gap.lowerBound) / per)).offset(x: ruler.x(gap.lowerBound)).allowsHitTesting(false).transition(.opacity)
+                    }
                 }
-                ForEach(model.face.spans.filter { model.joined($0).length >= 0.3 }) { s in
-                    if let r = ruler.cut(x(s.start), x(s.end)) { block(s, r.w).offset(x: r.x).transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity)) }
-                }
+                let all = Crowd.split(model.face.spans.compactMap { s in model.joined(s).length < 0.3 ? nil : ruler.cut(x(s.start), x(s.end)).map { Crowd.Seat(item: s, x: $0.x, w: $0.w) } }) { $0.id == model.pickedSpan || $0.id == held?.span.id }
+                CrowdBars(all: all.bars, color: .face, name: "내 모습 구간")
+                ForEach(all.seats) { s in Own { block(s.item, s.w) }.offset(x: s.x).transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity)) }
             }
             .frame(width: g.size.width, height: Self.height, alignment: .topLeading).contentShape(Rectangle())
             .onContinuousHover { p in
@@ -57,7 +60,7 @@ struct FaceLane: View {
         return u > model.reel.total + 6 * per ? nil : model.reel.source(max(0, u))
     }
     private func block(_ s: FaceSpan, _ w: CGFloat) -> some View {
-        let on = s.id == model.pickedSpan, now = model.time >= s.start && model.time <= s.end
+        let on = s.id == model.pickedSpan, now = model.litSpan == s.id
         return RoundedRectangle(cornerRadius: 7).fill(Color.face.opacity(on || now ? 1 : 0.72))
             // 숨는 구간은 빗금으로 비워 보여, 이름을 읽지 않아도 크게와 가려진다.
             .overlay { if s.kind == .hidden { Hatch().stroke(.black.opacity(0.28), lineWidth: 4).clipShape(RoundedRectangle(cornerRadius: 7)) } }

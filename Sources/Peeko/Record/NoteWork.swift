@@ -10,7 +10,12 @@ extension MovieModel {
     var pickedWords: Note? { notes.first { $0.id == pickedNote } }
     func joined(_ n: Note) -> Note { var n = n; n.start = reel.joined(n.start); n.end = reel.joined(n.end); return n }
     /// 이은 때로 옮긴 글. 거의 다 지워진 것은 뺀다.
-    var joinedNotes: [Note] { notes.map(joined).filter { $0.length >= 0.3 } }
+    var joinedNotes: [Note] { placedNotes.all }
+    private var placedNotes: (all: [Note], steps: [UUID: Int]) {
+        let n = notes, key = Placed.NoteKey(reel: reelTurn, notes: settled.notes)
+        if let m = settled.words, m.key == key { return (m.all, m.steps) }
+        let all = n.map(joined).filter { $0.length >= 0.3 }, steps = Note.numbers(all); settled.words = (key, all, steps); return (all, steps)
+    }
     /// 이은 때 u에 보이는 글.
     func note(at u: Double) -> Note? { joinedNotes.last { u >= $0.start - 0.001 && u < $0.end || u <= $0.end && $0.end >= reel.total - 0.02 && u >= $0.start } }
     func noteFilm(card: CGSize, space: CGColorSpace) -> NoteFilm? {
@@ -22,19 +27,23 @@ extension MovieModel {
     }
     /// 설명 글이 놓인 때와 자리. 자막이 비켜 갈 곳이다.
     func noteBoxes(_ card: CGSize) -> [(start: Double, end: Double, box: CGRect)] {
+        guard !notes.isEmpty else { return [] }
+        let key = Placed.BoxKey(zoom: zoomKey, note: .init(reel: settled.reel, notes: settled.notes), card: card, pan: panKey)
+        if let m = settled.boxes, m.key == key { return m.all }
         let steps = steps
-        return joinedNotes.map { n in
+        let all = joinedNotes.map { n -> (start: Double, end: Double, box: CGRect) in
             let a = NoteArt(n, card: card, step: steps[n.id])
             guard n.style == .call else { return (n.start, n.end, a.frame(n.x, n.y)) }
             let all = views(joined: n), t = a.settle(n.tip ?? NoteTip(), all)
             return (n.start, n.end, a.seat(t, t.point(all[1], card), sides: [t.side]).rect)
         }
+        settled.boxes = (key, all); return all
     }
 
     // MARK: 말풍선
 
     /// 보이는 말풍선에 매긴 번호.
-    var steps: [UUID: Int] { Note.numbers(joinedNotes) }
+    var steps: [UUID: Int] { placedNotes.steps }
     /// 글이 보이는 동안의 화면 몇 장.
     func views(_ n: Note) -> [CGRect] { views(joined: joined(n)) }
     func views(joined n: Note) -> [CGRect] { [0.12, 0.5, 0.9].map { view(n.start + n.length * $0) } }

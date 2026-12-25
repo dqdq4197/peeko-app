@@ -84,172 +84,199 @@ final class MovieEditor: NSObject, NSWindowDelegate {
 }
 
 @MainActor
-final class MovieModel: ObservableObject {
+final class MovieModel: Observable {
+    let watching = ObservationRegistrar()
     let url: URL, size: CGSize, bytes: Int, hasSound: Bool
     let duration: Double
     /// 조각을 자르거나 빠르기를 바꾸면 이은 동영상으로 새로 만든다. 재생 위치는 이은 때로 잰다.
     /// 재생은 모두 여기에 부탁한다.
     let deck: Deck
-    @Published var reel: Reel
+    @Watched var reel: Reel { didSet { settled.reel += 1; look(again: true) } }
     /// 남길 구간(이은 때).
     var trim: Trim { reel.window }
     /// 재생 위치(원본의 때).
-    @Published private(set) var time = 0.0
-    @Published private(set) var playing = false
-    @Published private(set) var thumbs: [CGImage] = []
-    @Published var quality = MovieExport.Quality.original
+    @Watched private(set) var time = 0.0 { didSet { if time != oldValue { look() } } }
+    @Watched private(set) var playing = false
+    @Watched private(set) var thumbs: [CGImage] = []
+    @Watched var quality = MovieExport.Quality.original
     /// 소리마다의 크기. 1이 녹음한 그대로다.
-    @Published var levels: [Double] { didSet { if levels != oldValue { for i in levels.indices where levels[i] > 0 { loud[i] = levels[i] }; hear() } } }
+    @Watched var levels: [Double] { didSet { if levels != oldValue { for i in levels.indices where levels[i] > 0 { loud[i] = levels[i] }; hear() } } }
     /// 끄기 전의 크기.
     private(set) var loud: [Double]
     let sounds: [String]
     /// 내보내는 중이면 0~1.
-    @Published private(set) var progress: Double?
+    @Watched private(set) var progress: Double?
     /// 녹화하면서 누른 곳. 다른 앱의 동영상에는 없다.
     let clicks: [ClickSpot]
-    @Published var zoomOn = false
-    @Published var zooms: [Zoom] = []
+    @Watched var zoomOn = false
+    @Watched var zooms: [Zoom] = [] { didSet { settled.zooms += 1; look(again: true) } }
     /// 고른 줌. 줌과 조각은 한 번에 하나만 고른다.
-    @Published var picked: UUID? { didSet { if picked != nil { alone(.zoom) } } }
-    @Published var pickedClip: UUID? { didSet { if pickedClip != nil { alone(.clip) } } }
-    @Published var pickedTune: UUID? { didSet { if pickedTune != nil { alone(.tune) } } }
-    @Published var pickedEffect: UUID? { didSet { if pickedEffect != nil { alone(.effect) } } }
-    @Published var pickedSpan: UUID? { didSet { if pickedSpan != nil { alone(.span) } } }
-    @Published var pickedNote: UUID? { didSet { if pickedNote != nil { alone(.note); if captionTab { captionTab = false } }; if let w = writing, w != pickedNote { finishWriting() } } }
+    @Watched var picked: UUID? { didSet { if picked != nil { alone(.zoom) } } }
+    @Watched var pickedClip: UUID? { didSet { if pickedClip != nil { alone(.clip) } } }
+    @Watched var pickedTune: UUID? { didSet { if pickedTune != nil { alone(.tune) } } }
+    @Watched var pickedEffect: UUID? { didSet { if pickedEffect != nil { alone(.effect) } } }
+    @Watched var pickedSpan: UUID? { didSet { if pickedSpan != nil { alone(.span) } } }
+    @Watched var pickedNote: UUID? { didSet { if pickedNote != nil { alone(.note); if captionTab { captionTab = false } }; if let w = writing, w != pickedNote { finishWriting() } } }
     /// 영상 위에 얹은 설명 글.
-    @Published var notes: [Note] = []
+    @Watched var notes: [Note] = [] { didSet { settled.notes += 1; look(again: true) } }
     /// 말소리에서 받아 적은 자막과 그 모양.
-    @Published var captions: [Caption] = []
-    @Published var captionLook = CaptionLook()
-    @Published var pickedCaption: Caption.Key? { didSet { if pickedCaption != nil { alone(.caption); captionTab = true } } }
+    @Watched var captions: [Caption] = [] { didSet { settled.captions += 1; look(again: true) } }
+    @Watched var captionLook = CaptionLook()
+    @Watched var pickedCaption: Caption.Key? { didSet { if pickedCaption != nil { alone(.caption); captionTab = true } } }
     /// 고쳐 쓰고 있는 줄과 커서를 놓을 자리.
-    @Published var typedCaption: Caption.Key?
+    @Watched var typedCaption: Caption.Key?
     var captionCaret: Int?
+    /// 자막을 고치고 있는 글상자.
+    weak var linePen: LinePen?
     /// 맞는지 묻고 있는 낱말.
-    @Published var askedWord: Ask?
+    @Watched var askedWord: Ask?
     /// 받아 적는 동안의 모습.
-    @Published var scribing: Writing?
-    var scribeWork: Task<Void, Never>?, listening: Task<Void, Never>?, heardFiles: Set<String> = [], captionMemo = CaptionMemo()
-    @Published var askedTrack: Int?
+    @Watched var scribing: Writing?
+    var scribeWork: Task<Void, Never>?, listening: Task<Void, Never>?, captionMemo = CaptionMemo()
+    @Watched var heardFiles: Set<String> = []
+    @Watched var askedTrack: Int?
     /// 글 패널에서 자막을 보고 있는지.
-    @Published var captionTab = false { didSet { if captionTab != oldValue, side == .note { unfold(captionTab ? .caption : .note) } } }
+    @Watched var captionTab = false { didSet { if captionTab != oldValue, side == .note { unfold(captionTab ? .caption : .note) } } }
     /// 지금 쓰고 있는 글과 그 글상자.
-    @Published var writing: UUID?
+    @Watched var writing: UUID?
     weak var pen: NotePen?
     /// 글을 끌거나 고쳐 보았으면 안내를 거둔다.
-    @Published var noted = false
+    @Watched var noted = false
     /// 내 모습의 자리와 모양, 크게 보이거나 숨는 구간.
-    @Published var face = FaceWork()
+    @Watched var face = FaceWork() { didSet { look(again: true) } }
     var faceTouch: Date?
     /// 얼굴을 끌어 보았으면 안내를 거둔다.
-    @Published var seated = false
+    @Watched var seated = false
     /// 얹은 음악. 나중에 여러 소리를 담을 수 있게 목록으로 둔다.
-    @Published var tunes: [Tune] = [] { didSet { if tunes != oldValue { if let v = tune?.level, v > 0 { loudTune = v }; hear() } } }
+    @Watched var tunes: [Tune] = [] { didSet { if tunes != oldValue { if let v = tune?.level, v > 0 { loudTune = v }; hear() } } }
     private(set) var loudTune = 0.6
     /// 놓은 효과음과 그 크기. 크기는 모두 함께 바뀐다.
-    @Published var effects: [Effect] = []
-    @Published var effectLevel = 1.0 { didSet { if effectLevel != oldValue { if effectLevel > 0 { loudEffect = effectLevel }; hear() } } }
+    @Watched var effects: [Effect] = []
+    @Watched var effectLevel = 1.0 { didSet { if effectLevel != oldValue { if effectLevel > 0 { loudEffect = effectLevel }; hear() } } }
     private(set) var loudEffect = 1.0
     /// 입힌 목소리와 그 크기, 다듬은 소리를 쓰는지.
-    @Published var says: [Say] = [] { didSet { if says != oldValue { hear() } } }
-    @Published var sayLevel = 1.0 { didSet { if sayLevel != oldValue { if sayLevel > 0 { loudSay = sayLevel }; hear() } } }
+    @Watched var says: [Say] = [] { didSet { if says != oldValue { settled.says += 1; hear() } } }
+    @Watched var sayLevel = 1.0 { didSet { if sayLevel != oldValue { if sayLevel > 0 { loudSay = sayLevel }; hear() } } }
     private(set) var loudSay = 1.0
-    @Published var polished = true
-    @Published var pickedSay: UUID? { didSet { if pickedSay != nil { alone(.say) } } }
+    @Watched var polished = true
+    @Watched var pickedSay: UUID? { didSet { if pickedSay != nil { alone(.say) } } }
     /// 목소리를 녹음하는 동안의 모습.
-    @Published var take: Take? { didSet { if take == nil, oldValue != nil { unfold(.say) } } }
+    @Watched var take: Take? { didSet { if take == nil, oldValue != nil { unfold(.say) } } }
     var recital: Recital?
     /// 읽어 둔 곡. 뺀 음악을 되돌릴 때도 쓴다.
-    var songs: [String: Song]
+    @Watched var songs: [String: Song]
+    var settled = Placed()
+    /// 앱의 설정에 적어 두는 값을 바꾼 횟수.
+    @Watched var settings = 0
+    /// 재생선이 지나고 있는 것들. 재생하는 동안 줄 전체를 다시 그리지 않게, 달라질 때만 바뀐다.
+    @Watched private(set) var litZoom: UUID?
+    @Watched private(set) var litNote: UUID?
+    @Watched private(set) var litSpan: UUID?
+    @Watched private(set) var litCaption: Caption.Key?
+    /// 재생선에서 나눌 수 있는지.
+    var splits: Bool { splittable && progress == nil && take == nil }
+    @Watched private var splittable = false
+    private var looks = false
+    /// 고칠 때는 여러 값이 잇따라 바뀌므로, 다 바뀐 뒤에 한 번만 본다.
+    private func look(again: Bool = false) {
+        if again { guard !looks else { return }; looks = true; Task { [weak self] in guard let self else { return }; self.looks = false; if !self.closed { self.look() } }; return }
+        let t = time
+        func put<T: Equatable>(_ key: ReferenceWritableKeyPath<MovieModel, T>, _ v: T) { if self[keyPath: key] != v { self[keyPath: key] = v } }
+        put(\.litZoom, zooms.first { t >= $0.start && t <= $0.end }?.id)
+        put(\.litNote, notes.first { t >= $0.start && t <= $0.end }?.id)
+        put(\.litSpan, face.spans.first { t >= $0.start && t <= $0.end }?.id)
+        put(\.litCaption, captions.isEmpty ? nil : caption(at: reel.joined(t))?.id)
+        put(\.splittable, reel.canSplit(t))
+    }
     /// 끌어 왔거나 읽고 있는 음악의 이름. 들어갈 자리를 미리 보여 준다.
-    @Published var incoming: String?
+    @Watched var incoming: String?
     /// 끌어 온 효과음이 들어갈 자리(이은 때)와 길이. 없으면 음악이다.
-    @Published var landing: Landing?
+    @Watched var landing: Landing?
     struct Landing: Equatable { var at: Double, length: Double }
     /// 한 장면의 길이. 화살표로 옮길 때 쓴다.
     private(set) var beat = 1.0 / 60
     /// 고른 것을 화살표로 마지막에 옮긴 때와 그것. 이어서 누르면 한 번에 취소된다.
     var nudged: (at: Date, id: UUID)?
     /// 시간 줄을 늘려 보는 정도와 자리.
-    @Published var reach = Reach()
+    @Watched var reach = Reach()
     let tow = Tow()
     /// 때를 직접 옮겼는지. 재생기가 뒤늦게 알려 온 때와 가린다.
     var sought = false
     /// 늘렸을 때 더 촘촘히 읽은 그림. 바깥 열쇠는 전체를 나눈 칸의 수다.
-    @Published var closeups: [Int: [Int: CGImage]] = [:]
+    @Watched var closeups: [Int: [Int: CGImage]] = [:]
     var sharpening: Task<Void, Never>?
     var film: AVAsset { asset }
     /// 창 안에서 시간 줄의 자리.
-    var strip = CGRect.zero
+    @Watched var strip = CGRect.zero
     /// 음악 파일을 창 위로 끌고 있는지.
-    @Published var pulling = false
+    @Watched var pulling = false
     var adding: Task<Void, Never>?
     /// 말소리만 녹음한 소리의 번호와, 말하는 동안(원본의 때).
     let voice: Int?
-    @Published private(set) var speech: [Calm] = []
+    @Watched private(set) var speech: [Calm] = []
     /// 재생하고 있는 동영상에 깔린 소리.
     private var placed: Backing?
     /// 한 번 맞춰 보았으면 끌어 보라는 안내를 거둔다.
-    @Published var aimed = false
+    @Watched var aimed = false
     /// 줌 칸을 끌기 시작할 때의 재생 위치.
     var anchor: Double?
-    @Published var done: [MovieNote.Work] = []
-    @Published var undone: [MovieNote.Work] = []
-    var before: MovieNote.Work?
+    @Watched var done: [MovieNote.Work] = []
+    @Watched var undone: [MovieNote.Work] = []
+    @Watched var before: MovieNote.Work?
     /// 영상 뒤의 배경과 놓는 방식.
-    @Published var stage = Stage()
+    @Watched var stage = Stage()
     /// 채울 때 보여 줄 곳.
-    @Published var panWork = PanWork()
+    @Watched var panWork = PanWork()
     var panned: (key: PanKey, pan: Pan)?
     /// 끌 수 있다는 안내를 더 보이지 않아도 되는지.
-    @Published var slid = false
+    @Watched var slid = false
     /// 누르지 않은 녹화에서 포인터가 머문 곳.
     lazy var rests: [ClickSpot] = raw.map { r in Pan.rests(r.track.spots.map { ($0.t, $0.x / r.track.width, $0.y / r.track.height) }, duration: duration) } ?? []
     /// 옆에 열린 패널. 한 번에 하나만 연다.
-    @Published var side: Side? {
+    @Watched var side: Side? {
         didSet {
             guard side != oldValue else { return }
             switch side { case .zoom: unfold(.zoom); case .note: unfold(captionTab ? .caption : .note); case .face: unfold(.face); default: break }
         }
     }
     /// 다루는 줄. 줄이 많으면 이 줄만 제 높이로 보인다.
-    @Published var lane: LaneKind?
+    @Watched var lane: LaneKind?
     /// 누르고 있어 아직 펼치지 않은 줄.
-    @Published var lifted: LaneKind?
+    @Watched var lifted: LaneKind?
     /// 줄을 모두 펼쳐 볼지.
-    @Published var roomy = MovieModel.keptRoomy
+    @Watched var roomy = MovieModel.keptRoomy
     /// 조각 패널을 직접 닫았는지.
     var hushed = false
     /// 소리 패널에서 효과음을 고르고 있는지.
-    @Published var choosing = false
+    @Watched var choosing = false
     /// 소리 패널에서 펼친 줄.
-    @Published var layer: Layer? { didSet { if let l = layer, l != oldValue { unfold(l == .voice ? .say : l == .music ? .music : .effect) } } }
+    @Watched var layer: Layer? { didSet { if let l = layer, l != oldValue { unfold(l == .voice ? .say : l == .music ? .music : .effect) } } }
     var showsBackdrop: Bool { side == .backdrop }
     /// 고친 포인터. 녹화한 그대로면 nil.
-    @Published var look: PointerLook?
+    @Watched var look: PointerLook?
     /// 부드럽게 막대를 잡고 있는 동안에는 지나간 길을 보여 준다.
-    @Published var smoothing = false
+    @Watched var smoothing = false
     /// 포인터에 맞춰 둔 줌.
     var pacing: (from: [Zoom], smooth: Double, to: [Zoom])?
     /// 포인터를 끌어 크기를 바꿔 보았으면 안내를 거둔다.
-    @Published var sized = false
+    @Watched var sized = false
     let raw: PointerRaw?
     var lookTouch: Date?
     /// 포인터 없는 화면을 재생하고 있는지. 한 번 바꾸면 창을 닫을 때까지 그대로 두어 되돌릴 때마다 갈아 끼우지 않는다.
     private(set) var clean = false
-    @Published var pictures = PictureStore.all()
+    @Watched var pictures = PictureStore.all()
     /// 화면과 소리가 멈춘 곳. 창을 열고 나서 천천히 찾는다.
-    @Published private(set) var calm: [Calm] = []
+    @Watched private(set) var calm: [Calm] = []
     /// 제안을 가리키고 있으면 시간 줄에 자리를 비춘다.
-    @Published var pointsCalm = false
-    private var calmMap: CalmMap? { didSet { listen() } }
+    @Watched var pointsCalm = false
+    @Watched private var calmMap: CalmMap? { didSet { listen() } }
     private var looking: Task<Void, Never>?
     let presets = PresetStore.of(MovieModel.defaults), popup = PopupState(), renderer: Renderer
     /// 배경을 마지막으로 바꾼 때. 이어서 바꾸면 한 번에 취소된다.
     var stageTouch: Date?
     /// 점검할 때는 사용자의 설정을 건드리지 않는다.
     static var defaults: UserDefaults? = .standard
-    private var work: Task<Void, Never>?
+    private var work: Task<Void, Never>?, crammed = false
     /// 옮긴 자리의 장면이 아직 준비되지 않았는지.
     var seeking: Bool { deck.phase == .preparing }
     private let tracks: [AVAssetTrack], asset: AVURLAsset
@@ -316,7 +343,8 @@ final class MovieModel: ObservableObject {
             }
         } else { listened = true }
     }
-    private(set) var looked = false, listened = false
+    @Watched private(set) var looked = false
+    @Watched private(set) var listened = false
     private var hearing: Task<Void, Never>?
     /// 소리를 끄거나 켜면 멈춘 곳도 달라진다.
     private func listen() { let told = says.map { Calm(start: $0.at, end: reel.source(reel.joined($0.at) + $0.length)) }, next = (calmMap?.spans(heard: levels.map { $0 > 0 }) ?? []).filter { c in !told.contains { $0.start < c.end && $0.end > c.start } }; if next != calm { calm = next } }
@@ -384,7 +412,7 @@ final class MovieModel: ObservableObject {
         sharpening?.cancel(); tow.run(0) { _ in false }
         looking?.cancel(); hearing?.cancel(); adding?.cancel()
         work?.cancel()
-        closed = true
+        closed = true; MovieNote.flush()
         deck.close()
     }
     private(set) var closed = false
@@ -432,22 +460,39 @@ final class MovieModel: ObservableObject {
         work = Task {
             do { try await job() }
             catch is CancellationError { HUD.show("내보내기를 취소했습니다") }
-            catch { if !Task.isCancelled { HUD.show("내보내기 실패: \(error.localizedDescription)") } }
-            progress = nil
+            catch { if !Task.isCancelled || crammed { HUD.show("내보내기 실패: \(error.localizedDescription)") } }
+            progress = nil; crammed = false
         }
     }
     func cancel() { work?.cancel() }
 
+    /// 고친 대로 새 동영상을 만든다.
+    func render(to temp: URL, tell: (@Sendable (Double) -> Void)? = nil) async throws {
+        // 돌려서 보여 주는 동영상은 바로 세워 놓고 글을 얹는다.
+        let turned = !(notes.isEmpty && burned.isEmpty) && !tracks[0].preferredTransform.isIdentity ? Plate.clear(frame(quality)) : nil, plate = plate() ?? turned
+        // 긴 영상은 수십 GB가 되기도 한다. 디스크가 가득 차 다른 앱까지 멈추기 전에 그만둔다.
+        let room = Task { [weak self] in
+            while !Task.isCancelled {
+                if let n = DiskRoom.free(at: temp), DiskRoom.level(n) == .full { self?.crammed = true; self?.work?.cancel(); return }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+        crammed = false
+        let busy = Busy("동영상 저장")
+        defer { room.cancel(); busy.end() }
+        do {
+            try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, levels: levels, zooms: joinedZooms, pan: pan, plan: reel.plan, plate: plate, pointer: pointerFilm, face: faceFilm, notes: noteFilm(card: plate?.card.size ?? frame(quality), space: ZoomPainter.film), music: backing) { [weak self] p in
+                tell?(p)
+                Task { @MainActor in if self?.progress != nil { self?.progress = p } }
+            }
+        } catch { if crammed { throw CaptureError("저장 공간이 모자랍니다. 공간을 비우거나 화질을 '작게'로 바꿔 주세요.") }; throw error }
+    }
     /// 바뀐 것이 없으면 원본을, 있으면 새로 만든 파일을 돌려준다. 다 만든 뒤에만 보관함에 넣는다.
     func export() async throws -> URL {
         guard changed else { return url }
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: temp) }
-        // 돌려서 보여 주는 동영상은 바로 세워 놓고 글을 얹는다.
-        let turned = !(notes.isEmpty && burned.isEmpty) && !tracks[0].preferredTransform.isIdentity ? Plate.clear(frame(quality)) : nil, plate = plate() ?? turned
-        try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, levels: levels, zooms: joinedZooms, pan: pan, plan: reel.plan, plate: plate, pointer: pointerFilm, face: faceFilm, notes: noteFilm(card: plate?.card.size ?? frame(quality), space: ZoomPainter.film), music: backing) { [weak self] p in
-            Task { @MainActor in if self?.progress != nil { self?.progress = p } }
-        }
+        try await render(to: temp)
         let out = Library.newURL("mov")
         try FileManager.default.moveItem(at: temp, to: out)
         return out
@@ -486,7 +531,7 @@ final class MovieModel: ObservableObject {
 }
 
 struct MovieEditorView: View {
-    @ObservedObject var model: MovieModel
+    @Bindable var model: MovieModel
     @ObservedObject var bar = TitleBar()
     var room: PanelRoom?, tip: MovieModel.Side?
     @LocalState private var strip: CGFloat = 0
@@ -502,46 +547,7 @@ struct MovieEditorView: View {
             VStack(spacing: 0) {
             MovieStage(model: model).background(desk ? Color(nsColor: .underPageBackgroundColor) : .black)
                 .animation(.easeOut(duration: 0.25), value: desk)
-                .overlay(alignment: .bottom) {
-                    if model.canAim, !model.aimed {
-                        Label("끌어서 보여 줄 곳 맞추기", systemImage: "hand.draw").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
-                            .padding(.horizontal, 12).frame(height: 30).background(.black.opacity(0.62), in: Capsule()).padding(.bottom, 14)
-                            .allowsHitTesting(false).transition(.opacity)
-                    }
-                }
-                .animation(.easeOut(duration: 0.2), value: model.canAim && !model.aimed)
-                .overlay(alignment: .top) {
-                    if slides {
-                        Label("끌어서 보여 줄 곳 바꾸기", systemImage: "arrow.left.and.right").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
-                            .padding(.horizontal, 12).frame(height: 30).background(.black.opacity(0.62), in: Capsule()).padding(.top, 14)
-                            .allowsHitTesting(false).transition(.opacity)
-                    }
-                }
-                .animation(.easeOut(duration: 0.2), value: slides)
-                .overlay(alignment: .bottom) {
-                    if model.canSize, !model.sized, !(model.canAim && !model.aimed) {
-                        Label("포인터를 끌면 크기가 바뀝니다", systemImage: "cursorarrow").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
-                            .padding(.horizontal, 12).frame(height: 30).background(.black.opacity(0.62), in: Capsule()).padding(.bottom, 14)
-                            .allowsHitTesting(false).transition(.opacity)
-                    }
-                }
-                .animation(.easeOut(duration: 0.2), value: model.canSize && !model.sized)
-                .overlay(alignment: .top) {
-                    if model.canSeat, !model.seated {
-                        Label("얼굴을 끌면 다른 구석으로 옮겨집니다", systemImage: "hand.draw").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
-                            .padding(.horizontal, 12).frame(height: 30).background(.black.opacity(0.62), in: Capsule()).padding(.top, 14)
-                            .allowsHitTesting(false).transition(.opacity)
-                    }
-                }
-                .animation(.easeOut(duration: 0.2), value: model.canSeat && !model.seated)
-                .overlay(alignment: .top) {
-                    if hintsNote {
-                        Label("글을 누르면 고치고, 끌면 옮깁니다", systemImage: "textformat").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
-                            .padding(.horizontal, 12).frame(height: 30).background(.black.opacity(0.62), in: Capsule()).padding(.top, 14)
-                            .allowsHitTesting(false).transition(.opacity)
-                    }
-                }
-                .animation(.easeOut(duration: 0.2), value: hintsNote)
+                .overlay { StageHints(model: model) }
             .overlay { TakeStage(model: model) }
             Divider().opacity(desk ? 1 : 0)
             VStack(spacing: 12) {
@@ -561,7 +567,7 @@ struct MovieEditorView: View {
                     .background { StripGestures(model: model).padding(.top, -Perch.room).padding(.bottom, -StripFoot.height) }
                     .padding(.bottom, StripFoot.height).overlay(alignment: .bottom) { StripFoot(model: model) }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { strip = $0; model.sharpen($0) }
-                    .onChange(of: model.time) { old, new in model.chase(old, new, strip) }
+                    .background { Own { Color.clear.onChange(of: model.time) { old, new in model.chase(old, new, strip) } } }
                 }
             }.padding(.horizontal, 14).padding(.top, 14 + Perch.room - 8).background { MovieKeys(model: model) }
             .animation(still ? nil : .snappy(duration: 0.24), value: model.lanes).animation(still ? nil : .snappy(duration: 0.24), value: [model.openLane.map { "\($0)" } ?? "", model.roomy ? "+" : "-"])
@@ -604,8 +610,6 @@ struct MovieEditorView: View {
         .coordinateSpace(.named("movie"))
         .onDrop(of: [.fileURL], delegate: MusicDrop(model: model))
     }
-    private var hintsNote: Bool { model.side == .note && !model.noted && !model.playing && model.writing == nil && model.pickedWords.map { model.time >= $0.start && model.time < $0.end } == true }
-    private var slides: Bool { model.canPan && !model.slid && model.side == .backdrop && !(model.canSeat && !model.seated) }
     /// 배경을 다룰 때는 이미지 편집기처럼 회색 작업대에 올린다. 검은 자리는 어두운 배경과 섞여 어디까지 저장되는지 알기 어렵다.
     private var desk: Bool { model.showsBackdrop || model.dressed.backdrop != nil }
     /// 이미지 편집 창과 같은 자리에 내보내기만 둔다. 고치는 일은 오른쪽 줄과 아래에 있다.
@@ -638,4 +642,54 @@ struct MovieEditorView: View {
         let s = model.frame(q)
         return "\(q.rawValue) (\(Int(s.width))×\(Int(s.height)))"
     }
+}
+
+/// 영상 위에 잠깐 뜨는 안내. 때에 따라 나타나므로 편집 창 전체와 따로 둔다.
+private struct StageHints: View {
+    let model: MovieModel
+    var body: some View {
+        Color.clear.allowsHitTesting(false)
+        .overlay(alignment: .bottom) {
+            if model.canAim, !model.aimed {
+                Label("끌어서 보여 줄 곳 맞추기", systemImage: "hand.draw").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
+                    .padding(.horizontal, 12).frame(height: 30).background(.black.opacity(0.62), in: Capsule()).padding(.bottom, 14)
+                    .allowsHitTesting(false).transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: model.canAim && !model.aimed)
+        .overlay(alignment: .top) {
+            if slides {
+                Label("끌어서 보여 줄 곳 바꾸기", systemImage: "arrow.left.and.right").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
+                    .padding(.horizontal, 12).frame(height: 30).background(.black.opacity(0.62), in: Capsule()).padding(.top, 14)
+                    .allowsHitTesting(false).transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: slides)
+        .overlay(alignment: .bottom) {
+            if model.canSize, !model.sized, !(model.canAim && !model.aimed) {
+                Label("포인터를 끌면 크기가 바뀝니다", systemImage: "cursorarrow").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
+                    .padding(.horizontal, 12).frame(height: 30).background(.black.opacity(0.62), in: Capsule()).padding(.bottom, 14)
+                    .allowsHitTesting(false).transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: model.canSize && !model.sized)
+        .overlay(alignment: .top) {
+            if model.canSeat, !model.seated {
+                Label("얼굴을 끌면 다른 구석으로 옮겨집니다", systemImage: "hand.draw").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
+                    .padding(.horizontal, 12).frame(height: 30).background(.black.opacity(0.62), in: Capsule()).padding(.top, 14)
+                    .allowsHitTesting(false).transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: model.canSeat && !model.seated)
+        .overlay(alignment: .top) {
+            if hintsNote {
+                Label("글을 누르면 고치고, 끌면 옮깁니다", systemImage: "textformat").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
+                    .padding(.horizontal, 12).frame(height: 30).background(.black.opacity(0.62), in: Capsule()).padding(.top, 14)
+                    .allowsHitTesting(false).transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: hintsNote)
+    }
+    private var hintsNote: Bool { model.side == .note && !model.noted && !model.playing && model.writing == nil && model.pickedWords.map { model.time >= $0.start && model.time < $0.end } == true }
+    private var slides: Bool { model.canPan && !model.slid && model.side == .backdrop && !(model.canSeat && !model.seated) }
 }

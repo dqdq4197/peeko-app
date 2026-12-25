@@ -218,7 +218,7 @@ extension MovieModel {
 
 /// 시간 줄 맨 아래의 한 줄. 왼쪽은 지금 보이는 곳, 오른쪽은 늘리는 막대다.
 struct StripFoot: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     static let height: CGFloat = 40
     var body: some View {
         HStack(spacing: 16) { StripMap(model: model); HStack(spacing: StretchBar.gap) { StretchName(model: model); StretchBar(model: model) } }
@@ -228,7 +228,7 @@ struct StripFoot: View {
 
 /// 시간 줄을 늘리고 줄이는 막대. 왼쪽 끝이 전체 보기다.
 struct StretchBar: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     @LocalState private var held = false
     @LocalState private var over = false
     static let track: CGFloat = 104, knob: CGFloat = 15, side: CGFloat = 26, width = track + side * 2, name: CGFloat = 76, gap: CGFloat = 4
@@ -266,7 +266,7 @@ struct StretchBar: View {
 
 /// 막대가 무엇을 늘리는지 알려 주는 이름. 늘린 뒤에는 한 번에 되돌리는 단추가 된다.
 struct StretchName: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         ZStack(alignment: .trailing) {
@@ -283,7 +283,7 @@ struct StretchName: View {
 
 /// 늘렸을 때만 나오는 전체 보기. 밝은 부분이 지금 보이는 곳이고, 끌면 그리로 간다.
 struct StripMap: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     @LocalState private var from: Double?
     @LocalState private var over = false
     @Environment(\.accessibilityReduceMotion) private var still
@@ -300,7 +300,7 @@ struct StripMap: View {
                     Capsule().fill(.primary.opacity(0.08)).frame(height: 4)
                     Capsule().fill(.primary.opacity(on ? 0.5 : 0.3)).frame(width: t.w, height: on ? 7 : 5).offset(x: t.x)
                     // 지금 재생 위치. 보이는 곳 밖에 있어도 어느 쪽인지 알 수 있다.
-                    Capsule().fill(Color.accentColor).frame(width: 2.5, height: 9).offset(x: CGFloat(model.reel.joined(model.time) / max(0.001, total)) * w - 1.25)
+                    Own { Capsule().fill(Color.accentColor).frame(width: 2.5, height: 9).offset(x: CGFloat(model.reel.joined(model.time) / max(0.001, total)) * w - 1.25) }
                 }
                 .frame(width: w, height: StripFoot.height).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { v in
@@ -323,7 +323,7 @@ struct StripMap: View {
 
 /// 늘린 줄이 양옆으로 이어진다는 것을 흐려지는 끝으로 알린다.
 struct StripEdges: ViewModifier {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let width: CGFloat
     func body(content: Content) -> some View {
         let on = model.reach.stretched, r = model.ruler(max(MovieModel.grip * 2 + 1, width)), more = on && r.lead + r.per * Double(r.width - r.grip * 2) < model.reel.total - r.per

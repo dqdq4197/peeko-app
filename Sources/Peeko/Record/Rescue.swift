@@ -80,3 +80,11 @@ enum DiskRoom {
     }
     static func text(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
 }
+
+/// 오래 걸리는 일을 하는 동안 macOS에 알린다. 알리지 않으면 창이 가려졌을 때 앱이 느려지고, 몇 시간 걸리는 저장 도중에 Mac이 잠든다.
+final class Busy {
+    private var token: NSObjectProtocol?
+    init(_ why: String) { token = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: why) }
+    func end() { if let token { ProcessInfo.processInfo.endActivity(token) }; token = nil }
+    deinit { end() }
+}

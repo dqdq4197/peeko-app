@@ -242,7 +242,11 @@ final class CaptionFilm: @unchecked Sendable {
     /// 화면이 멈춰 있어도 새로 그려야 하는지 가린다.
     struct Mark: Equatable { var id: Caption.Key, alpha: UInt8, state: CaptionArt.State }
     struct Item { let shown: Caption.Shown, art: CaptionArt, box: CGRect, soft: (Bool, Bool) }
-    let card: CGSize, items: [Item]
+    let card: CGSize
+    private let all: [Caption.Shown], look: CaptionLook, busy: [(start: Double, end: Double, box: CGRect)]
+    /// 수천 줄을 미리 짜면 크기 하나를 바꿀 때마다 한참 멈춘다. 보일 때 한 줄씩 짠다.
+    private var made: [Int: Item] = [:]
+    var items: [Item] { all.indices.map(set) }
     private let space: CGColorSpace, scale: CGFloat
     private let lock = NSLock()
     private var last: (id: Caption.Key, state: CaptionArt.State, image: CGImage)?, shape: (size: CGSize, image: CGImage)?
@@ -250,24 +254,27 @@ final class CaptionFilm: @unchecked Sendable {
     /// busy는 다른 글이 놓인 때와 자리(왼쪽 위 기준). 겹치면 그 위나 아래로 비켜난다.
     init?(_ all: [Caption.Shown], _ look: CaptionLook, card: CGSize, space: CGColorSpace, scale: CGFloat = 1, busy: [(start: Double, end: Double, box: CGRect)] = []) {
         guard !all.isEmpty, card.width > 20, card.height > 20 else { return nil }
-        self.card = card; self.space = space; self.scale = scale
-        let m = NoteArt.margin(card), gap = m * 0.35
-        items = all.enumerated().map { i, s in
-            var a = CaptionArt(s, look, card: card)
-            for _ in 0..<12 where a.box.height > card.height - m * 2 || a.box.width > card.width - m { a = CaptionArt(s, look, card: card, font: a.font * 0.88) }
-            var r = CGRect(x: (card.width - a.box.width) / 2, y: min(card.height - m - a.box.height, max(m, card.height * look.y - a.box.height / 2)), width: a.box.width, height: a.box.height)
-            for _ in 0..<2 { for b in busy where b.start < s.end && b.end > s.start && b.box.insetBy(dx: -gap, dy: -gap + 0.5).intersects(r) {
-                let up = b.box.minY - gap - r.height, down = b.box.maxY + gap
-                if look.y > 0 ? up >= m : down + r.height > card.height - m { r.origin.y = max(m, up) } else { r.origin.y = min(card.height - m - r.height, down) }
-            } }
-            r.origin.x = r.minX.rounded(); r.origin.y = r.minY.rounded()
-            return Item(shown: s, art: a, box: r, soft: (i == 0 || s.start - all[i - 1].end > 0.1, i + 1 == all.count || all[i + 1].start - s.end > 0.1))
-        }
+        self.card = card; self.space = space; self.scale = scale; self.all = all; self.look = look; self.busy = busy
+    }
+    private func set(_ i: Int) -> Item {
+        lock.lock(); defer { lock.unlock() }
+        if let m = made[i] { return m }
+        let m = NoteArt.margin(card), gap = m * 0.35, s = all[i]
+        var a = CaptionArt(s, look, card: card)
+        for _ in 0..<12 where a.box.height > card.height - m * 2 || a.box.width > card.width - m { a = CaptionArt(s, look, card: card, font: a.font * 0.88) }
+        var r = CGRect(x: (card.width - a.box.width) / 2, y: min(card.height - m - a.box.height, max(m, card.height * look.y - a.box.height / 2)), width: a.box.width, height: a.box.height)
+        for _ in 0..<2 { for b in busy where b.start < s.end && b.end > s.start && b.box.insetBy(dx: -gap, dy: -gap + 0.5).intersects(r) {
+            let up = b.box.minY - gap - r.height, down = b.box.maxY + gap
+            if look.y > 0 ? up >= m : down + r.height > card.height - m { r.origin.y = max(m, up) } else { r.origin.y = min(card.height - m - r.height, down) }
+        } }
+        r.origin.x = r.minX.rounded(); r.origin.y = r.minY.rounded()
+        let item = Item(shown: s, art: a, box: r, soft: (i == 0 || s.start - all[i - 1].end > 0.1, i + 1 == all.count || all[i + 1].start - s.end > 0.1))
+        made[i] = item; return item
     }
     func item(_ t: Double) -> Item? {
-        var lo = 0, hi = items.count
-        while lo < hi { let m = (lo + hi) / 2; if items[m].shown.start <= t { lo = m + 1 } else { hi = m } }
-        return lo > 0 && t < items[lo - 1].shown.end ? items[lo - 1] : nil
+        var lo = 0, hi = all.count
+        while lo < hi { let m = (lo + hi) / 2; if all[m].start <= t { lo = m + 1 } else { hi = m } }
+        return lo > 0 && t < all[lo - 1].end ? set(lo - 1) : nil
     }
     func mark(_ t: Double) -> Mark? {
         guard let i = item(t) else { return nil }

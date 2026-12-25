@@ -23,7 +23,7 @@ struct HeadTime: View {
     static let height: CGFloat = 24
     /// 재생선에서 가위와 그 이름까지 다 펼친 끝까지.
     static let reach: CGFloat = 92
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let held: Bool, grab: (CGFloat) -> Void, drop: () -> Void
     /// 재생선이 보이는 곳의 왼쪽(-1)이나 오른쪽(1)에 있으면 그쪽 끝에 붙어, 누르면 데려온다.
     var away = 0, back: () -> Void = {}
@@ -71,7 +71,7 @@ struct HeadTime: View {
 /// 필름과 같은 높이의 재생 단추.
 struct PlayButton: View {
     static let width: CGFloat = 32
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     @LocalState private var over = false
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
@@ -110,7 +110,7 @@ struct Perch: ViewModifier {
 
 /// 저장될 길이. 짧아지면 숫자가 굴러 바뀌고, 줄어든 만큼을 잠깐 보여 준다.
 struct TotalTime: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     @LocalState private var cut: Double?
     @LocalState private var fade: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var still

@@ -132,6 +132,7 @@ enum MovieNote {
     static func setClicks(_ v: [ClickSpot], _ url: URL) { if !v.isEmpty { write(url, clicks, v) } }
     /// 손상된 값은 쓰지 않는다.
     static func work(_ url: URL, duration: Double) -> Work? {
+        flush()
         guard var w: Work = read(url, work) else { return nil }
         w.zooms = w.zooms.filter { !$0.stops.isEmpty && $0.start >= 0 && $0.end <= duration + 0.01 && $0.length > 0 && $0.scale > 1 && $0.scale <= 10 }.sorted { $0.start < $1.start }
         w.stage = w.stage?.checked()
@@ -151,8 +152,19 @@ enum MovieNote {
         return w
     }
     /// 이 영상이 쓰는 음악과 효과음 파일들.
-    static func songs(_ url: URL) -> [String] { guard let w: Work = read(url, work) else { return [] }; return (w.tunes?.map(\.file) ?? []) + (w.effects?.map(\.file) ?? []) + (w.says?.flatMap { [$0.file, $0.clean].compactMap { $0 } } ?? []) }
-    static func setWork(_ v: Work, _ url: URL) { write(url, work, v) }
+    static func songs(_ url: URL) -> [String] { flush(); guard let w: Work = read(url, work) else { return [] }; return (w.tunes?.map(\.file) ?? []) + (w.effects?.map(\.file) ?? []) + (w.says?.flatMap { [$0.file, $0.clean].compactMap { $0 } } ?? []) }
+    /// 고칠 때마다 부른다. 긴 영상은 적을 것이 몇 MB여서 뒤에서 적고, 잇따라 고치면 마지막 것만 적는다. 읽거나 창을 닫거나 앱을 끝내기 전에는 `flush`가 마저 적는다.
+    static func setWork(_ v: Work, _ url: URL) {
+        lock.lock(); let waits = pending[url] != nil; pending[url] = v; lock.unlock()
+        if !waits { pen.async { settle(url) } }
+    }
+    static func flush() { pen.sync {} }
+    private static let pen = DispatchQueue(label: "peeko.note", qos: .userInitiated), lock = NSLock()
+    nonisolated(unsafe) private static var pending: [URL: Work] = [:]
+    private static func settle(_ url: URL) {
+        lock.lock(); let v = pending.removeValue(forKey: url); lock.unlock()
+        if let v { write(url, work, v) }
+    }
 
     private static func read<T: Decodable>(_ url: URL, _ name: String) -> T? {
         let n = getxattr(url.path, name, nil, 0, 0, 0)

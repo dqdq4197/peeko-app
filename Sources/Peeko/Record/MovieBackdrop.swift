@@ -81,7 +81,7 @@ final class BackdropLayers {
 
 /// 옆 패널을 여는 단추. 열려 있거나 쓰고 있으면 색이 들어온다. 이름은 올렸을 때 옆에, 열면 패널 머리에 나온다.
 struct SideButton: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let side: MovieModel.Side
     var pressed: () -> Void = {}
     var body: some View {

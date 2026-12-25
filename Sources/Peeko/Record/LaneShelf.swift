@@ -53,9 +53,9 @@ extension MovieModel {
         let t = trim
         switch l {
         case .face: return face.spans.map(joined).filter { $0.length >= 0.3 }.compactMap { at($0.start, $0.end) }
-        case .zoom: return zooms.map { reel.joined($0) }.filter { $0.length >= 0.3 }.compactMap { at($0.start, $0.end) }
-        case .note: return notes.map(joined).filter { $0.length >= 0.3 }.compactMap { at($0.start, $0.end) }
-        case .caption: return shownCaptions.compactMap { at($0.start, $0.end, $0.end <= t.start + 0.02 || $0.start >= t.end - 0.02) }
+        case .zoom: return laidZooms.compactMap { at($0.start, $0.end) }
+        case .note: return joinedNotes.compactMap { at($0.start, $0.end) }
+        case .caption: return Crowd.join(shownCaptions.compactMap { at($0.start, $0.end, $0.end <= t.start + 0.02 || $0.start >= t.end - 0.02) })
         case .say: return spoken.compactMap { at($0.at, $0.at + $0.length, $0.at + $0.length <= t.start || $0.at >= t.end) }
         case .music:
             guard let tune, let song else { return [] }
@@ -74,7 +74,7 @@ extension MovieModel {
 /// 줄을 담는 자리. 줄이 셋을 넘으면 다루는 줄만 제 높이로 두고 나머지는 색 띠로 보인다.
 /// 포인터를 올린 줄은 옆 줄을 밀지 않고 제자리에서 커지고, 누르면 그 줄이 펼쳐진다.
 struct LaneShelf: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let grip: CGFloat
     @LocalState private var hot: LaneKind?
     @Environment(\.accessibilityReduceMotion) private var still
@@ -106,6 +106,8 @@ struct LaneShelf: View {
 
     private func seat(_ l: LaneKind, seated: Bool, up: Bool) -> some View {
         let whole = seated || up
+        // 잡히는 곳은 누를 때 셈하므로, 칸이 바뀌면 다시 정하도록 여기서 한 번 읽어 둔다.
+        if !seated { _ = model.bars(l, model.ruler(model.stripWidth)) }
         return ZStack {
             // 커진 줄은 옆 줄 위에 떠 있어, 바탕을 깔아 아래의 띠와 섞이지 않게 한다.
             RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .windowBackgroundColor)).shadow(color: .black.opacity(0.35), radius: 5, y: 1)
@@ -182,7 +184,7 @@ struct Over: NSViewRepresentable {
 
 /// 얇게 본 줄. 언제 무엇이 있는지만 알려 준다.
 struct ThinLane: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let kind: LaneKind
     let grip: CGFloat
     private var color: Color {
@@ -210,7 +212,7 @@ struct ThinLane: View {
 /// 얇게 볼 줄이 있을 때만 재생 단추 아래, 펼쳐질 줄의 바로 옆에 놓인다.
 struct FoldButton: View {
     static let height: CGFloat = 42
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     @LocalState private var over = false
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {

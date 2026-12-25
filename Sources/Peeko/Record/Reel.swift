@@ -19,9 +19,28 @@ struct Clip: Codable, Equatable, Identifiable {
 struct Reel: Equatable {
     let duration: Double
     /// 하나 이상. 때 순서대로 두고 겹치지 않는다.
-    private(set) var clips: [Clip]
+    private(set) var clips: [Clip] { didSet { chart = Chart(clips, duration) } }
+    /// 때를 옮길 때마다 조각을 처음부터 더하지 않게, 조각이 놓인 자리를 한 번만 셈해 둔다.
+    private var chart: Chart
+    private struct Chart {
+        /// at[i]는 i번째 조각이 시작하는 이은 때. 끝에 전체 길이가 하나 더 있다.
+        let runs: [Clip], at: [Double]
+        init(_ clips: [Clip], _ duration: Double) {
+            var r = clips; if !r.isEmpty { r[0].start = 0; r[r.count - 1].end = duration }
+            var a = [0.0]; a.reserveCapacity(r.count + 1)
+            for c in r { a.append(a[a.count - 1] + c.length) }
+            runs = r; at = a
+        }
+        /// 참이 되는 첫 번호. 앞은 모두 거짓이고 뒤는 모두 참이어야 한다.
+        static func first(_ n: Int, _ yes: (Int) -> Bool) -> Int {
+            var lo = 0, hi = n
+            while lo < hi { let m = (lo + hi) / 2; if yes(m) { hi = m } else { lo = m + 1 } }
+            return lo
+        }
+    }
+    static func == (a: Reel, b: Reel) -> Bool { a.duration == b.duration && a.clips == b.clips }
 
-    init(duration: Double) { self.duration = duration; clips = [Clip(start: 0, end: duration)] }
+    init(duration: Double) { self.duration = duration; clips = [Clip(start: 0, end: duration)]; chart = Chart(clips, duration) }
     /// 손상된 값이면 자르지 않은 동영상으로 본다.
     init(duration: Double, clips: [Clip]?) {
         self.init(duration: duration)
@@ -30,6 +49,8 @@ struct Reel: Equatable {
         self.clips = c
         self.clips[c.count - 1].end = min(duration, c.last!.end)
         seal()
+        // 만드는 동안에는 didSet이 불리지 않는다.
+        chart = Chart(self.clips, duration)
     }
     private static let longestHold = Clip.holds.upperBound + 1
     /// 멈춘 장면이 끝에 오면 눈에 띄지 않을 만큼의 장면을 덧댄다. 앞뒤로 잘라 낸 곳을 되살릴 때 그 장면이 늘어난다.
@@ -39,31 +60,24 @@ struct Reel: Equatable {
     }
 
     /// 앞뒤로 잘라 낸 곳까지 넣은 조각. 재생할 동영상은 이것으로 만들어, 양 끝을 당기는 동안에는 바뀌지 않는다.
-    var runs: [Clip] { var r = clips; r[0].start = 0; r[r.count - 1].end = duration; return r }
-    var total: Double { runs.reduce(0) { $0 + $1.length } }
+    var runs: [Clip] { chart.runs }
+    var total: Double { chart.at[chart.at.count - 1] }
     var isWhole: Bool { clips.count == 1 && clips[0].start == 0 && clips[0].end == duration && clips[0].rate == 1 }
     /// 남길 구간을 이은 때로.
     var window: Trim { var t = Trim(duration: total); t.setEnd(joined(clips.last!.end)); t.setStart(joined(clips[0].start)); return t }
 
     /// 원본의 때를 이은 때로. 지운 곳은 이음매가 된다.
     func joined(_ t: Double) -> Double {
-        var at = 0.0
-        for r in runs {
-            if t < r.start { return at }
-            if t <= r.end { return r.rate == 1 && at == r.start ? t : at + (t - r.start) / r.rate }
-            at += r.length
-        }
-        return at
+        let i = Chart.first(chart.runs.count) { t <= chart.runs[$0].end }, at = chart.at[i]
+        guard i < chart.runs.count, t >= chart.runs[i].start else { return at }
+        let r = chart.runs[i]
+        return r.rate == 1 && at == r.start ? t : at + (t - r.start) / r.rate
     }
     /// 이은 때를 원본의 때로. 이음매에서는 뒤 조각의 시작, before면 앞 조각의 끝.
     func source(_ u: Double, before: Bool = false) -> Double {
-        var at = 0.0, all = runs
-        let last = all.removeLast()
-        for r in all {
-            let end = at + r.length
-            if before ? u <= end : u < end - 1e-6 { return r.rate == 1 && at == r.start ? max(0, u) : min(r.end, max(r.start, r.start + (u - at) * r.rate)) }
-            at = end
-        }
+        let n = chart.runs.count - 1, i = Chart.first(n) { before ? u <= chart.at[$0 + 1] : u < chart.at[$0 + 1] - 1e-6 }, at = chart.at[i]
+        if i < n { let r = chart.runs[i]; return r.rate == 1 && at == r.start ? max(0, u) : min(r.end, max(r.start, r.start + (u - at) * r.rate)) }
+        let last = chart.runs[n]
         return last.rate == 1 && at == last.start ? min(duration, max(last.start, u)) : min(duration, max(last.start, last.start + (u - at) * last.rate))
     }
     func joined(_ z: Zoom) -> Zoom {
@@ -77,8 +91,8 @@ struct Reel: Equatable {
         return z
     }
     /// 지운 곳에 든 때인지.
-    func isCut(_ t: Double) -> Bool { !runs.contains { t >= $0.start && t <= $0.end } }
-    func index(at t: Double) -> Int? { clips.firstIndex { t >= $0.start && t < $0.end } }
+    func isCut(_ t: Double) -> Bool { let i = Chart.first(chart.runs.count) { t <= chart.runs[$0].end }; return i == chart.runs.count || t < chart.runs[i].start }
+    func index(at t: Double) -> Int? { { i in i < clips.count && t >= clips[i].start ? i : nil }(Chart.first(clips.count) { t < clips[$0].end }) }
 
     // MARK: 고치기
 

@@ -11,7 +11,7 @@ extension MovieModel {
 }
 
 struct SoundSide: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     var close: () -> Void = {}, needs: (CGFloat) -> Void = { _ in }
     var body: some View {
         SidePanel(title: "소리", key: "A", tabs: model.choosing ? AnyView(back) : nil, close: close, needs: needs) {
@@ -27,7 +27,7 @@ struct SoundSide: View {
 }
 
 struct SoundPanel: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         ZStack(alignment: .top) {
@@ -97,7 +97,7 @@ struct SoundPanel: View {
 /// 소리 하나. 그림을 누르면 껐다 켜고, 막대로 크기를 맞추고, 오른쪽 화살표로 펼친다.
 struct SoundLine<Detail: View>: View {
     let name: String, symbol: String, level: Double, set: (Double) -> Void, mute: () -> Void
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     var layer: MovieModel.Layer?
     @ViewBuilder var detail: () -> Detail
     @LocalState private var over = false
@@ -164,7 +164,7 @@ struct PanelLink: View {
 
 /// 넣은 효과음 하나. 누르면 그 장면으로 가고, 올려 두면 하나 더 놓기와 빼기가 나온다.
 private struct EffectItem: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let effect: Effect, at: Double
     @LocalState private var over = false
     static let height: CGFloat = 28
@@ -189,7 +189,7 @@ private struct EffectItem: View {
 
 /// 녹음할 마이크 고르기. 녹음을 기다리는 동안 바꾸면 그 마이크로 다시 시작한다.
 struct MicMenu: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     var body: some View {
         Menu {
             ForEach(Microphone.all()) { m in Toggle(m.name, isOn: Binding(get: { MicEar.device(model.micID)?.uniqueID == m.id }, set: { _ in pick(m.id) })) }
@@ -240,7 +240,7 @@ final class Compare: ObservableObject {
 
 /// 내 목소리로 전과 뒤를 들어 보는 두 칸.
 private struct VoiceCompare: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     @ObservedObject private var compare = Compare.shared
     @LocalState private var waves: [[Float]] = [[], []]
     /// 고른 목소리, 재생선에 있는 목소리, 첫 목소리 차례로 찾는다.

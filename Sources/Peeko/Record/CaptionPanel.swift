@@ -3,7 +3,7 @@ import SwiftUI
 
 /// 글 패널의 '자막'. 말소리로 만들고, 줄을 고치고, 모양을 고른다.
 struct CaptionPanel: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -54,7 +54,8 @@ struct CaptionPanel: View {
         }.animation(still ? nil : .easeOut(duration: 0.15), value: doubts)
     }
     private func list(_ all: [Caption.Shown]) -> some View {
-        let now = model.caption(at: model.reel.joined(model.time))?.id
+        // 줄과 함께 여기서 읽는다. 목록 안에서 따로 읽으면 안쪽만 먼저 그려져, 새로 고치는 줄에 예전 글이 들어간다.
+        let now = Now(picked: model.pickedCaption, typed: model.typedCaption, asked: model.askedWord)
         return ScrollViewReader { reader in
             Group {
                 // 줄이 많으면 안에서 따로 굴려, 모양을 고르는 곳이 늘 가까이 있게 한다.
@@ -63,12 +64,13 @@ struct CaptionPanel: View {
             }
             // 고른 줄의 바탕이 패널 가장자리까지 조금 더 나간다. 시각은 다른 줄의 이름과 왼쪽이 맞는다.
             .padding(.horizontal, -18)
-            .onChange(of: now) { _, id in if let id, all.count > 7, model.typedCaption == nil { withAnimation(still ? nil : .easeOut(duration: 0.25)) { reader.scrollTo(id, anchor: .center) } } }
-            .onAppear { if let id = model.pickedCaption ?? now, all.count > 7 { reader.scrollTo(id, anchor: .center) } }
+            .background { Own { Color.clear.onChange(of: model.litCaption) { _, id in if let id, all.count > 7, model.typedCaption == nil { withAnimation(still ? nil : .easeOut(duration: 0.25)) { reader.scrollTo(id, anchor: .center) } } } } }
+            .onAppear { if let id = model.pickedCaption ?? model.caption(at: model.reel.joined(model.time))?.id, all.count > 7 { reader.scrollTo(id, anchor: .center) } }
         }
     }
-    private func rows(_ all: [Caption.Shown], _ now: Caption.Key?) -> some View {
-        ForEach(all) { s in CaptionRow(model: model, line: s, now: s.id == now, picked: s.id == model.pickedCaption, typed: s.id == model.typedCaption, asked: model.askedWord.flatMap { $0.line == s.id ? $0.index : nil }).id(s.id) }
+    private struct Now { var picked: Caption.Key?, typed: Caption.Key?, asked: MovieModel.Ask? }
+    private func rows(_ all: [Caption.Shown], _ now: Now) -> some View {
+        ForEach(all) { s in CaptionRow(model: model, line: s, picked: s.id == now.picked, typed: s.id == now.typed, asked: now.asked.flatMap { $0.line == s.id ? $0.index : nil }).id(s.id) }
     }
 
     // MARK: 모양
@@ -101,17 +103,17 @@ struct CaptionPanel: View {
 }
 
 private struct TonguePicker: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     var body: some View { Picker("말하는 언어", selection: Binding(get: { model.tongue }, set: { model.tongue = $0 })) { ForEach(Dictation.tongues, id: \.id) { Text($0.name).tag($0.id) } } }
 }
 private struct TrackPicker: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     var body: some View { Picker("받아 적을 소리", selection: Binding(get: { model.captionTrack ?? 0 }, set: { model.askedTrack = $0 })) { ForEach(model.sounds.indices, id: \.self) { Text(model.sounds[$0]).tag($0) } } }
 }
 
 /// 자막에서 가끔 쓰는 일. 줄을 고치고 모양을 고르는 자리를 비워 두려고 머리의 메뉴에 모은다.
 struct CaptionMenu: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     @LocalState private var over = false
     var body: some View {
         Menu {
@@ -159,16 +161,17 @@ private struct StyleCard: View {
 
 /// 자막 한 줄. 누르면 그 자리에서 고친다.
 private struct CaptionRow: View {
-    @ObservedObject var model: MovieModel
-    let line: Caption.Shown, now: Bool, picked: Bool, typed: Bool, asked: Int?
+    let model: MovieModel
+    let line: Caption.Shown, picked: Bool, typed: Bool, asked: Int?
     @LocalState private var over = false
+    private var now: Bool { model.litCaption == line.id }
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Button { model.pickCaption(line.id) } label: { Text(Self.clock(line.start - model.trim.start)).font(.system(size: 11).monospacedDigit()).foregroundStyle(now ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary)).frame(width: 34, alignment: .leading).frame(height: 19).contentShape(Rectangle()) }
                 .buttonStyle(.plain).help("이 줄로 가기")
             if typed {
                 VStack(alignment: .leading, spacing: 3) {
-                    LineBox(model: model, text: line.text)
+                    LineBox(model: model, line: line.id, text: line.text)
                     // 고치는 줄에서만, 고치는 법을 알린다.
                     HStack(spacing: 10) { Text("⏎ 나누기"); Text("맨 앞에서 ⌫ 합치기") }.font(.system(size: 10.5)).foregroundStyle(.secondary).allowsHitTesting(false)
                 }
@@ -204,7 +207,7 @@ private struct CaptionRow: View {
 
 /// 잘 못 들은 말을 고르는 카드.
 private struct AskCard: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let line: Caption.Shown, spot: Caption.Shown.Spot
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -246,10 +249,17 @@ struct WordFlow: SwiftUI.Layout {
 
 /// 줄 안에서 고치는 글상자.
 private struct LineBox: NSViewRepresentable {
-    let model: MovieModel, text: String
+    let model: MovieModel, line: Caption.Key, text: String
     func makeNSView(context: Context) -> LinePen {
-        let p = LinePen(frame: .zero); p.model = model; p.string = text
-        let n = (text as NSString).length; p.setSelectedRange(NSRange(location: min(n, model.captionCaret ?? n), length: 0))
+        let p = LinePen(frame: .zero); p.model = model; p.line = line
+        if let old = model.linePen, old.line == line, old.writing {
+            // 줄 수가 바뀌어 목록의 틀이 달라지면 같은 줄의 글상자를 새로 만든다. 쓰던 글과 커서를 이어받는다.
+            p.string = old.string; p.setSelectedRange(old.selectedRange())
+        } else {
+            p.string = text
+            let n = (text as NSString).length; p.setSelectedRange(NSRange(location: min(n, model.captionCaret ?? n), length: 0))
+        }
+        model.linePen = p
         return p
     }
     func updateNSView(_ v: LinePen, context: Context) {}
@@ -259,6 +269,9 @@ private struct LineBox: NSViewRepresentable {
 
 final class LinePen: NSTextView {
     weak var model: MovieModel?
+    var line: Caption.Key?
+    /// 이 줄을 지금 고치고 있는 글상자인지. 다른 글상자가 이어받으면 치워질 때 고치기를 끝내지 않는다.
+    var writing: Bool { !over && (model?.linePen == nil || model?.linePen === self) }
     private var held: NSTextStorage?, over = false
     override convenience init(frame: CGRect) {
         let store = NSTextStorage(), manager = NSLayoutManager(), box = NSTextContainer(size: CGSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
@@ -282,7 +295,7 @@ final class LinePen: NSTextView {
     override func resignFirstResponder() -> Bool { let ok = super.resignFirstResponder(); if ok { leave() }; return ok }
     func leave() { finish { $0.endTyping($1) } }
     private func finish(_ run: (MovieModel, String) -> Void) {
-        guard !over, let model else { return }
+        guard writing, let model else { return }
         over = true; if hasMarkedText() { unmarkText() }
         run(model, string)
     }
@@ -303,7 +316,7 @@ final class LinePen: NSTextView {
 /// 자막의 줄. 말한 때에 놓여 있어 옮기지는 않고, 누르면 그 줄로 간다.
 struct CaptionLane: View {
     static let height: CGFloat = 26
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let grip: CGFloat
     @LocalState private var over: Caption.Key?
     @Environment(\.accessibilityReduceMotion) private var still
@@ -316,9 +329,14 @@ struct CaptionLane: View {
                     RoundedRectangle(cornerRadius: 7).fill(Color.note.opacity(0.35)).frame(width: max(8, span * min(1, w.done))).offset(x: grip).animation(.linear(duration: 0.2), value: w.done)
                     Text(w.waiting ? "받아쓰기 준비 중" : "받아 적는 중").font(.system(size: 11)).foregroundStyle(.secondary).frame(width: span, height: Self.height).offset(x: grip)
                 }
-                ForEach(model.shownCaptions) { s in
+                let faint = { (s: Caption.Shown) in s.end <= t.start + 0.02 || s.start >= t.end - 0.02 }, clear = model.captionLook.burn ? 1 : 0.55
+                let all = Crowd.split(model.shownCaptions.compactMap { s in
                     let a = ruler.x(s.start), b = max(a + 3, ruler.x(s.end) - 1.5)
-                    if let r = ruler.cut(a, b) { CaptionChip(line: s, width: r.w, on: s.id == model.pickedCaption, over: over == s.id, model: model).equatable().offset(x: r.x).opacity(s.end <= t.start + 0.02 || s.start >= t.end - 0.02 ? 0.35 : model.captionLook.burn ? 1 : 0.55) }
+                    return ruler.cut(a, b).map { Crowd.Seat(item: s, x: $0.x, w: $0.w, faint: faint(s)) }
+                }) { $0.id == model.pickedCaption || $0.id == over }
+                CrowdBars(all: all.bars, color: .note.opacity(0.78), name: "자막").opacity(clear)
+                ForEach(all.seats) { s in
+                    CaptionChip(line: s.item, width: max(3, s.w), on: s.id == model.pickedCaption, over: over == s.id, model: model).equatable().offset(x: s.x).opacity(s.faint ? 0.35 : clear)
                 }
             }
             .frame(width: g.size.width, height: Self.height, alignment: .topLeading).contentShape(Rectangle())

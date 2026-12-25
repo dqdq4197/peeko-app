@@ -4,7 +4,7 @@ import SwiftUI
 /// 설명 글의 줄. 끌어 옮기고, 끝을 당겨 길이를 바꾸고, 빈 곳을 누르면 새로 쓴다.
 struct NoteLane: View {
     static let height: CGFloat = 26
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let grip: CGFloat
     @LocalState private var held: (note: Note, part: MovieModel.Part)?
     @LocalState private var moved = false
@@ -22,15 +22,18 @@ struct NoteLane: View {
                     HStack(spacing: 4) { Image(systemName: "textformat").font(.system(size: 10.5, weight: .medium)); Text("여기를 눌러 글 넣기").font(.system(size: 11)) }.foregroundStyle(.secondary)
                         .frame(width: span, height: Self.height).offset(x: grip).opacity(hover == nil ? 1 : 0)
                 }
-                if held == nil, let h = hover, let t = time(h, ruler), let gap = model.noteGap(at: t) {
-                    RoundedRectangle(cornerRadius: 7).strokeBorder(Color.note.opacity(0.85), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                        .background(Color.note.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
-                        .overlay(Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.noteText))
-                        .frame(width: CGFloat((gap.upperBound - gap.lowerBound) / per)).offset(x: ruler.x(gap.lowerBound)).allowsHitTesting(false).transition(.opacity)
+                // 재생하는 동안 포인터가 줄 위에 있어도 여기만 다시 그린다.
+                Own {
+                    if held == nil, let h = hover, let t = time(h, ruler), let gap = model.noteGap(at: t) {
+                        RoundedRectangle(cornerRadius: 7).strokeBorder(Color.note.opacity(0.85), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                            .background(Color.note.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
+                            .overlay(Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.noteText))
+                            .frame(width: CGFloat((gap.upperBound - gap.lowerBound) / per)).offset(x: ruler.x(gap.lowerBound)).allowsHitTesting(false).transition(.opacity)
+                    }
                 }
-                ForEach(model.notes.filter { model.joined($0).length >= 0.3 }) { n in
-                    if let r = ruler.cut(x(n.start), x(n.end)) { block(n, r.w).offset(x: r.x).transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity)) }
-                }
+                let all = Crowd.split(model.notes.compactMap { n in model.joined(n).length < 0.3 ? nil : ruler.cut(x(n.start), x(n.end)).map { Crowd.Seat(item: n, x: $0.x, w: $0.w) } }) { $0.id == model.pickedNote || $0.id == held?.note.id }
+                CrowdBars(all: all.bars, color: .note, name: "설명 글")
+                ForEach(all.seats) { s in Own { block(s.item, s.w) }.offset(x: s.x).transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity)) }
             }
             .frame(width: g.size.width, height: Self.height, alignment: .topLeading).contentShape(Rectangle())
             .onContinuousHover { p in
@@ -50,7 +53,7 @@ struct NoteLane: View {
         return u > model.reel.total + 6 * per ? nil : model.reel.source(max(0, u))
     }
     private func block(_ n: Note, _ w: CGFloat) -> some View {
-        let on = n.id == model.pickedNote, now = model.time >= n.start && model.time <= n.end, words = n.text.replacingOccurrences(of: "\n", with: " "), step = model.steps[n.id]
+        let on = n.id == model.pickedNote, now = model.litNote == n.id, words = n.text.replacingOccurrences(of: "\n", with: " "), step = model.steps[n.id]
         return RoundedRectangle(cornerRadius: 7).fill(Color.note.opacity(on || now ? 1 : 0.72))
             .overlay {
                 HStack(spacing: 6) {
@@ -133,7 +136,7 @@ struct NoteLane: View {
 }
 
 struct NotePanel: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     var close: () -> Void = {}, needs: (CGFloat) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {

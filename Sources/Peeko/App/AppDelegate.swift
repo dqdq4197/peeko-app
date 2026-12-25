@@ -77,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationWillTerminate(_ note: Notification) { MovieNote.flush() }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         WelcomeWindow.quitting = true
         guard let r = Recorder.current else { return .terminateNow }

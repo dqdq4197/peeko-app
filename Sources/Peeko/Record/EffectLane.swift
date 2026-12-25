@@ -15,7 +15,7 @@ extension MovieModel {
 /// 효과음을 놓는 얇은 줄. 끌어서 옮기고, ⌥를 누르고 끌면 하나 더 놓는다.
 struct EffectLane: View {
     static let height: CGFloat = 26, least: CGFloat = 14
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let grip: CGFloat
     @LocalState private var held: (id: UUID, at: Double)?
     @LocalState private var moved = false
@@ -160,7 +160,7 @@ struct EffectWave: View, Equatable {
 
 /// 효과음 고르기. 누르면 들리고, +로 넣는다. 시간 줄로 끌어도 된다.
 struct ChimePicker: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Chime.groups, id: \.name) { g in
@@ -175,7 +175,7 @@ struct ChimePicker: View {
 }
 
 struct ChimeChip: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let chime: Chime
     @LocalState private var over = false
     @LocalState private var overAdd = false

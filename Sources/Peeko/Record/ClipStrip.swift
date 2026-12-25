@@ -35,7 +35,7 @@ extension MovieModel {
 
 /// 썸네일 띠. 양 끝을 당겨 자르고, 재생 위치에서 나누고, 조각을 골라 지우거나 빨리 감는다.
 struct MovieTimeline: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     @LocalState private var target: Target?
     @LocalState private var over: Int?
     @LocalState private var pointed: UUID?
@@ -56,7 +56,9 @@ struct MovieTimeline: View {
             let a = x(reel.clips[0].start), b = x(reel.clips.last!.end), stop = ruler.x(reel.total)
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.06)).frame(width: g.size.width - grip * 2, height: h).offset(x: grip)
-                ForEach(Array(reel.runs.enumerated()), id: \.element.id) { i, run in
+                let runs = Array(reel.runs.enumerated()), small = sliver(runs, ruler), few = small.isEmpty ? runs : runs.filter { !small.contains($0.offset) }
+                if !small.isEmpty { slivers(small, h, ruler, x, g.size.width) }
+                ForEach(few, id: \.element.id) { i, run in
                     piece(i, run, reel.clips[i], h, ruler, x(run.start) + (i > 0 ? 1.5 : 0))
                         .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 }
@@ -65,15 +67,13 @@ struct MovieTimeline: View {
                 handle("chevron.compact.left", h, reel.clips[0]).offset(x: a - grip)
                 handle("chevron.compact.right", h, reel.clips.last!).offset(x: b)
                 if model.zoomOn {
-                    ForEach(model.clicks.indices, id: \.self) { i in
-                        if !reel.isCut(model.clicks[i].t) {
-                            Circle().fill(Color(red: 0.98, green: 0.76, blue: 0.18)).overlay(Circle().strokeBorder(.white, lineWidth: 1.5)).shadow(color: .black.opacity(0.35), radius: 1.5)
-                                .frame(width: 9, height: 9).offset(x: x(model.clicks[i].t) - 4.5, y: h / 2 - 4.5)
-                        }
-                    }.transition(.opacity).allowsHitTesting(false)
+                    // 클릭이 아무리 많아도 한 장으로 그린다.
+                    let at = Dots.spread(model.clicks.lazy.filter { !reel.isCut($0.t) }.map { x($0.t) }.filter { $0 > -8 && $0 < g.size.width + 8 })
+                    Dots(at: at, size: 9).fill(.white).shadow(color: .black.opacity(0.35), radius: 1.5).overlay { Dots(at: at, size: 6).fill(Color(red: 0.98, green: 0.76, blue: 0.18)) }
+                        .transition(.opacity).allowsHitTesting(false)
                 }
                 CalmMarks(model: model, x: x, height: h)
-                Capsule().fill(model.take?.hot == true ? Color.take : .head).frame(width: 3, height: h + 6).background { Capsule().fill(Color.headEdge).padding(-1) }.offset(x: x(model.time) - 1.5, y: -3).allowsHitTesting(false)
+                Own { Capsule().fill(model.take?.hot == true ? Color.take : .head).frame(width: 3, height: h + 6).background { Capsule().fill(Color.headEdge).padding(-1) }.offset(x: x(model.time) - 1.5, y: -3).allowsHitTesting(false) }
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { change($0, g.size.width) }.onEnded { v in
@@ -93,15 +93,15 @@ struct MovieTimeline: View {
                 pointed = edge || reel.clips.count < 2 || at.x > stop ? nil : reel.index(at: reel.source(ruler.u(at.x))).map { reel.clips[$0].id }
             }
             .overlay(alignment: .topLeading) { seams(x) }
-            .overlay(alignment: .topLeading) {
+            .overlay(alignment: .topLeading) { Own {
                 HeadTime(model: model, held: target != nil, grab: { by in
                     if grabbed == nil { grabbed = reel.joined(model.time); model.stopPlaying() }
                     target = .head
                     carry(by, g.size.width)
                 }, drop: { grabbed = nil; target = nil; snapped = nil; model.letGo() }, away: ruler.shows(reel.joined(model.time)) ? 0 : x(model.time) < grip ? -1 : 1, back: { MovieModel.glide { model.reveal(reel.joined(model.time), g.size.width) } }, flipped: x(model.time) + HeadTime.reach > g.size.width)
                 .modifier(Perch(x: x(model.time), width: g.size.width, inset: model.reach.stretched ? grip : 0)).opacity(trimming ? 0 : 1).allowsHitTesting(!trimming).animation(.easeOut(duration: 0.12), value: trimming)
-            }
-            .overlay(alignment: .topLeading) { bubble(x(model.time), g.size.width) }
+            } }
+            .overlay(alignment: .topLeading) { Own { bubble(x(model.time), g.size.width) } }
             .animation(still ? nil : .snappy(duration: 0.28), value: reel.clips.map { [$0.id.hashValue, $0.rate.hashValue] })
         }
         .disabled(model.progress != nil)
@@ -182,6 +182,32 @@ struct MovieTimeline: View {
             .offset(x: view.x)
         }
     }
+    /// 조각이 아주 많을 때, 너무 좁아 손잡이도 이름도 둘 수 없는 조각들의 번호. 이들은 한 장으로 그린다. 누르고 고르는 일은 줄 전체가 맡으므로 그대로 된다.
+    private func sliver(_ runs: [(offset: Int, element: Clip)], _ ruler: Ruler) -> Set<Int> {
+        guard runs.count > 40 else { return [] }
+        return Set(runs.lazy.filter { i, r in i > 0 && i < runs.count - 1 && r.id != model.pickedClip && CGFloat(r.length / ruler.per) < 24 }.map(\.offset))
+    }
+    private func slivers(_ which: Set<Int>, _ h: CGFloat, _ ruler: Ruler, _ x: @escaping (Double) -> CGFloat, _ width: CGFloat) -> some View {
+        let clips = model.reel.clips, n = model.cells, pointed = pointed
+        let all = which.sorted().compactMap { i -> (at: CGRect, kept: Clip, image: CGImage?)? in
+            let c = clips[i], a = x(c.start), w = CGFloat(c.length / ruler.per)
+            guard a + w > 0, a < width else { return nil }
+            return (CGRect(x: a + 0.5, y: 0, width: max(1, w - 1), height: h), c, model.thumb(min(n - 1, Int((c.start + c.end) / 2 / model.duration * Double(n))), of: n))
+        }
+        return Canvas { g, _ in
+            for p in all {
+                let shape = Path(roundedRect: p.at, cornerRadius: min(3, p.at.width / 3))
+                if let i = p.image {
+                    let k = max(p.at.width / CGFloat(i.width), h / CGFloat(i.height)), s = CGSize(width: CGFloat(i.width) * k, height: CGFloat(i.height) * k)
+                    var c = g; c.clip(to: shape); c.draw(Image(decorative: i, scale: 1), in: CGRect(x: p.at.midX - s.width / 2, y: (h - s.height) / 2, width: s.width, height: s.height))
+                }
+                if p.kept.id == pointed { g.fill(shape, with: .color(.white.opacity(0.3))) }
+                let line = min(2, max(0.5, p.at.width / 6))
+                g.stroke(Path(roundedRect: p.at.insetBy(dx: line / 2, dy: line / 2), cornerRadius: min(3, p.at.width / 3)), with: .color(.accentColor), lineWidth: line)
+            }
+        }
+        .frame(width: width, height: h).allowsHitTesting(false).accessibilityElement().accessibilityLabel("조각 \(which.count)개. 시간 줄을 늘리면 하나씩 보입니다")
+    }
     /// k번째 칸에 보일 그림의 번호.
     static func cell(_ k: Int, _ step: Double, _ run: Clip, _ duration: Double, _ n: Int) -> Int {
         let middle = min(run.end, max(run.start, (Double(k) + 0.5) * step))
@@ -202,7 +228,7 @@ struct MovieTimeline: View {
         }
     }
     @ViewBuilder private func menu(_ i: Int, _ c: Clip) -> some View {
-        Button("재생 위치에서 나누기") { model.split() }.keyboardShortcut("s", modifiers: []).disabled(!model.canSplit)
+        Button("재생 위치에서 나누기") { model.split() }.keyboardShortcut("s", modifiers: []).disabled(!model.splits)
         Button("재생 위치 앞을 모두 버리기") { model.setStart(model.time) }.keyboardShortcut("[", modifiers: [])
         Button("재생 위치 뒤를 모두 버리기") { model.setEnd(model.time) }.keyboardShortcut("]", modifiers: [])
         Divider()
@@ -218,8 +244,16 @@ struct MovieTimeline: View {
     /// 지운 곳의 이음매. 누르면 되살린다.
     private func seams(_ x: @escaping (Double) -> CGFloat) -> some View {
         let clips = model.reel.clips, cuts = clips.indices.filter { model.reel.cut(after: $0) > 0.02 }, places = cuts.map { x(clips[$0 + 1].start) }
+        // 이음매가 아주 많으면 겹쳐서 누를 수 없으므로, 누를 수 있는 간격으로만 두고 나머지는 금으로 보인다. 늘리면 모두 나온다.
+        var last = -CGFloat.infinity; let many = cuts.count > 40, all = model.stripWidth
+        let shown = Array(cuts.enumerated()).filter { n, _ in
+            guard many else { return true }
+            guard places[n] > -40, places[n] < all + 40, places[n] - last >= 24 else { return false }
+            last = places[n]; return true
+        }
         return ZStack(alignment: .topLeading) {
-            ForEach(Array(cuts.enumerated()), id: \.element) { n, i in
+            if shown.count < cuts.count { Dots(at: Dots.spread(places.filter { $0 > 0 && $0 < all }), size: 3).fill(.white.opacity(0.85)).frame(width: all, height: 6).offset(y: -3).allowsHitTesting(false) }
+            ForEach(shown, id: \.element) { n, i in
                 // 이음매가 가까이 붙어 있으면 길이는 빼고 작게 둔다.
                 let tight = (n > 0 && places[n] - places[n - 1] < 66) || (n + 1 < places.count && places[n + 1] - places[n] < 66), w: CGFloat = tight ? 20 : 62, gone = MovieModel.seconds(model.reel.cut(after: i))
                 Button { model.restore(after: i) } label: {

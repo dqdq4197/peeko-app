@@ -3,7 +3,7 @@ import SwiftUI
 
 /// 따로 녹화한 내 모습의 모양과 자리를 고치는 패널.
 struct FacePanel: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     var close: () -> Void = {}
     var needs: (CGFloat) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var still

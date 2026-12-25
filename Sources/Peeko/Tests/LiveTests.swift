@@ -48,6 +48,12 @@ extension AppDelegate {
         if let i = args.firstIndex(of: "--eye-test"), i + 2 < args.count {
             Task { await EyeTest.live(dir: URL(fileURLWithPath: args[i + 1]), movie: URL(fileURLWithPath: args[i + 2])); exit(0) }
         }
+        if let i = args.firstIndex(of: "--load-test"), i + 2 < args.count {
+            Task { await LoadTest.live(dir: URL(fileURLWithPath: args[i + 1]), movie: URL(fileURLWithPath: args[i + 2])); exit(0) }
+        }
+        if let i = args.firstIndex(of: "--load-save"), i + 3 < args.count {
+            Task { await LoadTest.save(dir: URL(fileURLWithPath: args[i + 1]), movie: URL(fileURLWithPath: args[i + 2]), minutes: Double(args[i + 3]) ?? 3); exit(0) }
+        }
         if let i = args.firstIndex(of: "--beat-test"), i + 2 < args.count {
             Task { await BeatTest.live(dir: URL(fileURLWithPath: args[i + 1]), movie: URL(fileURLWithPath: args[i + 2])); exit(0) }
         }

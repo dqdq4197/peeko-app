@@ -142,7 +142,7 @@ final class PointerLayers {
 
 /// 녹화한 뒤에 포인터의 크기와 움직임, 강조를 고치는 패널.
 struct PointerPanel: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     var close: () -> Void = {}
     var needs: (CGFloat) -> Void = { _ in }
     @AppStorage(Pref.recordRaw) private var keeps = true

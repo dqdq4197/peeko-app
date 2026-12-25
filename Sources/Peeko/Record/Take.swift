@@ -256,8 +256,8 @@ final class Recital {
 extension MovieModel {
     /// 고른 마이크. 비어 있으면 Mac이 쓰는 마이크다.
     static let micKey = "voiceMicrophone", monitorKey = "voiceMonitor"
-    var micID: String { get { Self.defaults?.string(forKey: Self.micKey) ?? Self.defaults?.string(forKey: Pref.microphoneID) ?? "" } set { objectWillChange.send(); Self.defaults?.set(newValue, forKey: Self.micKey) } }
-    var monitors: Bool { get { Self.defaults?.bool(forKey: Self.monitorKey) ?? false } set { objectWillChange.send(); Self.defaults?.set(newValue, forKey: Self.monitorKey) } }
+    var micID: String { get { _ = settings; return Self.defaults?.string(forKey: Self.micKey) ?? Self.defaults?.string(forKey: Pref.microphoneID) ?? "" } set { settings += 1; Self.defaults?.set(newValue, forKey: Self.micKey) } }
+    var monitors: Bool { get { _ = settings; return Self.defaults?.bool(forKey: Self.monitorKey) ?? false } set { settings += 1; Self.defaults?.set(newValue, forKey: Self.monitorKey) } }
 
     /// 재생선부터 영상을 보며 목소리를 녹음한다.
     /// 녹음하는 동안에는 네 글쇠만 듣는다. 잘못 누른 다른 글쇠가 편집을 건드리지 않게 거른다.

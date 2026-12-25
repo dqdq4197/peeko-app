@@ -120,12 +120,13 @@ extension MovieModel {
     /// 틀이 지나가는 길(이은 때). 채우지 않으면 nil. 화면마다 쓰므로 바뀔 때만 다시 구한다.
     var pan: Pan? {
         guard filling else { return nil }
-        let key = PanKey(stage: stage, work: panWork, clips: reel.clips, smooth: raw == nil ? 0 : shownLook.smooth)
+        let key = panKey!
         if let p = panned, p.key == key { return p.pan }
         let b = slot, path = pace(Pan.path(marks, panWork, base: b, duration: duration)), p = Pan(base: b, path: reel.joined(path))
         panned = (key, p)
         return p
     }
+    var panKey: PanKey? { filling ? PanKey(stage: stage, work: panWork, clips: reel.clips, smooth: raw == nil ? 0 : shownLook.smooth) : nil }
     struct PanKey: Equatable { var stage: Stage, work: PanWork, clips: [Clip], smooth: Double }
     func view(_ u: Double) -> CGRect { joinedZooms.view(u, pan) }
 
@@ -163,7 +164,7 @@ extension MovieModel {
 
 /// 비율과 채우기를 고르는 칸.
 struct FillPicker: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         VStack(spacing: 6) {

@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// 시간 줄 아래의 음악. 잡아 끌어 시작을 옮기고, 끝을 당겨 줄인다. 물결의 높이가 들리는 크기다.
 struct MusicLane: View {
     static let height: CGFloat = 26
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let grip: CGFloat
     @LocalState private var held: (tune: Tune, part: MovieModel.Hold, a: Double, b: Double)?
     @LocalState private var moved = false

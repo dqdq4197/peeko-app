@@ -11,6 +11,32 @@ struct Heard: Equatable, Sendable {
     var ends: Bool { text.last.map { ".?!。？！".contains($0) } == true }
 }
 
+/// 읽어 둔 긴 소리. 몇 시간짜리면 1GB에 가까우므로 메모리에 쌓지 않고 임시 파일에 두고 필요한 곳만 읽는다. 파일은 이름을 지워 두어, 앱이 갑자기 끝나도 남지 않는다.
+final class LongSound: RandomAccessCollection, @unchecked Sendable {
+    private let file: UnsafeMutablePointer<FILE>
+    private var base: UnsafeMutableRawPointer?
+    private(set) var count = 0
+    var startIndex: Int { 0 }
+    var endIndex: Int { count }
+    subscript(i: Int) -> Int16 { base!.load(fromByteOffset: i * 2, as: Int16.self) }
+    init() throws {
+        guard let f = tmpfile() else { throw CaptureError("소리를 읽을 자리를 만들지 못했습니다.") }
+        file = f
+    }
+    deinit { if let base { munmap(base, count * 2) }; fclose(file) }
+    func add(_ d: [Int16]) throws {
+        guard fwrite(d, 2, d.count, file) == d.count else { throw CaptureError("저장 공간이 모자라 소리를 읽지 못했습니다.") }
+        count += d.count
+    }
+    /// 다 적은 뒤에 읽을 수 있게 연다.
+    func seal() throws {
+        guard fflush(file) == 0 else { throw CaptureError("저장 공간이 모자라 소리를 읽지 못했습니다.") }
+        guard count > 0 else { return }
+        guard let p = mmap(nil, count * 2, PROT_READ, MAP_PRIVATE, fileno(file), 0), p != MAP_FAILED else { count = 0; throw CaptureError("소리를 읽을 수 없습니다.") }
+        base = p
+    }
+}
+
 /// 말 한 토막을 글로 옮기는 것. 소리는 언제나 이 Mac 안에서만 다룬다.
 protocol Scribe: Sendable { func write(_ s: [Int16]) async throws -> [Heard] }
 
@@ -35,7 +61,7 @@ enum Dictation {
     }
 
     /// 소리 하나를 읽는다. 늦게 시작하는 소리는 앞을 비워 영상의 때와 맞춘다.
-    static func read(_ url: URL, _ index: Int) async throws -> [Int16] {
+    static func read(_ url: URL, _ index: Int) async throws -> LongSound {
         let asset = AVURLAsset(url: url), all = try await asset.loadTracks(withMediaType: .audio)
         guard all.indices.contains(index) else { throw CaptureError("소리를 읽을 수 없습니다.") }
         let t = all[index], range = try await t.load(.timeRange), r = try AVAssetReader(asset: asset)
@@ -43,19 +69,21 @@ enum Dictation {
                                                                     AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
         guard r.canAdd(o) else { throw CaptureError("소리를 읽을 수 없습니다.") }
         r.add(o); guard r.startReading() else { throw CaptureError("소리를 읽을 수 없습니다.") }
-        var out = [Int16](repeating: 0, count: max(0, Int(range.start.seconds * Double(rate))))
+        let out = try LongSound()
+        var blank = max(0, Int(range.start.seconds * Double(rate)))
+        while blank > 0 { let n = min(blank, rate * 10); try out.add([Int16](repeating: 0, count: n)); blank -= n }
         while let s = o.copyNextSampleBuffer() {
             if Task.isCancelled { r.cancelReading(); throw CancellationError() }
             guard let b = s.dataBuffer else { continue }
             var d = [Int16](repeating: 0, count: b.dataLength / 2)
-            CMBlockBufferCopyDataBytes(b, atOffset: 0, dataLength: d.count * 2, destination: &d); out += d
+            CMBlockBufferCopyDataBytes(b, atOffset: 0, dataLength: d.count * 2, destination: &d); try out.add(d)
         }
         guard r.status == .completed else { throw CaptureError("소리를 읽을 수 없습니다.") }
-        return out
+        try out.seal(); return out
     }
 
     /// 말을 쉬는 곳에서 나눈 토막. 긴 소리를 통째로 주면 받아쓰기가 숫자와 뒷말을 자주 놓친다.
-    static func parts(_ s: [Int16]) -> [Range<Int>] {
+    static func parts<S: RandomAccessCollection>(_ s: S) -> [Range<Int>] where S.Element == Int16, S.Index == Int {
         let box = rate / 20, n = s.count / box
         guard n > 3 else { return [] }
         let db = (0..<n).map { i -> Double in var e = 0.0; for j in (i * box)..<((i + 1) * box) { let v = Double(s[j]) / 32768; e += v * v }; return 10 * log10(e / Double(box) + 1e-10) }
@@ -76,7 +104,7 @@ enum Dictation {
         }
     }
     /// 토막마다 받아 적으며 알린다. 끝난 만큼을 0~1로 함께 준다.
-    static func run(_ s: [Int16], _ scribe: any Scribe, each: @escaping @Sendable ([Heard], Double) async -> Void) async throws -> [Heard] {
+    static func run<S: RandomAccessCollection & Sendable>(_ s: S, _ scribe: any Scribe, each: @escaping @Sendable ([Heard], Double) async -> Void) async throws -> [Heard] where S.Element == Int16, S.Index == Int {
         var out: [Heard] = []
         for p in parts(s) {
             try Task.checkCancellation()

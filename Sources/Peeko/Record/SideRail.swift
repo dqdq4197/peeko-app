@@ -3,7 +3,7 @@ import SwiftUI
 /// 창 오른쪽 끝에서 옆 패널을 여는 아이콘 줄. 패널을 닫아도 제자리에 남아 있다.
 struct SideRail: View {
     static let width: CGFloat = 44, cell: CGFloat = 34, gap: CGFloat = 6, top: CGFloat = 8
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     /// 점검에서 이름표를 띄워 볼 때 쓴다.
     var preview: MovieModel.Side?
     @LocalState private var pointing = Pointing()
@@ -51,7 +51,7 @@ struct SideRail: View {
 
 /// 아이콘 옆에 뜨는 이름과 단축키.
 private struct RailTip: View {
-    @ObservedObject var model: MovieModel
+    let model: MovieModel
     let side: MovieModel.Side
     var body: some View {
         HStack(spacing: 7) {
