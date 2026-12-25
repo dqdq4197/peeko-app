@@ -51,15 +51,17 @@ extension Renderer {
     /// 종이의 모양이 같으면 같은 글자. 계산해 둔 결과를 다시 쓰는 데 쓴다.
     func paperKey(_ d: Drawing) -> String {
         let inserts = d.marks.filter { $0.tool == .image }
-        return inserts.isEmpty && d.cut == nil && d.turn == .none ? "" : "\(d.turn.rawValue) \(d.cut?.debugDescription ?? "") \(d.fillsGaps) " + inserts.map { "\($0.insert?.id ?? "") \($0.turn.rawValue) \($0.rect) \($0.part)" }.joined(separator: "|")
+        return inserts.isEmpty && d.cut == nil && d.turn == .none && d.tilt == 0 ? "" : "\(d.turn.rawValue) \(d.tilt) \(d.cut?.debugDescription ?? "") \(d.fillsGaps) " + inserts.map { "\($0.insert?.id ?? "") \($0.turn.rawValue) \($0.rect) \($0.part)" }.joined(separator: "|")
     }
     /// 종이를 그린다. 넣은 이미지끼리는 나중에 넣은 것이 위에 온다.
     func paintPaper(_ d: Drawing, in ctx: CGContext, small: Bool = false) {
         let inserts = d.marks.filter { $0.tool == .image }, own = baseRect(d), base = base(d), full = full(d)
+        // 끄는 동안 배율이 조금씩 달라져도 같은 사본을 쓰도록, 돌리기 전의 크기로 고른다.
+        let image = toned(source(base, full.width, in: ctx, small), d.tone)
         if !inserts.isEmpty, d.fillsGaps { ctx.setFillColor(d.tone.apply(gapColor)); ctx.fill(paper(d)) }
         ctx.saveGState()
         if own != full { ctx.clip(to: own) }
-        ctx.draw(toned(source(base, full.width, in: ctx, small), d.tone), in: full)
+        paintBase(image, d, in: ctx)
         ctx.restoreGState()
         for m in inserts {
             guard let image = m.picture, m.part.width > 0, m.part.height > 0 else { continue }
@@ -73,7 +75,7 @@ extension Renderer {
     /// 그릴 크기에 알맞은 이미지. 색은 줄인 뒤에 입힌다.
     private func source(_ image: CGImage, _ width: CGFloat, in ctx: CGContext, _ small: Bool) -> CGImage {
         if small { return mini(image) }
-        return tuning && !exporting && !live ? tuned(image, width: width * hypot(ctx.ctm.a, ctx.ctm.b)) : shown(image, width: width, in: ctx)
+        return (leaning || tuning && !live) && !exporting ? tuned(image, width: width * hypot(ctx.ctm.a, ctx.ctm.b)) : shown(image, width: width, in: ctx)
     }
     /// 종이의 일부(area)를 w×h 크기로 만든다.
     func paperImage(_ d: Drawing, _ area: CGRect, _ w: Int, _ h: Int) -> CGImage? {

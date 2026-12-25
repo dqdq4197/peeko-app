@@ -4,9 +4,11 @@ import CoreText
 /// 고쳐 쓰는 글자의 원래 자리를 덮는 바탕 조각. 내용은 바뀌지 않는다.
 final class Patch: Equatable {
     let rect: CGRect, image: CGImage
+    /// 원본을 기울인 뒤 함께 기운 각도(도).
+    let tilt: CGFloat
     private(set) lazy var png = Project.png(image)
-    init(rect: CGRect, image: CGImage) { self.rect = rect; self.image = image }
-    static func == (a: Patch, b: Patch) -> Bool { a === b || a.rect == b.rect && a.png == b.png }
+    init(rect: CGRect, image: CGImage, tilt: CGFloat = 0) { self.rect = rect; self.image = image; self.tilt = tilt }
+    static func == (a: Patch, b: Patch) -> Bool { a === b || a.rect == b.rect && a.tilt == b.tilt && a.png == b.png }
 }
 
 /// 이미지에서 읽은, 한 번에 고칠 글 한 토막. 같은 줄이라도 멀리 떨어진 글은 따로 본다.

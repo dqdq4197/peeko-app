@@ -269,6 +269,8 @@ struct Drawing: Equatable {
     var fillsGaps = true
     /// 원본을 돌리고 뒤집은 상태. 표시와 자른 곳의 좌표는 돌린 뒤의 것이다.
     var turn = Turn.none
+    /// 돌린 원본을 시계 방향으로 더 기울인 각도(도). 표시의 좌표는 기울인 뒤의 것이다.
+    var tilt: CGFloat = 0
     /// 스포트라이트 바깥을 어둡게 하는 정도.
     var dim: CGFloat = 0.6
     /// 이미지에 입힌 빛과 색. 그 위에 그린 표시는 바뀌지 않는다.

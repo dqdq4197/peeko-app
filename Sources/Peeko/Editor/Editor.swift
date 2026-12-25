@@ -95,6 +95,14 @@ final class Editor: ObservableObject {
     /// 보정 막대를 끄는 중인지. 캔버스는 이때 손을 바로 따라가고, 그 밖에는 부드럽게 바뀐다.
     private(set) var slides = false
     private var slid = false
+    /// 기울기 다이얼을 끄는 중인지. 이때는 틀 안에 모눈을 보인다.
+    @Published var leans = false
+    /// 수평을 찾는 중인지.
+    @Published var levels = false
+    var leanHeld = false
+    /// 이어서 기울기를 고칠 때 셈을 시작할 그림과 틀, 그리고 지금 놓인 모습.
+    var leanSeed: (from: Drawing, to: Drawing)?, frameSeed: (from: CGRect, tilt: CGFloat, to: CGRect)?
+    static let tiltTouch = UUID()
     /// 개인정보 찾기. 찾는 중이거나 가릴 곳을 고르는 동안만 있다.
     @Published var privacy: PrivacySearch? { didSet { if (privacy == nil) != (oldValue == nil) { popup.close() }; if let s = privacy { privacyShown = s } } }
     private(set) var privacyShown = PrivacySearch()
@@ -347,12 +355,17 @@ final class Editor: ObservableObject {
     var shownNumber: Int { selectedMark.flatMap { $0.tool == .counter ? $0.number : nil } ?? nextNumber }
 
     func checkpoint() { stopPrivacy(); undoStack.append(drawing); redoStack = []; lastTouch = nil }
+    /// 잇달아 하는 조작을 한 번에 취소되게 묶는다. apart면 새로 시작한다.
+    func touch(_ id: UUID, apart: Bool = false) {
+        if apart || lastTouch?.id != id || Date().timeIntervalSince(lastTouch!.time) > 0.8 { checkpoint() }
+        lastTouch = apart ? nil : (id, Date())
+    }
     func dropCheckpointIfUnchanged() { if undoStack.last == drawing { undoStack.removeLast() } }
     func undo() { if let d = undoStack.popLast() { cropFrom = min(cropFrom, undoStack.count); redoStack.append(drawing); restore(d) } }
     func redo() { if let d = redoStack.popLast() { undoStack.append(drawing); restore(d) } }
     private func restore(_ d: Drawing) {
         stopPrivacy()
-        let old = Set(drawing.marks.map(\.id)), chosen = picked, turn = drawing.turn, frame = cropDraft
+        let old = Set(drawing.marks.map(\.id)), chosen = picked, turn = drawing.turn, tilt = drawing.tilt, frame = cropDraft
         drawing = d
         // 고른 표시는 그대로 두고, 되살아난 표시가 있으면 그것을 고른다. 펜처럼 그린 뒤 고르지 않는 것은 뺀다.
         let seen = reachable, back = seen.filter { !old.contains($0.id) && (tool == .select || !$0.isStroke) }
@@ -360,7 +373,7 @@ final class Editor: ObservableObject {
         barChanged(from: chosen)
         syncStyle()
         lastTouch = nil
-        if tool == .crop { if d.turn != turn, let frame { followCrop(frame, turn) } else { cropDraft = d.crop ?? paper } }
+        if tool == .crop { if d.turn != turn, let frame { followCrop(frame, turn) } else if d.tilt != tilt, let frame { followTilt(frame, from: tilt) } else { cropDraft = d.crop ?? paper } }
         findText()
     }
     func deleteSelected() {

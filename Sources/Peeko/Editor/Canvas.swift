@@ -110,6 +110,22 @@ final class CanvasView: NSView, NSTextViewDelegate {
     /// 느낌을 고르거나 되돌릴 때 빛과 색이 서서히 바뀌는 중의 처음 값과 남은 정도.
     private var melt: (tone: Tone, left: CGFloat)?, restTone: Tone?, compared = false
     private var tuned: DispatchWorkItem?
+    /// 단추나 실행 취소로 기울기가 바뀔 때 천천히 도는 중의 처음 모습과 남은 정도.
+    private(set) var lean: (from: Drawing, frame: CGRect?, left: CGFloat)?
+    /// 지금 화면에 보이는, 기울기가 바뀌는 중의 그림.
+    private func leaning(_ d: Drawing) -> Drawing {
+        guard let lean else { return d }
+        var d = d
+        let mid = lean.from.leaned(to: d.tilt + (lean.from.tilt - d.tilt) * lean.left, editor.renderer)
+        d.marks = mid.marks; d.tilt = mid.tilt
+        return d
+    }
+    private var frameLast: CGRect?
+    private var frameShown: CGRect? {
+        guard let to = editor.cropDraft, let lean, let from = lean.frame else { return editor.cropDraft }
+        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { b + (a - b) * lean.left }
+        return CGRect(x: mix(from.minX, to.minX), y: mix(from.minY, to.minY), width: mix(from.width, to.width), height: mix(from.height, to.height))
+    }
     private var restDrawing: Drawing?, restCrop: CGRect?
     /// 이 그림을 이 위치에서 본 화면 한 장. 바탕은 비워 둔다.
     private func shot(_ d: Drawing, _ c: Camera, crop: CGRect?) -> CGImage? {
@@ -125,14 +141,16 @@ final class CanvasView: NSView, NSTextViewDelegate {
         if let crop { drawCrop(crop.applying(t), whole: editor.renderer.paper(d).applying(t), in: ctx) }
         return ctx.makeImage()
     }
+    /// 자르는 동안에는 수평을 맞추는 막대가 한 줄 더 있다.
+    private var foot: CGFloat { editor.tool == .crop ? 122 : 74 }
     /// 이미지를 놓는 자리. 아래쪽은 떠 있는 막대에 가리지 않게 비운다.
     private var area: CGRect {
-        CGRect(x: 24, y: 74, width: max(1, bounds.width - 48), height: max(1, bounds.height - 98))
+        CGRect(x: 24, y: foot, width: max(1, bounds.width - 48), height: max(1, bounds.height - foot - 24))
     }
     /// 창과 옆 패널이 함께 움직이는 동안의 마지막 크기. 배율을 처음부터 여기에 맞춰 이미지가 부풀었다 줄지 않게 한다.
     var future: CGSize? { didSet { if future != oldValue { sync(animated: true) } } }
     private var fit: Camera {
-        let o = out, room = future.map { CGSize(width: max(1, $0.width - 48), height: max(1, $0.height - 98)) } ?? area.size
+        let o = out, room = future.map { CGSize(width: max(1, $0.width - 48), height: max(1, $0.height - foot - 24)) } ?? area.size
         return Camera(k: max(0.01, min(room.width / o.width, room.height / o.height, 2 / editor.scale)), center: CGPoint(x: o.midX, y: o.midY))
     }
     private var goal: Camera { heldCamera ?? chosen.map(clamped) ?? fit }
@@ -154,7 +172,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     var isFitted: Bool { chosen == nil }
-    var isMoving: Bool { spin != nil || shown != nil || place != nil || fading != nil || melt != nil }
+    var isMoving: Bool { spin != nil || lean != nil || shown != nil || place != nil || fading != nil || melt != nil }
     /// 100%는 캡처한 화면과 같은 크기다. at은 제자리에 머물 뷰 좌표.
     func zoom(to percent: CGFloat, at p: CGPoint? = nil, animated: Bool = true) {
         let f = fit, low = min(f.k, 1 / editor.scale), high = max(f.k, 8 / editor.scale)
@@ -200,7 +218,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         if let turned {   // 확대해서 보던 곳도 이미지를 따라 돈다.
             let t = turned.turn.toward(d.turn).transform(editor.renderer.full(turned).size)
             if var c = chosen { c.center = c.center.applying(t); chosen = c }
-            place = nil; fading = nil; shown = nil; spin = nil
+            place = nil; fading = nil; shown = nil; spin = nil; lean = nil
         } else if smooth, let old = restPlace {
             // 같은 이미지에서 배경만 바뀌면 판과 배경이 함께 움직이고, 자르기처럼 보는 범위가 바뀌면 화면이 다가간다.
             if target != old { place = content == restContent ? place ?? old : nil }
@@ -215,6 +233,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
         }
         restTone = d.tone; compared = editor.comparing
 
+        if let was = restDrawing, was.turn == d.turn, was.tilt != d.tilt {
+            // 다이얼은 손을 바로 따라가고, 단추와 실행 취소는 천천히 돈다.
+            let now = leaning(was)
+            lean = smooth && !editor.leans && abs(now.tilt - d.tilt) > 0.6 ? (now, frameLast ?? restCrop, 1) : nil
+        }
         let before = rest
         rest = goal
         if let turned {
@@ -268,6 +291,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             report()
         }
         if spin != nil { spin!.time += CGFloat(min(0.05, max(0.004, l.targetTimestamp - l.timestamp))); if spin!.done { spin = nil } }
+        if let l = lean { lean = l.left < 0.01 ? nil : (l.from, l.frame, l.left * (1 - f)) }
         if let m = melt { melt = m.left < 0.02 ? nil : (m.tone, m.left * (1 - f)) }
         if let old = fading { fading = old.left < 0.02 ? nil : (old.stage, old.left * (1 - f)) }
         if var c = shown {
@@ -283,7 +307,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
-        if newWindow == nil { stop(); spin = nil; shown = nil; place = nil; fading = nil; melt = nil }
+        if newWindow == nil { stop(); spin = nil; shown = nil; place = nil; fading = nil; melt = nil; lean = nil }
     }
 
     override func magnify(with event: NSEvent) {
@@ -329,6 +353,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
         let pixels = k * (window?.backingScaleFactor ?? 2)
         ctx.interpolationQuality = pixels >= 3 ? .none : isMoving || pinching ? .low : .high
         var d = visibleDrawing
+        d = leaning(d)
+        // 도는 동안에는 화면 크기의 사본과 빠른 셈을 쓴다.
+        let live = editor.renderer.live, turning = lean != nil || editor.leans
+        if turning { editor.renderer.live = true; editor.renderer.leaning = true }
+        defer { if turning { editor.renderer.live = live; editor.renderer.leaning = false } }
         if let melt { d.tone = melt.tone.mix(d.tone, 1 - melt.left) }
         if let draft { d.marks.append(draft) }
         if field != nil {   // 쓰는 동안에도 꼬리와 테두리는 보인다. 상자와 글자는 입력 칸이 그 위에 덮어 그린다.
@@ -388,7 +417,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
             ctx.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(0.8).cgColor); ctx.setLineWidth(1); ctx.stroke(r.insetBy(dx: 0.5, dy: 0.5))
         }
         if let s = editor.privacy { drawPrivacy(s, t, in: ctx) }
-        if let crop = editor.cropDraft { drawCrop(crop.applying(t), whole: editor.paper.applying(t), in: ctx) }
+        frameLast = lean == nil ? nil : frameShown
+        if let crop = frameShown { drawCrop(crop.applying(t), whole: editor.paper.applying(t), in: ctx) }
     }
     /// 찾은 곳의 점선 테두리. 가릴 곳은 주황, 뺀 곳은 옅은 회색이다. 확대해도 두께가 같도록 뷰 좌표에서 그린다.
     private func drawPrivacy(_ s: PrivacySearch, _ t: CGAffineTransform, in ctx: CGContext) {
@@ -443,9 +473,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
         ctx.addRect(whole.insetBy(dx: -1, dy: -1)); ctx.addRect(r)
         ctx.setFillColor(CGColor(gray: 0, alpha: 0.55)); ctx.fillPath(using: .evenOdd)
         ctx.setLineWidth(1)
-        if cropGrab != nil {   // 끄는 동안 구도를 잡는 삼등분선
-            for i in 1...2 {
-                let x = r.minX + r.width * CGFloat(i) / 3, y = r.minY + r.height * CGFloat(i) / 3
+        if cropGrab != nil || editor.leans {   // 끄는 동안 구도를 잡는 삼등분선. 기울일 때는 수평을 견줄 수 있게 촘촘하다.
+            let n = editor.leans ? 9 : 3
+            for i in 1..<n {
+                let x = r.minX + r.width * CGFloat(i) / CGFloat(n), y = r.minY + r.height * CGFloat(i) / CGFloat(n)
                 ctx.move(to: CGPoint(x: x, y: r.minY)); ctx.addLine(to: CGPoint(x: x, y: r.maxY))
                 ctx.move(to: CGPoint(x: r.minX, y: y)); ctx.addLine(to: CGPoint(x: r.maxX, y: y))
             }

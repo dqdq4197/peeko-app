@@ -50,7 +50,7 @@ extension Mark {
     /// 이미지를 따라 자리를 옮긴 표시. 글과 번호는 바로 읽히게 세워 두고 가운데와 꼬리 끝만 따라간다.
     func turned(_ by: Turn, _ t: CGAffineTransform) -> Mark {
         var m = self
-        if let patch { m.patch = Patch(rect: patch.rect.applying(t), image: by.apply(patch.image)) }
+        if let patch { m.patch = Patch(rect: patch.rect.applying(t), image: by.apply(patch.image), tilt: by.mirrored ? -patch.tilt : patch.tilt) }
         switch tool {
         case .text where !erased, .counter:
             let from = CGPoint(x: body.midX, y: body.midY), to = from.applying(t), aim = tip.applying(t)
@@ -86,13 +86,18 @@ extension Mark {
 extension Drawing {
     /// 표시와 자른 곳까지 함께 돌린 그림.
     func turned(_ by: Turn, _ r: Renderer) -> Drawing {
-        let t = by.transform(r.full(self).size), before = r.contentRect(self)
+        let t = by.transform(r.full(self).size)
         var d = self
         d.turn = turn.then(by)
         d.crop = crop?.applying(t); d.cut = cut?.applying(t)
         d.marks = marks.map { $0.turned(by, t) }
-        // 세워 둔 글이 좁아진 이미지 밖으로 나가지 않게 안으로 들인다. 꼬리는 가리키던 곳에 둔다.
-        let view = r.contentRect(d)
+        d.tilt = by.mirrored ? -tilt : tilt
+        return d.tucked(from: self, r)
+    }
+    /// 세워 둔 글이 이미지 밖으로 나가지 않게 안으로 들인다. 전에도 밖에 있던 것과 꼬리 끝은 그대로 둔다.
+    func tucked(from old: Drawing, _ r: Renderer) -> Drawing {
+        let view = r.contentRect(self), before = r.contentRect(old), marks = old.marks
+        var d = self
         for i in d.marks.indices where [.text, .counter].contains(marks[i].tool) && !marks[i].erased && before.contains(marks[i].body) {
             let b = d.marks[i].body, was = d.marks[i].cropped
             let n = b.nudge(into: view)

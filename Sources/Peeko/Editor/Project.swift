@@ -48,11 +48,12 @@ struct Project: Codable {
         // 돌린 상태를 모르는 예전 Peeko가 표시를 엉뚱한 곳에 그리지 않게, 돌린 것만 번호를 올린다.
         p.version = drawing.turn == .none && drawing.marks.allSatisfy { $0.turn == .none } ? 1 : 2
         if drawing.marks.contains(where: { $0.tool == .pointer }) { p.version = 3 }   // 포인터를 모르는 예전 Peeko는 열지 못한다.
+        if drawing.tilt != 0 || drawing.marks.contains(where: { ($0.patch?.tilt ?? 0) != 0 }) { p.version = 4 }   // 기울기를 모르면 표시가 어긋난다.
         try e.encode(p).write(to: url, options: .atomic)
     }
     static func load(_ url: URL) throws -> (image: CGImage, scale: CGFloat, drawing: Drawing, untouched: Bool) {
         let p = try PropertyListDecoder().decode(Project.self, from: Data(contentsOf: url))
-        guard (1...3).contains(p.version) else { throw CaptureError("더 새로운 Peeko에서 만든 파일입니다.") }
+        guard (1...4).contains(p.version) else { throw CaptureError("더 새로운 Peeko에서 만든 파일입니다.") }
         guard let src = CGImageSourceCreateWithData(p.png as CFData, nil), let image = CGImageSourceCreateImageAtIndex(src, 0, nil),
               p.scale.isFinite, var drawing = p.drawing.attached(p.inserts ?? [:]).checked(in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         else { throw CaptureError("파일이 손상되었습니다.") }
@@ -90,6 +91,7 @@ extension Drawing {
         var d = self
         if crop == nil, cut == nil { for i in d.marks.indices { d.marks[i].cropped = false } }
         d.stage = stage; d.dim = min(0.95, max(0, dim)); d.tone = tone.checked
+        d.tilt = tilt.isFinite ? min(Tilt.most, max(-Tilt.most, tilt)) : 0
         let full = CGRect(origin: .zero, size: turn.size(full.size))
         for i in d.marks.indices {
             // 모르는 모양은 기본으로 그린다.
@@ -128,7 +130,7 @@ extension Drawing {
 
 extension Drawing: Codable {
     /// 배경 값은 처음 만든 파일과 같은 자리에 두고, 전에 없던 값은 없어도 열 수 있게 한다.
-    private enum Key: String, CodingKey { case marks, crop, dim, backdrop, solidColor, padding, corner, shadow, picture, blur, inset, balance, ratio, align, cut, fillsGaps, turn, tone }
+    private enum Key: String, CodingKey { case marks, crop, dim, backdrop, solidColor, padding, corner, shadow, picture, blur, inset, balance, ratio, align, cut, fillsGaps, turn, tilt, tone }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self), base = Stage()
         self.init(marks: try c.decode([Mark].self, forKey: .marks), crop: try c.decodeIfPresent(CGRect.self, forKey: .crop),
@@ -139,7 +141,7 @@ extension Drawing: Codable {
                                balance: try c.decodeIfPresent(Bool.self, forKey: .balance) ?? base.balance, ratio: try c.decodeIfPresent(CGFloat.self, forKey: .ratio),
                                align: try c.decodeIfPresent(Int.self, forKey: .align) ?? base.align),
                   cut: try c.decodeIfPresent(CGRect.self, forKey: .cut), fillsGaps: try c.decodeIfPresent(Bool.self, forKey: .fillsGaps) ?? true,
-                  turn: try c.decodeIfPresent(Turn.self, forKey: .turn) ?? .none, dim: try c.decodeIfPresent(CGFloat.self, forKey: .dim) ?? 0.6, tone: try c.decodeIfPresent(Tone.self, forKey: .tone) ?? Tone())
+                  turn: try c.decodeIfPresent(Turn.self, forKey: .turn) ?? .none, tilt: try c.decodeIfPresent(CGFloat.self, forKey: .tilt) ?? 0, dim: try c.decodeIfPresent(CGFloat.self, forKey: .dim) ?? 0.6, tone: try c.decodeIfPresent(Tone.self, forKey: .tone) ?? Tone())
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Key.self)
@@ -150,12 +152,13 @@ extension Drawing: Codable {
         try c.encode(stage.balance, forKey: .balance); try c.encodeIfPresent(stage.ratio, forKey: .ratio); try c.encode(stage.align, forKey: .align)
         try c.encodeIfPresent(cut, forKey: .cut); try c.encode(fillsGaps, forKey: .fillsGaps)
         if turn != .none { try c.encode(turn, forKey: .turn) }
+        if tilt != 0 { try c.encode(tilt, forKey: .tilt) }
         if !tone.plain { try c.encode(tone, forKey: .tone) }
     }
 }
 
 extension Mark: Codable {
-    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points, style, font, shadow, strength, bend, wrap, dash, insert, part, cropped, tail, rim, zoom, patch, patchRect, heft, turn, hot }
+    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points, style, font, shadow, strength, bend, wrap, dash, insert, part, cropped, tail, rim, zoom, patch, patchRect, patchTilt, heft, turn, hot }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -179,7 +182,7 @@ extension Mark: Codable {
         turn = try c.decodeIfPresent(Turn.self, forKey: .turn) ?? .none
         hot = try c.decodeIfPresent(CGPoint.self, forKey: .hot) ?? hot
         heft = try c.decodeIfPresent(CGFloat.self, forKey: .heft)
-        if let rect = try c.decodeIfPresent(CGRect.self, forKey: .patchRect), let data = try c.decodeIfPresent(Data.self, forKey: .patch), let i = NSBitmapImageRep(data: data)?.cgImage { patch = Patch(rect: rect, image: i) }
+        if let rect = try c.decodeIfPresent(CGRect.self, forKey: .patchRect), let data = try c.decodeIfPresent(Data.self, forKey: .patch), let i = NSBitmapImageRep(data: data)?.cgImage { patch = Patch(rect: rect, image: i, tilt: (try c.decodeIfPresent(CGFloat.self, forKey: .patchTilt)).flatMap { $0.isFinite ? $0 : nil } ?? 0) }
         cropped = try c.decodeIfPresent(Bool.self, forKey: .cropped) ?? true   // 예전 파일. 자른 적이 없으면 열 때 푼다
     }
     func encode(to encoder: Encoder) throws {
@@ -200,6 +203,7 @@ extension Mark: Codable {
         if let patch {
             guard let data = patch.png else { throw CaptureError("고친 글자의 바탕을 담지 못했습니다.") }
             try c.encode(patch.rect, forKey: .patchRect); try c.encode(data, forKey: .patch)
+            if patch.tilt != 0 { try c.encode(patch.tilt, forKey: .patchTilt) }
         }
         if let insert {   // 배율은 이 도구에서 쓰지 않는 굵기 자리에 적는다.
             try c.encode(insert.id, forKey: .insert); try c.encode(part, forKey: .part); try c.encode(insert.scale, forKey: .width)

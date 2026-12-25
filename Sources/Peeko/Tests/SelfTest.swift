@@ -40,6 +40,7 @@ enum SelfTest {
         }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "lens" { await LensTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "glance" { await GlanceTest.run(dir: dir, check: check); return failures == 0 }
+        if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "tilt" { await TiltTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "tone" { await ToneTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "rewrite" { await RewriteTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "fill" { await FillTest.run(dir: dir, check: check); return failures == 0 }
@@ -209,6 +210,7 @@ enum SelfTest {
             await BarTest.run(base: base, dir: dir, check: check)
             await StageTest.run(base: base, dir: dir, check: check)
             await ToneTest.run(dir: dir, check: check)
+            await TiltTest.run(dir: dir, check: check)
             await GlanceTest.run(dir: dir, check: check)
             await CombineTest.run(base: base, dir: dir, check: check)
         }

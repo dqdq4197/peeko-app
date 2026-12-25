@@ -33,7 +33,12 @@ struct OptionBar: View {
     ]
 
     var body: some View {
-        ZStack {
+        VStack(spacing: 8) {
+            if shape?.crop == true {
+                TiltBar(editor: editor, focus: focus).padding(.horizontal, 8).frame(height: 40).fixedSize().modifier(FloatingBar())
+                    .transition(still ? .opacity : .scale(scale: 0.92, anchor: .bottom).combined(with: .opacity).combined(with: .offset(y: 8)))
+            }
+            ZStack {
             if let s = shape {
                 ZStack {
                     if s.privacy { PrivacyBar(editor: editor, focus: focus).transition(Self.swap) } else if s.crop { CropOptions(editor: editor, done: { editor.settleCrop(); focus() }, focus: focus).transition(Self.swap) } else { style(s).transition(Self.swap) }
@@ -41,6 +46,7 @@ struct OptionBar: View {
                 .padding(.horizontal, 8).frame(height: 44).fixedSize()
                 .modifier(FloatingBar())
                 .transition(still ? .opacity : .scale(scale: 0.92, anchor: .bottom).combined(with: .opacity).combined(with: .offset(y: 8)))
+            }
             }
         }
         .animation(still ? .easeOut(duration: 0.12) : .snappy(duration: 0.26), value: shape)

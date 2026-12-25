@@ -10,6 +10,8 @@ final class Renderer {
     var tones: [TonedImage] = [], copies: [TonedImage] = [], tint: (tone: Tone, colors: [CGColor])?
     /// 보정을 바꾸는 중인지. 켜져 있으면 화면 크기의 사본에 색을 입힌다.
     var tuning = false
+    /// 기울기가 바뀌는 중인지. 이때도 화면 크기의 사본을 돌린다.
+    var leaning = false
     private(set) lazy var autoColors = Self.dominant(base)
     /// 합친 이미지의 빈 곳에 칠할 색. 원본 둘레에서 가장 흔한 색이다.
     private(set) lazy var gapColor: CGColor = { let e = edge(full, Drawing()); return e.transparent ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1) : e.color }()
@@ -134,7 +136,7 @@ final class Renderer {
         ctx.clip(to: content)
         paintPaper(d, in: ctx)
         // 고쳐 쓴 글자의 원래 자리를 먼저 덮는다.
-        for m in d.marks { if let p = m.patch { ctx.saveGState(); ctx.interpolationQuality = .none; ctx.draw(toned(p.image, d.tone.flat), in: p.rect); ctx.restoreGState() } }
+        for m in d.marks { if let p = m.patch { paintPatch(p, d.tone, in: ctx) } }
         // 모자이크는 항상 가장 아래에 깔아 다른 표시를 가리지 않는다.
         for m in d.marks where m.tool == .pixelate {
             ctx.saveGState()
