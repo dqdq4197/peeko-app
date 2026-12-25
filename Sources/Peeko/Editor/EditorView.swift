@@ -13,7 +13,7 @@ struct EditorView: View {
     @LocalState private var exporting = false
     @LocalState private var sharing = false
 
-    enum Item: Hashable { case tool(Tool), privacy, insert, export, backdrop, undo, redo, share, pin, copy, save }
+    enum Item: Hashable { case tool(Tool), privacy, insert, export, backdrop, undo, redo, share, pin, copy, save, tone }
     @Environment(\.accessibilityReduceMotion) private var still
     @Namespace private var mark
     @LocalState private var frames: [Item: CGRect] = [:]
@@ -28,24 +28,29 @@ struct EditorView: View {
             HStack(spacing: 0) {
                 ZStack(alignment: .bottom) {
                     CanvasHost(canvas: canvas, editor: editor)
+                        .overlay(alignment: .top) { if editor.comparing { Text("원본").padding(.horizontal, 12).frame(height: 28).modifier(FloatingBar()).padding(.top, 14).transition(.opacity).allowsHitTesting(false) } }
+                        .animation(.easeOut(duration: 0.12), value: editor.comparing)
                     GlassGroup { BottomBars {
                     OptionBar(editor: editor, canvas: canvas).padding(.bottom, 16)
                     // 패널이 열려 좁을 때 표시를 고르면 옵션 막대에 자리를 내준다.
-                    if !(editor.showsBackdrop && !editor.picked.isEmpty) {
+                    if !(editor.showsPanel && !editor.picked.isEmpty) {
                         ZoomBar(editor: editor, canvas: canvas).padding(.trailing, 16).padding(.bottom, 20).transition(.opacity)
                     }
                     } }
                 }
-                if editor.showsBackdrop {
-                    BackdropPanel(editor: editor, presets: editor.presets, close: { editor.showsBackdrop = false; canvas.window?.makeFirstResponder(canvas) },
-                                  needs: { if editor.showsBackdrop { room?.fit(content: $0 + 47) } })
-                        .transition(still ? .opacity : .move(edge: .trailing))
+                if editor.showsPanel {
+                    // 두 패널은 같은 자리에서 내용만 바뀐다.
+                    Group {
+                        if editor.showsTone { TonePanel(editor: editor, close: closePanel, needs: { if editor.showsTone { room?.fit(content: $0 + 47) } }) } else {
+                            BackdropPanel(editor: editor, presets: editor.presets, close: closePanel, needs: { if editor.showsBackdrop { room?.fit(content: $0 + 47) } })
+                        }
+                    }.transition(still ? .opacity : .move(edge: .trailing))
                 }
             }
             .clipped()
-            .animation(still ? .easeOut(duration: 0.12) : .snappy(duration: 0.3), value: editor.showsBackdrop)
+            .animation(still ? .easeOut(duration: 0.12) : .snappy(duration: 0.3), value: editor.showsPanel)
             .animation(.easeOut(duration: 0.15), value: editor.picked.isEmpty)
-            .onChange(of: editor.showsBackdrop) { _, on in if !on { room?.restore() } }
+            .onChange(of: editor.showsPanel) { _, on in if !on { room?.restore() } }
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .overlay(alignment: .topLeading) { tipView }
@@ -56,6 +61,8 @@ struct EditorView: View {
             if !Task.isCancelled { tip = hovered }
         }
     }
+
+    private func closePanel() { editor.closePanel(); canvas.window?.makeFirstResponder(canvas) }
 
     // MARK: 도구 막대
 
@@ -75,6 +82,7 @@ struct EditorView: View {
                 cluster {
                     toolButton(.crop)
                     button(.insert, "photo.badge.plus") { canvas.chooseImages() }
+                    button(.tone, "slider.horizontal.3", on: editor.showsTone || !editor.drawing.tone.plain) { canvas.commitText(); editor.toggleTone() }
                     button(.backdrop, "photo.artframe", on: editor.showsBackdrop || editor.drawing.backdrop != nil) { canvas.commitText(); editor.toggleBackdrop() }
                 }
             }
@@ -156,6 +164,7 @@ struct EditorView: View {
         case .privacy: ("개인정보 찾기", "⇧M")
         case .insert: (Tool.image.title, Tool.image.key.name)
         case .export: ("형식과 크기", "")
+        case .tone: ("보정", "E")
         case .backdrop: ("배경", "B")
         case .undo: ("실행 취소", "⌘Z")
         case .redo: ("다시 실행", "⇧⌘Z")

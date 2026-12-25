@@ -69,7 +69,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
 
     override var acceptsFirstResponder: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
-    override func resignFirstResponder() -> Bool { spaceHeld = false; return super.resignFirstResponder() }
+    override func resignFirstResponder() -> Bool { spaceHeld = false; if editor.comparing { editor.comparing = false }; return super.resignFirstResponder() }
 
     // MARK: 보는 위치와 배율
 
@@ -89,6 +89,12 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private var visibleDrawing: Drawing {
         var d = editor.drawing
         if editor.tool == .crop { d.crop = nil; d.backdrop = nil }
+        switch editor.trial {
+        case .tone(let t): d.tone = t
+        case .stage(let s): d.stage = s
+        case nil: break
+        }
+        if editor.comparing { d.tone = Tone() }
         return d
     }
     private var out: CGRect { (place ?? held)?.out ?? editor.renderer.outputRect(visibleDrawing) }
@@ -101,6 +107,9 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private var fading: (stage: Stage, left: CGFloat)?
     /// 돌리고 뒤집는 움직임과, 그 바로 전에 보이던 그림.
     private(set) var spin: Spin?
+    /// 느낌을 고르거나 되돌릴 때 빛과 색이 서서히 바뀌는 중의 처음 값과 남은 정도.
+    private var melt: (tone: Tone, left: CGFloat)?, restTone: Tone?, compared = false
+    private var tuned: DispatchWorkItem?
     private var restDrawing: Drawing?, restCrop: CGRect?
     /// 이 그림을 이 위치에서 본 화면 한 장. 바탕은 비워 둔다.
     private func shot(_ d: Drawing, _ c: Camera, crop: CGRect?) -> CGImage? {
@@ -145,7 +154,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     var isFitted: Bool { chosen == nil }
-    var isMoving: Bool { spin != nil || shown != nil || place != nil || fading != nil }
+    var isMoving: Bool { spin != nil || shown != nil || place != nil || fading != nil || melt != nil }
     /// 100%는 캡처한 화면과 같은 크기다. at은 제자리에 머물 뷰 좌표.
     func zoom(to percent: CGFloat, at p: CGPoint? = nil, animated: Bool = true) {
         let f = fit, low = min(f.k, 1 / editor.scale), high = max(f.k, 8 / editor.scale)
@@ -198,6 +207,13 @@ final class CanvasView: NSView, NSTextViewDelegate {
             if !d.stage.sameFill(restStage), content == restContent || d.backdrop != nil { fading = (restStage, 1) }
         } else { place = nil; fading = nil }
         restPlace = target; restContent = content; restStage = d.stage
+        if let was = restTone, was != d.tone {
+            // 막대를 끌 때와 원본과 견줄 때는 바로, 그 밖에는 서서히 바뀐다.
+            melt = smooth && !editor.slides && !editor.comparing && !compared && turned == nil ? (melt.map { $0.tone.mix(was, 1 - $0.left) } ?? was, 1) : nil
+            editor.renderer.tuning = true
+            settleTone()
+        }
+        restTone = d.tone; compared = editor.comparing
 
         let before = rest
         rest = goal
@@ -215,6 +231,23 @@ final class CanvasView: NSView, NSTextViewDelegate {
         if rest != before || isMoving { readable = nil; placeField(); needsDisplay = true }
         report()
         prepareScreen()
+    }
+    /// 보정이 멈추면 원본 크기로 또렷하게 다시 그린다.
+    private func settleTone() {
+        tuned?.cancel()
+        let w = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if self.isMoving { self.settleTone(); return }
+            let d = self.visibleDrawing
+            self.editor.renderer.prepareTone(d) { [weak self] in
+                // 만드는 사이에 또 바뀌었으면 그쪽에서 이어받는다.
+                guard let self, self.visibleDrawing.tone == d.tone else { return }
+                self.editor.renderer.tuning = false
+                self.needsDisplay = true
+            }
+        }
+        tuned = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: w)
     }
     private func prepareScreen() {
         guard !isMoving, !pinching, heldCamera == nil, let window else { return }
@@ -235,6 +268,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             report()
         }
         if spin != nil { spin!.time += CGFloat(min(0.05, max(0.004, l.targetTimestamp - l.timestamp))); if spin!.done { spin = nil } }
+        if let m = melt { melt = m.left < 0.02 ? nil : (m.tone, m.left * (1 - f)) }
         if let old = fading { fading = old.left < 0.02 ? nil : (old.stage, old.left * (1 - f)) }
         if var c = shown {
             c.k *= pow(rest.k / c.k, f)
@@ -249,7 +283,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
-        if newWindow == nil { stop(); spin = nil; shown = nil; place = nil; fading = nil }
+        if newWindow == nil { stop(); spin = nil; shown = nil; place = nil; fading = nil; melt = nil }
     }
 
     override func magnify(with event: NSEvent) {
@@ -295,6 +329,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         let pixels = k * (window?.backingScaleFactor ?? 2)
         ctx.interpolationQuality = pixels >= 3 ? .none : isMoving || pinching ? .low : .high
         var d = visibleDrawing
+        if let melt { d.tone = melt.tone.mix(d.tone, 1 - melt.left) }
         if let draft { d.marks.append(draft) }
         if field != nil {   // 쓰는 동안에도 꼬리와 테두리는 보인다. 상자와 글자는 입력 칸이 그 위에 덮어 그린다.
             var w = writing
@@ -938,7 +973,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             if !spaceHeld { spaceHeld = true; NSCursor.openHand.set() }
         case 51, 117: editor.deleteSelected()
         case 53:   // 자르기 → 선택 해제 → 배경 패널 → 선택 도구 순서로 한 단계씩 물러난다.
-            if editor.tool == .crop { editor.cancelCrop() } else if editor.showsBackdrop, editor.picked.isEmpty { editor.showsBackdrop = false } else if !editor.picked.isEmpty { editor.selected = nil } else { editor.tool = .select }
+            if editor.tool == .crop { editor.cancelCrop() } else if editor.showsPanel, editor.picked.isEmpty { editor.closePanel() } else if !editor.picked.isEmpty { editor.selected = nil } else { editor.tool = .select }
         case 36, 76:
             if !event.isARepeat, let m = editor.selectedMark, m.tool == .text { beginText(at: m.start, editing: m) } else { editor.settleCrop() }
         case 33 where plain && editor.styledTool == .pixelate: editor.strength = max(0, editor.strength - 0.125)
@@ -950,6 +985,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
         case 33 where plain: editor.thickness = max(2, editor.thickness.rounded() - 1)
         case 30 where plain: editor.thickness = min(12, editor.thickness.rounded() + 1)
         case 11 where plain: editor.toggleBackdrop()
+        case 14 where plain: editor.toggleTone()
+        case 42 where plain: if !editor.drawing.tone.plain, !editor.comparing { editor.comparing = true }
         case 123...126:
             let n: CGFloat = (flags.contains(.shift) ? 10 : 1) * editor.scale
             let dx = code == 123 ? -n : code == 124 ? n : 0, dy = code == 125 ? -n : code == 126 ? n : 0
@@ -959,7 +996,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             pick(tool)
         }
     }
-    override func keyUp(with event: NSEvent) { if event.keyCode == 49 { spaceHeld = false; NSCursor.arrow.set() } else { super.keyUp(with: event) } }
+    override func keyUp(with event: NSEvent) { if event.keyCode == 49 { spaceHeld = false; NSCursor.arrow.set() } else if event.keyCode == 42 { editor.comparing = false } else { super.keyUp(with: event) } }
     func pick(_ tool: Tool) {
         if tool == .image { chooseImages(); return }
         commitText()
@@ -1030,7 +1067,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private func placeField() {
         guard let f = field else { return }
         let m = writing, t = transform, k = t.a, box = m.textBox, pad = m.style == 2 ? m.fontSize * 0.36 : 0
-        f.style(m, zoom: k)
+        f.style(m.inked(editor.drawing.tone), zoom: k)
         let width = m.wrap > 0 ? m.wrap * k : max(f.placeholderWidth, box.width * k + m.fontSize * k)
         let top = (m.start.y + m.face.ascender) * k + t.ty
         let height = m.lineHeight * k * CGFloat(m.lines.count) + 4

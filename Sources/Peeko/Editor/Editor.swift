@@ -79,7 +79,29 @@ final class Editor: ObservableObject {
         grouping = false
         syncStyle()
     }
-    @Published var showsBackdrop = false { didSet { if showsBackdrop != oldValue { popup.close() } } }
+    @Published var showsBackdrop = false { didSet { if showsBackdrop != oldValue { popup.close(); if showsBackdrop { showsTone = false } else { endLook() } } } }
+    /// 사진 보정 패널. 배경 패널과 같은 자리를 쓰므로 하나만 열린다.
+    @Published var showsTone = false { didSet { if showsTone != oldValue { popup.close(); if showsTone { showsBackdrop = false } else { comparing = false; endLook() } } } }
+    var showsPanel: Bool { showsBackdrop || showsTone }
+    func closePanel() { showsBackdrop = false; showsTone = false }
+    /// 누르고 있는 동안 보정하기 전의 이미지를 보여 준다.
+    @Published var comparing = false
+    /// 마우스를 올린 것을 누르기 전에 화면에만 비춰 본 모습. 그림은 그대로라 저장과 실행 취소에 남지 않는다.
+    enum Trial: Equatable { case tone(Tone), stage(Stage) }
+    @Published private(set) var trial: Trial?
+    private var looking: Task<Void, Never>?
+    /// 지나가기만 할 때는 바뀌지 않게 잠깐 기다리고, 옆 칸으로 옮길 때는 원래 모습으로 깜빡이지 않게 이어 준다.
+    func look(_ t: Trial?) {
+        looking?.cancel()
+        guard t != trial else { return }
+        let wait = t == nil ? 90 : trial == nil ? 180 : 0
+        if wait == 0 { trial = t; return }
+        looking = Task { [weak self] in try? await Task.sleep(for: .milliseconds(wait)); if !Task.isCancelled { self?.trial = t } }
+    }
+    func endLook() { looking?.cancel(); if trial != nil { trial = nil } }
+    /// 보정 막대를 끄는 중인지. 캔버스는 이때 손을 바로 따라가고, 그 밖에는 부드럽게 바뀐다.
+    private(set) var slides = false
+    private var slid = false
     /// 개인정보 찾기. 찾는 중이거나 가릴 곳을 고르는 동안만 있다.
     @Published var privacy: PrivacySearch? { didSet { if (privacy == nil) != (oldValue == nil) { popup.close() }; if let s = privacy { privacyShown = s } } }
     private(set) var privacyShown = PrivacySearch()
@@ -221,7 +243,7 @@ final class Editor: ObservableObject {
             cropDraft = drawing.crop == nil ? paper : renderer.contentRect(drawing)
         } else if tool != .select { selected = nil; memory.tool = tool }
         // 배경 패널과 그리기 도구는 한 번에 하나만 쓴다.
-        if tool != .select { showsBackdrop = false }
+        if tool != .select { closePanel() }
         syncStyle()
         findText()
     }
@@ -235,7 +257,7 @@ final class Editor: ObservableObject {
         refindText()
         guard tool == .highlight || tool == .text, textLines == nil, !finding else { return }
         finding = true
-        let own = paper, d = drawing, key = renderer.paperKey(d)
+        let own = paper, d = drawing.untoned, key = renderer.paperKey(d)
         guard let image = key.isEmpty ? renderer.base : renderer.paperImage(d, own, Int(own.width), Int(own.height)) else { finding = false; return }
         Task {
             var found = await TextLines.find(in: image)
@@ -271,7 +293,7 @@ final class Editor: ObservableObject {
         guard d != drawing else { return }
         if lastTouch?.id != Self.backdropTouch || Date().timeIntervalSince(lastTouch!.time) > 0.8 { checkpoint() }
         lastTouch = (Self.backdropTouch, Date())
-        drawing = d
+        drawing = d; endLook()
         presets.remember(d.stage)
     }
     /// 배경 패널을 여닫는다. 열 때는 그리던 도구를 내려놓는다.
@@ -280,6 +302,40 @@ final class Editor: ObservableObject {
         settleCrop()
         if !showsBackdrop { stopPrivacy(); tool = .select; selected = nil }   // 두 막대가 함께 놓일 자리는 없다.
         showsBackdrop.toggle()
+    }
+    /// 보정 패널을 여닫는다.
+    func toggleTone() {
+        stopPrivacy()
+        settleCrop()
+        if !showsTone { tool = .select; selected = nil; showsBackdrop = false }
+        showsTone.toggle()
+    }
+    /// 막대를 잡고 놓을 때. 한 번 끄는 동안의 변화는 한 번에 취소된다.
+    func sliding(_ on: Bool) {
+        guard on != slides else { return }
+        slides = on; slid = false
+        if !on { keepTone(); objectWillChange.send() }
+    }
+    func setTone(_ t: Tone) {
+        guard t != drawing.tone else { return }
+        if !slides || !slid { checkpoint() }
+        slid = slides
+        drawing.tone = t; endLook()
+        if !slides { keepTone() }
+    }
+    private static let toneKey = "lastTone"
+    private func keepTone() { if !drawing.tone.plain, let d = try? JSONEncoder().encode(drawing.tone) { defaults?.set(d, forKey: Self.toneKey) } }
+    /// 마지막에 쓴 보정. 여러 장을 같은 느낌으로 맞출 때 쓴다.
+    var lastTone: Tone? { defaults?.data(forKey: Self.toneKey).flatMap { try? JSONDecoder().decode(Tone.self, from: $0) }?.checked }
+    private var autoFound: (key: String, tone: Tone?)?
+    /// 지금 보이는 부분에 어울리는 보정.
+    var autoTone: Tone? {
+        let view = renderer.contentRect(drawing), key = "\(view) \(renderer.paperKey(drawing))"
+        if let a = autoFound, a.key == key { return a.tone }
+        let k = min(1, 320 / max(view.width, view.height))
+        let made = renderer.paperImage(drawing.untoned, view, max(1, Int(view.width * k)), max(1, Int(view.height * k))).flatMap(Tone.auto)
+        autoFound = (key, made)
+        return made
     }
     @Published var pictures = PictureStore.all()
 

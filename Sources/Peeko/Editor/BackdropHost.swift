@@ -14,9 +14,12 @@ protocol BackdropHost: ObservableObject {
     var popup: PopupState { get }
     /// 움직이는 화면에서는 둘레를 살펴 맞추는 일을 하지 않는다.
     var moves: Bool { get }
+    /// 누르기 전에 화면에만 비춰 본다. nil이면 되돌린다.
+    func glance(_ stage: Stage?)
 }
 
 extension BackdropHost {
+    func glance(_ stage: Stage?) {}
     /// 사진을 보관하고 배경으로 쓴다.
     func usePicture(_ url: URL) {
         // 패널 위에 놓은 음악 파일도 창에 놓은 것과 같게 받는다.
@@ -50,4 +53,5 @@ extension Editor: BackdropHost {
     func changeStage(_ change: (inout Stage) -> Void) { changeBackdrop { change(&$0.stage) } }
     var canvasDrawing: Drawing { drawing }
     var moves: Bool { false }
+    func glance(_ stage: Stage?) { look(stage.map { .stage($0) }) }
 }

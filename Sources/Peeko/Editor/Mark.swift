@@ -271,6 +271,8 @@ struct Drawing: Equatable {
     var turn = Turn.none
     /// 스포트라이트 바깥을 어둡게 하는 정도.
     var dim: CGFloat = 0.6
+    /// 이미지에 입힌 빛과 색. 그 위에 그린 표시는 바뀌지 않는다.
+    var tone = Tone()
 
     static let solid = 100
     static func colors(_ i: Int, solid c: [CGFloat]) -> [CGColor] {

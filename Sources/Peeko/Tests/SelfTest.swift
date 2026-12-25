@@ -39,6 +39,7 @@ enum SelfTest {
             method_setImplementation(m, imp_implementationWithBlock({ _ in true } as @convention(block) (AnyObject) -> Bool))
         }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "lens" { await LensTest.run(dir: dir, check: check); return failures == 0 }
+        if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "tone" { await ToneTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "rewrite" { await RewriteTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "fill" { await FillTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "note" { await NoteTest.run(dir: dir, check: check); return failures == 0 }
@@ -206,6 +207,7 @@ enum SelfTest {
             await AlignTest.run(base: base, dir: dir, check: check)
             await BarTest.run(base: base, dir: dir, check: check)
             await StageTest.run(base: base, dir: dir, check: check)
+            await ToneTest.run(dir: dir, check: check)
             await CombineTest.run(base: base, dir: dir, check: check)
         }
         if part != "1" {

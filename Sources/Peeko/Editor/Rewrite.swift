@@ -290,7 +290,7 @@ extension Editor {
     }
     /// 이미지 속 글을 고칠 수 있는 글로 바꾼 표시.
     func rewritten(_ phrase: Phrase) -> Mark? {
-        let d = drawing, plain = renderer.paperKey(d).isEmpty, base = renderer.base
+        let d = drawing.untoned, plain = renderer.paperKey(d).isEmpty, base = renderer.base
         return Rewrite.mark(phrase, in: renderer.paper(d)) { r in
             plain ? base.cropping(to: CGRect(x: r.minX, y: CGFloat(base.height) - r.maxY, width: r.width, height: r.height)) : renderer.paperImage(d, r, Int(r.width), Int(r.height))
         }

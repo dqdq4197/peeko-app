@@ -7,6 +7,9 @@ final class Renderer {
     private var averaged: [String: CGImage] = [:]
     var edges: [String: Edge] = [:], blurred: [String: CGImage] = [:]
     var thumbs: [String: CGImage] = [:]
+    var tones: [TonedImage] = [], copies: [TonedImage] = [], tint: (tone: Tone, colors: [CGColor])?
+    /// 보정을 바꾸는 중인지. 켜져 있으면 화면 크기의 사본에 색을 입힌다.
+    var tuning = false
     private(set) lazy var autoColors = Self.dominant(base)
     /// 합친 이미지의 빈 곳에 칠할 색. 원본 둘레에서 가장 흔한 색이다.
     private(set) lazy var gapColor: CGColor = { let e = edge(full, Drawing()); return e.transparent ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1) : e.color }()
@@ -84,7 +87,7 @@ final class Renderer {
     }
 
     /// 원본 글자를 되살리기 어렵도록 덩어리마다 평균만 남긴다. 가장 약하게 해도 글자가 읽히지 않는 크기에서 시작한다.
-    private func average(_ strength: CGFloat, _ d: Drawing) -> CGImage {
+    private func rawAverage(_ strength: CGFloat, _ d: Drawing) -> CGImage {
         let level = Int((min(1, max(0, strength)) * 8).rounded()), key = "\(liveKey)\(level) \(paperKey(d))"
         if let made = averaged[key] { return made }
         let whole = paper(d), block = max(20, (max(whole.width, whole.height) / 60).rounded(.down)) * (1 + CGFloat(level) * 0.375)
@@ -131,7 +134,7 @@ final class Renderer {
         ctx.clip(to: content)
         paintPaper(d, in: ctx)
         // 고쳐 쓴 글자의 원래 자리를 먼저 덮는다.
-        for m in d.marks { if let p = m.patch { ctx.saveGState(); ctx.interpolationQuality = .none; ctx.draw(p.image, in: p.rect); ctx.restoreGState() } }
+        for m in d.marks { if let p = m.patch { ctx.saveGState(); ctx.interpolationQuality = .none; ctx.draw(toned(p.image, d.tone.flat), in: p.rect); ctx.restoreGState() } }
         // 모자이크는 항상 가장 아래에 깔아 다른 표시를 가리지 않는다.
         for m in d.marks where m.tool == .pixelate {
             ctx.saveGState()
@@ -139,7 +142,7 @@ final class Renderer {
             if m.style == 2 { ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)); ctx.fill(m.rect) } else {
                 // 흐림은 평균 낸 색 사이를 부드럽게 잇는다. 원본을 흐리는 것이 아니라서 되돌릴 정보가 남지 않는다.
                 ctx.interpolationQuality = m.style == 1 ? .high : .none
-                ctx.draw(average(m.strength, d), in: paper(d))
+                ctx.draw(toned(rawAverage(m.strength, d.untoned), d.tone.flat), in: paper(d))
             }
             ctx.restoreGState()
         }
@@ -159,7 +162,7 @@ final class Renderer {
         ctx.restoreGState()
         // 표시는 여백과 배경까지 나가도 맨 위에 보인다.
         for (i, m) in d.marks.enumerated() {
-            func paint() { if m.isLens { drawLens(i, of: d, in: ctx, at: l, from: old, depth: depth) } else { Self.paint(m, in: ctx) } }
+            func paint() { if m.isLens { drawLens(i, of: d, in: ctx, at: l, from: old, depth: depth) } else { Self.paint(m.inked(d.tone), in: ctx) } }
             guard m.cropped else { paint(); continue }
             ctx.saveGState()
             if edge?.transparent != true { ctx.addPath(card); ctx.clip() }

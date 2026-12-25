@@ -92,7 +92,13 @@ struct Edge {
 }
 
 extension Renderer {
+    /// 둘레의 모양은 원본에서 살피고 색만 보정을 따른다. 그래서 보정하는 동안 이미지가 움직이지 않는다.
     func edge(_ content: CGRect, _ d: Drawing) -> Edge {
+        var e = rawEdge(content, d.untoned)
+        if !d.tone.plain { e.color = d.tone.apply(e.color) }
+        return e
+    }
+    private func rawEdge(_ content: CGRect, _ d: Drawing) -> Edge {
         let key = "\(liveKey)\(content) \(paperKey(d))"
         if let e = edges[key] { return e }
         let e = findEdge(content, d)
@@ -176,8 +182,8 @@ extension Renderer {
         var d = drawing
         d.marks.removeAll { $0.tool != .image }
         d.stage = stage
-        let content = "\(contentRect(d)) \(paperKey(d))"
-        let key = whole ? "\(stage) \(content)" : "\(stage.backdrop ?? -1) \(stage.picture ?? "") \(stage.solidColor) \(stage.backdrop == Stage.selfBlur ? "\(content)" : "")"
+        let content = "\(contentRect(d)) \(paperKey(d)) \(d.tone.plain ? "" : "\(d.tone)")"
+        let key = whole ? "\(stage) \(content)" : "\(stage.backdrop ?? -1) \(stage.picture ?? "") \(stage.solidColor) \([Stage.selfBlur, Stage.autoColor].contains(stage.backdrop) ? "\(content)" : "")"
         if let t = thumbs[key] { return t }
         // 보관하는 그림이라 끄는 도중에 만들더라도 제대로 만든다.
         let was = live
@@ -211,17 +217,17 @@ extension Renderer {
             ctx.draw(image, in: CGRect(x: rect.midX - w / 2, y: rect.midY - h / 2, width: w, height: h))
             return
         }
-        let colors = i == Stage.autoColor ? autoColors : Drawing.colors(i, solid: s.solidColor)
+        let colors = i == Stage.autoColor ? tints(d) : Drawing.colors(i, solid: s.solidColor)
         let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors as CFArray, locations: nil)!
         ctx.drawLinearGradient(gradient, start: CGPoint(x: rect.minX, y: rect.maxY), end: CGPoint(x: rect.maxX, y: rect.minY), options: [])
     }
     func picture(_ s: Stage, of d: Drawing) -> CGImage? {
         if s.backdrop == Stage.selfBlur {
             let content = contentRect(d), key = "\(liveKey)self \(content) \(paperKey(d))", k = min(1, 240 / max(content.width, content.height))
-            if let made = blurred[key] { return made }
+            if let made = blurred[key] { return toned(made, d.tone.flat) }
             // 글자를 알아볼 수 없을 만큼 줄인 뒤 흐린다.
-            guard let part = paperImage(d, content, max(1, Int(content.width * k)), max(1, Int(content.height * k))) else { return nil }
-            return keep(key, Self.blur(part, size: 240, radius: 14))
+            guard let part = paperImage(d.untoned, content, max(1, Int(content.width * k)), max(1, Int(content.height * k))) else { return nil }
+            return keep(key, Self.blur(part, size: 240, radius: 14)).map { toned($0, d.tone.flat) }
         }
         guard let name = s.picture, let image = PictureStore.image(name) else { return nil }
         let level = Int((s.blur * 20).rounded())

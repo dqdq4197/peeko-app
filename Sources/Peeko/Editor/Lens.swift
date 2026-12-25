@@ -118,7 +118,7 @@ extension Renderer {
         // 자리에 보이는 것보다 나중에 놓은 표시는 돋보기 위에 있다. 이미지, 모자이크, 스포트라이트는 순서와 상관없이 늘 아래다.
         var below = d
         below.marks = d.marks.enumerated().filter { $0.offset < i || $0.element.layer < 3 }.map(\.element)
-        let key = LensCache.Key(below: below, rect: r, zoom: m.zoom, area: area, size: CGSize(width: w, height: h), place: place, live: live)
+        let key = LensCache.Key(below: below, rect: r, zoom: m.zoom, area: area, size: CGSize(width: w, height: h), place: place, live: live || tuning)
         if old == nil, let made = lenses[m.id], made.key == key { ctx.draw(made.image, in: area); return }
 
         let need = r.insetBy(dx: -round * Lens.pull - 2, dy: -round * Lens.pull - 2).intersection(place.out)

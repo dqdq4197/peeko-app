@@ -153,8 +153,8 @@ extension Editor {
     func findPrivacy() {
         settleCrop()
         if privacy != nil { return }
-        tool = .select; selected = nil; showsBackdrop = false
-        let d = drawing, own = paper
+        tool = .select; selected = nil; closePanel()
+        let d = drawing.untoned, own = paper
         guard let image = renderer.paperKey(d).isEmpty ? renderer.base : renderer.paperImage(d, own, Int(own.width), Int(own.height)) else { return }
         privacy = PrivacySearch()
         let turn = UUID()

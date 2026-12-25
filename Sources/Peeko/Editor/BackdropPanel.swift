@@ -41,11 +41,11 @@ struct BackdropPanel<Host: BackdropHost>: View {
             if editor.moves { ratio; PanelRule() }
             VStack(alignment: .leading, spacing: 8) {
                 LazyVGrid(columns: Self.grid, spacing: 6) {
-                    tile("없음", stage.backdrop == nil) { Image(systemName: "nosign").foregroundStyle(.secondary) } action: { pick(nil) }
+                    tile("없음", stage.backdrop == nil, glance: with(nil)) { Image(systemName: "nosign").foregroundStyle(.secondary) } action: { pick(nil) }
                     fill("\(noun)에서 뽑은 색", Stage.autoColor, badge: "eyedropper.halffull")
                     fill(editor.moves ? "영상을 흐리게" : "이미지를 흐리게", Stage.selfBlur, badge: "drop.fill")
                     ForEach(Drawing.backdrops.indices, id: \.self) { fill(Drawing.backdrops[$0].name, $0) }
-                    tile("단색", stage.backdrop == Drawing.solid) {
+                    tile("단색", stage.backdrop == Drawing.solid, glance: with(Drawing.solid)) {
                         solid
                         Image(systemName: "paintpalette.fill").font(.system(size: 11)).foregroundStyle(.white).shadow(color: .black.opacity(0.6), radius: 2)
                     } action: { pick(Drawing.solid) }
@@ -75,7 +75,7 @@ struct BackdropPanel<Host: BackdropHost>: View {
                     tile("사진 고르기…", false) { Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary) } action: { choose() }
                     ForEach(editor.pictures, id: \.self) { name in
                         Removable(name: "이 사진 빼기") { editor.removePicture(name) } content: {
-                            tile("배경 사진", stage.backdrop == Stage.picked && stage.picture == name) { image(Stage(backdrop: Stage.picked, picture: name)) } action: {
+                            tile("배경 사진", stage.backdrop == Stage.picked && stage.picture == name, glance: with(Stage.picked, name)) { image(Stage(backdrop: Stage.picked, picture: name)) } action: {
                                 editor.changeStage { $0.picture = name; $0.backdrop = Stage.picked }
                             }
                         }.transition(.scale(scale: 0.8).combined(with: .opacity))
@@ -139,7 +139,7 @@ struct BackdropPanel<Host: BackdropHost>: View {
                 ForEach(presets.presets) { p in
                     let chosen = p.id == now?.id, auto = !editor.moves && presets.auto?.id == p.id
                     Removable(name: "이 설정 빼기") { presets.remove(p.id) } content: {
-                        tile(auto ? "내 설정, 자동으로 입힘" : "내 설정", chosen, size: CGSize(width: 74, height: 52)) {
+                        tile(auto ? "내 설정, 자동으로 입힘" : "내 설정", chosen, size: CGSize(width: 74, height: 52), glance: p.stage) {
                             if let t = editor.thumb(p.stage, size: CGSize(width: 74, height: 52), whole: true) { Image(decorative: t, scale: 2) }
                         } action: { apply(p.stage) }
                             .overlay(alignment: .bottomLeading) {
@@ -196,13 +196,13 @@ struct BackdropPanel<Host: BackdropHost>: View {
         if let t = editor.thumb(s, size: CGSize(width: 34, height: 34)) { Image(decorative: t, scale: 2) }
     }
     private func fill(_ name: String, _ i: Int, badge: String? = nil) -> some View {
-        tile(name, stage.backdrop == i) {
+        tile(name, stage.backdrop == i, glance: with(i)) {
             image(Stage(backdrop: i))
             if let badge { Image(systemName: badge).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 2) }
         } action: { pick(i) }
     }
     /// 고르면 안쪽이 살짝 줄고 둘레에 테두리가 생긴다.
-    private func tile(_ name: String, _ on: Bool, size: CGSize = CGSize(width: 34, height: 34), @ViewBuilder _ content: () -> some View, action: @escaping () -> Void) -> some View {
+    private func tile(_ name: String, _ on: Bool, size: CGSize = CGSize(width: 34, height: 34), glance: Stage? = nil, @ViewBuilder _ content: () -> some View, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             ZStack { Color.primary.opacity(0.06); content() }
                 .frame(width: size.width, height: size.height).clipShape(RoundedRectangle(cornerRadius: 8))
@@ -211,8 +211,9 @@ struct BackdropPanel<Host: BackdropHost>: View {
                 .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.accentColor, lineWidth: 2).opacity(on ? 1 : 0).scaleEffect(on ? 1 : 0.88))
                 .contentShape(Rectangle())
                 .animation(still ? nil : .snappy(duration: 0.2), value: on)
-        }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help(name).accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
+        }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).onHover { editor.glance($0 ? glance : nil) }.help(name).accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
     }
+    private func with(_ i: Int?, _ picture: String? = nil) -> Stage { var s = stage; s.backdrop = i; if let picture { s.picture = picture }; return s }
 }
 
 /// 마우스를 올리면 빼기 단추가 나온다.

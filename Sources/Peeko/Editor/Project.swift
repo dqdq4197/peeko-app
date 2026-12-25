@@ -89,7 +89,7 @@ extension Drawing {
         else { return nil }
         var d = self
         if crop == nil, cut == nil { for i in d.marks.indices { d.marks[i].cropped = false } }
-        d.stage = stage; d.dim = min(0.95, max(0, dim))
+        d.stage = stage; d.dim = min(0.95, max(0, dim)); d.tone = tone.checked
         let full = CGRect(origin: .zero, size: turn.size(full.size))
         for i in d.marks.indices {
             // 모르는 모양은 기본으로 그린다.
@@ -128,7 +128,7 @@ extension Drawing {
 
 extension Drawing: Codable {
     /// 배경 값은 처음 만든 파일과 같은 자리에 두고, 전에 없던 값은 없어도 열 수 있게 한다.
-    private enum Key: String, CodingKey { case marks, crop, dim, backdrop, solidColor, padding, corner, shadow, picture, blur, inset, balance, ratio, align, cut, fillsGaps, turn }
+    private enum Key: String, CodingKey { case marks, crop, dim, backdrop, solidColor, padding, corner, shadow, picture, blur, inset, balance, ratio, align, cut, fillsGaps, turn, tone }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self), base = Stage()
         self.init(marks: try c.decode([Mark].self, forKey: .marks), crop: try c.decodeIfPresent(CGRect.self, forKey: .crop),
@@ -139,7 +139,7 @@ extension Drawing: Codable {
                                balance: try c.decodeIfPresent(Bool.self, forKey: .balance) ?? base.balance, ratio: try c.decodeIfPresent(CGFloat.self, forKey: .ratio),
                                align: try c.decodeIfPresent(Int.self, forKey: .align) ?? base.align),
                   cut: try c.decodeIfPresent(CGRect.self, forKey: .cut), fillsGaps: try c.decodeIfPresent(Bool.self, forKey: .fillsGaps) ?? true,
-                  turn: try c.decodeIfPresent(Turn.self, forKey: .turn) ?? .none, dim: try c.decodeIfPresent(CGFloat.self, forKey: .dim) ?? 0.6)
+                  turn: try c.decodeIfPresent(Turn.self, forKey: .turn) ?? .none, dim: try c.decodeIfPresent(CGFloat.self, forKey: .dim) ?? 0.6, tone: try c.decodeIfPresent(Tone.self, forKey: .tone) ?? Tone())
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Key.self)
@@ -150,6 +150,7 @@ extension Drawing: Codable {
         try c.encode(stage.balance, forKey: .balance); try c.encodeIfPresent(stage.ratio, forKey: .ratio); try c.encode(stage.align, forKey: .align)
         try c.encodeIfPresent(cut, forKey: .cut); try c.encode(fillsGaps, forKey: .fillsGaps)
         if turn != .none { try c.encode(turn, forKey: .turn) }
+        if !tone.plain { try c.encode(tone, forKey: .tone) }
     }
 }
 
