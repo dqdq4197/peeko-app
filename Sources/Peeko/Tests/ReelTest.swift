@@ -140,6 +140,16 @@ enum ReelTest {
             for _ in 0..<SelfTest.patient(400) where !m.looked { await nap(50) }
             let c = m.idle, took = Date().timeIntervalSince(began)
             func near(_ v: Calm, _ a: Double, _ b: Double) -> Bool { abs(v.start - a) < 1 && abs(v.end - b) < 1 && v.start >= a - 0.05 && v.end <= b + 0.05 }
+            if c.count != 2 || !near(c[0], 3, 9) || !near(c[1], 15, 20) {
+                // GitHub의 Mac에서 어느 장면을 못 읽거나 다르게 읽는지 남긴다. 기준은 바꾸지 않는다.
+                let g = AVAssetImageGenerator(asset: AVURLAsset(url: url)); g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero; g.maximumSize = CGSize(width: 480, height: 480)
+                var seen: [String] = []
+                for await r in g.images(for: (0..<40).map { CMTime(value: $0, timescale: 2) }) {
+                    do { let d = CalmMap.gray(try r.image) ?? []; seen.append(String(format: "%.1f:%d", r.requestedTime.seconds, d.isEmpty ? -1 : d.reduce(0) { $0 + Int($1) } / d.count)) } catch { seen.append("\(r.requestedTime.seconds):못 읽음 \(error)") }
+                }
+                print("INFO  멈춘 곳의 장면 \(seen.joined(separator: " "))")
+                if let map = await CalmMap.scan(url, screen: nil, duration: m.duration, moves: []) { print("INFO  다시 찾기 그림 \(map.pictures) 소리 \(map.voices)") } else { print("INFO  다시 찾기 안 됨") }
+            }
             check("멈춘 곳을 찾고 말소리는 남김", c.count == 2 && near(c[0], 3, 9) && near(c[1], 15, 20), String(format: "%.1f초 걸림 ", took) + "\(c)" + (c.count == 2 ? "" : " \(String(describing: await CalmMap.scan(url, screen: nil, duration: m.duration, moves: [])))"))
             check("제안만 하고 동영상은 그대로", m.reel.isWhole && !m.changed, "")
             m.pointsCalm = true

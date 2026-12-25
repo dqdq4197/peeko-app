@@ -57,7 +57,19 @@ enum StretchTest {
         // 줄마다 넣고 늘려 본다
         m.setZoom(true); m.addEffect(.whoosh, at: 5.2); m.addEffect(.ding, at: 8)
         let song = dir.appendingPathComponent("stretch-song.wav"); try MusicTest.tone(song, 500, 12) { 0.2 + 0.6 * abs(sin($0 * 3)) }; m.addSound(song, at: nil)
+        let asked = Date()
         for _ in 0..<SelfTest.patient(150) where m.tune == nil || m.effects.count < 2 { await nap(20) }
+        // GitHub의 Mac에서 효과음이 들어가지 않는 까닭을 남긴다. 기준은 바꾸지 않는다.
+        func note(_ n: String) { print("INFO  늘려 보기 \(n): 효과음 \(m.effects.map { "\($0.name)@\($0.at)" }), 음악 \(m.tune?.name ?? "없음"), 넣는 중 \(m.incoming ?? "없음"), 저장 중 \(m.progress != nil), 닫힘 \(m.closed), \(String(format: "%.1f초", Date().timeIntervalSince(asked)))") }
+        note("소리 넣은 뒤")
+        if m.tune == nil || m.effects.count < 2 {
+            for c in [Chime.whoosh, .ding] {
+                let t = Date()
+                do { let u = try c.url(), made = Date().timeIntervalSince(t); let s = try await Song.load(u); print("INFO  \(c.name) 직접 읽기: 됨 \(s.seconds)초, 만들기 \(made), 모두 \(Date().timeIntervalSince(t))") }
+                catch { print("INFO  \(c.name) 직접 읽기: 안 됨 \(error), \(Date().timeIntervalSince(t))초, 파일 \((try? FileManager.default.contentsOfDirectory(atPath: Chime.folder.path)) ?? [])") }
+            }
+            note("직접 읽은 뒤")
+        }
         await nap(500); m.open(nil); m.dropPick(); await nap(400); m.seek(5); await nap(300); snap("whole")
         let before = m.reel, zooms = m.zooms, steps = m.done.count
         m.stretchMore(); await nap(350); m.stretchMore(); await nap(700); let mid = m.ruler(m.stripWidth)
@@ -72,6 +84,7 @@ enum StretchTest {
         func mouse(_ t: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) { w.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: left + x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
         mouse(.leftMouseDown, mid.x(5.4), film); await nap(20); mouse(.leftMouseUp, mid.x(5.4), film); await nap(200)
         check("늘린 필름을 누르면 바로 그때", abs(m.time - 5.4) < 0.01, "\(m.time)")
+        if abs(m.time - 5.4) >= 0.01 { note("누른 뒤"); print("INFO  누른 자리 \(left + mid.x(5.4)),\(film) 창 \(host.bounds.size) 줄 너비 \(all)/\(m.stripWidth) 받은 것 \(host.hitTest(CGPoint(x: left + mid.x(5.4), y: film)).map { "\(type(of: $0)) \($0.convert($0.bounds, to: nil))" } ?? "없음")"); snap("missed") }
         let lead = m.ruler(all).lead
         mouse(.leftMouseDown, 300, film); await nap(20); for i in 1...6 { mouse(.leftMouseDragged, 300 + (all - 310) * CGFloat(i) / 6, film); await nap(16) }
         await nap(500); let ran = m.ruler(all), at = m.reel.joined(m.time); mouse(.leftMouseUp, all - 10, film); await nap(150)
@@ -81,7 +94,8 @@ enum StretchTest {
         let rest = m.ruler(all).lead; await nap(200); check("놓으면 멈춤", m.ruler(all).lead == rest && !m.tow.held && m.tow.slid == 0, "")
         // 효과음을 끝까지 끌어도 포인터에 붙어 있다
         m.seek(5); await nap(500); m.reach.lead = 4.4; await nap(100)
-        let e = m.effects.first { $0.at == 5.2 }!, r2 = m.ruler(all), y = StripFoot.height + 13, grab = r2.x(5.2) + 6
+        guard let e = m.effects.first(where: { $0.at == 5.2 }) else { note("효과음 없음"); check("끌 효과음이 있음", false, ""); return }
+        let r2 = m.ruler(all), y = StripFoot.height + 13, grab = r2.x(5.2) + 6
         mouse(.leftMouseDown, grab, y); await nap(20); for i in 1...6 { mouse(.leftMouseDragged, grab + (all - 8 - grab) * CGFloat(i) / 6, y); await nap(16) }
         await nap(300); let r3 = m.ruler(all), now = m.effects.first { $0.id == e.id }.flatMap { m.place($0)?.at } ?? -1
         check("효과음도 흐르는 줄을 따라감", r3.lead > r2.lead + 0.2 && abs(r3.x(now) - (all - 14)) < 10, String(format: "%.2f초 %.1f/%.1f", now, r3.x(now), all - 14)); snap("tow")
