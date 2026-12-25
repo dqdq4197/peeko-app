@@ -54,7 +54,7 @@ struct SoundPanel: View {
             Group {
                 if let t = model.tune {
                     SoundLine(name: "음악", symbol: "music.note", level: t.level, set: model.setMusicLevel, mute: model.silenceMusic, model: model, layer: .music) { music(t) }
-                } else { SoundSeat(name: "음악", symbol: "music.note", ask: "추가…", icon: "plus", hint: "음악 파일을 고릅니다. 창에 끌어다 놓아도 됩니다") { model.chooseMusic() } }
+                } else { SoundSeat(name: "음악", symbol: "music.note", ask: "추가", icon: "plus", hint: "음악 파일을 고릅니다. 창에 끌어다 놓아도 됩니다") { model.chooseMusic() } }
                 if model.effects.isEmpty { SoundSeat(name: "효과음", symbol: "bell", ask: "추가", icon: "plus", hint: "효과음을 듣고 고릅니다") { model.choosing = true } }
                 else { SoundLine(name: "효과음", symbol: "bell", level: model.effectLevel, set: model.setEffectLevel, mute: model.silenceEffects, model: model, layer: .effect) { effects } }
             }.modifier(Dim(on: free))
