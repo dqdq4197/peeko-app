@@ -191,7 +191,7 @@ extension MovieModel {
         let end = min(trim.end, w.end + 0.35); seek(reel.source(max(trim.start, w.start - 0.35)))
         togglePlay()
         listening = Task { [weak self] in
-            for _ in 0..<1500 { try? await Task.sleep(for: .milliseconds(20)); guard let self, !Task.isCancelled, !self.closed else { return }; if self.playing, self.player.rate > 0, !self.seeking, self.playhead >= end { self.stopPlaying(); return } }
+            for _ in 0..<1500 { try? await Task.sleep(for: .milliseconds(20)); guard let self, !Task.isCancelled, !self.closed else { return }; if self.deck.rolling, self.playhead >= end { self.stopPlaying(); return } }
         }
     }
     func saveSRT(to folder: URL? = nil) {

@@ -112,8 +112,7 @@ final class Recital {
         base = model.reel; start = from; end = model.trim.end; sink = try TakeSink()
         model.take = Take(base: base, from: from, anchor: base.source(from), monitor: monitor)
     }
-    private static var now: Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
-    private func time(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600_000) }
+    private static var now: Double { Deck.clock }
 
     func open() {
         run = Task { [self] in
@@ -126,14 +125,9 @@ final class Recital {
                 lead = near ? min(Self.lead, start - model.trim.start) : 0
                 if lead < 1 { lead = 0 }
                 spot = start - lead
-                let player = model.player
-                player.currentItem?.forwardPlaybackEndTime = time(end)
-                player.automaticallyWaitsToMinimizeStalling = false
-                await player.seek(to: time(spot), toleranceBefore: .zero, toleranceAfter: .zero)
-                for _ in 0..<150 where player.status != .readyToPlay || player.currentItem?.status != .readyToPlay { try? await Task.sleep(for: .milliseconds(20)) }
+                let armed = await model.deck.arm(at: spot, until: end)
                 guard !done else { return }
-                guard player.status == .readyToPlay, player.currentItem?.status == .readyToPlay else { throw CaptureError("영상을 재생할 수 없습니다.") }
-                _ = await player.preroll(atRate: 1)
+                guard armed else { throw CaptureError("영상을 재생할 수 없습니다.") }
                 guard !done else { return }
                 model.beginEdit()
                 zero = Self.now + (lead > 0 ? 0.4 + lead : 3); begun = zero - lead
@@ -147,21 +141,21 @@ final class Recital {
     }
     private func fail(_ e: Error) { guard !done else { return }; cancel(); HUD.show((e as? CaptureError)?.localizedDescription ?? "목소리를 녹음할 수 없습니다") }
     /// 영상이 지금 어디까지 갔는지.
-    private var place: Double { min(end, max(spot, model.player.currentTime().seconds)) }
+    private var place: Double { min(end, max(spot, model.deck.now)) }
 
     private func tick() {
         guard !done, var t = model.take, t.phase != .ending else { return }
-        let now = Self.now, s = sink.state, player = model.player
+        let now = Self.now, s = sink.state
         if !playing, hold == nil, now > begun - 0.12 {
             if lead == 0, !monitor { quiet() }
-            player.setRate(1, time: time(spot), atHostTime: time(max(begun, now + 0.02))); playing = true
+            model.deck.roll(from: nil, host: max(begun, now + 0.02)); playing = true
         }
         if lead > 0, !muted, !monitor, now > zero - 0.04 { quiet() }
         t.loud = s.loud
         if now < zero { t.count = max(0.001, min(t.whole, zero - now)) } else {
             if t.phase != .rolling { t.phase = .rolling; model.hearTake(); NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) }
             t.length = now - zero; t.ticks = s.ticks
-            if hold == nil, playing, now > begun + 0.2, player.rate == 0 { model.take = t; freeze(tail: true); return }
+            if hold == nil, playing, now > begun + 0.2, !model.deck.rolling { model.take = t; freeze(tail: true); return }
             // 마이크가 빠지면 거기까지만 쓴다.
             if s.last < now - 2, now - zero > 2 { HUD.show("마이크가 끊겨 녹음을 멈췄습니다"); finish(); return }
             if t.tail, let h = hold, now - max(h.since, s.spoke) > Self.quiet { model.take = t; finish(); return }
@@ -172,7 +166,7 @@ final class Recital {
             if now - drawn > 0.08 { drawn = now; model.reel.setHold(h.id, h.had + now - h.since); if let c = model.reel.clips.first(where: { $0.id == h.id }) { model.show(c.end) } }
         } else if playing, now >= begun { model.show(max(passed, base.source(place))) }
     }
-    private func quiet() { muted = true; model.player.isMuted = true }
+    private func quiet() { muted = true; model.deck.muted = true }
 
     /// 장면을 멈추거나 다시 흘린다. 녹음은 그대로 이어진다.
     func toggle() {
@@ -180,7 +174,7 @@ final class Recital {
         if hold != nil { if model.take?.tail == false { resume() } } else { freeze(tail: false) }
     }
     private func freeze(tail: Bool) {
-        model.player.pause()
+        model.deck.stop()
         let p = tail ? end : place, since = max(zero, begun + p - spot), src = base.source(p, before: tail), had = model.reel.clips.first { $0.isHold && src >= $0.start - 1e-9 && src <= $0.end + 1e-9 }?.length ?? 0
         guard let id = model.reel.hold(at: src, 0.02) else { return }
         hold = (id, had, since); spot = p; playing = false; drawn = 0
@@ -193,7 +187,7 @@ final class Recital {
         begun = Self.now + 0.06
         model.reel.setHold(h.id, h.had + begun - h.since)
         hold = nil; playing = true; model.take?.holding = false
-        model.player.setRate(1, time: time(spot), atHostTime: time(begun))
+        model.deck.roll(from: spot, host: begun)
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
 
@@ -213,7 +207,7 @@ final class Recital {
         } else { next = max(passed, base.source(p)) }
         let length = stop - zero
         guard length >= 0.3 else { cancel(); return }
-        timer?.invalidate(); model.player.pause(); model.take?.phase = .ending; model.take?.length = length
+        timer?.invalidate(); model.deck.stop(); model.take?.phase = .ending; model.take?.length = length
         let ear = ear, sink = sink, keep = model.keeps, from = start, base = base, anchor = t.anchor
         run = Task { [self] in
             // 늦게 도착하는 소리까지 받는다.
@@ -253,7 +247,7 @@ final class Recital {
     }
     private func close() {
         timer?.invalidate(); timer = nil
-        model.player.pause(); model.player.isMuted = false
+        model.deck.stop(); model.deck.muted = false
         model.take = nil; model.recital = nil
         model.hearTake()
     }
@@ -296,6 +290,6 @@ extension MovieModel {
     /// 점검할 때 마이크 대신 쓸 소리.
     static var ears: (() -> any Ear)?
     /// 재생하고 있는 자리(지금의 이은 때). 녹음하며 장면을 멈추면 재생하는 영상과 시간 줄의 때가 달라진다.
-    var playhead: Double { let t = max(0, player.currentTime().seconds); return take.map { reel.joined(max(time, $0.base.source(t))) } ?? t }
-    var playheadSource: Double { let t = max(0, player.currentTime().seconds); return take?.base.source(t) ?? reel.source(t) }
+    var playhead: Double { let t = deck.now; return take.map { reel.joined(max(time, $0.base.source(t))) } ?? t }
+    var playheadSource: Double { let t = deck.now; return take?.base.source(t) ?? reel.source(t) }
 }

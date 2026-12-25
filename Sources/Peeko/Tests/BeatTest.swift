@@ -57,6 +57,7 @@ enum BeatTest {
         await nap(500)
         func now() -> Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
         func space() { for t in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49) { NSApp.sendEvent(e) } } }
+        var seenAt = -1.0
         var held = m.reel.joined(m.time), waits: [Double] = [], skips: [Double] = [], heard: [Double] = [], lost: [Double] = [], lines0: [Double] = []
         let rounds = Int(env["PEEKO_ROUNDS"] ?? "") ?? 14
         for i in 0..<rounds {
@@ -76,6 +77,13 @@ enum BeatTest {
             if env["PEEKO_RAW"] != nil { say("   화면 " + f.prefix(24).map { String(format: "%.0f:%.3f", ($0.at - t0) * 1000, $0.media) }.joined(separator: " ")); say("   소리 " + a.sound.filter { $0.at > t0 }.prefix(34).map { String(format: "%.0f:%.2f", ($0.at - t0) * 1000, $0.media) }.joined(separator: " ")) }
             held = m.reel.joined(m.time)
         }
+        // 멀리 옮긴 뒤에도 멈춘 화면이 그 자리의 장면이다. 색은 512장마다 되풀이된다.
+        var astray: [String] = []
+        for u in [5.5, 1.2, 9.7, 3.3, 12.4, 7.9, 0.4, 14.1] {
+            m.seek(u); await nap(450); w.contentView?.needsDisplay = true; if let v = tap.take().film.last?.media { seenAt = v }
+            let want = m.reel.joined(u).truncatingRemainder(dividingBy: 512 / 60.0); if abs(seenAt - want) > 0.035 { astray.append(String(format: "%.1f초에서 %.2f", want, seenAt)) }
+        }
+        say("\(astray.isEmpty ? "PASS" : "FAIL")  옮긴 자리의 장면이 보임  \(astray.joined(separator: ", "))")
         func mid(_ v: [Double]) -> String { let s = v.sorted(); return s.isEmpty ? "-" : String(format: "%.3f(최대 %.3f)", s[s.count / 2], s.last!) }
         func half(_ v: [Double]) -> Double { v.sorted()[v.count / 2] }
         say(half(waits) < 0.1 && waits.max()! < 0.2 ? "PASS  누르면 바로 움직임" : "FAIL  누르면 바로 움직임")

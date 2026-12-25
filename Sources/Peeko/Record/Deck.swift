@@ -1,0 +1,161 @@
+import AVFoundation
+
+/// 편집 창의 재생을 혼자 맡는다. 재생기는 여기 밖에서 만질 수 없다.
+///
+/// - 하고 싶은 것(`wants`)과 하고 있는 것(`phase`)을 나눈다. 재생을 눌렀는데 아직 준비 중이면, 준비가 끝나는 대로 스스로 시작한다.
+/// - 멈춰 있으면 늘 다음 재생을 준비해 둔다. 멈추든, 옮기든, 영상을 바꿔 끼우든 모두 같은 준비(`prepare`)를 거쳐 `set`이 된다.
+/// - 재생은 `set`에서만, 시작할 때를 정해서 시작한다. 그래서 화면과 소리와 얼굴이 한 자리에서 함께 떠난다.
+/// - 지금의 때는 `now` 하나다. 재생선, 숫자, 줌, 자막, 포인터, 얼굴이 모두 이것을 본다.
+///
+/// 때는 모두 이은 때다.
+@MainActor
+final class Deck {
+    enum Phase { case preparing, set, rolling }
+    /// 소리가 나오기까지 0.06초쯤 걸린다. 더 짧으면 앞소리가 빠지고, 더 길면 늦게 움직이는 느낌이 난다.
+    static let lead = 0.06
+
+    private(set) var phase = Phase.preparing
+    private(set) var wants = false { didSet { if wants != oldValue { turned(wants) } } }
+    /// 멈춰 있는 자리.
+    private(set) var at: Double
+    /// 영상을 바꿔 끼운 횟수.
+    private(set) var loads = 0
+    /// 재생하고 멈추는 것이 바뀌면, 그리고 재생기가 스스로 간 자리를 알릴 때 부른다. 바꿔 끼울 때는 자리를 알리지 않는다. 고친 뒤의 이은 때는 앞 영상의 때와 다르다.
+    var turned: (Bool) -> Void = { _ in }, moved: (Double) -> Void = { _ in }
+
+    private var player: AVPlayer, face: AVPlayer?
+    private var job: Task<Void, Never>?, stale = false, begins = 0.0, paired = 0.0
+    private var beat: Any?, rate: NSKeyValueObservation?, closed = false
+
+    init(_ item: AVPlayerItem) { player = AVPlayer(playerItem: item); at = 0; watch(); prepare() }
+
+    var rolling: Bool { phase == .rolling }
+    var now: Double { rolling ? max(0, player.currentTime().seconds) : at }
+    var item: AVPlayerItem? { player.currentItem }
+    var hasFace: Bool { face != nil }
+    var muted: Bool { get { player.isMuted } set { player.isMuted = newValue } }
+
+    // MARK: 하는 일
+
+    /// 영상을 바꿔 끼운다. 멈춘 채로 그 자리를 준비한다.
+    func load(_ item: AVPlayerItem, at u: Double) {
+        drop(); unwatch()
+        player = AVPlayer(playerItem: item); loads += 1; at = max(0, u)
+        watch(); prepare()
+    }
+    func load(face item: AVPlayerItem?) {
+        face?.pause()
+        face = item.map { let p = AVPlayer(playerItem: $0); p.isMuted = true; p.actionAtItemEnd = .pause; p.automaticallyWaitsToMinimizeStalling = false; return p }
+        if !rolling { prepare() }
+    }
+    /// 자리를 옮긴다. 재생하고 있었으면 옮긴 자리에서 이어 간다. 이어서 여러 번 부르면 마지막 자리만 따라간다.
+    func cue(_ u: Double) {
+        if rolling { halt() }
+        at = max(0, u); prepare()
+    }
+    func play(until end: Double) {
+        guard !closed, !wants else { return }
+        limit(end); wants = true
+        if phase == .set { roll(from: nil, host: Self.clock + Self.lead) }
+    }
+    /// 멈추고, 멈춘 자리에서 다음 재생을 준비한다.
+    func stop() {
+        guard wants || rolling else { return }
+        if rolling { halt(); at = max(0, player.currentTime().seconds); moved(at); prepare() }
+        wants = false
+    }
+    func close() { drop(); unwatch(); closed = true }
+
+    /// 녹음처럼 시작할 때를 밖에서 정할 때: 그 자리에 다 준비될 때까지 기다린다.
+    func arm(at u: Double, until end: Double) async -> Bool {
+        stop(); cue(u); limit(end)
+        for _ in 0..<600 where phase != .set { if closed || Task.isCancelled || item?.status == .failed { return false }; try? await Task.sleep(for: .milliseconds(5)) }
+        return phase == .set
+    }
+    /// 컴퓨터의 시계로 host에 그 자리에서 떠난다.
+    func roll(from u: Double?, host: Double) {
+        guard !closed, ready else { return }
+        if phase == .preparing { job?.cancel(); job = nil; player.currentItem?.cancelPendingSeeks() }
+        if let u { at = u }
+        player.automaticallyWaitsToMinimizeStalling = false
+        let h = CMTime(seconds: host, preferredTimescale: 1_000_000_000)
+        begins = host; phase = .rolling; wants = true
+        // 준비해 둔 자리에서 떠날 때는 때를 다시 적지 않는다. 적으면 이미 준비한 것을 버린다.
+        player.setRate(1, time: u.map(Self.time) ?? .invalid, atHostTime: h)
+        if let f = face, reaches(f, at) { paired = host; f.setRate(1, time: Self.time(at), atHostTime: h) }
+    }
+
+    // MARK: 준비
+
+    private var ready: Bool { player.status == .readyToPlay && player.currentItem?.status == .readyToPlay }
+    private func prepare() {
+        guard !closed else { return }
+        phase = .preparing; stale = true
+        guard job == nil else { return }
+        let p = player
+        job = Task { [weak self] in
+            while let self, !self.ready {
+                if p.status == .failed || p.currentItem?.status == .failed { self.job = nil; self.wants = false; return }
+                try? await Task.sleep(for: .milliseconds(5)); if Task.isCancelled { return }
+            }
+            while let self, self.stale {
+                self.stale = false
+                // 기다리지 않게 해 둔 재생기는 멈춘 채 옮기면 끝나지 않을 때가 있다.
+                p.automaticallyWaitsToMinimizeStalling = true
+                let t = Self.time(self.at)
+                self.face?.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: { _ in })
+                await p.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero)
+                if Task.isCancelled { return }
+            }
+            guard let self else { return }
+            self.job = nil; self.phase = .set
+            p.automaticallyWaitsToMinimizeStalling = false
+            // 여기서 preroll은 하지 않는다. 멈춘 화면이 앞의 다른 장면으로 바뀌고, 시작이 빨라지지도 않는다.
+            if self.wants { self.roll(from: nil, host: Self.clock + Self.lead) }
+        }
+    }
+    private func halt() { player.pause(); face?.pause(); phase = .preparing }
+    /// 하던 준비와 재생을 모두 버린다.
+    private func drop() { job?.cancel(); job = nil; halt(); wants = false }
+    private func limit(_ end: Double) { player.currentItem?.forwardPlaybackEndTime = Self.time(end) }
+
+    // MARK: 지켜보기
+
+    private func unwatch() { if let beat { player.removeTimeObserver(beat) }; beat = nil; rate = nil }
+    private func watch() {
+        let p = player
+        p.actionAtItemEnd = .pause
+        beat = p.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self, self.rolling { self.moved(self.now) } }
+        }
+        // 끝에 닿으면 재생기가 저절로 멈춘다. 알림은 다른 스레드에서 늦게 올 수 있어 그때도 멈춰 있는지 다시 본다.
+        rate = p.observe(\.rate) { [weak self] p, _ in
+            Task { @MainActor in if let self, self.player === p, self.rolling, p.rate == 0 { self.stop() } }
+        }
+    }
+    /// 얼굴은 따로 재생되니, 어긋난 만큼만 바로잡는다. 화면을 그릴 때마다 부른다.
+    func pair() {
+        guard rolling, let f = face, player.timeControlStatus == .playing else { return }
+        let t = player.currentTime(), host = Self.clock
+        guard f.rate == 0 || abs(f.currentTime().seconds - t.seconds) > 0.045, reaches(f, t.seconds), host >= begins, host - paired > 0.25 else { return }
+        paired = host
+        f.setRate(1, time: t, atHostTime: CMTime(seconds: host, preferredTimescale: 1_000_000_000))
+    }
+    /// 얼굴 영상이 먼저 끝났으면 마지막 장면에 둔다.
+    private func reaches(_ f: AVPlayer, _ t: Double) -> Bool {
+        guard f.currentItem?.status == .readyToPlay else { return false }
+        return f.currentItem?.duration.seconds.isFinite != true || t < f.currentItem!.duration.seconds - 0.05
+    }
+
+    // MARK: 화면
+
+    /// 영상이나 얼굴을 보여 줄 층. 바꿔 끼우면 새로 만들어야 한다.
+    func screen(face onFace: Bool = false) -> AVPlayerLayer { AVPlayerLayer(player: onFace ? face : player) }
+    func isOn(_ l: AVPlayerLayer, face onFace: Bool = false) -> Bool { l.player === (onFace ? face : player) }
+
+    static var clock: Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
+    private static func time(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600_000) }
+
+    /// 점검에서 재생기가 실제로 어떤지 볼 때만 쓴다.
+    var bench: (film: AVPlayer, face: AVPlayer?) { (player, face) }
+}

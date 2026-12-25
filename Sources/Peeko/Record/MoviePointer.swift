@@ -77,9 +77,9 @@ extension MovieModel {
     }
     /// 재생할 화면을 바꿔야 하면 보던 자리와 재생을 이어 간다.
     func renew() {
-        let was = playing, old = player
+        let was = playing, old = deck.loads
         refresh()
-        guard player !== old else { return }
+        guard deck.loads != old else { return }
         seek(time)
         if was { togglePlay() }
     }

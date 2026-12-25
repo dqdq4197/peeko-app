@@ -88,7 +88,8 @@ final class MovieModel: ObservableObject {
     let url: URL, size: CGSize, bytes: Int, hasSound: Bool
     let duration: Double
     /// 조각을 자르거나 빠르기를 바꾸면 이은 동영상으로 새로 만든다. 재생 위치는 이은 때로 잰다.
-    private(set) var player: AVPlayer
+    /// 재생은 모두 여기에 부탁한다.
+    let deck: Deck
     @Published var reel: Reel
     /// 남길 구간(이은 때).
     var trim: Trim { reel.window }
@@ -142,8 +143,6 @@ final class MovieModel: ObservableObject {
     var faceTouch: Date?
     /// 얼굴을 끌어 보았으면 안내를 거둔다.
     @Published var seated = false
-    /// 얼굴 영상은 따로 재생하며 화면에 맞춘다.
-    private(set) var facePlayer: AVPlayer?
     /// 얹은 음악. 나중에 여러 소리를 담을 수 있게 목록으로 둔다.
     @Published var tunes: [Tune] = [] { didSet { if tunes != oldValue { if let v = tune?.level, v > 0 { loudTune = v }; hear() } } }
     private(set) var loudTune = 0.6
@@ -250,17 +249,11 @@ final class MovieModel: ObservableObject {
     var stageTouch: Date?
     /// 점검할 때는 사용자의 설정을 건드리지 않는다.
     static var defaults: UserDefaults? = .standard
-    private var observer: Any?
-    private var rate: NSKeyValueObservation?
     private var work: Task<Void, Never>?
-    private(set) var seeking = false
-    /// 재생기를 바꿔 끼우면 늘어난다. 앞 재생기에 부탁한 이동은 끝나지 않을 수 있어 기다리지 않는다.
-    private var turnNo = 0
+    /// 옮긴 자리의 장면이 아직 준비되지 않았는지.
+    var seeking: Bool { deck.phase == .preparing }
     private let tracks: [AVAssetTrack], asset: AVURLAsset
     private var plan: [Clip] = []
-    private var wanted: Double?
-    /// 위치를 옮긴 뒤에 재생한다. 끝점에서 바로 재생하면 옮기기도 전에 끝나 버린다.
-    private var playAfterSeek = false
 
     static func load(_ url: URL) async -> MovieModel? {
         let asset = AVURLAsset(url: url)
@@ -297,14 +290,15 @@ final class MovieModel: ObservableObject {
         levels = heard; loud = heard.map { $0 == 0 ? 1 : $0 }
         clicks = MovieNote.clicks(url)
         if let w = note { zoomOn = w.on; zooms = w.zooms; stage = w.stage ?? Stage(); panWork = w.pan ?? PanWork(); if raw != nil { look = w.pointer } }
-        player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+        deck = Deck(AVPlayerItem(asset: asset))
         face = note?.face ?? faceBase; notes = note?.notes ?? []; captions = note?.captions ?? []; captionLook = note?.captionLook ?? Self.lastCaption
         tunes = note?.tunes ?? []; if let v = tunes.first?.level, v > 0 { loudTune = v }
         effects = note?.effects ?? []; effectLevel = note?.effectLevel ?? 1; if effectLevel > 0 { loudEffect = effectLevel }
         says = note?.says ?? []; sayLevel = note?.sayLevel ?? 1; if sayLevel > 0 { loudSay = sayLevel }; polished = note?.raw != true
-        watch()
+        deck.turned = { [weak self] on in guard let self else { return }; if self.playing != on { self.playing = on } }
+        deck.moved = { [weak self] _ in self?.follow() }
         refresh(); hear()
-        if facePlayer == nil { seat() }
+        if !deck.hasFace { seat() }
         if trim.start > 0 { seek(reel.clips[0].start) }
         let moves = (raw?.track.spots.map(\.t) ?? []) + clicks.map(\.t), screen = raw?.screen
         looking = Task { [weak self] in
@@ -341,46 +335,23 @@ final class MovieModel: ObservableObject {
         guard let film = try? build() else { HUD.show("동영상을 이을 수 없습니다"); return false }
         let cut = next != plan
         plan = next; clean = bare; placed = sound
-        pause(); unwatch()
-        if cut || facePlayer == nil { seat() }
+        if cut || !deck.hasFace { seat() }
         let item = AVPlayerItem(asset: film)
         // 저장할 때 쓰는 spectral은 소리를 내기까지 0.06초쯤 더 걸려, 이어 재생할 때마다 앞소리가 빠진다.
         item.audioTimePitchAlgorithm = .timeDomain
-        player = AVPlayer(playerItem: item)
-        // 바꿔 끼우는 동안 옮기던 중이면 새 재생기에서 이어 옮긴다.
-        turnNo += 1; if seeking { seeking = false; seek(time) }
-        watch()
+        deck.load(item, at: reel.joined(time))
         hear()
         return true
     }
     /// 얼굴 영상도 같은 조각으로 이어 둔다.
     private func seat() {
         guard let f = raw?.face, let film = plan.isEmpty ? f.asset : try? Reel.compose([f.video], plan) else { return }
-        let p = AVPlayer(playerItem: AVPlayerItem(asset: film))
-        p.isMuted = true; p.actionAtItemEnd = .pause; p.automaticallyWaitsToMinimizeStalling = false
-        facePlayer?.pause(); facePlayer = p
+        deck.load(face: AVPlayerItem(asset: film))
     }
-    /// 화면과 얼굴의 때를 맞춘다. 재생 중에는 어긋난 만큼만 바로잡는다.
-    func pair() {
-        guard let f = facePlayer else { return }
-        guard playing, player.rate != 0, player.timeControlStatus == .playing else { if f.rate != 0 { f.pause() }; return }
-        let now = player.currentTime(), host = CMClockGetTime(CMClockGetHostTimeClock())
-        guard f.rate == 0 || abs(f.currentTime().seconds - now.seconds) > 0.045 else { return }
-        // 얼굴 영상이 먼저 끝났으면 마지막 장면에 둔다.
-        if let d = f.currentItem?.duration.seconds, d.isFinite, now.seconds >= d - 0.05 { return }
-        guard host.seconds - paired > 0.25, host.seconds >= rolls else { return }
-        paired = host.seconds
-        f.setRate(1, time: now, atHostTime: host)
-    }
-    private var paired = 0.0
-    /// 재생이 시작되는 때.
-    private var rolls = 0.0
-    /// 화면을 기다리게 하지 않고 얼굴도 그때로 옮긴다.
-    private func turn(to u: Double) { facePlayer?.seek(to: CMTime(seconds: u, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
     /// 재생 중에 바꿔도 바로 들린다.
     private func hear() {
         listen()
-        guard let item = player.currentItem else { return }
+        guard let item = deck.item else { return }
         // 놓인 자리는 재생하고 있는 동영상의 것을, 크기는 지금 것을 쓴다.
         var b = placed
         if b?.music != nil { guard let m = tune, let score else { return }; b?.music = .init(file: m.file, score: score, level: m.level) }
@@ -393,20 +364,8 @@ final class MovieModel: ObservableObject {
     func hearTake() { hear() }
     /// 녹음하는 동안의 재생 위치.
     func show(_ t: Double) { if take != nil, time != t { sought = true; time = t } }
-    private func unwatch() { if let observer { player.removeTimeObserver(observer) }; observer = nil; rate = nil }
-    private func watch() {
-        player.actionAtItemEnd = .pause
-        observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                if !self.seeking, self.take == nil { self.time = self.reel.source(max(0, t.seconds)) }
-            }
-        }
-        // 끝점에서 저절로 멈춘 것도 버튼에 반영한다. 알림은 다른 스레드에서 올 수 있다.
-        rate = player.observe(\.rate) { [weak self] _, _ in
-            Task { @MainActor in if let self { self.playing = self.player.rate != 0 || self.playAfterSeek } }
-        }
-    }
+    /// 재생기가 간 만큼 재생선을 옮긴다. 녹음하는 동안에는 녹음이 때를 정한다.
+    private func follow() { if take == nil, !closed { time = reel.source(deck.now) } }
     private func loadThumbs(_ asset: AVAsset) async {
         let g = AVAssetImageGenerator(asset: asset)
         g.appliesPreferredTrackTransform = true
@@ -422,13 +381,11 @@ final class MovieModel: ObservableObject {
     }
     func close() {
         recital?.cancel(); scribeWork?.cancel(); listening?.cancel(); finishWriting(); endEdit()
-        facePlayer?.pause()
         sharpening?.cancel(); tow.run(0) { _ in false }
         looking?.cancel(); hearing?.cancel(); adding?.cancel()
         work?.cancel()
-        pause()
-        unwatch()
         closed = true
+        deck.close()
     }
     private(set) var closed = false
 
@@ -437,91 +394,32 @@ final class MovieModel: ObservableObject {
     func togglePlay() {
         if take != nil { recital?.finish(); return }
         finishWriting()
-        if playing { rest(); return }
-        player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: trim.end, preferredTimescale: 600)
-        playing = true
+        if playing { stopPlaying(); return }
         let now = reel.joined(time)
         if now < trim.start - 0.01 || now >= trim.end - 0.05 { seek(reel.clips[0].start) }
-        if seeking { playAfterSeek = true } else { roll() }
+        deck.play(until: trim.end)
     }
-    /// 시작할 때를 정해 놓고 재생한다. 그냥 재생하면 소리를 준비한 만큼(0.1초쯤) 건너뛰어 시작해서, 멈췄다 이을 때마다 영상과 재생선이 앞으로 튄다.
-    private func roll() {
-        let p = player
-        rolling?.cancel()
-        // 막 바꿔 끼운 영상은 준비되기 전에 때를 정하면 움직이지 않는다.
-        guard p.status == .readyToPlay, p.currentItem?.status == .readyToPlay else {
-            rolling = Task { [weak self] in
-                for _ in 0..<300 where p.status != .readyToPlay || p.currentItem?.status != .readyToPlay {
-                    if p.currentItem?.status == .failed { break }
-                    try? await Task.sleep(for: .milliseconds(10)); if Task.isCancelled { return }
-                }
-                guard let self, self.player === p, self.playing else { return }
-                if p.currentItem?.status == .readyToPlay { self.start(p) } else { p.play() }
-            }
-            return
-        }
-        start(p)
-    }
-    private var rolling: Task<Void, Never>?
-    private func start(_ p: AVPlayer) {
-        // 소리가 나오기까지 0.06초쯤 걸린다. 더 짧으면 앞소리가 빠지고, 더 길면 늦게 움직이는 느낌이 난다.
-        let host = CMTimeAdd(CMClockGetTime(CMClockGetHostTimeClock()), CMTime(value: 60, timescale: 1000))
-        rolls = host.seconds
-        // 준비되기 전에 끄면 그때까지의 자리 찾기가 끝나지 않아, 시작할 때만 끈다.
-        p.automaticallyWaitsToMinimizeStalling = false
-        p.setRate(1, time: .invalid, atHostTime: host)
-    }
-    /// 원본의 때로 옮긴다. 끄는 동안 요청이 밀리지 않도록 마지막 위치만 따라간다.
+    /// 원본의 때로 옮긴다.
     func seek(_ t: Double) {
         let u = reel.joined(min(duration, max(0, t)))
         sought = true
         time = reel.isCut(t) ? reel.source(u) : min(duration, max(0, t))
-        wanted = u
-        guard !seeking else { return }
-        seeking = true
-        let no = turnNo
-        Task {
-            while let next = wanted {
-                wanted = nil
-                // 기다리지 않게 해 둔 재생기는 멈춘 채 옮기면 끝나지 않을 때가 있다.
-                if player.rate == 0 { player.automaticallyWaitsToMinimizeStalling = true }
-                turn(to: next)
-                await player.seek(to: CMTime(seconds: next, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-                guard no == turnNo else { return }
-            }
-            seeking = false
-            if playAfterSeek { playAfterSeek = false; roll() } else { warm() }
-        }
+        deck.cue(u)
     }
     /// 끄는 중(beginEdit 뒤)에는 첫 조각 안에서만 당기고, 단추로 정하면 그 앞의 조각을 모두 버린다.
     func setStart(_ t: Double) {
         guard take == nil else { return }
-        pause()
+        stopPlaying()
         if before != nil { reel.setStart(t) } else { edit { reel.dropBefore(t) } }
         seek(reel.clips[0].start)
     }
     func setEnd(_ t: Double) {
         guard take == nil else { return }
-        pause()
+        stopPlaying()
         if before != nil { reel.setEnd(t) } else { edit { reel.dropAfter(t) } }
         seek(reel.clips.last!.end)
     }
-    func stopPlaying() { if playing { rest() } }
-    /// 멈추면서 다음 재생을 준비해 둔다. 화면이 바뀌지 않던 곳에서는 한 장면이 몇 초씩 이어지는데, 그 중간에서 바로 이으면
-    /// 재생기가 다음 장면까지 건너뛴다. 보이는 자리를 미리 정확히 잡아 두면 누르자마자 그 자리에서 이어진다.
-    private func rest() {
-        pause()
-        guard !closed, player.currentItem?.status == .readyToPlay else { return }
-        let asked = sought; seek(reel.source(max(0, player.currentTime().seconds))); sought = asked
-    }
-    /// 멈춘 자리의 화면과 소리를 미리 읽어 둔다.
-    private func warm() {
-        let p = player
-        guard !closed, !playing, !seeking, p.rate == 0, p.status == .readyToPlay, p.currentItem?.status == .readyToPlay else { return }
-        p.automaticallyWaitsToMinimizeStalling = false
-        p.preroll(atRate: 1)
-    }
-    private func pause() { rolling?.cancel(); playAfterSeek = false; player.pause(); playing = false }
+    func stopPlaying() { deck.stop() }
 
     // MARK: 내보내기
 
@@ -529,7 +427,7 @@ final class MovieModel: ObservableObject {
 
     private func start(_ job: @escaping @MainActor () async throws -> Void) {
         guard progress == nil else { return }
-        finishWriting(); pause()
+        finishWriting(); stopPlaying()
         progress = 0
         work = Task {
             do { try await job() }

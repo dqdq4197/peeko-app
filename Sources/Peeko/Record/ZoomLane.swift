@@ -171,7 +171,7 @@ struct MovieStage: NSViewRepresentable {
         private func hand(_ on: Bool) { if on { NSCursor.openHand.set() } else if handed { NSCursor.arrow.set() }; handed = on }
         private var last: CGPoint?, moved = false, sliding = false, pinch: Double?
         init(_ model: MovieModel) {
-            self.model = model; film = AVPlayerLayer(player: model.player); bare = model.clean; words = NoteStage(model)
+            self.model = model; film = model.deck.screen(); bare = model.clean; words = NoteStage(model)
             spot = model.layout; air = model.dressed.backdrop == nil ? 0 : 1
             super.init(frame: .zero)
             wantsLayer = true; layer?.masksToBounds = true; layer?.addSublayer(ghost.layer)
@@ -187,10 +187,10 @@ struct MovieStage: NSViewRepresentable {
         private func add(_ f: AVPlayerLayer) { f.videoGravity = .resize; f.anchorPoint = .zero; clip.insertSublayer(f, at: 0) }
         /// 새 장면이 준비된 뒤에 옛 장면을 걷어 깜빡이지 않는다.
         private func swap() {
-            guard old != nil || film.player !== model.player else { return }
+            guard old != nil || !model.deck.isOn(film) else { return }
             // 층을 넣고 뺄 때 저절로 생기는 흐려짐을 끈다.
             CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
-            if film.player !== model.player { old?.removeFromSuperlayer(); old = film; film = AVPlayerLayer(player: model.player); add(film); place() }
+            if !model.deck.isOn(film) { old?.removeFromSuperlayer(); old = film; film = model.deck.screen(); add(film); place() }
             if old != nil, film.isReadyForDisplay, !model.seeking { old?.removeFromSuperlayer(); old = nil }
             // 보이는 장면에 포인터가 찍혀 있으면 겹쳐 그리지 않는다.
             if old == nil { bare = model.clean }
@@ -218,7 +218,7 @@ struct MovieStage: NSViewRepresentable {
         /// 잘리는 곳까지 편 영상 전체의 자리.
         private func beyond() {
             let r = room, v = seen, w = r.width / v.width, h = r.height / v.height
-            ghost.update(model.filling && !live && !model.playing && model.progress == nil && !model.seeking, item: model.player.currentItem, at: model.reel.joined(model.time),
+            ghost.update(model.filling && !live && !model.playing && model.progress == nil && !model.seeking, item: model.deck.item, at: model.reel.joined(model.time),
                          frame: CGRect(x: r.minX - v.minX * w, y: r.minY - (1 - v.maxY) * h, width: w, height: h), still: still)
         }
         override func layout() { super.layout(); place() }
@@ -268,7 +268,7 @@ struct MovieStage: NSViewRepresentable {
         private var tint: Stage?, ticked = 0.0, warm = 0.0
         private var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
         /// 재생 중에는 때에 맞춰, 멈춘 채 배율이나 자리를 바꾸면 부드럽게 따라간다.
-        func tick() { model.pair(); swap(); follow(); beyond(); point(); sit(); write() }
+        func tick() { model.deck.pair(); swap(); follow(); beyond(); point(); sit(); write() }
         /// 글은 줌과 상관없이 화면에 붙어 있다.
         private func write() {
             let r = room; if words.frame != r { words.frame = r }
@@ -280,7 +280,7 @@ struct MovieStage: NSViewRepresentable {
         var captionSpot: (box: CGRect, line: Caption.Key)? { model.playing || model.progress != nil || model.take != nil ? nil : words.captions.spot.map { (convert($0.box, from: words), $0.line) } }
         /// 자막을 잡고 있는 손. 위아래로 끌면 세 자리 가운데 가까운 곳에 붙는다.
         private var lift: (line: Caption.Key, from: CGPoint, moved: Bool)?
-        private var live: Bool { model.playing && model.player.rate != 0 }
+        private var live: Bool { model.deck.rolling }
         private func follow() {
             let moved = settle()
             let live = live, goal = model.view(live ? model.playhead : model.reel.joined(model.time))
@@ -305,7 +305,7 @@ struct MovieStage: NSViewRepresentable {
             if let g = seat, !g.sizing, g.moved { hand.moving = true; hand.offset = CGSize(width: g.by.width, height: -g.by.height) }
             hand.sizing = seat?.sizing == true
             if worn != model.face { if worn != nil { person.settling = CACurrentMediaTime() + 0.5 }; worn = model.face }
-            let moved = person.update(bare ? model.faceShow : nil, player: model.facePlayer, ready: !model.seeking, at: u, view: seen, size: clip.bounds.size, live: live, seat: model.canSeat, hand: hand, still: still)
+            let moved = person.update(bare ? model.faceShow : nil, deck: model.deck, ready: !model.seeking, at: u, view: seen, size: clip.bounds.size, live: live, seat: model.canSeat, hand: hand, still: still)
             if moved, model.side == .face, !live { window?.invalidateCursorRects(for: self) }
         }
         private var worn: FaceWork?

@@ -135,15 +135,15 @@ final class FaceLayers {
 
     struct Hand { var offset = CGSize.zero, over = false, moving = false, sizing = false }
     /// 새로 끼운 영상이 준비될 때까지 보던 장면을 남긴다.
-    private func swap(_ p: AVPlayer?, _ ready: Bool) {
-        if film.player !== p { old?.removeFromSuperlayer(); old = film.player == nil ? nil : film; film = AVPlayerLayer(player: p); film.videoGravity = .resizeAspectFill; hole.insertSublayer(film, at: 0) }
+    private func swap(_ d: Deck?, _ ready: Bool) {
+        if let d, !d.isOn(film, face: true) { old?.removeFromSuperlayer(); old = film.player == nil ? nil : film; film = d.screen(face: true); film.videoGravity = .resizeAspectFill; hole.insertSublayer(film, at: 0) }
         if old != nil, film.isReadyForDisplay, ready { old?.removeFromSuperlayer(); old = nil }
     }
     /// 얼굴이나 자리가 바뀌었으면 true.
     @discardableResult
-    func update(_ show: FaceShow?, player: AVPlayer?, ready: Bool, at t: Double, view: CGRect, size: CGSize, live: Bool, seat: Bool, hand: Hand, still: Bool) -> Bool {
+    func update(_ show: FaceShow?, deck: Deck?, ready: Bool, at t: Double, view: CGRect, size: CGSize, live: Bool, seat: Bool, hand: Hand, still: Bool) -> Bool {
         CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
-        swap(player, ready)
+        swap(deck, ready)
         let was = spot, goal = show?.pose(t, view: view, card: size)
         guard let show, size.width > 0, goal != nil || (pose?.alpha ?? 0) > 0.01 else { layer.isHidden = true; pose = nil; spot = nil; grip = nil; return was != nil }
         layer.isHidden = false
