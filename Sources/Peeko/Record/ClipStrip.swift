@@ -98,7 +98,7 @@ struct MovieTimeline: View {
                     if grabbed == nil { grabbed = reel.joined(model.time); model.stopPlaying() }
                     target = .head
                     carry(by, g.size.width)
-                }, drop: { grabbed = nil; target = nil; snapped = nil; model.letGo() }, away: ruler.shows(reel.joined(model.time)) ? 0 : x(model.time) < grip ? -1 : 1, back: { MovieModel.glide { model.reveal(reel.joined(model.time), g.size.width) } })
+                }, drop: { grabbed = nil; target = nil; snapped = nil; model.letGo() }, away: ruler.shows(reel.joined(model.time)) ? 0 : x(model.time) < grip ? -1 : 1, back: { MovieModel.glide { model.reveal(reel.joined(model.time), g.size.width) } }, flipped: x(model.time) + HeadTime.reach > g.size.width)
                 .modifier(Perch(x: x(model.time), width: g.size.width, inset: model.reach.stretched ? grip : 0)).opacity(trimming ? 0 : 1).allowsHitTesting(!trimming).animation(.easeOut(duration: 0.12), value: trimming)
             }
             .overlay(alignment: .topLeading) { bubble(x(model.time), g.size.width) }

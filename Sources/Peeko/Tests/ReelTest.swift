@@ -322,8 +322,22 @@ enum ReelTest {
         snap("grab"); mouse(.leftMouseUp, x(6) - 20, high); await nap(150)
         check("재생선의 때를 잡아 끌기", abs(m.time - 6) < 0.06 && m.reel.clips.count == 1 && m.done.count == was, String(format: "%.2f", m.time))
         m.seek(9.98); await nap(250); snap("end"); m.seek(0); await nap(250); snap("start")
+        // 재생하고 멈출 때 숫자가 제자리에 있는지. 알약 안에서 처음 나오는 짙은 점이 숫자의 왼쪽이다.
+        func digits(_ at: CGFloat) -> CGFloat {
+            guard let r = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return -1 }
+            host.cacheDisplay(in: host.bounds, to: r); let k = CGFloat(r.pixelsWide) / host.bounds.width; var inside = 0
+            for px in Int((at - 20) * k)..<min(r.pixelsWide, Int((at + 40) * k)) {
+                let c = (-4...4).map { r.colorAt(x: px, y: Int((host.bounds.height - high) * k) + $0)?.usingColorSpace(.sRGB)?.redComponent ?? 0 }
+                if c.allSatisfy({ $0 > 0.9 }) { inside += 1 } else if inside > 5, c.contains(where: { $0 < 0.5 }) { return CGFloat(px) / k - at } else if inside <= 5 { inside = 0 }
+            }
+            return -1
+        }
+        for (n, u) in [("가운데", 4.0), ("오른쪽 끝", 9.6), ("왼쪽 끝", 0.12)] {
+            m.seek(u); await nap(400); let rest = digits(x(m.time)); snap("rest-\(u)"); m.togglePlay(); await nap(60); let run = digits(x(m.time)); snap("run-\(u)"); m.stopPlaying(); await nap(400); let back = digits(x(m.time))
+            check("재생하고 멈출 때 숫자가 튀지 않음 (\(n))", rest != -1 && abs(run - rest) < (u == 4 ? 1.1 : 3) && abs(back - rest) < (u == 4 ? 1.1 : 3), String(format: "%.1f → %.1f → %.1f", rest, run, back))
+        }
         m.seek(4); await nap(250)
-        await click(x(4) + 30, high)
+        await click(x(4) + 44, high)
         check("가위를 누르면 나뉨", m.reel.clips.count == 2 && abs((m.reel.clips.first?.end ?? 0) - 4) < 0.05, "\(m.reel.clips.map(\.end))")
         m.seek(7); await nap(100); await key("s", 1)
         check("S로 나누기", m.reel.clips.count == 3 && m.player.currentItem?.asset is AVURLAsset, "\(m.reel.clips.count)")

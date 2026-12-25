@@ -13,38 +13,55 @@ extension MovieModel {
     static func whole(_ t: Double) -> String { let s = seconds(t); return s.hasSuffix(".0초") ? s.dropLast(3) + "초" : s }
 }
 
-/// 재생선 위에 붙은 때. 멈춰 있으면 가위가 함께 있고, 때를 잡아 끌면 재생선이 따라온다.
+/// 재생선에 맞추는 곳. 때에서는 분과 초의 가운데이고, 정하지 않은 것은 제 가운데다.
+private enum OnHead: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d[HorizontalAlignment.center] } }
+extension HorizontalAlignment { static let head = HorizontalAlignment(OnHead.self) }
+
+/// 재생선 위에 붙은 때. 멈춰 있으면 소수점과 가위가 옆으로 나오고, 때를 잡아 끌면 재생선이 따라온다.
+/// 재생하고 멈출 때 숫자가 튀지 않게 분과 초는 늘 재생선 위에 두고, 나머지만 나왔다 들어간다.
 struct HeadTime: View {
     static let height: CGFloat = 24
+    /// 재생선에서 가위와 그 이름까지 다 펼친 끝까지.
+    static let reach: CGFloat = 92
     @ObservedObject var model: MovieModel
     let held: Bool, grab: (CGFloat) -> Void, drop: () -> Void
     /// 재생선이 보이는 곳의 왼쪽(-1)이나 오른쪽(1)에 있으면 그쪽 끝에 붙어, 누르면 데려온다.
     var away = 0, back: () -> Void = {}
+    /// 오른쪽 끝에서는 자리가 없어 가위가 왼쪽에 나온다.
+    var flipped = false
     @LocalState private var over = false
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        let cuts = !model.playing && !held && model.take == nil && model.canSplit && away == 0, now = MovieModel.clock(model.spot, fine: !model.playing || model.take != nil)
+        let cuts = !model.playing && !held && model.take == nil && model.canSplit && away == 0, fine = !model.playing || model.take != nil
+        let now = MovieModel.clock(model.spot, fine: fine), main = fine ? String(now.dropLast(2)) : now
         HStack(spacing: 0) {
             if away < 0 { Image(systemName: "chevron.left").font(.system(size: 9, weight: .bold)).padding(.leading, 9).padding(.trailing, -5) }
-            Text(now).font(.system(size: 12, weight: .semibold).monospacedDigit()).fixedSize().padding(.leading, 10).padding(.trailing, cuts ? 7 : 10).frame(height: Self.height).contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { grab($0.translation.width) }.onEnded { _ in drop() })
-                .onTapGesture { if away != 0 { back() } }
-                .help(away == 0 ? "재생 위치. 끌어서 옮길 수 있습니다" : "눌러서 재생 위치로 가기").accessibilityLabel("재생 위치 \(now)")
-            if away > 0 { Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).padding(.leading, -5).padding(.trailing, 9) }
-            if cuts {
-                Rectangle().fill(Color.headText.opacity(0.22)).frame(width: 1, height: 12)
-                Button { model.split(); NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "scissors").font(.system(size: 11.5, weight: .semibold))
-                        if over { Text("나누기").font(.system(size: 11, weight: .semibold)).fixedSize().transition(.opacity) }
-                    }.padding(.leading, 7).padding(.trailing, 10).frame(height: Self.height).contentShape(Rectangle())
-                }
-                .buttonStyle(Press()).onHover { over = $0 }.onDisappear { over = false }.help("여기서 나누기 (S)").accessibilityLabel("여기서 나누기")
-                .transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.6, anchor: .leading)))
+            if cuts, flipped { scissors; line }
+            HStack(spacing: 0) {
+                Text(main).alignmentGuide(.head) { $0[HorizontalAlignment.center] }
+                if fine { Text(now.suffix(2)).transition(.opacity) }
             }
+            .font(.system(size: 12, weight: .semibold).monospacedDigit()).fixedSize().padding(.leading, cuts && flipped ? 7 : 10).padding(.trailing, cuts && !flipped ? 7 : 10).frame(height: Self.height).contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { grab($0.translation.width) }.onEnded { _ in drop() })
+            .onTapGesture { if away != 0 { back() } }
+            .help(away == 0 ? "재생 위치. 끌어서 옮길 수 있습니다" : "눌러서 재생 위치로 가기").accessibilityElement(children: .ignore).accessibilityLabel("재생 위치 \(now)")
+            if away > 0 { Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).padding(.leading, -5).padding(.trailing, 9) }
+            if cuts, !flipped { line; scissors }
         }
         .foregroundStyle(model.take?.hot == true ? .white : Color.headText).background { Capsule().fill(model.take?.hot == true ? Color.take : .head).shadow(color: .black.opacity(0.3), radius: 2, y: 1) }
-        .animation(still ? nil : .snappy(duration: 0.18), value: cuts).animation(still ? nil : .snappy(duration: 0.18), value: over)
+        // 왼쪽으로 펼칠 때 폭을 천천히 바꾸면 숫자가 밀렸다가 돌아온다.
+        .animation(still || flipped ? nil : .snappy(duration: 0.18), value: cuts).animation(still || flipped ? nil : .snappy(duration: 0.18), value: over)
+    }
+    private var line: some View { Rectangle().fill(Color.headText.opacity(0.22)).frame(width: 1, height: 12) }
+    private var scissors: some View {
+        Button { model.split(); NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "scissors").font(.system(size: 11.5, weight: .semibold))
+                if over { Text("나누기").font(.system(size: 11, weight: .semibold)).fixedSize().transition(.opacity) }
+            }.padding(.leading, flipped ? 10 : 7).padding(.trailing, flipped ? 7 : 10).frame(height: Self.height).contentShape(Rectangle())
+        }
+        .buttonStyle(Press()).onHover { over = $0 }.onDisappear { over = false }.help("여기서 나누기 (S)").accessibilityLabel("여기서 나누기")
+        .transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.6, anchor: .leading)))
     }
     private struct Press: ButtonStyle {
         func makeBody(configuration c: Configuration) -> some View { c.label.opacity(c.isPressed ? 0.55 : 1).scaleEffect(c.isPressed ? 0.9 : 1).animation(.easeOut(duration: 0.1), value: c.isPressed) }
@@ -86,7 +103,7 @@ struct Perch: ViewModifier {
     /// 재생선 끝에서 조금 띄운 높이. 시간 줄 위의 여백은 이만큼 남겨 둔다.
     static let room = HeadTime.height + 10
     func body(content: Content) -> some View {
-        content.alignmentGuide(.leading) { d in -min(max(Self.left(x, d.width, width), inset), max(inset, width - d.width - inset)) }.alignmentGuide(.top) { _ in Self.room }
+        content.alignmentGuide(.leading) { d in -min(max(x - d[HorizontalAlignment.head], inset), max(inset, width - d.width - inset)) }.alignmentGuide(.top) { _ in Self.room }
     }
     static func left(_ x: CGFloat, _ own: CGFloat, _ width: CGFloat) -> CGFloat { max(0, min(width - own, x - own / 2)) }
 }

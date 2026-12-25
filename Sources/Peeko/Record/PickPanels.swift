@@ -290,12 +290,10 @@ struct TimeInfo: View {
     let grip: CGFloat
     @LocalState private var own: CGFloat = 90
     @Environment(\.accessibilityReduceMotion) private var still
-    /// 가위까지 펼친 때의 너비.
-    static let pill: CGFloat = 132
     var body: some View {
         GeometryReader { g in
             let w = g.size.width, x = model.ruler(w).x(model.reel.joined(model.time))
-            let left = Perch.left(x, Self.pill, w) + Self.pill > w - grip - own - 10
+            let left = x + HeadTime.reach > w - grip - own - 10
             HStack(spacing: 10) {
                 if left { TotalTime(model: model); CalmButton(model: model) } else { CalmButton(model: model); TotalTime(model: model) }
             }
