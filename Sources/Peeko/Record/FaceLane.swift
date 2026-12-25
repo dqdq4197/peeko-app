@@ -67,7 +67,7 @@ struct FaceLane: View {
             .overlay {
                 HStack(spacing: 0) {
                     edge; Spacer(minLength: 0)
-                    if w > 30 { Image(systemName: s.kind.symbol).font(.system(size: 10.5, weight: .semibold)).contentTransition(.symbolEffect(.replace)) }
+                    if w > 30 { SwapIcon(name: s.kind.symbol).font(.system(size: 10.5, weight: .semibold)) }
                     if w > 58 { Text(s.kind.name).font(.system(size: 11, weight: .semibold)).fixedSize().padding(.leading, 4) }
                     Spacer(minLength: 0); edge
                 }.foregroundStyle(.white).padding(.horizontal, 5)

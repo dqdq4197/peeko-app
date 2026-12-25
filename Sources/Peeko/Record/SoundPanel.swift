@@ -109,8 +109,8 @@ struct SoundLine<Detail: View>: View {
         VStack(spacing: 8) {
             HStack(spacing: 0) {
                 Button(action: mute) {
-                    Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(.primary.opacity(level == 0 ? 0.35 : 0.72)).overlay { if level == 0, !symbol.contains("slash") { Slash() } }
-                        .contentTransition(.symbolEffect(.replace)).frame(width: Self.side, height: FillSlider.height).contentShape(Rectangle())
+                    SwapIcon(name: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(.primary.opacity(level == 0 ? 0.35 : 0.72)).overlay { if level == 0, !symbol.contains("slash") { Slash() } }
+                        .frame(width: Self.side, height: FillSlider.height).contentShape(Rectangle())
                 }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help(level == 0 ? "\(name) 켜기" : "\(name) 끄기").accessibilityLabel(level == 0 ? "\(name) 켜기" : "\(name) 끄기").padding(.leading, -7).padding(.trailing, 7)
                 FillSlider(name: name, value: Binding(get: { CGFloat(level) }, set: { set(Double($0)) }), range: 0...2, normal: 1, text: { "\(Int(($0 * 100).rounded()))%" }, held: { $0 ? model.beginEdit() : model.endEdit() })
                 if let layer {
@@ -265,7 +265,7 @@ private struct VoiceCompare: View {
                     for i in 0..<n { let v = CGFloat(w[min(w.count - 1, i * w.count / n)] / top), h = max(1.5, v * size.height); p.addRoundedRect(in: CGRect(x: CGFloat(i) * 4 + 1, y: (size.height - h) / 2, width: 2, height: h), cornerSize: CGSize(width: 1, height: 1)) }
                     c.fill(p, with: .color(clean ? .accentColor : .primary.opacity(0.55)))
                 }.frame(height: 26)
-                HStack(spacing: 5) { Image(systemName: on ? "stop.fill" : "play.fill").font(.system(size: 9)).contentTransition(.symbolEffect(.replace)); Text(name).font(.system(size: 11.5, weight: .medium)) }
+                HStack(spacing: 5) { SwapIcon(name: on ? "stop.fill" : "play.fill").font(.system(size: 9)); Text(name).font(.system(size: 11.5, weight: .medium)) }
             }.padding(9).frame(maxWidth: .infinity).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2).opacity(on ? 1 : 0) }.contentShape(Rectangle())
         }.buttonStyle(.plain).animation(.easeOut(duration: 0.12), value: on).accessibilityLabel("\(name) 듣기")

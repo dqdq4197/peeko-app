@@ -87,8 +87,8 @@ struct SideButton: View {
     var body: some View {
         let open = model.side == side, on = open || used
         Button { pressed(); model.toggle(side) } label: {
-            Image(systemName: side == .sound ? Loudness.symbol(model.loudest) : side.symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(on ? Color.accentColor : .primary.opacity(0.8))
-                .contentTransition(.symbolEffect(.replace)).frame(width: SideRail.cell, height: SideRail.cell).contentShape(Rectangle())
+            SwapIcon(name: side == .sound ? Loudness.symbol(model.loudest) : side.symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(on ? Color.accentColor : .primary.opacity(0.8))
+                .frame(width: SideRail.cell, height: SideRail.cell).contentShape(Rectangle())
         }
         .buttonStyle(BarButtonStyle(fill: open ? 0.09 : 0, tint: .primary)).keyboardShortcut(side == .note ? nil : KeyboardShortcut(KeyEquivalent(side.key), modifiers: []))
         .accessibilityLabel(side.hint).accessibilityValue(side != .sound ? "" : !model.audible ? "소리 없음" : model.muted ? "꺼짐" : "켜짐").accessibilityAddTraits(open ? .isSelected : [])

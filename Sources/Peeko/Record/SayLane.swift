@@ -205,7 +205,7 @@ struct TakeStage: View {
             Circle().fill(Color(white: 0.12).opacity(0.86)).shadow(color: .black.opacity(0.35), radius: 14, y: 6)
             Circle().stroke(.white.opacity(0.16), lineWidth: d * 0.047).padding(d * 0.094)
             Circle().trim(from: 0, to: k).stroke(t.phase == .leading ? Color(red: 0.42, green: 0.78, blue: 0.93) : .white, style: StrokeStyle(lineWidth: d * 0.047, lineCap: .round)).rotationEffect(.degrees(-90)).padding(d * 0.094)
-            Text("\(n)").font(.system(size: d * 0.44, weight: .semibold, design: .rounded)).foregroundStyle(.white).contentTransition(still ? .identity : .numericText(countsDown: true)).animation(still ? nil : .snappy(duration: 0.25), value: n)
+            Text("\(n)").font(.system(size: d * 0.44, weight: .semibold, design: .rounded)).foregroundStyle(.white).id(n).transition(still ? .identity : .scale(scale: 0.6).combined(with: .opacity)).animation(still ? nil : .snappy(duration: 0.25), value: n)
         }.frame(width: d, height: d).accessibilityElement(children: .ignore).accessibilityLabel("\(n)초 뒤에 녹음합니다")
     }
 }

@@ -43,6 +43,8 @@ enum EyeTest {
         /// 누르고, 재생하고, 멈춘다. 재생선에서 숫자까지의 거리가 달라지거나 한 장 사이에 크게 옮겨 가면 튄 것이다.
         func round(_ name: String, play: Int = 700, rest: Int = 500) async {
             // 패널을 열고 닫으면 창의 높이가 바뀌어 줄의 자리도 달라진다.
+            // 창이 커졌는데 처음 크기로 찍으면 그림이 줄어들어 자리가 어긋난다.
+            if c.width != Int(w.frame.width * k) || c.height != Int(w.frame.height * k) { say("창 크기 \(w.frame.size)"); c.width = Int(w.frame.width * k); c.height = Int(w.frame.height * k); try? await stream.updateConfiguration(c); await nap(300) }
             eye.pill = Int((m.strip.minY - Perch.room + HeadTime.height / 2) * k); eye.gap = Int((m.strip.minY - Perch.room + HeadTime.height + 8.5) * k); await nap(60)
             _ = eye.take(); space(); await nap(play); let a = eye.take(); space(); await nap(rest); let b = eye.take()
             for (what, all) in [("재생", a), ("멈춤", b)] {

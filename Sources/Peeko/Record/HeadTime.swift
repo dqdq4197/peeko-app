@@ -68,6 +68,19 @@ struct HeadTime: View {
     }
 }
 
+/// 다른 그림으로 바뀌는 아이콘. 앞의 것이 작아지며 사라지고 새것이 커지며 나온다.
+///
+/// `.symbolEffect(.replace)`는 모양이 바뀌는 0.5초 동안 장면마다 그림을 새로 그리고 화면에 나갈 때까지 기다려,
+/// 바로 그때 시작하는 재생이 늦어진다. 이미 그린 두 그림을 움직이기만 하면 기다리지 않는다.
+struct SwapIcon: View {
+    let name: String
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        ZStack { Image(systemName: name).id(name).transition(still ? .opacity : .scale(scale: 0.55).combined(with: .opacity)) }
+            .animation(still ? nil : .snappy(duration: 0.18), value: name)
+    }
+}
+
 /// 필름과 같은 높이의 재생 단추.
 struct PlayButton: View {
     static let width: CGFloat = 32
@@ -76,8 +89,8 @@ struct PlayButton: View {
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         Button { model.togglePlay() } label: {
-            Image(systemName: model.take != nil ? "stop.fill" : model.playing ? "pause.fill" : "play.fill").font(.system(size: 15, weight: .medium)).foregroundStyle(model.take != nil ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(0.9)))
-                .contentTransition(still ? .identity : .symbolEffect(.replace)).frame(width: Self.width, height: 48).background(Color.take.opacity(model.take != nil ? 1 : 0), in: RoundedRectangle(cornerRadius: 8))
+            SwapIcon(name: model.take != nil ? "stop.fill" : model.playing ? "pause.fill" : "play.fill").font(.system(size: 15, weight: .medium)).foregroundStyle(model.take != nil ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(0.9)))
+                .frame(width: Self.width, height: 48).background(Color.take.opacity(model.take != nil ? 1 : 0), in: RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(Press(over: over)).onHover { over = $0 }.keyboardShortcut(.space, modifiers: [])
         .help("재생/일시정지 (Space)\n한 장면씩 ← →, 1초씩 ⇧← ⇧→\n클릭한 때와 자른 곳으로 ↑ ↓\n고른 것 옮기기 ⌥← ⌥→").accessibilityLabel(model.take != nil ? "녹음 멈추기" : model.playing ? "일시정지" : "재생")
@@ -118,7 +131,7 @@ struct TotalTime: View {
         let t = model.trim.length
         HStack(spacing: 6) {
             // 끝을 당기는 동안에는 소수점을 늘 적어 옆의 단추가 흔들리지 않게 한다.
-            Text("전체 \(model.before == nil ? MovieModel.whole(t) : MovieModel.seconds(t))").contentTransition(still ? .identity : .numericText(value: t))
+            Text("전체 \(model.before == nil ? MovieModel.whole(t) : MovieModel.seconds(t))")
             if let cut { Text("−\(MovieModel.seconds(cut))").foregroundStyle(Color.saved).transition(.opacity.combined(with: .offset(x: still ? 0 : -6))) }
         }
         .font(.system(size: 12, weight: .semibold).monospacedDigit()).fixedSize()
