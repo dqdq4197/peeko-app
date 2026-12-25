@@ -318,7 +318,7 @@ struct CaptionLane: View {
                 }
                 ForEach(model.shownCaptions) { s in
                     let a = ruler.x(s.start), b = max(a + 3, ruler.x(s.end) - 1.5)
-                    if let r = ruler.cut(a, b) { block(s, r.w).offset(x: r.x).opacity(s.end <= t.start + 0.02 || s.start >= t.end - 0.02 ? 0.35 : model.captionLook.burn ? 1 : 0.55) }
+                    if let r = ruler.cut(a, b) { CaptionChip(line: s, width: r.w, on: s.id == model.pickedCaption, over: over == s.id, model: model).equatable().offset(x: r.x).opacity(s.end <= t.start + 0.02 || s.start >= t.end - 0.02 ? 0.35 : model.captionLook.burn ? 1 : 0.55) }
                 }
             }
             .frame(width: g.size.width, height: Self.height, alignment: .topLeading).contentShape(Rectangle())
@@ -330,14 +330,20 @@ struct CaptionLane: View {
         }.frame(height: Self.height).disabled(model.progress != nil)
     }
     private func hit(_ x: CGFloat, _ r: Ruler) -> Caption.Shown? { model.shownCaptions.first { x >= r.x($0.start) - 0.5 && x <= max(r.x($0.start) + 3, r.x($0.end)) } }
-    private func block(_ s: Caption.Shown, _ w: CGFloat) -> some View {
-        let on = s.id == model.pickedCaption
+}
+
+/// 자막 한 칸. 긴 영상에는 수백 칸이 놓이므로, 달라진 칸만 다시 그린다.
+private struct CaptionChip: View, Equatable {
+    let line: Caption.Shown, width: CGFloat, on: Bool, over: Bool, model: MovieModel
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.width == b.width && a.on == b.on && a.over == b.over && a.line == b.line }
+    var body: some View {
+        let s = line, w = width
         return RoundedRectangle(cornerRadius: min(7, w / 3)).fill(Color.note.opacity(0.78))
             .overlay(alignment: .leading) { if w > 34 { Text(s.text).font(.system(size: 11, weight: .medium)).foregroundStyle(.white).lineLimit(1).padding(.horizontal, 8).frame(width: w, alignment: .leading) } }
             .overlay(alignment: .bottomTrailing) { if s.words.contains(where: \.word.doubt), w > 12 { Circle().fill(Color(red: 1, green: 0.8, blue: 0.3)).frame(width: 5, height: 5).padding(4) } }
-            .overlay { RoundedRectangle(cornerRadius: min(7, w / 3)).fill(.white.opacity(over == s.id && !on ? 0.12 : 0)) }
+            .overlay { RoundedRectangle(cornerRadius: min(7, w / 3)).fill(.white.opacity(over && !on ? 0.12 : 0)) }
             .overlay { RoundedRectangle(cornerRadius: min(7, w / 3)).strokeBorder(on ? Color.primary.opacity(0.9) : .black.opacity(0.28), lineWidth: on ? 2 : 1) }
-            .frame(width: w, height: Self.height).help(w > 120 ? "" : s.text)
+            .frame(width: w, height: CaptionLane.height).help(w > 120 ? "" : s.text)
             .contextMenu { Button("고치기") { model.typeCaption(s.id) }; Button("이 줄 지우기", role: .destructive) { model.pickedCaption = s.id; model.removeCaption() } }
             .accessibilityElement().accessibilityLabel("자막 \(s.text)").accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityAction { model.pickCaption(s.id); model.captionTab = true; model.follow(.note) }
     }

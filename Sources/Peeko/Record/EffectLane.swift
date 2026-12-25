@@ -30,7 +30,7 @@ struct EffectLane: View {
                 RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.06)).frame(width: span).offset(x: grip)
                 ForEach(model.effects) { e in
                     if let r = box(e, ruler), r.x < g.size.width + Ruler.spill, r.x + r.w > -Ruler.spill {
-                        block(e, r.w).offset(x: r.x).zIndex(e.id == model.pickedEffect ? 1 : 0)
+                        chip(e, r.w).equatable().offset(x: r.x).zIndex(e.id == model.pickedEffect ? 1 : 0)
                             .transition(still ? .opacity : .scale(scale: 0.6, anchor: UnitPoint(x: (r.x + r.w / 2) / g.size.width, y: 0.5)).combined(with: .opacity))
                     }
                 }
@@ -56,27 +56,10 @@ struct EffectLane: View {
         guard let p = model.place(e) else { return nil }
         return (ruler.x(p.at), max(Self.least, CGFloat(min(p.length, max(0.05, model.duration - p.at)) / ruler.per)))
     }
-    private func block(_ e: Effect, _ w: CGFloat) -> some View {
-        let on = e.id == model.pickedEffect, s = model.songs[e.file], p = model.place(e)
-        let out = p.map { $0.at < model.trim.start - 1e-6 || $0.at >= model.trim.end - 0.01 } ?? true
-        return RoundedRectangle(cornerRadius: 6).fill(Color.effect)
-            .overlay { if let s { EffectWave(file: e.file, wave: s.wave, seconds: s.seconds, level: model.effectLevel, width: w).equatable() } }
-            .overlay { RoundedRectangle(cornerRadius: 6).fill(.white.opacity(over == e.id && !on ? 0.12 : 0)) }
-            // 겹쳐 놓아도 하나하나 가려볼 수 있게 가장자리를 둔다.
-            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(on ? Color.primary.opacity(0.9) : .black.opacity(0.28), lineWidth: on ? 2 : 1) }
-            .frame(width: w, height: Self.height).opacity(out ? 0.35 : 1)
-            .animation(.easeOut(duration: 0.12), value: on).animation(.easeOut(duration: 0.12), value: over)
-            .contextMenu {
-                Button("들어 보기") { Listen.play(e.file, model.effectLevel) }
-                Button("하나 더 놓기") { model.copyEffect(e) }
-                if Chime.of(e.file) == nil { Button("배경 음악으로 쓰기") { model.useAsMusic(e) } }
-                Divider()
-                Button("효과음 빼기", role: .destructive) { model.removeEffect(e.id) }
-                if model.effects.count > 1 { Button("효과음 모두 빼기", role: .destructive) { model.removeEffects() } }
-            }
-            .accessibilityElement().accessibilityLabel("효과음 \(e.name)").accessibilityValue(out ? "잘라 낸 곳" : "\(MovieModel.seconds((p?.at ?? 0) - model.trim.start))에")
-            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityAction { model.pickedEffect = e.id }
-            .accessibilityAction(named: "들어 보기") { Listen.play(e.file, model.effectLevel) }.accessibilityAction(named: "빼기") { model.removeEffect(e.id) }
+    private func chip(_ e: Effect, _ w: CGFloat) -> EffectChip {
+        let s = model.songs[e.file], at = model.place(e)?.at, t = model.trim
+        return EffectChip(effect: e, width: w, on: e.id == model.pickedEffect, over: over == e.id, out: at.map { $0 < t.start - 1e-6 || $0 >= t.end - 0.01 } ?? true, at: (at ?? 0) - t.start,
+                          level: model.effectLevel, many: model.effects.count > 1, wave: s?.wave ?? [], seconds: s?.seconds ?? 0, model: model)
     }
     /// 끄는 동안에는 때를, 가리키면 이름과 길이를 보여 준다.
     @ViewBuilder private func bubble(_ ruler: Ruler, _ all: CGFloat) -> some View {
@@ -126,6 +109,35 @@ struct EffectLane: View {
         else if abs(v.translation.width) < 4 { model.pickedEffect = nil }
         if model.pickedEffect != nil { model.follow(.sound) }
         held = nil; moved = false; stuck = nil; NSCursor.arrow.set()
+    }
+}
+
+/// 효과음 한 칸. 달라진 칸만 다시 그린다.
+private struct EffectChip: View, Equatable {
+    let effect: Effect, width: CGFloat, on: Bool, over: Bool, out: Bool, at: Double, level: Double, many: Bool, wave: [Float], seconds: Double, model: MovieModel
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.effect == b.effect && a.width == b.width && a.on == b.on && a.over == b.over && a.out == b.out && a.at == b.at && a.level == b.level && a.many == b.many && a.wave.count == b.wave.count
+    }
+    var body: some View {
+        let e = effect, w = width
+        return RoundedRectangle(cornerRadius: 6).fill(Color.effect)
+            .overlay { if !wave.isEmpty { EffectWave(file: e.file, wave: wave, seconds: seconds, level: level, width: w).equatable() } }
+            .overlay { RoundedRectangle(cornerRadius: 6).fill(.white.opacity(over && !on ? 0.12 : 0)) }
+            // 겹쳐 놓아도 하나하나 가려볼 수 있게 가장자리를 둔다.
+            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(on ? Color.primary.opacity(0.9) : .black.opacity(0.28), lineWidth: on ? 2 : 1) }
+            .frame(width: w, height: EffectLane.height).opacity(out ? 0.35 : 1)
+            .animation(.easeOut(duration: 0.12), value: on).animation(.easeOut(duration: 0.12), value: over)
+            .contextMenu {
+                Button("들어 보기") { Listen.play(e.file, model.effectLevel) }
+                Button("하나 더 놓기") { model.copyEffect(e) }
+                if Chime.of(e.file) == nil { Button("배경 음악으로 쓰기") { model.useAsMusic(e) } }
+                Divider()
+                Button("효과음 빼기", role: .destructive) { model.removeEffect(e.id) }
+                if model.effects.count > 1 { Button("효과음 모두 빼기", role: .destructive) { model.removeEffects() } }
+            }
+            .accessibilityElement().accessibilityLabel("효과음 \(e.name)").accessibilityValue(out ? "잘라 낸 곳" : "\(MovieModel.seconds(at))에")
+            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityAction { model.pickedEffect = e.id }
+            .accessibilityAction(named: "들어 보기") { Listen.play(e.file, model.effectLevel) }.accessibilityAction(named: "빼기") { model.removeEffect(e.id) }
     }
 }
 

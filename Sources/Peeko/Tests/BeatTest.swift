@@ -3,7 +3,7 @@ import AppKit
 import ScreenCaptureKit
 
 /// 멈췄다 이을 때 화면에 나온 장면과 들린 소리의 때를 잰다: open Peeko.app --args --beat-test <폴더> <때를 적은 영상>
-/// 영상은 장면 번호를 색(R 1, G 8, B 64)으로, 때를 소리의 높이(400 + 400t Hz)로 적은 것이다.
+/// 영상은 장면 번호를 색(R 1, G 8, B 64)으로, 때를 소리의 높이(400 + 400t Hz)로 적은 것이다. 긴 영상은 둘 다 512장마다 되풀이한다.
 @MainActor
 enum BeatTest {
     final class Tap: NSObject, SCStreamOutput, @unchecked Sendable {
@@ -60,7 +60,10 @@ enum BeatTest {
         var seenAt = -1.0
         var held = m.reel.joined(m.time), waits: [Double] = [], skips: [Double] = [], heard: [Double] = [], lost: [Double] = [], lines0: [Double] = []
         let rounds = Int(env["PEEKO_ROUNDS"] ?? "") ?? 14
+        // 긴 영상은 앞에서 끝까지 여러 자리에서 잰다. 색과 소리가 되풀이되는 곳(512장)은 비켜 간다.
+        let far = m.duration > 60, turn = 512 / 60.0
         for i in 0..<rounds {
+            if far, i % 3 == 0 { let n = (m.duration / turn * Double(i) / Double(rounds)).rounded(.down); m.seek(n * turn + 1.3); await nap(i % 2 == 0 ? 600 : 0); held = m.reel.joined(m.time) }
             _ = tap.take(); let t0 = now(); space()
             var line = -1.0; let was = m.reel.joined(m.time)
             while now() - t0 < [0.55, 0.8, 0.4][i % 3] { if line < 0, m.reel.joined(m.time) > was + 0.004 { line = now() - t0 }; await nap(4) }
@@ -79,7 +82,8 @@ enum BeatTest {
         }
         // 멀리 옮긴 뒤에도 멈춘 화면이 그 자리의 장면이다. 색은 512장마다 되풀이된다.
         var astray: [String] = []
-        for u in [5.5, 1.2, 9.7, 3.3, 12.4, 7.9, 0.4, 14.1] {
+        for v in [5.5, 1.2, 9.7, 3.3, 12.4, 7.9, 0.4, 14.1] {
+            let u = far ? v * m.duration / 15.8 : v
             m.seek(u); await nap(450); w.contentView?.needsDisplay = true; if let v = tap.take().film.last?.media { seenAt = v }
             let want = m.reel.joined(u).truncatingRemainder(dividingBy: 512 / 60.0); if abs(seenAt - want) > 0.035 { astray.append(String(format: "%.1f초에서 %.2f", want, seenAt)) }
         }
