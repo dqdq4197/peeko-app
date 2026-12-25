@@ -333,8 +333,14 @@ enum ReelTest {
             return -1
         }
         for (n, u) in [("가운데", 4.0), ("오른쪽 끝", 9.6), ("왼쪽 끝", 0.12)] {
-            m.seek(u); await nap(400); let rest = digits(x(m.time)); snap("rest-\(u)"); m.togglePlay(); await nap(60); let run = digits(x(m.time)); snap("run-\(u)"); m.stopPlaying(); await nap(400); let back = digits(x(m.time))
-            check("재생하고 멈출 때 숫자가 튀지 않음 (\(n))", rest != -1 && abs(run - rest) < (u == 4 ? 1.1 : 3) && abs(back - rest) < (u == 4 ? 1.1 : 3), String(format: "%.1f → %.1f → %.1f", rest, run, back))
+            // 끝에서는 때가 줄 안쪽에 머물고 재생선만 나아간다. 숫자가 화면에서 움직인 거리는 재생선이 간 거리를 넘거나 거꾸로 갈 수 없다.
+            func look() -> (line: CGFloat, digit: CGFloat, found: Bool) { let l = x(m.time), d = digits(l); return (l, l + d, d != -1) }
+            m.seek(u); await nap(400); let rest = look(); snap("rest-\(u)"); m.togglePlay(); await nap(60); let run = look(); snap("run-\(u)"); m.stopPlaying(); await nap(400); let back = look()
+            func steady(_ p: (line: CGFloat, digit: CGFloat, found: Bool)) -> Bool {
+                let line = p.line - rest.line, digit = p.digit - rest.digit
+                return p.found && digit > (u == 4 ? line : 0) - 1.1 && digit < line + 1.1
+            }
+            check("재생하고 멈출 때 숫자가 튀지 않음 (\(n))", rest.found && steady(run) && steady(back), String(format: "재생선 +%.1f +%.1f, 숫자 %+.1f %+.1f", run.line - rest.line, back.line - rest.line, run.digit - rest.digit, back.digit - rest.digit))
         }
         m.seek(4); await nap(250)
         await click(x(4) + 44, high)
