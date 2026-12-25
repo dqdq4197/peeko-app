@@ -45,6 +45,9 @@ extension AppDelegate {
         if let i = args.firstIndex(of: "--voice-test"), i + 1 < args.count {
             Task { await VoiceTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
+        if let i = args.firstIndex(of: "--eye-test"), i + 2 < args.count {
+            Task { await EyeTest.live(dir: URL(fileURLWithPath: args[i + 1]), movie: URL(fileURLWithPath: args[i + 2])); exit(0) }
+        }
         if let i = args.firstIndex(of: "--play-test"), i + 2 < args.count {
             Task { await PlayTest.live(dir: URL(fileURLWithPath: args[i + 1]), movie: URL(fileURLWithPath: args[i + 2])); exit(0) }
         }

@@ -99,14 +99,14 @@ enum StretchTest {
         check("재생하면 줄이 흐름", here > 1.9 && run.lead > 0.1 && spot < all * 0.79 && spot > all * 0.6, String(format: "%.2f초 %.0f/%.0f", here, spot, all))
 
         // 아래의 전체 보기
-        let own = all - 24 - 16 - StretchBar.width - FoldButton.width - 8, t = StripMap.thumb(m.ruler(all), total: 10, own), far = StripMap.thumb(Ruler(width: 800, grip: 12, per: 0.001, lead: 599), total: 600, 776)
+        let own = all - 24 - 16 - StretchBar.width - StretchBar.name - StretchBar.gap, t = StripMap.thumb(m.ruler(all), total: 10, own), far = StripMap.thumb(Ruler(width: 800, grip: 12, per: 0.001, lead: 599), total: 600, 776)
         check("전체 보기의 보이는 곳", abs(t.w - own / 4) < 1 && far.w == 28 && far.x <= 748 && far.x > 740, "\(t) \(far)")
-        mouse(.leftMouseDown, 12 + own - 20, 12); await nap(30); mouse(.leftMouseUp, 12 + own - 20, 12); for _ in 0..<SelfTest.patient(50) where m.ruler(all).lead <= 6.5 { await nap(20) }; check("전체 보기를 누르면 그리로", m.ruler(all).lead > 6.5, "\(m.ruler(all).lead)")
+        mouse(.leftMouseDown, 12 + own - 20, StripFoot.height / 2); await nap(30); mouse(.leftMouseUp, 12 + own - 20, StripFoot.height / 2); for _ in 0..<SelfTest.patient(50) where m.ruler(all).lead <= 6.5 { await nap(20) }; check("전체 보기를 누르면 그리로", m.ruler(all).lead > 6.5, "\(m.ruler(all).lead)")
         let far2 = m.ruler(all).lead; m.sought = false; m.chase(m.time - 0.2, m.time, all); let stayed = m.ruler(all).lead == far2
         m.sought = true; m.chase(m.time - 0.2, m.time, all); check("멈춘 뒤 늦게 온 때는 줄을 끌어오지 않음", stayed && m.ruler(all).shows(m.reel.joined(m.time)) && !m.sought, "\(far2) \(m.ruler(all).lead)"); m.reach.lead = far2
         // 늘리는 막대: 가운데를 누르면 두 배씩 센 가운데, 왼쪽 끝이면 전체
         let bar = all - 12 - StretchBar.side - StretchBar.track; m.seek(5); await nap(400)
-        mouse(.leftMouseDown, bar + StretchBar.track / 2, 12); await nap(40); let half = m.reach.scale; mouse(.leftMouseDragged, bar - 5, 12); await nap(40); let none = m.reach.stretched; mouse(.leftMouseUp, bar - 5, 12); await nap(100)
+        mouse(.leftMouseDown, bar + StretchBar.track / 2, StripFoot.height / 2); await nap(40); let half = m.reach.scale; mouse(.leftMouseDragged, bar - 5, StripFoot.height / 2); await nap(40); let none = m.reach.stretched; mouse(.leftMouseUp, bar - 5, StripFoot.height / 2); await nap(100)
         check("막대로 늘리고 줄이기", abs(half - m.furthest(all).squareRoot()) < 0.05 && !none && abs(StretchBar.scale(StretchBar.place(3, 8), 8) - 3) < 1e-9, "\(half)")
         m.stretch(to: 4, at: 300, all); await nap(100)
 

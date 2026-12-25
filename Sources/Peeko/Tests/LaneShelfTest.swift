@@ -22,7 +22,7 @@ enum LaneShelfTest {
         defer { w.close(); m.close() }
         for _ in 0..<SelfTest.patient(100) where m.thumbs.count < 12 { await nap(30) }
         func snap(_ n: String) { EditorTest.snapshot(host, dir.appendingPathComponent("shelf-\(n).png")) }
-        m.roomy = false
+        check("처음에는 줄을 모두 펼쳐 둠", m.roomy, ""); m.roomy = false
 
         // 줄이 둘까지는 그대로
         let song = dir.appendingPathComponent("shelf-song.wav"); try MusicTest.tone(song, 500, 12) { 0.2 + 0.6 * abs(sin($0 * 3)) }
@@ -94,11 +94,18 @@ enum LaneShelfTest {
         check("펼치지 않고 바로 끌어 옮김", abs(moved - 90 * r.per) < 8 * r.per && m.done.count == steps + 1 && m.openLane == .effect, "\(moved) \(90 * r.per)")
         m.undo(); m.open(nil); m.dropPick(); await nap(300)
 
+        // 음악과 효과음이 있을 때 이어 재생
+        m.seek(1); await nap(500); let start = m.playhead, leap = await EyeTest.leap(m)
+        check("멈췄다 이어도 앞으로 튀지 않음", leap < 0.03 && m.playhead > start + 0.6 && !m.playing, String(format: "%.3f초  %.2f→%.2f", leap, start, m.playhead))
+        m.seek(1); await nap(400)
+
         // 모두 펼치기, 빼기
         m.toggleRoomy(); await nap(500); snap("roomy")
         check("모두 펼치면 줄마다 제 높이", !m.folds && abs(base - m.strip.minY - (LaneShelf.height(4, folds: false) - tall)) < 0.5, "\(base - m.strip.minY)")
-        m.toggleRoomy(); await nap(500); check("다시 얇게", m.folds && m.strip.minY == base, "")
+        do { let p = CGPoint(x: 14 + PlayButton.width / 2, y: StripFoot.height + LaneShelf.height(4, folds: false) - LaneShelf.gap - 14); for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { w.sendEvent(NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); await nap(40) } }
+        await nap(500); check("재생 단추 아래의 접기를 누르면 다시 얇게", m.folds && m.strip.minY == base, "")
         m.lane = .effect; m.removeEffects(); await nap(400); check("펼친 줄이 없어지면 남은 줄이 펼쳐짐", m.openLane == .zoom && m.lanes.count == 3, "\(String(describing: m.openLane))")
+        m.stretch(to: 3, at: 200, m.stripWidth); await nap(700); snap("near")
         w.appearance = NSAppearance(named: .aqua); await nap(300); snap("light")
     }
 }

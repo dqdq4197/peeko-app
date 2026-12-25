@@ -260,7 +260,7 @@ enum ShowFilm {
             guard let file = try? MusicStore.add(words, keep: true), let song = try? await Song.load(words) else { return }
             m.songs[file] = song; m.edit { m.reel.hold(at: 7.2, 4.4); m.says = [Say(file: file, at: 0.1, length: song.seconds)] }; m.captionLook = CaptionLook(); m.dropPick(); m.open(.note)
         }, play: { s in
-            let hand = s.hand, m = s.m, lanes = 24.0 + 34 + 12
+            let hand = s.hand, m = s.m, lanes = Double(CaptionLane.height + SayLane.height) + 16
             @MainActor func hear(_ kind: String) { s.say("PLAY \(kind) \(FakeEar.now) \(m.playhead)"); for v in m.voiceShots { s.say("SHOT \(kind) \(v.at) \(v.skip) \(v.length) \(MusicStore.url(v.file).path)") } }
             @MainActor func run(_ kind: String, _ t: Double) async { await hand.click(s.playPoint(lanes), 0.85); for _ in 0..<200 where m.player.rate == 0 { await hand.wait(0.01) }; await hand.wait(0.12); hear(kind) }
             @MainActor func reach(_ t: Double) async { for _ in 0..<2500 where m.playing && m.playhead < t { await hand.wait(0.01) } }

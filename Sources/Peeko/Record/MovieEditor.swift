@@ -254,6 +254,8 @@ final class MovieModel: ObservableObject {
     private var rate: NSKeyValueObservation?
     private var work: Task<Void, Never>?
     private(set) var seeking = false
+    /// 재생기를 바꿔 끼우면 늘어난다. 앞 재생기에 부탁한 이동은 끝나지 않을 수 있어 기다리지 않는다.
+    private var turnNo = 0
     private let tracks: [AVAssetTrack], asset: AVURLAsset
     private var plan: [Clip] = []
     private var wanted: Double?
@@ -344,6 +346,8 @@ final class MovieModel: ObservableObject {
         let item = AVPlayerItem(asset: film)
         item.audioTimePitchAlgorithm = .spectral
         player = AVPlayer(playerItem: item)
+        // 바꿔 끼우는 동안 옮기던 중이면 새 재생기에서 이어 옮긴다.
+        turnNo += 1; if seeking { seeking = false; seek(time) }
         watch()
         hear()
         return true
@@ -363,11 +367,13 @@ final class MovieModel: ObservableObject {
         guard f.rate == 0 || abs(f.currentTime().seconds - now.seconds) > 0.045 else { return }
         // 얼굴 영상이 먼저 끝났으면 마지막 장면에 둔다.
         if let d = f.currentItem?.duration.seconds, d.isFinite, now.seconds >= d - 0.05 { return }
-        guard host.seconds - paired > 0.25 else { return }
+        guard host.seconds - paired > 0.25, host.seconds >= rolls else { return }
         paired = host.seconds
         f.setRate(1, time: now, atHostTime: host)
     }
     private var paired = 0.0
+    /// 재생이 시작되는 때.
+    private var rolls = 0.0
     /// 화면을 기다리게 하지 않고 얼굴도 그때로 옮긴다.
     private func turn(to u: Double) { facePlayer?.seek(to: CMTime(seconds: u, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
     /// 재생 중에 바꿔도 바로 들린다.
@@ -435,7 +441,35 @@ final class MovieModel: ObservableObject {
         playing = true
         let now = reel.joined(time)
         if now < trim.start - 0.01 || now >= trim.end - 0.05 { seek(reel.clips[0].start) }
-        if seeking { playAfterSeek = true } else { player.play() }
+        // 멈춰 있던 화면은 한 장면이 몇 초씩 이어진다. 그 중간에서 바로 이으면 재생기가 다음 장면까지 건너뛰어, 보이는 자리를 정확히 다시 잡고 시작한다.
+        if !seeking { seek(time) }
+        playAfterSeek = true
+    }
+    /// 시작할 때를 정해 놓고 재생한다. 그냥 재생하면 소리를 준비한 만큼(0.1초쯤) 건너뛰어 시작해서, 멈췄다 이을 때마다 영상과 재생선이 앞으로 튄다.
+    private func roll() {
+        let p = player
+        rolling?.cancel()
+        // 막 바꿔 끼운 영상은 준비되기 전에 때를 정하면 움직이지 않는다.
+        guard p.status == .readyToPlay, p.currentItem?.status == .readyToPlay else {
+            rolling = Task { [weak self] in
+                for _ in 0..<300 where p.status != .readyToPlay || p.currentItem?.status != .readyToPlay {
+                    if p.currentItem?.status == .failed { break }
+                    try? await Task.sleep(for: .milliseconds(10)); if Task.isCancelled { return }
+                }
+                guard let self, self.player === p, self.playing else { return }
+                if p.currentItem?.status == .readyToPlay { self.start(p) } else { p.play() }
+            }
+            return
+        }
+        start(p)
+    }
+    private var rolling: Task<Void, Never>?
+    private func start(_ p: AVPlayer) {
+        let host = CMTimeAdd(CMClockGetTime(CMClockGetHostTimeClock()), CMTime(value: 60, timescale: 1000))
+        rolls = host.seconds
+        // 준비되기 전에 끄면 그때까지의 자리 찾기가 끝나지 않아, 시작할 때만 끈다.
+        p.automaticallyWaitsToMinimizeStalling = false
+        p.setRate(1, time: .invalid, atHostTime: host)
     }
     /// 원본의 때로 옮긴다. 끄는 동안 요청이 밀리지 않도록 마지막 위치만 따라간다.
     func seek(_ t: Double) {
@@ -445,14 +479,18 @@ final class MovieModel: ObservableObject {
         wanted = u
         guard !seeking else { return }
         seeking = true
+        let no = turnNo
         Task {
             while let next = wanted {
                 wanted = nil
+                // 기다리지 않게 해 둔 재생기는 멈춘 채 옮기면 끝나지 않을 때가 있다.
+                if player.rate == 0 { player.automaticallyWaitsToMinimizeStalling = true }
                 turn(to: next)
                 await player.seek(to: CMTime(seconds: next, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+                guard no == turnNo else { return }
             }
             seeking = false
-            if playAfterSeek { playAfterSeek = false; player.play() }
+            if playAfterSeek { playAfterSeek = false; roll() }
         }
     }
     /// 끄는 중(beginEdit 뒤)에는 첫 조각 안에서만 당기고, 단추로 정하면 그 앞의 조각을 모두 버린다.
@@ -469,7 +507,7 @@ final class MovieModel: ObservableObject {
         seek(reel.clips.last!.end)
     }
     func stopPlaying() { if playing { pause() } }
-    private func pause() { playAfterSeek = false; player.pause(); playing = false }
+    private func pause() { rolling?.cancel(); playAfterSeek = false; player.pause(); playing = false }
 
     // MARK: 내보내기
 
@@ -596,7 +634,10 @@ struct MovieEditorView: View {
             Divider().opacity(desk ? 1 : 0)
             VStack(spacing: 12) {
                 HStack(alignment: .top, spacing: 10) {
-                    PlayButton(model: model).zIndex(1)
+                    VStack(spacing: 8) {
+                        PlayButton(model: model)
+                        if model.lanes.count > 2 { FoldButton(model: model).disabled(model.progress != nil || model.take != nil).transition(.opacity) }
+                    }.zIndex(1)
                     VStack(spacing: 8) {
                         MovieTimeline(model: model).frame(height: 48)
                             .background(alignment: .top) { TimeInfo(model: model, grip: MovieTimeline.grip) }

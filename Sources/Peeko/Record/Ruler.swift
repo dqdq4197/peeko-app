@@ -66,7 +66,8 @@ extension MovieModel {
         guard reach.stretched, !tow.held else { return }
         let r = ruler(width), u = reel.joined(new)
         if playing, !seeking {
-            let edge = Self.grip + CGFloat(span(width)) * 0.75
+            // 이미 4분의 3을 넘은 곳에서 재생하면 한 번에 당기지 않고, 흐르면서 조금씩 돌아온다.
+            let was = r.x(reel.joined(old)), edge = max(Self.grip + CGFloat(span(width)) * 0.75, was - 2)
             if r.shows(reel.joined(old)), r.x(u) > edge { slide(r.x(u) - edge, width) }
         // 멈춘 뒤에 재생기가 때를 바로잡는 것은 옮긴 것으로 치지 않는다. Mac이 바쁘면 꽤 늦게, 크게 바뀌어 온다.
         } else if asked, !r.shows(u), abs(new - old) > 0.05 { withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .snappy(duration: 0.28)) { reveal(u, width) } }
@@ -218,9 +219,9 @@ extension MovieModel {
 /// 시간 줄 맨 아래의 한 줄. 왼쪽은 지금 보이는 곳, 오른쪽은 늘리는 막대다.
 struct StripFoot: View {
     @ObservedObject var model: MovieModel
-    static let height: CGFloat = 24
+    static let height: CGFloat = 40
     var body: some View {
-        HStack(spacing: 16) { StripMap(model: model); HStack(spacing: 8) { if model.lanes.count > 2 { FoldButton(model: model).transition(.opacity) }; StretchBar(model: model) } }
+        HStack(spacing: 16) { StripMap(model: model); HStack(spacing: StretchBar.gap) { StretchName(model: model); StretchBar(model: model) } }
             .padding(.horizontal, MovieModel.grip).frame(height: Self.height).disabled(model.progress != nil)
     }
 }
@@ -230,7 +231,7 @@ struct StretchBar: View {
     @ObservedObject var model: MovieModel
     @LocalState private var held = false
     @LocalState private var over = false
-    static let track: CGFloat = 76, knob: CGFloat = 11, side: CGFloat = 18, width = track + side * 2
+    static let track: CGFloat = 104, knob: CGFloat = 15, side: CGFloat = 26, width = track + side * 2, name: CGFloat = 76, gap: CGFloat = 4
     /// 두 배가 될 때마다 같은 폭을 움직인다.
     static func place(_ scale: Double, _ most: Double) -> Double { min(1, max(0, log(max(1, scale)) / log(most))) }
     static func scale(_ v: Double, _ most: Double) -> Double { pow(most, min(1, max(0, v))) }
@@ -239,8 +240,8 @@ struct StretchBar: View {
         HStack(spacing: 0) {
             button("minus", "시간 줄 줄여 보기 (⌘−)", v > 0) { model.stretchLess() }
             ZStack(alignment: .leading) {
-                Capsule().fill(.primary.opacity(0.14)).frame(height: 3)
-                Capsule().fill(Color.accentColor).frame(width: Self.knob / 2 + room * v, height: 3)
+                Capsule().fill(.primary.opacity(0.14)).frame(height: 4)
+                Capsule().fill(Color.accentColor).frame(width: Self.knob / 2 + room * v, height: 4)
                 Circle().fill(.white).overlay(Circle().strokeBorder(.black.opacity(0.14), lineWidth: 0.5)).shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
                     .frame(width: Self.knob, height: Self.knob).scaleEffect(held ? 1.18 : over ? 1.08 : 1).offset(x: room * v)
             }
@@ -250,7 +251,7 @@ struct StretchBar: View {
                 model.stretch(by: Self.scale((Double(d.location.x) - Double(Self.knob) / 2) / Double(room), most) / model.reach.scale, w)
             }.onEnded { _ in held = false })
             .onHover { over = $0 }.animation(.easeOut(duration: 0.12), value: held).animation(.easeOut(duration: 0.12), value: over)
-            .help("시간 줄 늘려 보기 (⌘+ ⌘−, 전체는 ⌘0)")
+            .help("시간 줄 늘려 보기 (⌘+ ⌘−, 전체는 ⌘0)\n시간 줄 위에서 ⌘를 누르고 휠을 굴리거나 두 손가락을 벌려도 됩니다")
             button("plus", "시간 줄 늘려 보기 (⌘+)", v < 0.999) { model.stretchMore() }
         }
         .frame(width: Self.width)
@@ -258,8 +259,25 @@ struct StretchBar: View {
         .accessibilityAdjustableAction { $0 == .increment ? model.stretchMore() : model.stretchLess() }
     }
     private func button(_ symbol: String, _ help: String, _ on: Bool, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) { Image(systemName: symbol).font(.system(size: 9.5, weight: .bold)).foregroundStyle(.secondary).frame(width: Self.side, height: Self.side).contentShape(Rectangle()) }
+        Button(action: run) { Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.primary.opacity(0.75)).frame(width: Self.side, height: Self.side).contentShape(Rectangle()) }
             .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).disabled(!on).help(help)
+    }
+}
+
+/// 막대가 무엇을 늘리는지 알려 주는 이름. 늘린 뒤에는 한 번에 되돌리는 단추가 된다.
+struct StretchName: View {
+    @ObservedObject var model: MovieModel
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if model.reach.stretched {
+                Button { model.stretchNone() } label: { Text("전체 보기").font(.system(size: 12, weight: .medium)).foregroundStyle(.primary.opacity(0.85)).padding(.horizontal, 9).frame(height: 24).contentShape(Rectangle()) }
+                    .buttonStyle(BarButtonStyle(fill: 0.09, tint: .primary)).help("시간 줄을 처음부터 끝까지 보기 (⌘0)").transition(.opacity)
+            } else {
+                Text("시간 줄 확대").font(.system(size: 12)).foregroundStyle(.secondary).padding(.trailing, 2).accessibilityHidden(true).transition(.opacity)
+            }
+        }
+        .fixedSize().frame(width: StretchBar.name, alignment: .trailing).animation(still ? nil : .easeOut(duration: 0.14), value: model.reach.stretched)
     }
 }
 

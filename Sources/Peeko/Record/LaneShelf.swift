@@ -6,7 +6,8 @@ enum LaneKind: CaseIterable { case face, zoom, note, caption, say, music, effect
 
 extension MovieModel {
     private static let roomyKey = "movieLanesOpen"
-    static var keptRoomy: Bool { get { defaults?.bool(forKey: roomyKey) ?? false } set { defaults?.set(newValue, forKey: roomyKey) } }
+    /// 처음에는 모두 펼쳐 둔다. 얇은 띠만 보고는 무슨 줄인지 알기 어렵다.
+    static var keptRoomy: Bool { get { defaults?.object(forKey: roomyKey) as? Bool ?? true } set { defaults?.set(newValue, forKey: roomyKey) } }
 
     /// 지금 보이는 줄.
     var lanes: [LaneKind] {
@@ -206,15 +207,27 @@ struct ThinLane: View {
     }
 }
 
-/// 줄을 모두 펼치거나 얇게 보는 단추. 얇게 볼 줄이 있을 때만 나온다.
+/// 얇게 볼 줄이 있을 때만 재생 단추 아래, 펼쳐질 줄의 바로 옆에 놓인다.
 struct FoldButton: View {
-    static let width: CGFloat = 24
+    static let height: CGFloat = 42
     @ObservedObject var model: MovieModel
+    @LocalState private var over = false
+    @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        let name = model.roomy ? "다루는 줄만 펼쳐 보기" : "줄 모두 펼쳐 보기"
+        let open = model.roomy
         Button { model.toggleRoomy() } label: {
-            Image(systemName: model.roomy ? "rectangle.compress.vertical" : "rectangle.expand.vertical").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                .contentTransition(.symbolEffect(.replace)).frame(width: Self.width, height: 20).contentShape(Rectangle())
-        }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help(name).accessibilityLabel(name)
+            VStack(spacing: 3) {
+                // 펼치면 아래로 열리고 접으면 위로 닫힌다.
+                Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).rotationEffect(.degrees(open ? 180 : 0)).frame(height: 10)
+                Text(open ? "접기" : "펼치기").font(.system(size: 10, weight: .semibold)).fixedSize().contentTransition(still ? .identity : .opacity)
+            }
+            .foregroundStyle(.primary.opacity(over ? 0.95 : 0.68)).frame(width: PlayButton.width, height: Self.height)
+            .background(.primary.opacity(over ? 0.12 : 0.05), in: RoundedRectangle(cornerRadius: 8)).contentShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(Press()).onHover { over = $0 }.animation(.easeOut(duration: 0.12), value: over).animation(still ? nil : .snappy(duration: 0.24), value: open)
+        .help(open ? "다루는 줄만 펼치고 나머지는 얇게 보기" : "모든 줄을 펼쳐 두기").accessibilityLabel(open ? "줄 접기" : "줄 모두 펼치기")
+    }
+    private struct Press: ButtonStyle {
+        func makeBody(configuration c: Configuration) -> some View { c.label.scaleEffect(c.isPressed ? 0.92 : 1).animation(.easeOut(duration: 0.1), value: c.isPressed) }
     }
 }
