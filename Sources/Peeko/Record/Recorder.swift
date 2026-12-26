@@ -95,6 +95,11 @@ final class Recorder: ObservableObject {
         url = custom ?? Library.newURL("mov")
     }
 
+    #if TOOLS
+    /// 소개 영상에 조작 막대만 보인다. 실제로 녹화하지는 않는다.
+    static func shown(_ rect: CGRect, on screen: NSScreen) -> Recorder { Recorder(rect: rect, screen: screen, options: RecordOptions(), custom: nil) }
+    #endif
+
     /// 카운트다운에서 취소하면 false. 돌아갈 화면이 있으면 returning을 켜서 취소 알림을 띄우지 않는다.
     @discardableResult
     static func start(_ rect: CGRect, on screen: NSScreen, options: RecordOptions = .current, url: URL? = nil, returning: Bool = false) async -> Bool {

@@ -6,7 +6,7 @@ import SwiftUI
 /// 기능 소개 영상을 찍는다. 진짜 편집 창을 열어 누르고 끌면서 그 창만 녹화한 뒤, Peeko로 배경과 포인터를 입혀 저장한다.
 /// 사용자의 포인터는 움직이지 않고, 자료와 설정도 폴더 안에서만 쓴다.
 /// PEEKO_TOOLS=1로 빌드한 앱에서만 된다(Package.swift).
-/// open -n -W Peeko.app --args --show-film <폴더> <화면 그림 폴더> <fill, zoom, pointer, note, call, tilt, tone>. 이미지 편집기는 화면 그림 폴더의 photo.png를 연다.
+/// open -n -W Peeko.app --args --show-film <폴더> <화면 그림 폴더> <fill, zoom, pointer, note, call, tilt, tone, sky, open, snap, hide, mark>. 이미지 편집기는 화면 그림 폴더의 photo.png를 연다.
 @MainActor
 enum ShowFilm {
     /// 창을 찍어 파일로 남긴다.
@@ -130,6 +130,10 @@ enum ShowFilm {
         case "call": await shoot(dir, frames, call)
         case "voice": await shoot(dir, frames, voice(dir))
         case "caption": await shoot(dir, frames, caption(dir))
+        case "sky": await sky(dir, frames)
+        case "hide": await photo(dir, frames, hide)
+        case "mark": await photo(dir, frames, mark)
+        case "open", "snap": await ShowStage.run(name, dir, frames)
         case "note": await shoot(dir, frames, look ? noteLook(dir) : note)
         default: break
         }
@@ -285,6 +289,71 @@ enum ShowFilm {
         })
     }
 
+    /// 홈페이지의 이야기. 말소리가 든 녹화 하나를 빨리 감기, 줌, 자막, 세로 영상 순서로 다듬는다. 단계가 바뀐 때를 MARK로 적는다.
+    /// frames에 screen.mov(화면), take.mov(말소리까지), pointer.json(포인터의 길과 누른 때), desk.jpg(뒤에 깔 사진)를 둔다.
+    private struct Path: Decodable { var spots: [[Double]], presses: [[Double]] }
+    private static func sky(_ dir: URL, _ frames: URL) async {
+        MovieModel.defaults = nil; MovieModel.board = NSPasteboard(name: .init("peeko-film")); MusicStore.folder = dir.appendingPathComponent("music", isDirectory: true)
+        PictureStore.folder = dir.appendingPathComponent("pictures", isDirectory: true); RawStore.folder = dir.appendingPathComponent("originals", isDirectory: true); try? FileManager.default.removeItem(at: RawStore.folder)
+        var log: [String] = []
+        func say(_ s: String) { log.append(s); try? log.joined(separator: "\n").write(to: dir.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8) }
+        do {
+            let url = dir.appendingPathComponent("여행 앱 새 기능.mov"), raw = try RawStore.make(), files = FileManager.default
+            try? files.removeItem(at: url); try files.copyItem(at: frames.appendingPathComponent("screen.mov"), to: raw.screen); try files.copyItem(at: frames.appendingPathComponent("take.mov"), to: url)
+            let path = try JSONDecoder().decode(Path.self, from: Data(contentsOf: frames.appendingPathComponent("pointer.json")))
+            var track = PointerTrack(width: 1120, height: 700); track.shapes = DemoFilm.track().shapes
+            track.spots = path.spots.map { .init(t: $0[0], x: $0[1], y: $0[2], shape: 0) }
+            track.presses = path.presses.map { p in let s = track.spots.last { $0.t <= p[0] }!; return .init(t: p[0], x: s.x, y: s.y, end: p[1]) }
+            try RawStore.seal(raw, track, to: url); MovieNote.setClicks(track.presses.map { ClickSpot(t: $0.t, x: $0.x, y: $0.y) }, url)
+            MovieEditor.open(url)
+            for _ in 0..<80 where MovieEditor.open[url] == nil { try await Task.sleep(for: .milliseconds(50)) }
+            guard let m = MovieEditor.open[url]?.model, let w = NSApp.windows.first(where: { $0.title == url.lastPathComponent }) else { say("창 없음"); return }
+            w.appearance = NSAppearance(named: .darkAqua); lights(w); m.player.volume = 0; m.seek(3.4); m.changeLook { $0.size = 1.4 }; m.captionLook = CaptionLook(style: .spot, tint: 3); m.open(.zoom)
+            w.setContentSize(CGSize(width: 1400, height: 860)); w.center()
+            for _ in 0..<400 where m.idle.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+            say("멈춘 곳 \(m.idle)"); try await Task.sleep(for: .seconds(1.2))
+            let back = PictureStore.add(frames.appendingPathComponent("desk.jpg"))
+            try await roll(w, dir, color: 0, dress: { $0.backdrop = Stage.picked; $0.picture = back; $0.blur = 0.55 }, say, play: { hand, W, H in
+                await sky(Stagehand(m: m, dir: dir, hand: hand, W: W, H: H, w: w, say: say))
+            }, after: {
+                @MainActor func save(_ name: String) async throws {
+                    let p = m.plate(); try await MovieExport.run(url, to: dir.appendingPathComponent(name), trim: m.trim, quality: .original, muted: true, zooms: m.joinedZooms, pan: m.pan, plan: m.reel.plan, plate: p, pointer: m.pointerFilm, notes: m.noteFilm(card: p?.card.size ?? m.frame(.original), space: ZoomPainter.film))
+                }
+                try await save("tall.mov"); m.changeStage { $0.ratio = nil; $0.fills = false; $0.backdrop = nil }; try await save("wide.mov"); say("결과 \(m.reel.total)초")
+            })
+        } catch { say("오류 \(error)") }
+    }
+    /// 앞에 나온 창이 아니면 창 단추가 회색이라, 앞에 나왔을 때의 색을 얹는다.
+    private static func lights(_ w: NSWindow) {
+        for (kind, rgb) in [(NSWindow.ButtonType.closeButton, (1.0, 0.373, 0.341)), (.miniaturizeButton, (0.996, 0.737, 0.18)), (.zoomButton, (0.157, 0.784, 0.251))] {
+            guard let b = w.standardWindowButton(kind) else { continue }
+            let d = min(b.bounds.width, b.bounds.height), v = NSView(frame: CGRect(x: (b.bounds.width - d) / 2, y: (b.bounds.height - d) / 2, width: d, height: d))
+            v.wantsLayer = true; v.layer?.cornerRadius = d / 2; v.layer?.backgroundColor = CGColor(red: rgb.0, green: rgb.1, blue: rgb.2, alpha: 1); b.addSubview(v)
+        }
+    }
+    private static func sky(_ s: Stagehand) async {
+        let hand = s.hand, m = s.m, W = s.W, H = s.H, lanes = 34 + CaptionLane.height + 8
+        func mark(_ n: String) { s.say("MARK \(n) \(hand.now)") }
+        func rail(_ i: Int) async { await hand.click(CGPoint(x: W - 23, y: 72 + CGFloat(i) * 40), 0.8); await hand.wait(0.7) }
+        /// 앞 단계의 자리에서 다시 시작한다. 이 사이는 잘라 낸다.
+        func again(_ t: Double) async { m.stopPlaying(); m.dropPick(); m.seek(t); await hand.wait(0.7) }
+        func run(_ t: Double, _ lanes: CGFloat) async { await hand.click(s.playPoint(lanes), 0.8); await hand.wait(0.1); await hand.go(CGPoint(x: 120, y: H - 150 - lanes), 0.6); await s.watch(t); s.say("때 \(m.time)") }
+        // 1. 찍은 그대로. 길을 찾는 동안 화면이 멈춰 있다.
+        mark("raw"); await run(9.4, 0); await s.shot(s.dir, "raw")
+        // 2. 기다리던 곳을 빨리
+        await again(3.4); mark("hurry"); await s.shot(s.dir, "hurry0")
+        await hand.click(CGPoint(x: W - 482, y: H - 110), 1); await hand.wait(1); s.say("빨리 감은 뒤 \(m.reel.total)"); await s.shot(s.dir, "hurry1"); await run(12.6, 0); await s.shot(s.dir, "hurry")
+        // 3. 누른 곳으로 다가가기
+        await again(3.4); mark("zoom"); await hand.wait(0.3); await s.shot(s.dir, "zoom0"); await hand.flip(CGPoint(x: W - 83, y: 107), 0.8); await hand.wait(0.8); s.say("줌 \(m.zooms.map { "\($0.start)-\($0.end)" })"); await run(15, 34); await s.shot(s.dir, "zoom")
+        // 4. 말소리로 자막
+        await again(11.2); mark("caption"); await rail(3); await hand.click(CGPoint(x: W - 223, y: 67), 0.7); await hand.wait(0.6); await s.shot(s.dir, "cap1")
+        await hand.click(CGPoint(x: W - 185, y: 145), 0.7); for _ in 0..<1500 where m.scribing != nil { await hand.wait(0.01) }; await hand.wait(0.8); s.say("줄 \(m.shownCaptions.map(\.text))"); await s.shot(s.dir, "cap2")
+        await run(15.2, lanes); await s.shot(s.dir, "cap3")
+        // 5. 세로로
+        await again(11.2); mark("tall"); await rail(0); await hand.click(CGPoint(x: W - 84, y: 126), 0.8); await hand.wait(1); await s.shot(s.dir, "tall0"); await run(15.2, lanes); await s.shot(s.dir, "tall")
+        m.stopPlaying(); mark("end")
+    }
+
     private static func shoot(_ dir: URL, _ frames: URL, _ story: Story) async {
         MovieModel.defaults = nil; MovieModel.board = NSPasteboard(name: .init("peeko-film")); MusicStore.folder = dir.appendingPathComponent("music", isDirectory: true)
         PictureStore.folder = dir.appendingPathComponent("pictures", isDirectory: true) // 사용자가 넣어 둔 사진이 찍히지 않게
@@ -307,13 +376,13 @@ enum ShowFilm {
     }
 
     /// 열어 둔 창에서 손이 움직이는 동안 그 창만 찍고, Peeko로 배경과 포인터를 입힌다.
-    static func roll(_ w: NSWindow, _ dir: URL, color: Int, _ say: (String) -> Void, play: @MainActor (Hand, CGFloat, CGFloat) async -> Void, after: @MainActor () async throws -> Void) async throws {
+    static func roll(_ w: NSWindow, _ dir: URL, color: Int, chrome: Bool = true, dress: ((inout Stage) -> Void)? = nil, _ say: (String) -> Void, play: @MainActor (Hand, CGFloat, CGFloat) async -> Void, after: @MainActor () async throws -> Void) async throws {
         let area = w.frame.size, W = area.width, H = area.height; say("창 \(area)")
         // 창만 찍는다. 뒤의 다른 창이나 바탕화면은 담기지 않는다.
         guard let target = try await Capture.content().windows.first(where: { $0.windowID == CGWindowID(w.windowNumber) }) else { say("찍을 창 없음"); return }
         let c = SCStreamConfiguration(); c.width = Int(W * 2); c.height = Int(H * 2); c.showsCursor = false; c.ignoreShadowsSingleWindow = true; c.minimumFrameInterval = CMTime(value: 1, timescale: 60); c.queueDepth = 8; c.pixelFormat = kCVPixelFormatType_32BGRA; c.colorSpaceName = CGColorSpace.sRGB
         let raw = try RawStore.make(), cam = Camera(try MovieWriter(url: raw.screen, width: c.width, height: c.height, fps: 60, tracks: [])), stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: target), configuration: c, delegate: nil)
-        cam.lights = try await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 2).cropping(to: CGRect(x: 16, y: 16, width: 150, height: 60))
+        if chrome { cam.lights = try await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 2).cropping(to: CGRect(x: 16, y: 16, width: 150, height: 60)) }
         try stream.addStreamOutput(cam, type: .screen, sampleHandlerQueue: DispatchQueue(label: "show-film")); try await stream.startCapture()
         for _ in 0..<60 where cam.first == nil { try await Task.sleep(for: .milliseconds(30)) }
 
@@ -332,7 +401,7 @@ enum ShowFilm {
         let take = dir.appendingPathComponent("take.mov"); try? FileManager.default.removeItem(at: take); try FileManager.default.copyItem(at: raw.screen, to: take)
         try RawStore.seal(raw, track, to: take)
         guard let s = await MovieModel.load(take) else { say("찍은 것을 열지 못함"); return }
-        s.changeStage { $0.backdrop = color; $0.padding = 0.06; $0.corner = 0.014; $0.shadow = 0.5; $0.ratio = 1.6; $0.fills = false }
+        s.changeStage { $0.backdrop = color; $0.padding = 0.06; $0.corner = 0.014; $0.shadow = 0.5; $0.ratio = 1.6; $0.fills = false; dress?(&$0) }
         s.changeLook { $0.size = 1.5 }
         let out = dir.appendingPathComponent("film.mov"); try? FileManager.default.removeItem(at: out)
         try await MovieExport.run(take, to: out, trim: s.trim, quality: .original, muted: true, zooms: [], pan: s.pan, plan: s.reel.plan, plate: s.plate(), pointer: s.pointerFilm)
