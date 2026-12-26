@@ -185,10 +185,10 @@ enum TiltTest {
         send(.leftMouseUp, 47); await nap(100)
         let sorted = cost.dropFirst().sorted()
         check("눈금을 끌면 그만큼 돎", mid && !e.leans && abs(at + 5) < 0.05, "\(at)")
-        check("5K 사진도 손을 바로 따라옴", sorted[sorted.count / 2] < SelfTest.slack(16) && sorted.last! < SelfTest.slack(33), String(format: "처음 %.0fms, 보통 %.1fms, 가장 느린 %.1fms", cost[0], sorted[sorted.count / 2], sorted.last!))
         c.refresh(); let still = time(), again = (0..<5).map { _ in time() }.sorted()[2]
         e.drawing.marks = []; let bare = time(); let flat = { let was = e.drawing; e.drawing = { var d = was; d.tilt = 0; return d }(); let t = (0..<3).map { _ in time() }.sorted()[1]; e.drawing = was; return t }()
         e.drawing.marks = before.leaned(to: at, e.renderer).marks
+        check("5K 사진도 손을 바로 따라옴", sorted[sorted.count / 2] < SelfTest.slack(16, or: flat * 2.5) && sorted.last! < SelfTest.slack(33, or: flat * 5), String(format: "처음 %.0fms, 보통 %.1fms, 가장 느린 %.1fms, 기울이지 않으면 %.1fms", cost[0], sorted[sorted.count / 2], sorted.last!, flat))
         check("놓으면 원본으로 또렷하게", !e.renderer.leaning && !e.renderer.live, String(format: "처음 %.0fms, 그다음 %.0fms, 표시 없이 %.0fms, 기울이지 않으면 %.0fms", still, again, bare, flat))
         await nap(200); shot("done")
 

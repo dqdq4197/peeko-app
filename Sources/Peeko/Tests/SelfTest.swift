@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import SwiftUI
 
 /// 화면 권한 없이 핵심 로직을 확인한다: Peeko --self-test [결과 폴더]
 enum SelfTest {
@@ -9,6 +10,8 @@ enum SelfTest {
 
     /// 빠르기 기준. 느린 컴퓨터에서는 크게 느려진 것만 잡는다.
     nonisolated static func slack(_ limit: Double) -> Double { virtual ? limit * 5 : limit }
+    /// 그래픽 가속이 없는 컴퓨터에서는 정한 시간 대신, 같은 컴퓨터에서 견줄 그림을 그리는 시간으로 잰다.
+    nonisolated static func slack(_ limit: Double, or own: Double) -> Double { virtual ? max(limit * 5, own) : limit }
     /// 될 때까지 기다리는 횟수. 되면 바로 넘어가므로 느린 컴퓨터에서만 오래 기다린다.
     nonisolated static func patient(_ n: Int) -> Int { virtual ? n * 10 : n }
 
@@ -16,6 +19,21 @@ enum SelfTest {
     /// 코어가 셋뿐인 GitHub의 Mac에서는 편집기 셋이 겹치기만 해도 그렇다.
     @MainActor static func reading(_ e: Editor) async {
         for _ in 0..<patient(200) where e.textLines == nil { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+
+    /// 흉내 낸 마우스를 SwiftUI가 받는 환경인지. 화면이 쉬고 있거나 화면이 없는 컴퓨터에서는 macOS가 전하지 않아,
+    /// 우리 화면과 상관없는 네모 하나로 먼저 알아본다.
+    @MainActor static func hovers() async -> Bool {
+        final class Seen { var n = 0 }
+        let seen = Seen(), v = NSHostingView(rootView: Color.gray.frame(width: 80, height: 80).onHover { if $0 { seen.n += 1 } })
+        let w = NSWindow(contentRect: CGRect(x: 60, y: 60, width: 80, height: 80), styleMask: .borderless, backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false; w.contentView = v; w.orderFrontRegardless(); defer { w.close() }
+        for _ in 0..<patient(5) where seen.n == 0 {
+            try? await Task.sleep(for: .milliseconds(100))
+            if let e = NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: 40, y: 40), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { v.mouseMoved(with: e) }
+        }
+        if seen.n == 0 { print("INFO  이 환경에서는 macOS가 흉내 낸 마우스를 전하지 않음") }
+        return seen.n > 0
     }
 
     static func run() async -> Bool {
@@ -118,6 +136,7 @@ enum SelfTest {
 
         // 주석 렌더링
         let base = pageImage(width: 1000, height: 640)
+        if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "combine" { await CombineTest.run(base: base, dir: dir, check: check); return failures == 0 }
         let r = Renderer(base)
         let red = CGColor(srgbRed: 0.95, green: 0.2, blue: 0.2, alpha: 1), yellow = CGColor(srgbRed: 1, green: 0.9, blue: 0, alpha: 1)
         var d = Drawing()
