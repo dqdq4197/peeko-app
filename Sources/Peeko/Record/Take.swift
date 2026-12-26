@@ -146,9 +146,11 @@ final class Recital {
     private func tick() {
         guard !done, var t = model.take, t.phase != .ending else { return }
         let now = Self.now, s = sink.state
-        if !playing, hold == nil, now > begun - 0.12 {
+        if !playing, hold == nil, now > begun - 0.3 {
             if lead == 0, !monitor { quiet() }
-            model.deck.roll(from: nil, host: max(begun, now + 0.02)); playing = true
+            // Mac이 바빠 떠날 때를 놓쳤으면 지나간 만큼 앞에서 떠난다. 그러지 않으면 말이 화면보다 그만큼 빨라진다.
+            if now < begun - 0.02 { model.deck.roll(from: nil, host: begun) } else { let late = now + 0.06; model.deck.roll(from: min(end, spot + late - begun), host: late) }
+            playing = true
         }
         if lead > 0, !muted, !monitor, now > zero - 0.04 { quiet() }
         t.loud = s.loud

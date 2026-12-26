@@ -166,12 +166,12 @@ enum VoiceTest {
         for _ in 0..<SelfTest.patient(300) where m.take?.phase != .counting { await nap(10) }
         await nap(700); snap("count"); check("셋을 세는 동안 영상은 멈춰 있음", m.take?.phase == .counting && m.time == 0 && m.player.rate == 0, "\(m.take?.count ?? -1)")
         await hot(); await roll(1.9); snap("rolling"); check("녹음하는 동안 영상 소리는 꺼짐", m.player.isMuted && m.playing, "")
-        m.recital?.toggle(); await roll(1.2, false); snap("holding")
+        m.recital?.toggle(); await roll(1.2, false); for _ in 0..<SelfTest.patient(10) where !m.reel.clips.contains(where: { $0.isHold && $0.length > 1 }) { await nap(50) }; snap("holding")
         check("녹음하며 장면을 멈춤", m.take?.holding == true && m.player.rate == 0 && m.reel.clips.contains { $0.isHold && $0.length > 1 }, "\(m.reel.total)")
         m.recital?.toggle(); await roll(1.6); let live = m.reel.joined(m.time) - (m.take?.length ?? 0); m.togglePlay(); await ended()
         guard let s = m.says.first, let h = m.reel.clips.first(where: \.isHold) else { check("녹음이 들어감", false, "\(m.says.count)"); return }
         check("재생선이 말하는 곳에 있음", abs(live) < 0.12, String(format: "%.3f", live))
-        check("멈춘 장면과 목소리가 함께 들어감", h.length > 1.1 && near(s.length, m.reel.joined(m.time), 0.05) && s.at == 0 && m.done.count == 1 && m.pickedSay == s.id && !m.player.isMuted, "멈춤 \(h.length) 말 \(s.length)")
+        check("멈춘 장면과 목소리가 함께 들어감", h.length > 1.1 && near(s.length, m.reel.joined(m.time), SelfTest.slack(0.05)) && s.at == 0 && m.done.count == 1 && m.pickedSay == s.id && !m.player.isMuted, "멈춤 \(h.length) 말 \(s.length)")
 
         let off = try drift(s), all = m.ruler(m.stripWidth); check("길어져도 시간 줄에 다 담김", all.x(m.reel.total) <= all.width - all.grip + 1, "\(all.x(m.reel.total)) / \(all.width)"); check("화면과 목소리의 때가 맞음", off.count >= 2 && off.allSatisfy { abs($0) < 0.04 }, off.map { String(format: "%.0fms", $0 * 1000) }.joined(separator: " "))
         await nap(400); snap("done"); check("녹음하면 목소리 줄이 펼쳐짐", m.layer == .voice, ""); w.appearance = NSAppearance(named: .aqua); await nap(300); snap("light"); w.appearance = NSAppearance(named: .darkAqua)
@@ -182,6 +182,12 @@ enum VoiceTest {
         await hot(); await roll(0.9); snap("again"); m.togglePlay(); await ended()
         let p = m.spoken; check("녹음한 만큼만 바뀌고 앞뒤는 남음", p.count == 3 && near(p[0].length, 3, 0.02) && near(p[1].at, 3, 0.02) && p[2].say.file == s.file && near(p[2].at, p[1].at + p[1].length, 0.03) && near(p[2].say.skip, p[2].at, 0.05) && near(m.reel.total, total), "\(p.map { [$0.at, $0.length, $0.say.skip] })")
         m.undo(); check("⌘Z로 다시 녹음하기 전으로", m.says == before, "\(m.says.count)")
+        // 셋을 다 센 순간에 Mac이 멈칫해도 때가 맞는지. 재생을 시작할 때를 일부러 놓치게 한다.
+        m.seek(0); await nap(250); log = []; m.record()
+        for _ in 0..<SelfTest.patient(600) where m.take?.phase != .counting || (m.take?.count ?? 3) > 0.5 { await nap(10) }
+        Thread.sleep(forTimeInterval: 1); await hot(); await roll(1.7); m.togglePlay(); await ended()
+        if let s = m.says.first(where: { $0.id == m.pickedSay }) { let off = try drift(s); check("시작할 때 Mac이 멈칫해도 때가 맞음", !off.isEmpty && off.allSatisfy { abs($0) < 0.04 }, off.map { String(format: "%.0fms", $0 * 1000) }.joined(separator: " ")) } else { check("시작할 때 Mac이 멈칫해도 때가 맞음", false, "녹음 없음") }
+        m.undo()
         // 버리기
         m.seek(m.reel.source(m.reel.total - 1)); await nap(250); m.record(); await hot(); await roll(0.4); m.recital?.toggle(); await roll(0.3); m.recital?.cancel(); await nap(100)
         check("Esc로 버리면 그대로", m.says == before && near(m.reel.total, total) && m.before == nil && m.take == nil && !m.player.isMuted, "\(m.reel.total) \(total)")
