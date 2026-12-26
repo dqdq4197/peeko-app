@@ -336,7 +336,7 @@ enum ReelTest {
         func digits(_ at: CGFloat) -> CGFloat {
             guard let r = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return -1 }
             host.cacheDisplay(in: host.bounds, to: r); let k = CGFloat(r.pixelsWide) / host.bounds.width; var inside = 0
-            for px in Int((at - 20) * k)..<min(r.pixelsWide, Int((at + 40) * k)) {
+            for px in Int((at - 20) * k)..<min(r.pixelsWide, Int((at + 80) * k)) {
                 let c = (-4...4).map { r.colorAt(x: px, y: Int((host.bounds.height - high) * k) + $0)?.usingColorSpace(.sRGB)?.redComponent ?? 0 }
                 if c.allSatisfy({ $0 > 0.9 }) { inside += 1 } else if inside > 5, c.contains(where: { $0 < 0.5 }) { return CGFloat(px) / k - at } else if inside <= 5 { inside = 0 }
             }
@@ -344,8 +344,11 @@ enum ReelTest {
         }
         for (n, u) in [("가운데", 4.0), ("오른쪽 끝", 9.6), ("왼쪽 끝", 0.12)] {
             // 끝에서는 때가 줄 안쪽에 머물고 재생선만 나아간다. 숫자가 화면에서 움직인 거리는 재생선이 간 거리를 넘거나 거꾸로 갈 수 없다.
-            func look() -> (line: CGFloat, digit: CGFloat, found: Bool) { let l = x(m.time), d = digits(l); return (l, l + d, d != -1) }
-            m.seek(u); await nap(400); let rest = look(); snap("rest-\(u)"); m.togglePlay(); await nap(60); let run = look(); snap("run-\(u)"); m.stopPlaying(); await nap(400); let back = look()
+            // 재생선이 나아가도 찾기 시작하는 곳은 그대로 둔다. 끝에서는 알약이 머물러 첫 숫자를 지나칠 수 있다.
+            func look() -> (line: CGFloat, digit: CGFloat, found: Bool) { let d = digits(x(u)); return (x(m.time), x(u) + d, d != -1) }
+            /// 알약이 자리를 잡을 때까지 본다.
+            func settled() async -> (line: CGFloat, digit: CGFloat, found: Bool) { var p = look(); for _ in 0..<SelfTest.patient(5) { await nap(80); let n = look(); if n.found, n.line == p.line, n.digit == p.digit { return n }; p = n }; return p }
+            m.seek(u); await nap(400); let rest = await settled(); snap("rest-\(u)"); m.togglePlay(); await nap(60); let run = look(); m.stopPlaying(); await nap(400); let back = await settled(); snap("back-\(u)")
             func steady(_ p: (line: CGFloat, digit: CGFloat, found: Bool)) -> Bool {
                 let line = p.line - rest.line, digit = p.digit - rest.digit
                 return p.found && digit > (u == 4 ? line : 0) - 1.1 && digit < line + 1.1

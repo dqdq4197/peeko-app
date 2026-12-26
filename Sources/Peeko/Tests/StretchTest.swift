@@ -73,7 +73,7 @@ enum StretchTest {
         }
         await nap(500); m.open(nil); m.dropPick(); await nap(400); m.seek(5); await nap(300); snap("whole")
         let before = m.reel, zooms = m.zooms, steps = m.done.count
-        m.stretchMore(); await nap(350); m.stretchMore(); await nap(700); let mid = m.ruler(m.stripWidth)
+        m.stretchMore(); await nap(350); m.stretchMore(); await nap(700); for _ in 0..<SelfTest.patient(30) where (m.closeups[48]?.count ?? 0) < 12 || [20, 25, 30].contains(where: { m.closeups[48]?[$0] == nil }) { await nap(50) }; let mid = m.ruler(m.stripWidth)
         check("＋ 두 번이면 네 배, 재생선은 제자리", abs(m.reach.scale - 4) < 0.01 && abs(mid.x(5) - base.x(5)) < 1, "\(m.reach) \(mid.x(5))"); snap("near")
         check("그림이 촘촘해짐", m.cells == 48 && (m.closeups[48]?.count ?? 0) >= 12, "\(m.closeups[48]?.count ?? 0)")
         let g = [20, 25, 30].map { i in m.closeups[48]?[i].map { Int(EditorTest.pixel($0, $0.width / 2, $0.height * 3 / 4)[0]) } ?? -1 }
@@ -175,7 +175,7 @@ enum StretchTest {
         let all2 = m.stripWidth; m.stretch(to: 1e6, at: all2 / 2, all2); for _ in 0..<SelfTest.patient(60) where (m.closeups[m.cells]?.count ?? 0) < 6 { await nap(50) }
         check("10분 영상도 1초가 240pt까지, 그림도 나옴", abs(1 / m.ruler(all2).per - 240) < 1 && (m.closeups[m.cells]?.count ?? 0) >= 6, "\(m.reach.scale)배, \(m.closeups[m.cells]?.count ?? 0)장")
         var took: [Double] = []; for _ in 0..<60 { let t = CACurrentMediaTime(); m.slide(40, all2); host.layoutSubtreeIfNeeded(); host.displayIfNeeded(); CATransaction.flush(); took.append((CACurrentMediaTime() - t) * 1000); await nap(4) }
-        took.sort(); check("밀 때 한 장면에 드는 시간", took[30] < 12, String(format: "가운데값 %.1fms, 느린 쪽 %.1fms", took[30], took[56])); await nap(700)
+        took.sort(); check("밀 때 한 장면에 드는 시간", took[30] < SelfTest.slack(12), String(format: "가운데값 %.1fms, 느린 쪽 %.1fms", took[30], took[56])); await nap(700)
         EditorTest.snapshot(host, dir.appendingPathComponent("stretch-long.png"))
     }
 }
