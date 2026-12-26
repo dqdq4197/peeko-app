@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AppKit
 import SwiftUI
 
@@ -237,10 +238,12 @@ enum RewriteTest {
             try? Library.writePNG(image, to: dir.appendingPathComponent("rewrite-badges.png"), scale: 1)
             check("배지와 단추 안의 글만 지움", found == (missed ? [] : ["8"]) + ["24", "보내기", "Sign in"] && most <= 2, "\(found) 가장 큰 차이 \(most)")
         }
-
-        // 실제 앱 화면처럼 작고 촘촘한 글. 모두 바꿔도 화면이 크게 달라지지 않아야 한다.
+    }
+    /// 실제 앱 화면처럼 작고 촘촘한 글. 모두 바꿔도 화면이 크게 달라지지 않아야 한다. SettingsTest가 남긴 설정 창 그림을 쓴다.
+    static func screens(dir: URL, check: (String, Bool, String) -> Void) async {
+        func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
         for name in ["light", "dark"] {
-            guard let image = (NSImage(contentsOf: dir.appendingPathComponent("settings-card-\(name).png"))?.representations.first as? NSBitmapImageRep)?.cgImage else { continue }
+            guard let image = (NSImage(contentsOf: dir.appendingPathComponent("settings-card-\(name).png"))?.representations.first as? NSBitmapImageRep)?.cgImage else { check("설정 창 그림 있음: \(name)", false, ""); continue }
             let e = Editor(image: image, scale: 2)
             e.tool = .text
             for _ in 0..<SelfTest.patient(200) where e.textLines == nil { await Moment.pass(50) }

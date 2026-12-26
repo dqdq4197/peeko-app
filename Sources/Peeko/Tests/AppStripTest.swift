@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AppKit
 
 /// 스테이지 매니저의 앱 목록을 피해 카드가 서는지 점검한다.

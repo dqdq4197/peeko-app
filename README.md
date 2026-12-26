@@ -15,8 +15,9 @@ Developer ID나 Apple Development 인증서가 있으면 자동으로 그것으�
 
 ## 배포
 
-1. `build.sh`의 버전, `CHANGELOG.md`, `Release/notes/<버전>.md`를 고쳐 커밋하고 `v<버전>` 태그와 함께 푸시합니다.
-2. Actions의 '배포'에서 Run workflow에 버전을 넣습니다. 점검, 서명, 공증을 거쳐 `dqdq4197/peeko`에 릴리즈를 올리고 `dqdq4197/homebrew-tap`의 설치 정보를 고칩니다. 버전을 비우면 게시만 빼고 연습합니다.
+1. `build.sh`의 버전, `CHANGELOG.md`, `Release/notes/<버전>.md`를 고쳐 커밋하고 `main`에 푸시합니다. '점검'이 저절로 돕니다.
+2. Actions의 '배포'에서 버전을 비우고 Run workflow를 누릅니다. 사용자가 받을 파일을 만들어 서명하고 공증한 뒤 점검합니다. 공개되는 것은 없습니다.
+3. 둘 다 통과하면 그 커밋에 `v<버전>` 태그를 달아 푸시하고, '배포'에 버전을 넣어 다시 실행합니다. 연습에서 점검한 파일을 그대로 `dqdq4197/peeko`에 올리고 `dqdq4197/homebrew-tap`의 설치 정보를 고칩니다.
 
 ## 라이선스
 

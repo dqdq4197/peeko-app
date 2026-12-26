@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AppKit
 import SwiftUI
 
@@ -51,6 +52,27 @@ extension ShowFilm {
         await hand.go(CGPoint(x: s.W * 0.4, y: s.H * 0.86), 0.9); await hand.wait(1.2); await s.shot("f")
     }
 
+    /// 화면에 보이는 이메일을 찾아 한 번에 덮는다.
+    static func hide(_ s: PhotoHand) async {
+        let hand = s.hand; await s.shot("a")
+        await hand.click(s.tool(163), 1); await hand.wait(0.3)
+        for _ in 0..<300 where s.e.privacy?.looking == true { await hand.wait(0.02) }
+        s.say("찾은 것 \(s.e.privacy?.items.map { "\($0.kind) \($0.rect)" } ?? [])"); await hand.wait(1.2); await s.shot("b")
+        await hand.click(CGPoint(x: s.W / 2 + 66, y: s.H - 38), 1); await hand.wait(0.6); s.say("가린 것 \(s.e.drawing.marks.count)"); await s.shot("c")
+        await hand.go(CGPoint(x: s.W * 0.55, y: s.H * 0.72), 0.9); await hand.wait(1.5)
+    }
+
+    /// 화살표와 글로 눌러야 할 단추를 가리킨다.
+    static func mark(_ s: PhotoHand) async {
+        let hand = s.hand, W = s.W, H = s.H
+        await hand.click(s.tool(-184), 1); await hand.wait(0.3); await s.shot("a")
+        await hand.go(CGPoint(x: W * 0.43, y: H * 0.41), 0.8); hand.press(); await hand.go(CGPoint(x: W * 0.328, y: H * 0.312), 0.9, bend: 0); await hand.wait(0.2); hand.lift(); await hand.wait(0.5); await s.shot("b")
+        await hand.click(s.tool(-11), 0.9); await hand.wait(0.3); await hand.click(CGPoint(x: W / 2 - 163, y: H - 38), 0.9); await hand.wait(0.4); await hand.click(CGPoint(x: W * 0.36, y: H * 0.45), 0.8); await hand.wait(0.3)
+        guard let pen = s.w.firstResponder as? NSTextView else { s.say("글상자 없음"); return }
+        for c in "여기만 누르면 됩니다" { pen.insertText(String(c), replacementRange: NSRange(location: NSNotFound, length: 0)); await hand.wait(0.09) }
+        await hand.wait(0.4); await s.shot("c"); await hand.click(CGPoint(x: W * 0.95, y: H * 0.6), 0.8); await hand.wait(1.6); s.say("표시 \(s.e.drawing.marks.count)"); await s.shot("d")
+    }
+
     static func photo(_ dir: URL, _ frames: URL, _ play: @escaping @MainActor (PhotoHand) async -> Void) async {
         var log: [String] = []
         func say(_ s: String) { log.append(s); try? log.joined(separator: "\n").write(to: dir.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8) }
@@ -67,7 +89,8 @@ extension ShowFilm {
         w.setContentSize(CGSize(width: 1400, height: 860)); w.center(); AppWindows.present(w); w.makeFirstResponder(c)
         do {
             try await Task.sleep(for: .seconds(1.2))
-            try await roll(w, dir, color: 5, say, play: { hand, W, H in await play(PhotoHand(e: e, w: w, dir: dir, hand: hand, W: W, H: H, say: say)) }, after: {
+            let desk = frames.appendingPathComponent("desk.jpg"), back = FileManager.default.fileExists(atPath: desk.path) ? PictureStore.add(desk) : nil
+            try await roll(w, dir, color: 5, dress: back.map { b in { $0.backdrop = Stage.picked; $0.picture = b; $0.blur = 0.55 } }, say, play: { hand, W, H in await play(PhotoHand(e: e, w: w, dir: dir, hand: hand, W: W, H: H, say: say)) }, after: {
                 if let i = e.renderer.export(e.drawing) { try Library.writePNG(i, to: dir.appendingPathComponent("result.png"), scale: 2) }
             })
         } catch { say("오류 \(error)") }

@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AVFoundation
 
 /// 점검에서만 재생기를 직접 본다.

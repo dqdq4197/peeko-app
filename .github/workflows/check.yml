@@ -1,4 +1,5 @@
 # main에 올릴 때마다 다른 컴퓨터에서도 되는지 본다. 배포할 때 처음 알게 되지 않게 한다. 비밀 값은 쓰지 않는다.
+# 한 번 빌드한 앱을 Mac 석 대가 두 묶음씩 점검한다. 묶음을 나누는 방법은 SelfTest.swift의 costs에 있다.
 # 여기서는 보통 상태만 본다. '동작 줄이기' 상태와 인텔용 빌드는 푸시하기 전에 개발하는 Mac에서, 그리고 배포 연습에서 본다.
 name: 점검
 on:
@@ -13,16 +14,42 @@ concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  check:
-    name: 점검
+  build:
+    name: 빌드
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: Release/clock.sh
       - name: 빌드
-        run: SIGN_ID=- ./build.sh
+        run: SIGN_ID=- ./build.sh && ditto -c -k --keepParent build/Peeko.app build/check.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check
+          path: build/check.zip
+          if-no-files-found: error
+          retention-days: 3
+  test:
+    name: 점검 ${{ matrix.part }}
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false   # 하나가 실패해도 나머지 결과를 함께 본다.
+      matrix:
+        part: ["1 2", "3 4", "5 6"]   # Mac 석 대가 두 묶음씩
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: check
+          path: build
       - name: 점검
-        run: Release/selftest.sh build/Peeko.app
+        env:
+          PARTS: 6
+          PART: ${{ matrix.part }}
+        run: ditto -x -k build/check.zip build && Release/selftest.sh build/Peeko.app

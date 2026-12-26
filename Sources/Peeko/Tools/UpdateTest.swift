@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AppKit
 
 /// 시험용 서버에서 새 버전을 찾아 내려받고, 바꿔 끼우고, 다시 켜지는 데까지. 창의 단추를 차례로 누른다.

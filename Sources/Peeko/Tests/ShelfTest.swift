@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AppKit
 
 /// 실제 보관함과 클립보드 대신 임시 폴더로 선반을 점검한다.

@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AppKit
 
 /// 에이전트가 편집기에 표시를 넣고 고치는 일과, 그 요청이 오가는 길.

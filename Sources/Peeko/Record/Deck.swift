@@ -30,7 +30,9 @@ final class Deck {
     init(_ item: AVPlayerItem) { player = AVPlayer(playerItem: item); at = 0; watch(); prepare() }
 
     var rolling: Bool { phase == .rolling }
-    var now: Double { rolling ? max(0, player.currentTime().seconds) : at }
+    /// 다른 자리에서 떠나라고 해 두면, 떠날 때까지 재생기가 옛 자리를 알릴 때가 있다. 그동안은 떠날 자리가 지금이다.
+    var now: Double { rolling && !waiting ? max(0, player.currentTime().seconds) : at }
+    private var waiting: Bool { Self.clock < begins }
     var item: AVPlayerItem? { player.currentItem }
     var hasFace: Bool { face != nil }
     var muted: Bool { get { player.isMuted } set { player.isMuted = newValue } }
@@ -61,7 +63,7 @@ final class Deck {
     /// 멈추고, 멈춘 자리에서 다음 재생을 준비한다.
     func stop() {
         guard wants || rolling else { return }
-        if rolling { halt(); at = max(0, player.currentTime().seconds); moved(at); prepare() }
+        if rolling { let left = !waiting; halt(); if left { at = max(0, player.currentTime().seconds) }; moved(at); prepare() }
         wants = false
     }
     func close() { drop(); unwatch(); closed = true }

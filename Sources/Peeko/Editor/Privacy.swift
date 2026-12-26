@@ -235,7 +235,8 @@ struct PrivacyBar: View {
                     .symbolRenderingMode(.palette).foregroundStyle(on == 0 ? Color.white.opacity(0.5) : Color.black.opacity(0.75), Color.orange)
                 Text(k.name)
                 Text(on == all.count ? "\(on)" : "\(on)/\(all.count)").monospacedDigit().foregroundStyle(.white.opacity(0.6))
-            }.opacity(on == 0 ? 0.65 : 1).padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
+            }.fixedSize()   // 막대의 폭이 조금만 모자라도 이름이 꺾이거나 개수가 사라진다.
+            .opacity(on == 0 ? 0.65 : 1).padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
         }
         .buttonStyle(BarButtonStyle(fill: on == 0 ? 0 : 0.1)).help(on == all.count ? "\(k.name) 모두 빼기" : "\(k.name) 모두 가리기")
         .accessibilityLabel("\(k.name) \(all.count)곳 중 \(on)곳 가리기").accessibilityAddTraits(on > 0 ? .isSelected : [])

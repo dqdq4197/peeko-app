@@ -1,6 +1,7 @@
-# Actions 화면의 Run workflow 단추로 배포한다. 게시할 버전을 적으면 그 태그를 빌드, 점검, 서명, 공증해
-# peeko에 게시하고 homebrew-tap을 고친다. 비워 두면 게시만 빼고 똑같이 해서, 비밀 값이 아직 쓸 수 있는지까지 미리 본다.
-# 단추를 누르는 것이 배포 승인이다.
+# 배포는 두 번에 나눠 한다. Actions 화면의 Run workflow 단추를 쓴다.
+#   1. 버전을 비우고 실행하면 연습이다. main의 커밋으로 사용자가 받을 파일을 만들고(서명, 공증), '동작 줄이기' 상태로 점검한다.
+#   2. 통과한 커밋에 태그를 달고, 버전을 적어 실행하면 게시한다. 연습에서 점검한 그 파일을 다시 만들지 않고 그대로 올린다.
+# 같은 커밋의 점검(check.yml)과 연습이 모두 통과하지 않았으면 게시하지 않는다. 버전을 적어 누르는 것이 배포 승인이다.
 # 무료 요금제의 private 저장소에서도 되도록 환경(environment) 승인 대신 이 방식을 쓴다.
 name: 배포
 run-name: ${{ inputs.version && format('{0} 게시', inputs.version) || '배포 연습' }}
@@ -15,29 +16,23 @@ on:
 
 permissions:
   contents: read
+  actions: read   # 연습의 결과와 만든 파일을 본다.
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: ${{ inputs.version && '점검하고 게시' || '게시만 빼고 모두' }}
-    # 실수로 다른 브랜치에서 게시하지 않게 한다. 태그가 main에 있는지는 check.sh가 본다.
-    if: github.ref == 'refs/heads/main'
+  make:
+    name: 배포본 만들기
+    # 실수로 다른 브랜치에서 만들지 않게 한다.
+    if: ${{ !inputs.version && github.ref == 'refs/heads/main' }}
     runs-on: macos-26
-    timeout-minutes: 75
-    env:
-      VERSION: ${{ inputs.version }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.version && format('refs/tags/v{0}', inputs.version) || github.sha }}
-          fetch-depth: 0
           persist-credentials: false
-      - name: 버전 확인
-        if: inputs.version
-        run: Release/check.sh "v$VERSION"
       # 올리지 않고 쓰기 권한만 본다. 토큰이 만료됐으면 오래 걸리는 빌드 전에 멈춘다.
       - name: 게시할 저장소의 토큰 확인
         env:
@@ -49,13 +44,6 @@ jobs:
           done
       - name: 시계를 직접 읽는 곳 확인
         run: Release/clock.sh
-      - name: 빌드
-        run: Release/release.sh --dry-run
-      # 푸시할 때는 보통 상태로 점검하므로 여기서는 '동작 줄이기' 상태로 본다.
-      - name: 자동 점검
-        env:
-          PEEKO_STILL: 1
-        run: Release/selftest.sh build/Peeko.app "$RUNNER_TEMP/self-test"
       - name: 인증서와 공증용 키 준비
         env:
           DEVID_P12: ${{ secrets.DEVID_P12 }}
@@ -83,8 +71,72 @@ jobs:
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
         run: NOTARY_KEY="$RUNNER_TEMP/notary.p8" UPDATE_KEY="$RUNNER_TEMP/update.key" Release/release.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            build/release/Peeko-*.zip
+            build/release/appcast.xml
+          if-no-files-found: error
+          retention-days: 14
+      # 앱이 꺼졌다는 기록을 받으면 함수 이름을 찾는 데 쓴다.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: symbols
+          path: build/release/symbols-*.zip
+          retention-days: 90
+      - name: 비밀 값 지우기
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/devid.p12" "$RUNNER_TEMP/update.key"
+
+  # 비밀 값이 없는 다른 Mac에서, 사용자가 받을 바로 그 파일을 점검한다.
+  test:
+    name: 점검 ${{ matrix.part }}
+    needs: make
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1 2", "3 4", "5 6"]   # Mac 석 대가 두 묶음씩
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: build/release
+      # 푸시할 때는 보통 상태로 점검하므로 여기서는 '동작 줄이기' 상태로 본다.
+      - name: 자동 점검
+        env:
+          PEEKO_STILL: 1
+          PARTS: 6
+          PART: ${{ matrix.part }}
+        run: ditto -x -k build/release/Peeko-*.zip build && Release/selftest.sh build/Peeko.app
+
+  publish:
+    name: 게시
+    if: ${{ inputs.version && github.ref == 'refs/heads/main' }}
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ format('refs/tags/v{0}', inputs.version) }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 버전 확인
+        run: Release/check.sh "v$VERSION"
+      - name: 연습에서 점검한 파일 가져오기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: Release/passed.sh "$VERSION"
       - name: 게시
-        if: inputs.version
         env:
           GH_TOKEN: ${{ secrets.TAP_TOKEN }}
           GIT_AUTHOR_NAME: github-actions[bot]
@@ -92,8 +144,3 @@ jobs:
           GIT_COMMITTER_NAME: github-actions[bot]
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
         run: Release/publish.sh "$VERSION"
-      - name: 비밀 값 지우기
-        if: always()
-        run: |
-          security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
-          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/devid.p12" "$RUNNER_TEMP/update.key"

@@ -28,6 +28,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Command(title: "클립보드 이미지 편집", url: "edit-clipboard", key: kVK_ANSI_V, run: ClipboardImage.edit),
     ]
 
+    #if TOOLS
+    /// 손으로 돌리는 시험. 앱은 점검 코드를 모르므로 켤 때 넣어 준다.
+    static var tools: ((AppDelegate, [String], NSMenu) -> Void)?
+    #endif
     /// 개발용 빌드로 시험하는 중. 이때는 사용자의 자료를 건드리지 않는다.
     private var trying: Bool {
         #if TOOLS
@@ -52,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Shortcuts.shared.load(commands.map { c in .init(id: c.url, title: c.title, standard: c.key.map { KeyCombo($0) }, run: c.run) })
         installMainMenu()
         #if TOOLS
-        runLiveTests(CommandLine.arguments, menu: menu)
+        Self.tools?(self, CommandLine.arguments, menu)
         #endif
         if !trying {
             Look.atLaunch(); Updates.shared.start(); Agent.sync()

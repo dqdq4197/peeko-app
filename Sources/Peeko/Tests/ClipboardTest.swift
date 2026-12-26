@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AppKit
 
 /// 사용자의 클립보드 대신 따로 만든 것으로 확인한다.

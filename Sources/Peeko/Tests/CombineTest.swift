@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AppKit
 import ImageIO
 import SwiftUI
