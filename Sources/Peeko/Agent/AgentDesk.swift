@@ -38,9 +38,13 @@ struct AgentDesk {
         let d = editor.drawing.untoned, a = area.integral
         guard let image = editor.renderer.paperImage(d, a, Int(a.width), Int(a.height)) else { return [] }
         let found = await TextLines.find(in: image), hidden = editor.drawing.marks.filter { $0.tool == .pixelate || $0.patch != nil }.map { $0.patch?.rect ?? $0.rect }
-        return zip(found.lines, found.texts).compactMap { boxes, texts in
-            let w = zip(texts, boxes).map { ($0, $1.offsetBy(dx: a.minX, dy: a.minY)) }.filter { t, b in !t.isEmpty && !hidden.contains { $0.intersects(b) } }
-            return w.isEmpty ? nil : (Self.union(w.map(\.1)), w)
+        return Self.rows(found, a.origin, hidden)
+    }
+    /// 찾은 글자를 줄마다 묶어 위에서부터 늘어놓는다.
+    static func rows(_ found: TextLines, _ o: CGPoint = .zero, _ hidden: [CGRect] = []) -> [(box: CGRect, words: [(String, CGRect)])] {
+        zip(found.lines, found.texts).compactMap { boxes, texts in
+            let w = zip(texts, boxes).map { ($0, $1.offsetBy(dx: o.x, dy: o.y)) }.filter { t, b in !t.isEmpty && !hidden.contains { $0.intersects(b) } }
+            return w.isEmpty ? nil : (union(w.map(\.1)), w)
         }.sorted { abs($0.box.midY - $1.box.midY) > min($0.box.height, $1.box.height) / 2 ? $0.box.midY > $1.box.midY : $0.box.minX < $1.box.minX }
     }
     static func union(_ r: [CGRect]) -> CGRect { r.dropFirst().reduce(r[0]) { $0.union($1) } }

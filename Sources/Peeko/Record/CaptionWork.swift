@@ -168,7 +168,7 @@ extension MovieModel {
         edit { retext(s, text) }
         if pickedLine == nil { pickedCaption = nil }
     }
-    private func retext(_ s: Caption.Shown, _ text: String) { put(s, Caption.retime(s.words.map(\.word), text)) }
+    func retext(_ s: Caption.Shown, _ text: String) { put(s, Caption.retime(s.words.map(\.word), text)) }
     /// 보이는 낱말만 바꾼다. 지운 장면에 든 낱말은 되살릴 때를 위해 남겨 둔다.
     private func put(_ s: Caption.Shown, _ words: [Caption.Word]) {
         guard let i = captions.firstIndex(where: { $0.id == s.cap }) else { return }

@@ -18,6 +18,7 @@ enum AgentTest {
         return c.makeImage()!
     }
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
+        await AgentFilmTest.run(dir: dir, check: check)
         let e = Editor(image: page(), scale: 1), desk = AgentDesk(editor: e)
         func save(_ r: AgentReply, _ n: String) { try? r.image?.write(to: dir.appendingPathComponent("agent-\(n).png")) }
         func ids(_ r: AgentReply) -> [String] { (r.body["added"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String } }

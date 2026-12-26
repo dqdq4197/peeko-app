@@ -14,6 +14,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     private static var count = 0
     let tag: String = { count += 1; return "d\(count)" }()
     var title: String { window.title }
+    var depth: Int { NSApp.orderedWindows.firstIndex(of: window) ?? .max }
     var desk: AgentDesk { AgentDesk(editor: editor) }
     func keep() -> URL? { export() }
     private let window: NSWindow

@@ -25,12 +25,20 @@ enum Agent {
             case "open":
                 guard let p = args["path"] as? String, p.hasPrefix("/") else { return .fail("path는 전체 경로로 적는다") }
                 let u = URL(fileURLWithPath: p)
-                guard FileManager.default.fileExists(atPath: p), !MovieEditor.canOpen(u) else { return .fail("열 수 있는 이미지 파일이 아니다: \(p)") }
+                guard FileManager.default.fileExists(atPath: p) else { return .fail("파일이 없다: \(p)") }
+                if MovieEditor.canOpen(u) { return try await film(u) }
                 return try await show(u)
             case "look": let w = try pick(args); w.settle(); return await named(w, w.desk.look())
             case "annotate": let w = try pick(args); w.settle(); return await named(w, w.desk.annotate(args["marks"] as? [[String: Any]] ?? [], pace: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .zero : .milliseconds(140)))
             case "hide_private": let w = try pick(args); w.settle(); return await named(w, w.desk.hide())
-            case "export": return try export(pick(args), args["path"] as? String)
+            case "watch": let e = try film(args); return named(e, await FilmDesk(model: e.model).watch((args["times"] as? [NSNumber])?.map(\.doubleValue), result: args["result"] as? Bool == true))
+            case "edit_video": let e = try film(args); return named(e, await FilmDesk(model: e.model).edit(args["edits"] as? [[String: Any]] ?? []))
+            case "subtitles": let e = try film(args); return named(e, await FilmDesk(model: e.model).subtitle(again: args["again"] as? Bool == true))
+            case "export":
+                let d = args["document"] as? String ?? "", path = args["path"] as? String
+                // 이름표가 없으면 이미지와 동영상 가운데 더 앞에 있는 창을 고른다.
+                let movie = d.isEmpty ? MovieEditor.front.first.map { m in AnnotateWindow.front.first.map { m.depth < $0.depth } ?? true } ?? false : d.hasPrefix("v")
+                return movie ? try await export(film(args), path) : try export(pick(args), path)
             default: return .fail("없는 도구다: \(tool)")
             }
         } catch { return .fail((error as? AgentDesk.Problem)?.text ?? error.localizedDescription) }
@@ -38,13 +46,41 @@ enum Agent {
     private static func named(_ w: AnnotateWindow, _ r: AgentReply) -> AgentReply {
         var r = r; if !r.failed { r.body["document"] = w.tag; r.body["title"] = w.title }; return r
     }
+    private static func named(_ e: MovieEditor, _ r: AgentReply) -> AgentReply {
+        var r = r; if !r.failed { r.body["document"] = e.tag; r.body["title"] = e.title }; return r
+    }
+    private static func film(_ args: [String: Any]) throws -> MovieEditor {
+        let all = MovieEditor.front
+        if let d = args["document"] as? String, !d.isEmpty {
+            guard let e = all.first(where: { $0.tag == d }) else { throw AgentDesk.Problem(text: "'\(d)' 동영상 편집기 창이 없다. 열린 것: \(all.map { "\($0.tag) \($0.title)" }.joined(separator: ", "))") }
+            return e
+        }
+        guard let e = all.first else { throw AgentDesk.Problem(text: "열린 동영상 편집기가 없다. open으로 동영상을 먼저 연다") }
+        return e
+    }
+    private static func film(_ u: URL) async throws -> AgentReply {
+        MovieEditor.open(u)
+        for _ in 0..<600 where MovieEditor.open[u] == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        guard let e = MovieEditor.open[u] else { throw AgentDesk.Problem(text: "동영상을 열 수 없다") }
+        return named(e, await FilmDesk(model: e.model).watch(nil, result: false))
+    }
+    private static func export(_ e: MovieEditor, _ path: String?) async throws -> AgentReply {
+        if let path, !path.hasPrefix("/") || !["mov", "mp4"].contains((path as NSString).pathExtension.lowercased()) { throw AgentDesk.Problem(text: "동영상을 저장할 path는 .mov로 끝나는 전체 경로다") }
+        if let busy = FilmDesk(model: e.model).busy { throw AgentDesk.Problem(text: busy) }
+        let u = try await e.model.deliver()
+        guard let path else { return named(e, AgentReply(body: ["path": u.path])) }
+        // 담긴 형식과 이름이 어긋나지 않게 확장자는 만든 파일을 따른다.
+        let to = Library.unique(URL(fileURLWithPath: path).deletingPathExtension().appendingPathExtension(u.pathExtension))
+        try FileManager.default.copyItem(at: u, to: to)
+        return named(e, AgentReply(body: ["path": to.path]))
+    }
     private static func pick(_ args: [String: Any]) throws -> AnnotateWindow {
         let all = AnnotateWindow.front
         if let d = args["document"] as? String, !d.isEmpty {
             guard let w = all.first(where: { $0.tag == d }) else { throw AgentDesk.Problem(text: "'\(d)' 편집기 창이 없다. 열린 것: \(all.map { "\($0.tag) \($0.title)" }.joined(separator: ", "))") }
             return w
         }
-        guard let w = all.first else { throw AgentDesk.Problem(text: "열린 이미지 편집기가 없다. capture나 open을 먼저 쓴다") }
+        guard let w = all.first else { throw AgentDesk.Problem(text: "열린 이미지 편집기가 없다. capture나 open을 먼저 쓴다. 동영상은 watch와 edit_video로 다룬다") }
         return w
     }
     private static func show(_ u: URL) async throws -> AgentReply {

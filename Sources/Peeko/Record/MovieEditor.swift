@@ -11,6 +11,15 @@ final class MovieEditor: NSObject, NSWindowDelegate {
     static let types: [UTType] = [.quickTimeMovie, .mpeg4Movie]
     static func canOpen(_ url: URL) -> Bool { ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased()) }
 
+    /// 앞에 있는 것부터의 편집기 창. 에이전트가 고를 때 쓴다.
+    static var front: [MovieEditor] {
+        let order = NSApp.orderedWindows
+        return open.values.sorted { (order.firstIndex(of: $0.window) ?? .max, $0.tag) < (order.firstIndex(of: $1.window) ?? .max, $1.tag) }
+    }
+    private static var count = 0
+    let tag: String = { count += 1; return "v\(count)" }()
+    var title: String { window.title }
+    var depth: Int { NSApp.orderedWindows.firstIndex(of: window) ?? .max }
     private let window: NSWindow
     let model: MovieModel
     private let bar = TitleBar(), room = PanelRoom()
@@ -471,9 +480,32 @@ final class MovieModel: Observable {
     func cancel() { work?.cancel() }
 
     /// 고친 대로 새 동영상을 만든다.
-    func render(to temp: URL, tell: (@Sendable (Double) -> Void)? = nil) async throws {
+    private func bake(_ temp: URL, _ span: Trim, _ q: MovieExport.Quality, silent: Bool = false, tell: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         // 돌려서 보여 주는 동영상은 바로 세워 놓고 글을 얹는다.
-        let turned = !(notes.isEmpty && burned.isEmpty) && !tracks[0].preferredTransform.isIdentity ? Plate.clear(frame(quality)) : nil, plate = plate() ?? turned
+        let turned = !(notes.isEmpty && burned.isEmpty) && !tracks[0].preferredTransform.isIdentity ? Plate.clear(frame(q)) : nil
+        let plate = renderer.plate(dressed, size: frame(q), space: ZoomPainter.film) ?? turned
+        try await MovieExport.run(url, to: temp, trim: span, quality: q, muted: silent || muted, levels: levels, zooms: joinedZooms, pan: pan, plan: reel.plan, plate: plate, pointer: pointerFilm, face: faceFilm, notes: noteFilm(card: plate?.card.size ?? frame(q), space: ZoomPainter.film), music: backing, progress: tell)
+    }
+    /// 이은 때 u의 완성된 모습 한 장. 저장할 때와 같은 길로 만들어 완성본과 똑같다.
+    func still(_ u: Double) async throws -> CGImage {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).mov")
+        defer { try? FileManager.default.removeItem(at: temp) }
+        var span = Trim(duration: reel.total); span.setEnd(min(reel.total, u + 0.2)); span.setStart(u)
+        try await bake(temp, span, .original, silent: true)
+        let g = AVAssetImageGenerator(asset: AVURLAsset(url: temp)); g.appliesPreferredTrackTransform = true
+        g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 20)
+        return try await g.image(at: CMTime(seconds: max(0, u - span.start - 0.02), preferredTimescale: 600)).image
+    }
+    /// 에이전트가 시킨 저장. 화면에는 직접 저장할 때와 똑같이 보인다.
+    func deliver() async throws -> URL {
+        var made: Result<URL, Error>?
+        guard progress == nil else { throw CaptureError("이미 저장하는 중입니다.") }
+        finishWriting(); stopPlaying(); progress = 0
+        let job = Task { do { made = .success(try await export()) } catch { made = .failure(error) }; progress = nil; crammed = false }
+        work = job; await job.value
+        return try made!.get()
+    }
+    func render(to temp: URL, tell: (@Sendable (Double) -> Void)? = nil) async throws {
         // 긴 영상은 수십 GB가 되기도 한다. 디스크가 가득 차 다른 앱까지 멈추기 전에 그만둔다.
         let room = Task { [weak self] in
             while !Task.isCancelled {
@@ -485,7 +517,7 @@ final class MovieModel: Observable {
         let busy = Busy("동영상 저장")
         defer { room.cancel(); busy.end() }
         do {
-            try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, levels: levels, zooms: joinedZooms, pan: pan, plan: reel.plan, plate: plate, pointer: pointerFilm, face: faceFilm, notes: noteFilm(card: plate?.card.size ?? frame(quality), space: ZoomPainter.film), music: backing) { [weak self] p in
+            try await bake(temp, trim, quality) { [weak self] p in
                 tell?(p)
                 Task { @MainActor in if self?.progress != nil { self?.progress = p } }
             }
