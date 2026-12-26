@@ -2,6 +2,7 @@
 # Peeko.app을 만든다. 결과: build/Peeko.app
 set -euo pipefail
 cd "$(dirname "$0")"
+unset PEEKO_TOOLS   # 촬영과 시험 도구는 사용자가 받는 앱에 넣지 않는다.
 swift build -c release "$@"
 BIN=$(swift build -c release "$@" --show-bin-path)
 APP=build/Peeko.app

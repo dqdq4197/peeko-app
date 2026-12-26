@@ -24,6 +24,8 @@ if [ -z "$DRY" ]; then
 fi
 
 SIGN_ID=- ./build.sh --arch arm64 --arch x86_64
+# 촬영과 시험 도구는 PEEKO_TOOLS=1로 빌드할 때만 들어가야 한다.
+if LC_ALL=C grep -qaE 'ShowFilm|runLiveTests' "$APP/Contents/MacOS/Peeko"; then echo "개발용 도구가 앱에 들어 있습니다." >&2; exit 1; fi
 SIGN=(--force --options runtime --entitlements Release/Peeko.entitlements --sign "$ID")
 [ -n "$DRY" ] || SIGN+=(--timestamp)
 codesign "${SIGN[@]}" "$APP"

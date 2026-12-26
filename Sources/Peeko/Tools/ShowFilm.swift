@@ -5,6 +5,7 @@ import SwiftUI
 
 /// 기능 소개 영상을 찍는다. 진짜 편집 창을 열어 누르고 끌면서 그 창만 녹화한 뒤, Peeko로 배경과 포인터를 입혀 저장한다.
 /// 사용자의 포인터는 움직이지 않고, 자료와 설정도 폴더 안에서만 쓴다.
+/// PEEKO_TOOLS=1로 빌드한 앱에서만 된다(Package.swift).
 /// open -n -W Peeko.app --args --show-film <폴더> <화면 그림 폴더> <fill, zoom, pointer, note, call, tilt, tone>. 이미지 편집기는 화면 그림 폴더의 photo.png를 연다.
 @MainActor
 enum ShowFilm {

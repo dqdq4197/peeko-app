@@ -28,9 +28,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Command(title: "클립보드 이미지 편집", url: "edit-clipboard", key: kVK_ANSI_V, run: ClipboardImage.edit),
     ]
 
+    /// 개발용 빌드로 시험하는 중. 이때는 사용자의 자료를 건드리지 않는다.
+    private var trying: Bool {
+        #if TOOLS
+        CommandLine.arguments.contains { $0.hasSuffix("-test") }
+        #else
+        false
+        #endif
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 설정과 보관함을 읽기 전에 옛 이름의 자료부터 이어받는다.
-        if !CommandLine.arguments.contains(where: { $0.hasSuffix("-test") }), !Handover.atLaunch() { exit(0) }
+        if !trying, !Handover.atLaunch() { exit(0) }
         UserDefaults.standard.register(defaults: [Pref.autoCopy: true, Pref.systemAudio: true, Pref.loupe: true,
                                                  Pref.recordCountdown: 3, Pref.recordClicks: true, Pref.recordDim: true, Pref.recordRaw: true, Pref.recordBar: true, Pref.cardFollows: true])
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -41,9 +50,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Recorder.onChange = { [weak self] in self?.updateIcon() }
         Shortcuts.shared.load(commands.map { c in .init(id: c.url, title: c.title, standard: c.key.map { KeyCombo($0) }, run: c.run) })
         installMainMenu()
-        let args = CommandLine.arguments
-        runLiveTests(args, menu: menu)
-        if !args.contains(where: { $0.hasSuffix("-test") }) {
+        #if TOOLS
+        runLiveTests(CommandLine.arguments, menu: menu)
+        #endif
+        if !trying {
             Look.atLaunch()
             WelcomeWindow.showIfNew(); Rescue.atLaunch()
             Task.detached(priority: .background) { RawStore.tidy(); MusicStore.tidy(); RawSlim.resume() }
