@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AVFoundation
 import AppKit
 
@@ -190,7 +191,8 @@ enum TrackTest {
             let lost = try RawStore.make(); try Data([1]).write(to: lost.wide)
             let part = cut.folder.appendingPathComponent("part-x.mov"); try Data([1]).write(to: part)
             RawSlim.resume(); let young = fm.fileExists(atPath: lost.folder.path) && fm.fileExists(atPath: part.path)
-            for _ in 0..<60 where fm.fileExists(atPath: cut.wide.path) { try await Task.sleep(for: .milliseconds(50)) }
+            // 뒤에서 천천히 하는 일이라 바쁜 Mac에서는 오래 걸린다. 끝나면 바로 넘어간다.
+            for _ in 0..<SelfTest.patient(1200) where fm.fileExists(atPath: cut.wide.path) { try await Task.sleep(for: .milliseconds(50)) }
             check("다시 켜면 이어서 줄임", fm.fileExists(atPath: cut.small.path) && !fm.fileExists(atPath: cut.wide.path), "")
             RawSlim.resume(now: Date().addingTimeInterval(3600))
             check("끊긴 녹화의 큰 파일은 치우고 온전한 것은 둠", young && !fm.fileExists(atPath: lost.folder.path) && !fm.fileExists(atPath: part.path) && fm.fileExists(atPath: cut.small.path), "")

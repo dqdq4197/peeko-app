@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AVFoundation
 import AppKit
 

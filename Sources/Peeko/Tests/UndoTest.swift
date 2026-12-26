@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AppKit
 
 /// 되돌리거나 다시 실행해도 고른 표시가 남는지 점검한다.

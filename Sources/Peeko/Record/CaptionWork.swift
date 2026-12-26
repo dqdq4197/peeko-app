@@ -64,7 +64,7 @@ extension MovieModel {
 
     // MARK: 받아 적기
 
-    struct Source: Equatable { var file: String?, url: URL, track: Int }
+    struct Source: Equatable { var file: String?; var url: URL; var track: Int }
     /// 받아 적을 녹화 소리. 고르지 않았으면 내 목소리를, 목소리가 없으면 컴퓨터 소리를 듣는다.
     var captionTrack: Int? {
         if let t = askedTrack, sounds.indices.contains(t) { return t }

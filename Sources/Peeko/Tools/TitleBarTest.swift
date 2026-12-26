@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AppKit
 
 /// 실제 편집 창을 열어 창 버튼 자리, 빈 곳과 버튼의 클릭, 전체 화면을 본다. 결과: bar.txt와 그림

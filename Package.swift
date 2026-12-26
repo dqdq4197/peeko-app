@@ -1,11 +1,19 @@
 // swift-tools-version:5.9
 import PackageDescription
 
+// 앱(PeekoCore)과 점검(PeekoChecks)을 나눠 만들고, 받는 앱 하나에 함께 넣는다. 사용자가 받을 바로 그 파일을 점검하기 위해서다.
+// 점검은 빠르게 돌 필요가 없으므로 최적화하지 않는다. 함께 최적화하면 빌드 시간의 절반이 점검에 든다.
 // 소개 영상 촬영과 손으로 돌리는 시험(Sources/Peeko/Tools)은 PEEKO_TOOLS=1로 빌드할 때만 넣는다. 배포하는 앱에는 들어가지 않는다.
 let tools = Context.environment["PEEKO_TOOLS"] == "1"
+let flags: [SwiftSetting] = tools ? [.define("TOOLS")] : []
 
 let package = Package(
     name: "Peeko",
     platforms: [.macOS(.v14)],
-    targets: [.executableTarget(name: "Peeko", path: "Sources/Peeko", exclude: tools ? [] : ["Tools"], swiftSettings: tools ? [.define("TOOLS")] : [])]
+    targets: [
+        // -enable-testing은 점검이 앱의 안쪽을 볼 수 있게 한다.
+        .target(name: "PeekoCore", path: "Sources/Peeko", exclude: ["Tests", "Tools"], swiftSettings: flags + [.unsafeFlags(["-enable-testing"])]),
+        .target(name: "PeekoChecks", dependencies: ["PeekoCore"], path: "Sources/Peeko", sources: tools ? ["Tests", "Tools"] : ["Tests"], swiftSettings: flags + [.unsafeFlags(["-Onone"])]),
+        .executableTarget(name: "Peeko", dependencies: ["PeekoCore", "PeekoChecks"], path: "Sources/Main", swiftSettings: flags),
+    ]
 )

@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AppKit
 
 /// Softshot에서 쓰던 캡처와 설정을 이어받는지 임시 폴더에서 확인한다.

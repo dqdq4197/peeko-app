@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AppKit
 
 /// 실제 창을 띄워 보는 점검. `--scroll-test 폴더`처럼 실행할 때만 돈다.

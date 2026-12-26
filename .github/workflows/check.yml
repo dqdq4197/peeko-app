@@ -1,5 +1,5 @@
 # main에 올릴 때마다 다른 컴퓨터에서도 되는지 본다. 배포할 때 처음 알게 되지 않게 한다. 비밀 값은 쓰지 않는다.
-# 한 번 빌드한 앱을 Mac 두 대가 한 묶음씩 점검한다. 한 대에서 함께 돌리면 느려서 오래 걸리고 압축도 밀린다.
+# 한 번 빌드한 앱을 Mac 석 대가 두 묶음씩 점검한다. 묶음을 나누는 방법은 SelfTest.swift의 costs에 있다.
 # 여기서는 보통 상태만 본다. '동작 줄이기' 상태와 인텔용 빌드는 푸시하기 전에 개발하는 Mac에서, 그리고 배포 연습에서 본다.
 name: 점검
 on:
@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false   # 하나가 실패해도 나머지 결과를 함께 본다.
       matrix:
-        part: [1, 2]
+        part: ["1 2", "3 4", "5 6"]   # Mac 석 대가 두 묶음씩
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,5 +50,6 @@ jobs:
           path: build
       - name: 점검
         env:
+          PARTS: 6
           PART: ${{ matrix.part }}
         run: ditto -x -k build/check.zip build && Release/selftest.sh build/Peeko.app

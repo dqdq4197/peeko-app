@@ -26,14 +26,18 @@ fi
 SIGN_ID=- ./build.sh --arch arm64 --arch x86_64
 # 촬영과 시험 도구는 PEEKO_TOOLS=1로 빌드할 때만 들어가야 한다.
 if LC_ALL=C grep -qaE 'ShowFilm|runLiveTests' "$APP/Contents/MacOS/Peeko"; then echo "개발용 도구가 앱에 들어 있습니다." >&2; exit 1; fi
+# 함수 이름표는 떼어 따로 두고 작은 파일을 보낸다. 앱이 꺼진 기록을 읽을 때 atos에 이 파일을 준다.
+VERSION=$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")
+mkdir -p "$OUT"; rm -f "$OUT"/symbols-*.zip
+ditto -c -k "$APP/Contents/MacOS/Peeko" "$OUT/symbols-$VERSION.zip"
+strip -x "$APP/Contents/MacOS/Peeko" 2>/dev/null
 SIGN=(--force --options runtime --entitlements Release/Peeko.entitlements --sign "$ID")
 [ -n "$DRY" ] || SIGN+=(--timestamp)
 codesign "${SIGN[@]}" "$APP"
 codesign --verify --strict "$APP"
 
-VERSION=$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")
 ZIP="$OUT/Peeko-$VERSION.zip"
-mkdir -p "$OUT"; rm -f "$ZIP"
+rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
 if [ -z "$DRY" ]; then
     xcrun notarytool submit "$ZIP" "${NOTARY[@]}" --wait

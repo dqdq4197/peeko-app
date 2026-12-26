@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AVFoundation
 import AppKit
 import SwiftUI
@@ -75,9 +76,9 @@ enum MovieTest {
         check("동영상 미리 보기", layer?.isReadyForDisplay == true && (layer?.videoRect.width ?? 0) > 200, "\(layer?.videoRect ?? .zero)")
         model.setEnd(1.6); model.muted = true
         model.togglePlay()
-        await Moment.pass(200)
+        // 재생은 컴퓨터의 시계로 흐른다. 얼마 뒤에 한 번 보면 느린 Mac에서는 이미 끝나 있으므로, 끝날 때까지 내내 본다.
         let moving = model.playing
-        await Moment.pass(1100)
+        for _ in 0..<SelfTest.patient(600) where model.playing { await Moment.pass(16) }
         check("재생하면 끝점에서 멈춤", moving && !model.playing && abs(model.player.currentTime().seconds - 1.6) < 0.1, String(format: "%.2f초, 재생 중 %@ → %@", model.player.currentTime().seconds, "\(moving)", "\(model.playing)"))
         w.close()
         model.close()

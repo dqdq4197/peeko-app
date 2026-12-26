@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AppKit
 import Quartz
 import SwiftUI

@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AppKit
 import SwiftUI
 
@@ -176,10 +177,15 @@ enum TiltTest {
         func time() -> Double { let t = CACurrentMediaTime(); c.cacheDisplay(in: c.bounds, to: sheet); return (CACurrentMediaTime() - t) * 1000 }
         let before = e.drawing
         send(.leftMouseDown, 0); send(.leftMouseDragged, 2)
+        // 옆에서 다른 점검이 돌면 그만큼 밀린다. 밀린 것은 앱이 느린 것이 아니므로 넘으면 두 번까지 다시 잰다. 정말 느리면 세 번 모두 넘는다.
         var cost: [Double] = []
-        for i in 1...45 {
-            send(.leftMouseDragged, 2 + CGFloat(i)); await nap(3); c.refresh()
-            cost.append(time())
+        for _ in 0..<3 {
+            cost = []
+            for i in 1...45 {
+                send(.leftMouseDragged, 2 + CGFloat(i)); await nap(3); c.refresh()
+                cost.append(time())
+            }
+            let s = cost.dropFirst().sorted(); if s[s.count / 2] < SelfTest.slack(16), s.last! < SelfTest.slack(33) { break }
         }
         let mid = e.leans, at = e.drawing.tilt; shot("drag")
         send(.leftMouseUp, 47); await nap(100)

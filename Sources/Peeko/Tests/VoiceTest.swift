@@ -1,3 +1,4 @@
+@testable import PeekoCore
 import AVFoundation
 import AppKit
 import SwiftUI
@@ -191,6 +192,13 @@ enum VoiceTest {
         await hot(); await roll(0.9); snap("again"); m.togglePlay(); await ended()
         let p = m.spoken; check("녹음한 만큼만 바뀌고 앞뒤는 남음", p.count == 3 && near(p[0].length, 3, 0.02) && near(p[1].at, 3, 0.02) && p[2].say.file == s.file && near(p[2].at, p[1].at + p[1].length, 0.03) && near(p[2].say.skip, p[2].at, 0.05) && near(m.reel.total, total), "\(p.map { [$0.at, $0.length, $0.say.skip] })")
         m.undo(); check("⌘Z로 다시 녹음하기 전으로", m.says == before, "\(m.says.count)")
+        // 앞의 말을 들려주기 직전에 Mac이 멈칫하면 지나간 만큼 앞에서 떠난다. 떠날 때를 기다리는 동안에도 재생선이 옛 자리를 가리키면 안 된다.
+        m.seek(m.reel.source(3)); await nap(250); m.record()
+        for _ in 0..<SelfTest.patient(300) where m.take?.phase != .leading { await nap(10) }
+        Thread.sleep(forTimeInterval: 1.1); var late: [Double] = []
+        await during(.leading, "late") { left in if left < 1.999 { late.append(m.reel.joined(m.time) - (3 - left)) } }
+        check("들려주기 전에 Mac이 멈칫해도 재생선이 뒤로 가지 않음", late.count > 2 && late.allSatisfy { abs($0) < (SelfTest.virtual ? 0.25 : 0.12) }, "\(late.count)번, \(late.min() ?? -9)~\(late.max() ?? -9)")
+        m.recital?.cancel(); await nap(100)
         // 셋을 다 센 순간에 Mac이 멈칫해도 때가 맞는지. 재생을 시작할 때를 일부러 놓치게 한다.
         m.seek(0); await nap(250); log = []; m.record()
         for _ in 0..<SelfTest.patient(600) where m.take?.phase != .counting || (m.take?.count ?? 3) > 0.5 { await nap(10) }
