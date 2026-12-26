@@ -3,7 +3,6 @@ import ServiceManagement
 import SwiftUI
 
 struct GeneralSettings: View {
-    @AppStorage(Pref.urlAllowed) private var urlAllowed = false
     @AppStorage(Pref.look) private var look = Look.system.rawValue
     @StateObject private var login = LoginItem()
     @ObservedObject private var updates = Updates.shared
@@ -34,11 +33,6 @@ struct GeneralSettings: View {
                 } footer: {
                     Text("하루에 한 번 GitHub에서 새 버전이 있는지만 봅니다. 캡처한 것이나 Mac의 정보는 보내지 않습니다.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                 }
-            }
-            Section {
-                Toggle("다른 앱에서 바로 캡처 시작", isOn: $urlAllowed)
-            } header: { Text("자동화") } footer: {
-                Text("단축어나 Raycast 같은 앱이 peeko://capture-area 같은 주소로 캡처와 녹화를 시작할 수 있습니다. 끄면 시작하기 전에 먼저 묻습니다.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .formStyle(.grouped)

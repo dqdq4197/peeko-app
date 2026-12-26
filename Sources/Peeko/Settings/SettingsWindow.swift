@@ -45,16 +45,16 @@ enum SettingsWindow {
 }
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, capture, file, record, card, keys
+    case general, capture, file, record, card, keys, auto
     var id: Self { self }
     var title: String {
-        switch self { case .general: "일반"; case .capture: "캡처"; case .file: "파일"; case .record: "녹화"; case .card: "카드"; case .keys: "단축키" }
+        switch self { case .general: "일반"; case .capture: "캡처"; case .file: "파일"; case .record: "녹화"; case .card: "카드"; case .keys: "단축키"; case .auto: "자동화" }
     }
     var symbol: String {
-        switch self { case .general: "gearshape.fill"; case .capture: "camera.viewfinder"; case .file: "doc.fill"; case .record: "record.circle"; case .card: "rectangle.stack.fill"; case .keys: "command" }
+        switch self { case .general: "gearshape.fill"; case .capture: "camera.viewfinder"; case .file: "doc.fill"; case .record: "record.circle"; case .card: "rectangle.stack.fill"; case .keys: "command"; case .auto: "sparkles" }
     }
     var tint: Color {
-        switch self { case .general: .gray; case .capture: .indigo; case .file: .blue; case .record: .red; case .card: .orange; case .keys: Color(red: 0.42, green: 0.45, blue: 0.55) }
+        switch self { case .general: .gray; case .capture: .indigo; case .file: .blue; case .record: .red; case .card: .orange; case .keys: Color(red: 0.42, green: 0.45, blue: 0.55); case .auto: .purple }
     }
 }
 
@@ -92,6 +92,7 @@ struct SettingsView: View {
                     case .record: RecordSettings()
                     case .card: CardSettings()
                     case .keys: ShortcutSettings(shortcuts: shortcuts)
+                    case .auto: AutoSettings()
                     }
                 }.contentMargins(.top, 4, for: .scrollContent)
             }

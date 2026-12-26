@@ -55,7 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         runLiveTests(CommandLine.arguments, menu: menu)
         #endif
         if !trying {
-            Look.atLaunch(); Updates.shared.start()
+            Look.atLaunch(); Updates.shared.start(); Agent.sync()
             WelcomeWindow.showIfNew(); Rescue.atLaunch()
             Task.detached(priority: .background) { RawStore.tidy(); MusicStore.tidy(); RawSlim.resume() }
             // 시작 안내에는 권한 단계가 따로 있다.

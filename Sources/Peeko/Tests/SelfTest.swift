@@ -57,6 +57,7 @@ enum SelfTest {
             method_setImplementation(m, imp_implementationWithBlock({ _ in true } as @convention(block) (AnyObject) -> Bool))
         }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "lens" { await LensTest.run(dir: dir, check: check); return failures == 0 }
+        if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "agent" { await AgentTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "glance" { await GlanceTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "tilt" { await TiltTest.run(dir: dir, check: check); return failures == 0 }
         if ProcessInfo.processInfo.environment["PEEKO_TEST"] == "tone" { await ToneTest.run(dir: dir, check: check); return failures == 0 }
@@ -254,6 +255,7 @@ enum SelfTest {
             await ClipboardTest.run(image: base, dir: dir, check: check)
             await FileRuleTest.run(image: base, check: check)
             await HandoverTest.run(dir: dir, check: check)
+            await AgentTest.run(dir: dir, check: check)
             await OCRTest.run(dir: dir, check: check)
             await PinTest.run(image: base, dir: dir, check: check)
             await HistoryTest.run(image: base, dir: dir, check: check)

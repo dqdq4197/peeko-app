@@ -1,0 +1,76 @@
+import AppKit
+
+/// 에이전트가 편집기에 표시를 넣고 고치는 일과, 그 요청이 오가는 길.
+@MainActor
+enum AgentTest {
+    /// 주문 화면처럼 생긴 그림. 실제 화면은 쓰지 않는다.
+    static func page(_ w: Int = 1200, _ h: Int = 800) -> CGImage {
+        let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.setFillColor(CGColor(gray: 0.97, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        c.setFillColor(CGColor(gray: 1, alpha: 1)); c.addPath(CGPath(roundedRect: CGRect(x: 60, y: 60, width: w - 120, height: h - 170), cornerWidth: 18, cornerHeight: 18, transform: nil)); c.fillPath()
+        c.setFillColor(CGColor(srgbRed: 0.16, green: 0.42, blue: 0.9, alpha: 1)); c.addPath(CGPath(roundedRect: CGRect(x: 880, y: 110, width: 200, height: 60), cornerWidth: 12, cornerHeight: 12, transform: nil)); c.fillPath()
+        func put(_ s: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ white: Bool = false) {
+            let l = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: size, weight: .medium), .foregroundColor: white ? NSColor.white : NSColor(white: 0.15, alpha: 1)]))
+            c.textPosition = CGPoint(x: x, y: y); CTLineDraw(l, c)
+        }
+        put("주문 확인", 60, 720, 38); put("받는 사람", 110, 560, 26); put("김하늘", 380, 560, 26); put("이메일", 110, 480, 26); put("haneul@example.com", 380, 480, 26)
+        put("쿠폰 적용", 110, 400, 26); put("변경", 980, 560, 24); put("변경", 980, 480, 24); put("결제하기", 930, 130, 26, true)
+        return c.makeImage()!
+    }
+    static func run(dir: URL, check: (String, Bool, String) -> Void) async {
+        let e = Editor(image: page(), scale: 1), desk = AgentDesk(editor: e)
+        func save(_ r: AgentReply, _ n: String) { try? r.image?.write(to: dir.appendingPathComponent("agent-\(n).png")) }
+        func ids(_ r: AgentReply) -> [String] { (r.body["added"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String } }
+        let seen = await desk.look(), texts = seen.body["text"] as? [[String: Any]] ?? []
+        let pay = texts.first { ($0["text"] as? String)?.contains("결제하기") == true }?["box"] as? [Int] ?? []
+        check("화면 속 글자와 자리를 알려 줌", pay.count == 4 && abs(pay[0] - 930) < 12 && pay[1] > 630 && pay[1] < 672, "\(pay), \(texts.count)줄")
+
+        let r = await desk.annotate([["kind": "number", "target": "받는 사람"], ["kind": "number", "target": "쿠폰 적용"], ["kind": "arrow", "target": "결제하기", "text": "마지막으로 누르기"],
+                                     ["kind": "box", "target": "변경", "nth": 2], ["kind": "text", "target": "김하늘", "text": "이름을 확인하세요"]], pace: .zero)
+        save(r, "marks")
+        let m = e.drawing.marks, button = CGRect(x: 880, y: 110, width: 200, height: 60), whole = CGRect(x: 0, y: 0, width: 1200, height: 800)
+        let arrow = m.first { $0.tool == .arrow }, box = m.first { $0.tool == .rect }, lines = await desk.words()
+        check("글자로 가리킨 곳에 놓음", !r.failed && m.count == 6 && m.filter { $0.tool == .counter }.map(\.number) == [1, 2] && arrow.map { button.insetBy(dx: -40, dy: -40).contains($0.end) } == true && box.map { abs($0.rect.midY - 489) < 14 && $0.rect.midX > 960 } == true, "\(m.count)개, \(r.body["error"] ?? "")")
+        let apart = m.filter { $0.tool == .text || $0.tool == .counter }.map { $0.tool == .text ? $0.textBox : $0.bounds }
+        check("그림 안에 놓고 글자를 가리지 않음", apart.allSatisfy { b in whole.contains(b) && !lines.contains { let i = $0.box.intersection(b); return !i.isNull && i.width * i.height > $0.box.width * $0.box.height * 0.1 } }, "\(apart.map(\.integral))")
+        check("말풍선 꼬리가 그 글자를 가리킴", m.contains { $0.tool == .text && $0.hasTail && CGRect(x: 370, y: 550, width: 110, height: 45).insetBy(dx: -10, dy: -10).contains($0.tip) }, "")
+        e.undo(); let undone = e.drawing.marks.isEmpty; e.redo()
+        check("한 번에 취소하고 되살림", undone && e.drawing.marks == m, "")
+
+        // 고치기와 지우기
+        let list = ids(r), first = list.first ?? "", was = e.drawing.marks[0].start
+        let fix = await desk.annotate([["id": first, "at": [600, 90], "color": "#2266EE"], ["id": list.last ?? "", "remove": true]], pace: .zero), moved = e.drawing.marks[0]
+        check("id로 옮기고 색을 바꾸고 지움", !fix.failed && moved.start != was && abs(moved.start.x - 600) < 1 && abs(moved.start.y - 710) < 1 && (moved.color.components?[2] ?? 0) > 0.9 && e.drawing.marks.count == 5, "\(moved.start)")
+        let held = e.drawing, bad = await desk.annotate([["kind": "box", "target": "쿠폰"], ["kind": "box", "target": "변경"]], pace: .zero), lost = await desk.annotate([["kind": "arrow", "target": "없는 글자"]], pace: .zero)
+        let odd = await desk.annotate([["kind": "box", "box": [1, 2]]], pace: .zero), far = await desk.annotate([["kind": "box", "box": [5000, 10, 20, 20]]], pace: .zero)
+        check("잘못된 요청은 이유를 알리고 아무것도 바꾸지 않음", bad.failed && lost.failed && odd.failed && far.failed && e.drawing == held && "\(bad.body)".contains("2곳"), "\(bad.body["error"] ?? "")")
+
+        // 넣는 동안 사람이 취소하면 멈춘다.
+        e.drawing = Drawing(); async let slow = desk.annotate((0..<5).map { ["kind": "number", "at": [100 + $0 * 60, 700]] }, pace: .milliseconds(120))
+        for _ in 0..<400 where e.drawing.marks.isEmpty { try? await Task.sleep(for: .milliseconds(20)) }
+        e.undo(); let cut = await slow
+        check("넣는 동안 취소하면 멈춤", e.drawing.marks.isEmpty && cut.body["note"] != nil, "\(e.drawing.marks.count)")
+
+        // 가린 글은 돌려주지 않는다.
+        let hid = await desk.hide(), after = await desk.look(); save(after, "hidden")
+        check("개인정보를 덮고 내용은 돌려주지 않음", e.drawing.marks.count == 1 && !"\(hid.body) \(after.body)".contains("haneul"), "\(hid.body)")
+
+        // 큰 그림은 줄여 보내고 좌표도 그 그림에 맞는다. 자른 뒤에도 같다.
+        let big = Editor(image: page(4000, 800), scale: 2), d = AgentDesk(editor: big); big.drawing.crop = CGRect(x: 40, y: 40, width: 3600, height: 720)
+        let l = await d.look(), size = l.body["size"] as? [Int] ?? [], pic = l.image.flatMap { NSBitmapImageRep(data: $0) }
+        let there = CGRect(x: 880, y: 110, width: 200, height: 60), back = d.rect(d.seen(there).map(Double.init))
+        check("줄이고 자른 그림의 좌표", size == [1568, 314] && pic?.pixelsWide == 1568 && abs(back.midX - there.midX) < 4 && abs(back.midY - there.midY) < 4, "\(size), \(back)")
+
+        // 오가는 길: 실제 소켓으로 MCP 요청을 주고받는다.
+        let path = "/tmp/peeko-\(getpid()).sock"
+        guard let port = AgentPort(path: path, handle: { t, a in await MainActor.run { AgentReply(body: ["tool": t, "n": a["n"] ?? 0]) } }) else { check("에이전트 통로", false, "열지 못함"); return }
+        func ask(_ s: String) async -> [String: Any] { await Apart.run { AgentRelay.answer(s, path: path) }.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } ?? [:] }
+        let mode = (try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int) ?? 0
+        let hello = await ask(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#), tools = await ask(#"{"jsonrpc":"2.0","id":"a","method":"tools/list"}"#)
+        let call = await ask(#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"look","arguments":{"n":7}}}"#), none = await ask(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#), wrong = await ask(#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"rm"}}"#)
+        check("MCP로 묻고 답함", (hello["result"] as? [String: Any])?["protocolVersion"] as? String == "2025-06-18" && ((tools["result"] as? [String: Any])?["tools"] as? [Any])?.count == AgentTools.list.count && "\(call)".contains("look") && none.isEmpty && wrong["error"] != nil, "")
+        check("나만 쓸 수 있고 둘이 함께 열리지 않음", mode == 0o600 && AgentPort(path: path, handle: { _, _ in .fail("") }) == nil, String(mode, radix: 8))
+        port.stop(); let off = await ask(#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"look"}}"#)
+        check("꺼져 있으면 켜는 방법을 알려 줌", (((off["result"] as? [String: Any])?["content"] as? [[String: Any]])?.first?["text"] as? String ?? "").contains("설정") && !FileManager.default.fileExists(atPath: path), "")
+    }
+}
