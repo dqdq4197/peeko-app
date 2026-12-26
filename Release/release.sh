@@ -17,6 +17,7 @@ APP=build/Peeko.app OUT=build/release
 
 ID=-
 if [ -z "$DRY" ]; then
+    [ ! -s Release/update.pub ] || [ -s "${UPDATE_KEY:-}" ] || { echo "업데이트 서명용 비밀 키가 없습니다. UPDATE_KEY에 파일 경로를 주세요." >&2; exit 1; }
     ID=$(security find-identity -v -p codesigning | awk '/"Developer ID Application/{print $2; exit}')
     [ -n "$ID" ] || { echo "Developer ID Application 인증서가 없습니다." >&2; exit 1; }
     # 오래 걸리는 빌드 전에 공증 로그인부터 확인한다.
@@ -26,10 +27,15 @@ fi
 SIGN_ID=- ./build.sh --arch arm64 --arch x86_64
 # 촬영과 시험 도구는 PEEKO_TOOLS=1로 빌드할 때만 들어가야 한다.
 if LC_ALL=C grep -qaE 'ShowFilm|runLiveTests' "$APP/Contents/MacOS/Peeko"; then echo "개발용 도구가 앱에 들어 있습니다." >&2; exit 1; fi
-SIGN=(--force --options runtime --entitlements Release/Peeko.entitlements --sign "$ID")
-[ -n "$DRY" ] || SIGN+=(--timestamp)
-codesign "${SIGN[@]}" "$APP"
-codesign --verify --strict "$APP"
+RIGHTS=Release/Peeko.entitlements HOW=(--options runtime)
+if [ -n "$DRY" ]; then
+    # 임시 서명에는 팀이 없어, 강화된 실행 환경이 앱에 넣은 Sparkle을 거절한다. 시험용에서만 그 검사를 푼다.
+    RIGHTS=$(mktemp); cp Release/Peeko.entitlements "$RIGHTS"
+    /usr/libexec/PlistBuddy -c 'Add :com.apple.security.cs.disable-library-validation bool true' "$RIGHTS"
+else HOW+=(--timestamp); fi
+Release/embed.sh "$APP" - "$ID" "${HOW[@]}"
+codesign --force "${HOW[@]}" --entitlements "$RIGHTS" --sign "$ID" "$APP"
+codesign --verify --deep --strict "$APP"
 
 VERSION=$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")
 ZIP="$OUT/Peeko-$VERSION.zip"
@@ -42,4 +48,7 @@ if [ -z "$DRY" ]; then
     spctl --assess --type execute --verbose "$APP"
     rm -f "$ZIP"; ditto -c -k --keepParent "$APP" "$ZIP"
 fi
+# 앱에 공개 키가 있으면 앱 안 업데이트가 읽을 목록도 만든다. 비밀 키가 없거나 짝이 다르면 올리기 전인 여기서 멈춘다.
+rm -f "$OUT/appcast.xml"
+if [ -s Release/update.pub ] && [ -z "$DRY" ]; then Release/appcast.sh "$VERSION" "$ZIP" "$OUT/appcast.xml"; fi
 echo "완료${DRY:+ (시험용, 배포하지 마세요)}: $PWD/$ZIP"

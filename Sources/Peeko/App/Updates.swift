@@ -1,0 +1,74 @@
+import AppKit
+import Sparkle
+
+/// 앱 안에서 새 버전을 찾아 설치한다. 실제 일은 Sparkle이 한다.
+///
+/// 우리 키로 서명한 파일만 설치하므로, 공개 키가 없는 빌드에서는 켜지 않고 메뉴와 설정에도 나오지 않는다.
+@MainActor
+final class Updates: NSObject, ObservableObject {
+    static let shared = Updates()
+    static let key = "SUPublicEDKey"
+    static var ready: Bool { (Bundle.main.object(forInfoDictionaryKey: key) as? String)?.isEmpty == false }
+
+    /// 저절로 찾은 새 버전. 일하는 중에 창을 띄우지 않고 메뉴에 적어 둔다.
+    @Published private(set) var found: String? { didSet { if found != oldValue { onFound?() } } }
+    var onFound: (() -> Void)?
+    private(set) var control: SPUStandardUpdaterController?
+    private var waiting: Timer?
+    #if TOOLS
+    var pretend: String?
+    #endif
+
+    func start() {
+        guard Self.ready, control == nil else { return }
+        control = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
+    }
+    func check() { NSApp.activate(ignoringOtherApps: true); control?.checkForUpdates(nil) }
+    var automatic: Bool {
+        get { control?.updater.automaticallyChecksForUpdates ?? false }
+        set { objectWillChange.send(); control?.updater.automaticallyChecksForUpdates = newValue }
+    }
+
+    /// 지금 다시 켜면 잃는 것이 있는 일.
+    static var busy: String? {
+        #if TOOLS
+        if let p = shared.pretend { return p }
+        #endif
+        if Recorder.current != nil { return "녹화가" }
+        if ScrollCapture.isRunning { return "스크롤 캡처가" }
+        if MovieEditor.open.values.contains(where: { $0.model.progress != nil }) { return "저장이" }
+        if MovieEditor.open.values.contains(where: { $0.model.take != nil }) { return "목소리 녹음이" }
+        if MovieEditor.open.values.contains(where: { $0.model.scribing != nil }) { return "자막 만들기가" }
+        if AnnotateWindow.unsaved { return "편집 중인 이미지의 저장이" }
+        return nil
+    }
+    /// 하던 일이 끝나면 부른다. 바로 해도 되면 기다리지 않고 false.
+    func hold(every s: Double = 1, busy: @escaping @MainActor () -> String? = { Updates.busy }, _ go: @escaping () -> Void) -> Bool {
+        guard let what = busy() else { return false }
+        HUD.show("\(what) 끝나면 새 버전으로 다시 켭니다")
+        waiting?.invalidate()
+        waiting = Timer(timeInterval: s, repeats: true) { [weak self] t in
+            MainActor.assumeIsolated { guard busy() == nil else { return }; t.invalidate(); self?.waiting = nil; go() }
+        }
+        RunLoop.main.add(waiting!, forMode: .common)
+        return true
+    }
+}
+
+extension Updates: SPUUpdaterDelegate {
+    nonisolated func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem, untilInvokingBlock go: @escaping () -> Void) -> Bool {
+        MainActor.assumeIsolated { hold(go) }
+    }
+}
+
+extension Updates: SPUStandardUserDriverDelegate {
+    nonisolated var supportsGentleScheduledUpdateReminders: Bool { true }
+    /// 저절로 찾은 것은 창을 띄우지 않는다. 메뉴 막대 아이콘의 점과 메뉴 항목으로만 알리고, 고르면 그때 창을 연다.
+    nonisolated func standardUserDriverShouldHandleShowingScheduledUpdate(_ update: SUAppcastItem, andInImmediateFocus now: Bool) -> Bool { false }
+    nonisolated func standardUserDriverWillHandleShowingUpdate(_ shown: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
+        let v = update.displayVersionString
+        MainActor.assumeIsolated { if !state.userInitiated { found = v } }
+    }
+    nonisolated func standardUserDriverDidReceiveUserAttention(forUpdate update: SUAppcastItem) { MainActor.assumeIsolated { found = nil } }
+    nonisolated func standardUserDriverWillFinishUpdateSession() { MainActor.assumeIsolated { found = nil } }
+}

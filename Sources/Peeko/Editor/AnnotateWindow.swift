@@ -4,6 +4,8 @@ import SwiftUI
 @MainActor
 final class AnnotateWindow: NSObject, NSWindowDelegate {
     private static var open: Set<AnnotateWindow> = []
+    /// 저장하지 않은 편집이 있는지.
+    static var unsaved: Bool { open.contains { $0.editor.drawing != $0.saved } }
     private let window: NSWindow
     private let editor: Editor
     private let canvas: CanvasView, sharer: Sharer

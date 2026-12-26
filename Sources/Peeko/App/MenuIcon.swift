@@ -8,9 +8,24 @@ enum MenuIcon {
         "capture-window": "macwindow", "capture-fullscreen": "display", "scrolling-capture": "arrow.up.and.down.text.horizontal",
         "capture-text": "text.viewfinder", "capture-text-line": "text.append", "record-area": "record.circle", "record-screen": "menubar.dock.rectangle.badge.record",
         "toggle-desktop-icons": "eye.slash", "restore-last-capture": "rectangle.stack", "toggle-shelf": "tray.full", "open-history": "clock.arrow.circlepath",
-        "edit-clipboard": "doc.on.clipboard", "open-image": "square.and.pencil", "pins": "pin", "pin-lock": "lock", "pin-unlock": "lock.open", "pin-close": "pin.slash", "toggle-pins": "pin", "settings": "gearshape", "about": "info.circle",
+        "edit-clipboard": "doc.on.clipboard", "open-image": "square.and.pencil", "pins": "pin", "pin-lock": "lock", "pin-unlock": "lock.open", "pin-close": "pin.slash", "toggle-pins": "pin", "settings": "gearshape", "about": "info.circle", "update": "arrow.down.circle",
         "stop": "stop.circle", "scrolling-done": "checkmark.circle", "show-desktop-icons": "eye",
     ]
+    /// 새 버전이 있을 때 오른쪽 위에 점을 찍은 메뉴 막대 아이콘. 메뉴 막대의 밝기를 따르도록 색은 넣지 않는다.
+    static func dotted(_ icon: NSImage) -> NSImage {
+        let out = NSImage(size: icon.size, flipped: false) { r in
+            icon.draw(in: r)
+            let d = r.height * 0.36, dot = CGRect(x: r.maxX - d, y: r.maxY - d, width: d, height: d)
+            NSGraphicsContext.current?.compositingOperation = .clear
+            NSBezierPath(ovalIn: dot.insetBy(dx: -1.5, dy: -1.5)).fill()
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+            NSColor.black.setFill(); NSBezierPath(ovalIn: dot).fill()
+            return true
+        }
+        out.isTemplate = true
+        out.accessibilityDescription = "Peeko, 새 버전이 있습니다"
+        return out
+    }
     /// 그림마다 너비가 달라도 글자가 한 줄로 서도록 같은 크기의 칸 가운데에 그린다.
     static func image(_ id: String) -> NSImage? {
         guard let name = names[id], let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?

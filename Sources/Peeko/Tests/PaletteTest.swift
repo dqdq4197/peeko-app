@@ -111,6 +111,21 @@ enum PaletteTest {
         check("복사할 정보", info.report.hasPrefix("Peeko 1.2.3 (9), Homebrew\nmacOS 26.4.1, ") && !info.report.contains("/"), info.report.replacingOccurrences(of: "\n", with: " / "))
         let live = AboutInfo()
         check("앱 버전 읽기", live.version.split(separator: ".").count == 3 && Int(live.build) != nil, "\(live.version) (\(live.build))")
+        // 업데이트: 하던 일이 끝날 때까지 다시 켜기를 미루고, 끝나면 한 번만 한다.
+        var work: String? = "녹화가", went = 0
+        let u = Updates.shared, wait1 = u.hold(every: 0.02, busy: { work }) { went += 1 }
+        await wait(120); let early = went
+        work = nil; await wait(200)
+        let free = u.hold(every: 0.02, busy: { nil }) { went += 1 }
+        check("하던 일이 끝나야 새 버전으로 다시 켬", wait1 && early == 0 && went == 1 && !free, "\(early), \(went)")
+        if let icon = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: nil) {
+            let dot = MenuIcon.dotted(icon)
+            check("새 버전 점이 아이콘 크기를 바꾸지 않음", dot.size == icon.size && dot.isTemplate, "\(dot.size)")
+        }
+        let a = window(NSHostingView(rootView: AboutView(info: info, update: {}, open: { _ in }, copy: { _ in }))); await wait(150)
+        await shots(a, "about-update", dir); a.close()
+        let g = window(NSHostingView(rootView: GeneralSettings(updating: true).frame(width: 520, height: 620))); await wait(200)
+        await shots(g, "general-update", dir); g.close()
         for brewed in [true, false] {
             if !brewed { info.path = "/Applications/Peeko.app"; info.cask = false; info.allowed = false }
             let a = window(NSHostingView(rootView: AboutView(info: info, open: { _ in }, copy: { _ in })))

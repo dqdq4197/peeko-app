@@ -72,6 +72,7 @@ jobs:
           DEVID_P12: ${{ secrets.DEVID_P12 }}
           DEVID_PASSWORD: ${{ secrets.DEVID_PASSWORD }}
           NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
         run: |
           umask 077
           K="$RUNNER_TEMP/release.keychain-db"
@@ -87,11 +88,12 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k "$P" "$K" >/dev/null
           security list-keychains -d user -s "$K" "$HOME/Library/Keychains/login.keychain-db"
           printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          printf '%s' "$UPDATE_KEY" > "$RUNNER_TEMP/update.key"
       - name: 빌드, 서명, 공증
         env:
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
-        run: NOTARY_KEY="$RUNNER_TEMP/notary.p8" Release/release.sh
+        run: NOTARY_KEY="$RUNNER_TEMP/notary.p8" UPDATE_KEY="$RUNNER_TEMP/update.key" Release/release.sh
       - name: 게시
         if: inputs.version
         env:
@@ -105,4 +107,4 @@ jobs:
         if: always()
         run: |
           security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
-          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/devid.p12"
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/devid.p12" "$RUNNER_TEMP/update.key"

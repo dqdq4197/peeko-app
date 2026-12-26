@@ -7,5 +7,7 @@ let tools = Context.environment["PEEKO_TOOLS"] == "1"
 let package = Package(
     name: "Peeko",
     platforms: [.macOS(.v14)],
-    targets: [.executableTarget(name: "Peeko", path: "Sources/Peeko", exclude: tools ? [] : ["Tools"], swiftSettings: tools ? [.define("TOOLS")] : [])]
+    dependencies: [.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.1")],
+    targets: [.executableTarget(name: "Peeko", dependencies: [.product(name: "Sparkle", package: "Sparkle")], path: "Sources/Peeko", exclude: tools ? [] : ["Tools"], swiftSettings: tools ? [.define("TOOLS")] : [],
+                                linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])])]
 )

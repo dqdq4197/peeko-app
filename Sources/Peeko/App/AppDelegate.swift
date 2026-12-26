@@ -48,13 +48,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.menu = menu
         updateIcon()
         Recorder.onChange = { [weak self] in self?.updateIcon() }
+        Updates.shared.onFound = { [weak self] in self?.updateIcon() }
         Shortcuts.shared.load(commands.map { c in .init(id: c.url, title: c.title, standard: c.key.map { KeyCombo($0) }, run: c.run) })
         installMainMenu()
         #if TOOLS
         runLiveTests(CommandLine.arguments, menu: menu)
         #endif
         if !trying {
-            Look.atLaunch()
+            Look.atLaunch(); Updates.shared.start()
             WelcomeWindow.showIfNew(); Rescue.atLaunch()
             Task.detached(priority: .background) { RawStore.tidy(); MusicStore.tidy(); RawSlim.resume() }
             // 시작 안내에는 권한 단계가 따로 있다.
@@ -64,7 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateIcon() {
         let name = Recorder.current == nil ? "camera.viewfinder" : "record.circle.fill"
-        statusItem.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "Peeko")
+        let icon = NSImage(systemSymbolName: name, accessibilityDescription: "Peeko")
+        statusItem.button?.image = Recorder.current == nil && Updates.shared.found != nil ? icon.map(MenuIcon.dotted) : icon
     }
 
     // MARK: peeko:// 명령
