@@ -5,7 +5,7 @@ import SwiftUI
 /// 시간 줄 늘려 보기: 자리 셈, 벌리기와 밀기, 재생 따라가기, 끝에서 흐르기, 촘촘한 썸네일.
 @MainActor
 enum StretchTest {
-    private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    private static func nap(_ ms: Int) async { await Moment.pass(ms) }
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
         // 사용자의 음악 폴더에 쓰지 않게 따로 둔다.
         let real = MusicStore.folder; MusicStore.folder = dir.appendingPathComponent("stretch-store-\(getpid())", isDirectory: true); Listen.silent = true

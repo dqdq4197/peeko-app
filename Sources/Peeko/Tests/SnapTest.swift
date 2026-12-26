@@ -121,7 +121,7 @@ enum SnapTest {
         let w = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: .aqua)
         let host = NSHostingView(rootView: EditorView(editor: e, canvas: c, copy: {}, save: {}, pin: {}, saveProject: {}))
-        w.contentView = host; w.setContentSize(size); host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(300))
+        w.contentView = host; w.setContentSize(size); host.layoutSubtreeIfNeeded(); await Moment.pass(300)
         defer { w.orderOut(nil) }
         func mouse(_ t: NSEvent.EventType, _ p: CGPoint, _ n: Int = 1) -> NSEvent { NSEvent.mouseEvent(with: t, location: c.convert(p.applying(c.transform), to: nil), modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1)! }
         func drag(_ a: CGPoint, _ b: CGPoint) {
@@ -129,7 +129,7 @@ enum SnapTest {
             for i in 1...6 { let k = CGFloat(i) / 6; c.mouseDragged(with: mouse(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k))) }
             c.mouseUp(with: mouse(.leftMouseUp, b))
         }
-        func snapshot(_ n: String) async { try? await Task.sleep(for: .milliseconds(450)); host.layoutSubtreeIfNeeded(); EditorTest.snapshot(host, dir.appendingPathComponent("snap-\(n).png")) }
+        func snapshot(_ n: String) async { await Moment.pass(450); host.layoutSubtreeIfNeeded(); EditorTest.snapshot(host, dir.appendingPathComponent("snap-\(n).png")) }
         let first = e.drawing.marks[0], hold = CGPoint(x: first.rect.midX, y: first.rect.midY)
         drag(hold, CGPoint(x: hold.x + 200, y: hold.y - 100))
         let moved = e.drawing.marks[0]

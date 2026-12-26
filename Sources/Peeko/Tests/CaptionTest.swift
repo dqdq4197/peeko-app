@@ -12,7 +12,7 @@ final class FakeScribe: Scribe, @unchecked Sendable {
 /// 자동 자막: 받아 적은 말을 묶고 나누는 셈, 고치기, 따라가기, 저장.
 @MainActor
 enum CaptionTest {
-    private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    private static func nap(_ ms: Int) async { await Moment.pass(ms) }
     private static func near(_ a: Double, _ b: Double, _ e: Double = 0.01) -> Bool { abs(a - b) <= e }
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
         let real = MusicStore.folder; MusicStore.folder = dir.appendingPathComponent("caption-store-\(getpid())", isDirectory: true); Listen.silent = true

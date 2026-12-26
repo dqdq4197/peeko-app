@@ -82,7 +82,7 @@ extension AppDelegate: NSMenuDelegate {
     @objc private func runCommand(_ sender: NSMenuItem) {
         let run = commands[sender.tag].run
         // 메뉴가 화면에서 사라진 다음에 찍는다.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { run() }
+        Moment.after(0.2) { run() }
     }
     @objc private func openAbout() { AboutWindow.show() }
     @objc private func openSettings() { SettingsWindow.show() }

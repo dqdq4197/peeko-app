@@ -48,7 +48,7 @@ enum BarTest {
         w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: .aqua)
         let host = NSHostingView(rootView: EditorView(editor: e, canvas: c, copy: {}, save: {}, pin: {}, saveProject: {}))
         w.contentView = host; w.setContentSize(size)
-        func shot(_ n: String) async { host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(500)); EditorTest.snapshot(host, dir.appendingPathComponent("bar-\(n).png")) }
+        func shot(_ n: String) async { host.layoutSubtreeIfNeeded(); await Moment.pass(500); EditorTest.snapshot(host, dir.appendingPathComponent("bar-\(n).png")) }
         let texts = [make(.text, 2, 150), make(.text, 2, 300), make(.text, 2, 420)].map { var m = $0; m.width = 4; m.rim = true; return m }
         e.drawing.marks = texts; e.pick(Set(texts.map(\.id))); await shot("texts")
         e.showsBackdrop = true; await shot("texts-panel"); e.showsBackdrop = false
@@ -63,7 +63,7 @@ enum BarTest {
                 let panel = NSHostingView(rootView: v.environment(\.colorScheme, dark ? .dark : .light).background(Color(nsColor: .windowBackgroundColor)))
                 let pw = NSWindow(contentRect: CGRect(origin: .zero, size: panel.fittingSize), styleMask: [.borderless], backing: .buffered, defer: false)
                 pw.isReleasedWhenClosed = false; pw.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); pw.contentView = panel
-                panel.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(200))
+                panel.layoutSubtreeIfNeeded(); await Moment.pass(200)
                 EditorTest.snapshot(panel, dir.appendingPathComponent("bar-\(n)\(dark ? "-dark" : "").png")); pw.close()
             }
         }

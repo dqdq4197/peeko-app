@@ -131,7 +131,7 @@ enum StageTest {
         window.appearance = NSAppearance(named: .aqua)
         let host = NSHostingView(rootView: EditorView(editor: editor, canvas: canvas, copy: {}, save: {}, pin: {}, saveProject: {}))
         window.contentView = host; window.setContentSize(size)
-        func settle() async { for _ in 0..<3 { host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(200)) } }
+        func settle() async { for _ in 0..<3 { host.layoutSubtreeIfNeeded(); await Moment.pass(200) } }
         func shot(_ n: String) { EditorTest.snapshot(host, dir.appendingPathComponent("stage-\(n).png")) }
         editor.tool = .rect
         await settle()

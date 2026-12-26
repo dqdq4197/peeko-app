@@ -5,7 +5,7 @@ import SwiftUI
 /// 말풍선과 번호 단계.
 @MainActor
 enum CallTest {
-    private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    private static func nap(_ ms: Int) async { await Moment.pass(ms) }
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
         let was = RawStore.folder, defaults = MovieModel.defaults; MovieModel.defaults = nil
         RawStore.folder = dir.appendingPathComponent("call-originals", isDirectory: true); try? FileManager.default.removeItem(at: RawStore.folder)

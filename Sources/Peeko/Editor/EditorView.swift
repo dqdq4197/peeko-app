@@ -14,7 +14,7 @@ struct EditorView: View {
     @LocalState private var sharing = false
 
     enum Item: Hashable { case tool(Tool), privacy, insert, export, backdrop, undo, redo, share, pin, copy, save, tone }
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     @Namespace private var mark
     @LocalState private var frames: [Item: CGRect] = [:]
     @LocalState private var hovered: Item?
@@ -57,7 +57,7 @@ struct EditorView: View {
         .coordinateSpace(.named("editor"))
         .task(id: hovered) {
             // 처음에는 잠깐 기다렸다가 보이고, 보이는 동안에는 옆 버튼으로 바로 옮겨 간다.
-            try? await Task.sleep(for: .milliseconds(hovered == nil ? 120 : tip == nil ? 450 : 0))
+            try? await Moment.wait(Double(hovered == nil ? 120 : tip == nil ? 450 : 0) / 1000)
             if !Task.isCancelled { tip = hovered }
         }
     }

@@ -59,7 +59,7 @@ enum CombineTest {
         editor.tool = .select
         editor.insert([paste], .right)
         canvas.refresh()
-        for _ in 0..<SelfTest.patient(60) where r.screenCount < 2 { try? await Task.sleep(for: .milliseconds(25)) }
+        for _ in 0..<SelfTest.patient(60) where r.screenCount < 2 { await Moment.pass(25) }
         let ready = r.screenCount
         var told = 0
         let watch = editor.objectWillChange.sink { told += 1 }
@@ -92,7 +92,7 @@ enum CombineTest {
         check("끄는 동안 막대는 쉼", during == 0 && editor.quiet, "\(during)번")
         canvas.mouseUp(with: event(.leftMouseUp, a))
         let after = told
-        for _ in 0..<SelfTest.patient(80) where r.live { try? await Task.sleep(for: .milliseconds(25)) }
+        for _ in 0..<SelfTest.patient(80) where r.live { await Moment.pass(25) }
         check("놓으면 원본으로 그리기", !r.live && !editor.quiet && after > 0 && stays && saved == bytes(Renderer(big).export(editor.drawing)), "알림 \(after)번")
         editor.undo()
         check("옮기기 취소", editor.drawing.marks.last?.rect == m, "")
@@ -126,7 +126,7 @@ enum CombineTest {
         window.appearance = NSAppearance(named: .aqua)
         let host = NSHostingView(rootView: EditorView(editor: editor, canvas: canvas, copy: {}, save: {}, pin: {}, saveProject: {}))
         window.contentView = host; window.setContentSize(size)
-        func settle() async { for _ in 0..<3 { host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(150)) } }
+        func settle() async { for _ in 0..<3 { host.layoutSubtreeIfNeeded(); await Moment.pass(150) } }
         func shot(_ n: String) { EditorTest.snapshot(host, dir.appendingPathComponent("combine-\(n).png")) }
         func event(_ t: NSEvent.EventType, _ v: CGPoint) -> NSEvent {
             NSEvent.mouseEvent(with: t, location: canvas.convert(v, to: nil), modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
@@ -148,7 +148,7 @@ enum CombineTest {
         let empty = CanvasView.holdsImage(board)
         board.setData(Project.png(blue.image)!, forType: .png)
         canvas.take(board, side: .right, at: nil)
-        for _ in 0..<SelfTest.patient(40) where editor.drawing.marks.isEmpty { try? await Task.sleep(for: .milliseconds(25)) }
+        for _ in 0..<SelfTest.patient(40) where editor.drawing.marks.isEmpty { await Moment.pass(25) }
         board.releaseGlobally()
         await settle()
         shot("right")
@@ -239,11 +239,11 @@ enum CombineTest {
         // 넣은 이미지의 글자에도 형광펜이 붙는다.
         let e5 = Editor(image: base, scale: 1)
         e5.tool = .highlight
-        for _ in 0..<SelfTest.patient(200) where e5.textLines == nil { try? await Task.sleep(for: .milliseconds(25)) }
+        for _ in 0..<SelfTest.patient(200) where e5.textLines == nil { await Moment.pass(25) }
         let alone = e5.textLines?.lines.count ?? 0
         e5.insert([Insert(image: base, scale: 1)], .right)
         e5.tool = .highlight
-        for _ in 0..<SelfTest.patient(300) where e5.textLines == nil { try? await Task.sleep(for: .milliseconds(25)) }
+        for _ in 0..<SelfTest.patient(300) where e5.textLines == nil { await Moment.pass(25) }
         let right = e5.textLines?.lines.filter { $0[0].minX > W }.count ?? 0
         check("넣은 이미지의 글자 찾기", alone > 5 && right >= alone - 2, "\(alone)줄, 넣은 쪽 \(right)줄")
 
@@ -266,7 +266,7 @@ enum CombineTest {
         let first = x.summary
         x.options = ExportOptions(format: .jpeg, quality: 0.8, percent: 50)
         x.open(editor.renderer.export(editor.drawing), scale: 1, name: "점검")
-        for _ in 0..<SelfTest.patient(100) where x.result == nil || x.working { try? await Task.sleep(for: .milliseconds(25)) }
+        for _ in 0..<SelfTest.patient(100) where x.result == nil || x.working { await Moment.pass(25) }
         let guess = x.result?.w
         for dark in [false, true] {
             let panel = NSHostingView(rootView: ExportPanel(exporter: x, save: {}, saveAs: {}).background(Color(nsColor: .windowBackgroundColor)))
@@ -274,13 +274,13 @@ enum CombineTest {
             w.isReleasedWhenClosed = false
             w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             w.contentView = panel; w.setContentSize(panel.fittingSize)
-            panel.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(250))
+            panel.layoutSubtreeIfNeeded(); await Moment.pass(250)
             EditorTest.snapshot(panel, dir.appendingPathComponent("export-\(dark ? "dark" : "light").png"))
             w.close()
         }
         x.setWidth(320)
         let named = x.summary
-        for _ in 0..<SelfTest.patient(100) where x.working || x.result?.w != 320 { try? await Task.sleep(for: .milliseconds(25)) }
+        for _ in 0..<SelfTest.patient(100) where x.working || x.result?.w != 320 { await Moment.pass(25) }
         check("예상 결과와 기억", first == nil && guess == Int((editor.paper.width / 2).rounded()) && named == "JPEG 320px" && x.result?.w == 320 && Exporter(defaults: defaults).options.percent == 50, "\(guess ?? 0)")
         x.close()
 

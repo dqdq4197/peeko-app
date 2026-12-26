@@ -70,9 +70,9 @@ extension MovieModel {
         let next = l == base ? nil : l
         guard next != look else { return }
         if before != nil { look = next }
-        else if let t = lookTouch, Date().timeIntervalSince(t) < 0.8, !done.isEmpty { look = next; undone = []; keep() }
+        else if let t = lookTouch, Moment.date.timeIntervalSince(t) < 0.8, !done.isEmpty { look = next; undone = []; keep() }
         else { edit { look = next } }
-        lookTouch = Date(); stageTouch = nil; faceTouch = nil
+        lookTouch = Moment.date; stageTouch = nil; faceTouch = nil
         renew()
     }
     /// 재생할 화면을 바꿔야 하면 보던 자리와 재생을 이어 간다.
@@ -146,7 +146,7 @@ struct PointerPanel: View {
     var close: () -> Void = {}
     var needs: (CGFloat) -> Void = { _ in }
     @AppStorage(Pref.recordRaw) private var keeps = true
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     private var look: PointerLook { model.shownLook }
     private var base: PointerLook { model.base }
 

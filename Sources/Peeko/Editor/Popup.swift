@@ -59,7 +59,7 @@ extension CanvasView {
     func watchPopups() {
         editor.popup.ended = { [weak self] in
             DispatchQueue.main.async { self?.takeKeys() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self?.takeKeys() }
+            Moment.after(0.35) { self?.takeKeys() }
         }
     }
 }

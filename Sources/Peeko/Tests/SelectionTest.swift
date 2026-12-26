@@ -99,7 +99,7 @@ enum SelectionTest {
         }
         let cost = Date().timeIntervalSince(start) / 200 * 1000
         check("돋보기 갱신 속도", cost < SelfTest.slack(4), String(format: "%.2fms", cost))
-        try? await Task.sleep(for: .milliseconds(150))
+        await Moment.pass(150)
         snapshot(v2, dir.appendingPathComponent("adjust.png"))
         send(p2, .leftMouseDown, v2.selection.midX, v2.selection.midY, clicks: 2)
         if case let .adjusted(action, rect, _, _, delay)? = r2() {
@@ -125,7 +125,7 @@ enum SelectionTest {
         hoverMove(p4, v4, 20, 20)
         check("마우스 아래 창 강조", one == front && two == behind && v4.lit == nil, "")
         hoverMove(p4, v4, 520, 420)
-        try? await Task.sleep(for: .milliseconds(300))
+        await Moment.pass(300)
         snapshot(v4, dir.appendingPathComponent("aim.png"))
         flags(v4, .command); let shown = v4.guides
         snapshot(v4, dir.appendingPathComponent("aim-guides.png"))
@@ -174,13 +174,13 @@ enum SelectionTest {
         let (c5, w5, s5) = make(.adjust, wins)
         send(c5, .leftMouseDown, 400, 400); send(c5, .leftMouseUp, 400, 400)
         flags(w5, .control)
-        try? await Task.sleep(for: .milliseconds(150))
+        await Moment.pass(150)
         snapshot(w5, dir.appendingPathComponent("copy-only-adjust.png"))
         if let bar = w5.bar {   // 막대의 캡처 단추도 ⌃를 누른 채 눌린다.
             for x in stride(from: bar.frame.minX + 24, to: bar.frame.midX, by: 12) where s5() == nil {
                 let y = bar.frame.minY + bar.frame.height * 0.28
                 send(c5, .leftMouseDown, x, y, .control); send(c5, .leftMouseUp, x, y, .control)
-                try? await Task.sleep(for: .milliseconds(15))
+                await Moment.pass(15)
             }
         }
         check("조절 막대의 단추도 ⌃를 누른 채 눌림", s5() != nil && w5.copies, "\(String(describing: s5()).prefix(60))")
@@ -217,13 +217,13 @@ enum SelectionTest {
         check("막대에서 너비 입력", v3.selection == CGRect(x: 250, y: 500, width: 500, height: 300) && v3.recording.width == 500, "\(v3.selection)")
         func fields(_ v: NSView) -> [NSTextField] { (v as? NSTextField).map { $0.isEditable ? [$0] : [] } ?? v.subviews.flatMap(fields) }
         func tree(_ v: NSView) -> String { "\(type(of: v))[" + v.subviews.map(tree).joined(separator: ",") + "]" }
-        try? await Task.sleep(for: .milliseconds(150))   // SwiftUI가 입력 칸을 만들 시간
+        await Moment.pass(150)   // SwiftUI가 입력 칸을 만들 시간
         let boxes = fields(v3.bar!)
         if let box = boxes.first, p3.makeFirstResponder(box), let editor = box.currentEditor() as? NSTextView {
             editor.selectAll(nil)
             editor.insertText("620", replacementRange: editor.selectedRange())
             editor.insertNewline(nil)
-            try? await Task.sleep(for: .milliseconds(100))
+            await Moment.pass(100)
         }
         check("숫자 칸에 입력하고 Return", boxes.count == 2 && v3.selection.width == 620 && p3.firstResponder === v3 && r3() == nil, boxes.count == 2 ? "\(v3.selection.width)" : tree(v3.bar!))
         v3.recording.onResize(500, nil)
@@ -245,7 +245,7 @@ enum SelectionTest {
         func popupRect() -> CGRect { let h = v3.popup!.frame, f = v3.recording.popupFrame; return CGRect(x: h.minX + f.minX, y: h.maxY - f.maxY, width: f.width, height: f.height) }
         for (d, name) in [(RecordBarModel.Drawer.ratio, "ratio"), (.microphone, "mic"), (.pointer, "pointer"), (.keys, "keys"), (.more, "more")] {
             v3.recording.drawer = d
-            try? await Task.sleep(for: .milliseconds(450))
+            await Moment.pass(450)
             if v3.bar!.frame != closed { steady = false }
             let r = popupRect()
             if r.height < 40 || r.minX < closed.minX || r.maxX > closed.maxX || !v3.bounds.contains(r) || r.intersects(closed) || v3.popup!.hitTest(CGPoint(x: r.midX, y: r.midY)) == nil { inside = false }
@@ -262,7 +262,7 @@ enum SelectionTest {
         let full = v3.selection == v3.bounds && v3.recording.isFull && v3.bounds.contains(v3.bar!.frame)
         check("전체 화면에서 틀이 잘리지 않음", v3.bounds.contains(v3.handleBounds) && v3.handleBounds.width > v3.bounds.width - 10, "\(v3.handleBounds)")
         v3.recording.drawer = .more
-        try? await Task.sleep(for: .milliseconds(450))
+        await Moment.pass(450)
         check("전체 화면에서는 팝업이 위로", v3.bounds.contains(popupRect()) && popupRect().minY >= v3.bar!.frame.maxY, "\(popupRect())")
         snapshot(v3, dir.appendingPathComponent("record-bar-full.png"))
         v3.recording.drawer = nil
@@ -278,12 +278,12 @@ enum SelectionTest {
         async let done = Countdown.run(1, over: CGRect(x: -20000, y: -20000, width: 200, height: 200))
         let finished = await done
         async let stopped = Countdown.run(3, over: CGRect(x: -20000, y: -20000, width: 200, height: 200))
-        try? await Task.sleep(for: .milliseconds(200))
+        await Moment.pass(200)
         let cancelled = Countdown.cancel()
         let result = await stopped
         check("타이머 완료와 취소", finished && cancelled && !result, "")
         async let escaped = Countdown.run(3, over: CGRect(x: -20000, y: -20000, width: 200, height: 200))
-        try? await Task.sleep(for: .milliseconds(200))
+        await Moment.pass(200)
         let held = HotKeys.shared.escape != nil
         pressEscape()
         let began = Date(), kept = await escaped
@@ -307,7 +307,7 @@ enum SelectionTest {
             async let made = Actions.pick(then: next)
             var found: (NSWindow, SelectionView)?
             for _ in 0..<SelfTest.patient(50) where found == nil {
-                try? await Task.sleep(for: .milliseconds(100))
+                await Moment.pass(100)
                 for w in NSApp.windows { if let v = w.contentView as? SelectionView, w.frame == screen.frame { found = (w, v) } }
             }
             guard let (w, _) = found else { check("선택 화면: \(next)", false, ""); continue }
@@ -315,7 +315,7 @@ enum SelectionTest {
                 w.sendEvent(NSEvent.mouseEvent(with: t, location: p, modifierFlags: .control, timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
             }
             let files = (try? await made) ?? []
-            try? await Task.sleep(for: .milliseconds(600))
+            await Moment.pass(600)
             let fresh = NSApp.windows.filter { !before.contains($0.windowNumber) && $0.isVisible }, size = files.first.flatMap(Library.loadImage)
             let right = size.map { CGFloat($0.image.width) / $0.scale == 320 && CGFloat($0.image.height) / $0.scale == 200 } ?? false
             let place = CGRect(x: f.minX + 300, y: f.minY + 300, width: 320, height: 200)
@@ -433,5 +433,5 @@ enum SelectionTest {
             } else { check("\(name): 결과 자리는 둘째 모니터", false, "") }
         }
     }
-    private static func snap(_ v: NSView, _ url: URL) async { try? await Task.sleep(for: .milliseconds(300)); EditorTest.snapshot(v, url) }
+    private static func snap(_ v: NSView, _ url: URL) async { await Moment.pass(300); EditorTest.snapshot(v, url) }
 }

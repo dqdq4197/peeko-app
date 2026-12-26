@@ -12,7 +12,7 @@ enum TextTest {
         let host = NSHostingView(rootView: EditorView(editor: e, canvas: c, copy: {}, save: {}, pin: {}, saveProject: {}))
         w.contentView = host
         w.setContentSize(size)
-        func settle(_ ms: Int = 80) async { host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(ms)) }
+        func settle(_ ms: Int = 80) async { host.layoutSubtreeIfNeeded(); await Moment.pass(ms) }
         await settle()
         func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
         func near(_ a: CGPoint, _ b: CGPoint, _ d: CGFloat = 1) -> Bool { hypot(a.x - b.x, a.y - b.y) < d }

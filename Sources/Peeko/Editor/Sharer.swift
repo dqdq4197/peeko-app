@@ -38,7 +38,7 @@ final class Sharer: NSObject, ObservableObject {
             guard let file else { HUD.show("공유할 파일을 만들지 못했습니다"); return }
             close()
             // 팝업이 접힌 다음에 떠야 보내는 창이 가려지거나 함께 닫히지 않는다.
-            try? await Task.sleep(for: .milliseconds(220))
+            try? await Moment.wait(0.22)
             begin(way, file)
         }
     }
@@ -94,7 +94,7 @@ struct SharePanel: View {
     @ObservedObject var sharer: Sharer
     let close: () -> Void
     @LocalState private var adjusting = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     var body: some View {
         let o = exporter.options
@@ -133,7 +133,7 @@ struct SharePanel: View {
 private struct ShareTile: View {
     let way: Sharer.Way, busy: Bool, action: () -> Void
     @LocalState private var over = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         Button(action: action) {
             VStack(spacing: 6) {

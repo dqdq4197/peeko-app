@@ -45,11 +45,11 @@ enum PinTest {
         // 앱이 창을 하나도 띄우기 전에는 어디를 물어도 창이 없다고 나온다. 화면 밖에 작은 창을 띄워 둔다.
         let first = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 10, height: 10), styleMask: .borderless, backing: .buffered, defer: false)
         first.isReleasedWhenClosed = false; first.orderFrontRegardless(); defer { first.close() }
-        try? await Task.sleep(for: .milliseconds(200))
+        await Moment.pass(200)
         // 확인 창처럼 핀보다 위에 놓이는 창이 있으면 비켜서 띄운다. 빈 자리가 없으면 가운데에 띄우고, 가려진 것은 건너뛴다.
         let area = NSScreen.screens[0].visibleFrame, f = NSScreen.screens[0].frame, center = CGRect(x: (f.midX - 160).rounded(), y: (f.midY - 100).rounded(), width: 320, height: 200)
         let free = ProcessInfo.processInfo.environment["PEEKO_PIN_CENTER"] == nil ? spot(area, center) { cover($0) != nil } : nil, place = free ?? center
-        func wait(_ ms: Int = 350) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func wait(_ ms: Int = 350) async { await Moment.pass(ms) }
         /// 그 자리를 누르면 마우스를 받을 창
         func hit(_ p: CGPoint) -> Int { NSWindow.windowNumber(at: p, belowWindowWithWindowNumber: 0) }
         /// 다른 창에 가려져 있으면 앱이 틀린 것이 아니라 확인할 수 없는 것이다.

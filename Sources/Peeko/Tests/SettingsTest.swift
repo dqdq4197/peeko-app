@@ -96,7 +96,7 @@ enum SettingsTest {
             host.sizingOptions = []
             w.contentView = host
             w.orderFrontRegardless()
-            try? await Task.sleep(for: .milliseconds(250))
+            await Moment.pass(250)
             if let rep = EditorTest.sharp(host) {
                 host.cacheDisplay(in: host.bounds, to: rep)
                 let tone = brightness(rep)
@@ -114,7 +114,7 @@ enum SettingsTest {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var lines: [String] = []
         func check(_ name: String, _ ok: Bool, _ note: String = "") { lines.append("\(ok ? "PASS" : "FAIL")  \(name)  \(note)") }
-        func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func wait(_ ms: Int) async { await Moment.pass(ms) }
         let kept = UserDefaults.standard.string(forKey: SettingsWindow.sizeKey)
         UserDefaults.standard.removeObject(forKey: SettingsWindow.sizeKey)
         defer { if let kept { UserDefaults.standard.set(kept, forKey: SettingsWindow.sizeKey) } else { UserDefaults.standard.removeObject(forKey: SettingsWindow.sizeKey) } }

@@ -5,7 +5,7 @@ import SwiftUI
 /// 녹화 줌인: 클릭에서 줌 만들기, 움직임, 내보내기, 편집 창의 조작.
 @MainActor
 enum ZoomTest {
-    private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    private static func nap(_ ms: Int) async { await Moment.pass(ms) }
     static let clicks = [ClickSpot(t: 1.2, x: 0.2, y: 0.25), ClickSpot(t: 2.2, x: 0.8, y: 0.7), ClickSpot(t: 6.5, x: 0.02, y: 0.98)]
 
     /// 네 귀퉁이 색이 다르고 화면은 거의 멈춰 있는 8초짜리 동영상. 새 장면이 드물 때도 줌이 매끄러운지 본다.

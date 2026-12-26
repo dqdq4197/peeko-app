@@ -42,7 +42,7 @@ enum HistoryTest {
         }
         check("기록 썸네일", small, "")
         add("e.png", daysAgo: -0.00001)
-        try? await Task.sleep(for: .milliseconds(700))
+        await Moment.pass(700)
         check("새 캡처 자동 반영", model.items.count == 5, "\(model.items.count)개")
 
         // 배치: 비율을 지키고, 줄이 넘치지 않고, 서로 겹치지 않는다.
@@ -55,7 +55,7 @@ enum HistoryTest {
         w.isReleasedWhenClosed = false
         w.contentViewController = c; w.setContentSize(CGSize(width: 900, height: 620))
         w.setFrameOrigin(CGPoint(x: -20000, y: -20000)); w.orderFrontRegardless()
-        try? await Task.sleep(for: .milliseconds(500))
+        await Moment.pass(500)
         func at(_ s: Int, _ i: Int) -> IndexPath { IndexPath(item: i, section: s) }
         let g = c.grid, frames = (0..<g.numberOfSections).flatMap { s in (0..<g.numberOfItems(inSection: s)).compactMap { c.layout.layoutAttributesForItem(at: at(s, $0))?.frame } }
         var apart = true
@@ -77,11 +77,11 @@ enum HistoryTest {
         press(125); let below = names(); press(126)
         check("위아래 방향키", below == ["b.png"] && names() == one, "\(below) \(names())")
         press(124, "", .shift); press(124, "", .shift); let three = c.selected.count; press(123, "", .shift); let less = c.selected.count
-        try? await Task.sleep(for: .milliseconds(400))
+        await Moment.pass(400)
         check("⇧로 넓히고 줄이기", three == 3 && less == 2 && !c.barView.isHidden && c.barView.alphaValue > 0.9, "\(three) → \(less), 막대 \(c.barView.alphaValue)")
         for mode in ["light", "dark"] {
             w.appearance = NSAppearance(named: mode == "dark" ? .darkAqua : .aqua)
-            try? await Task.sleep(for: .milliseconds(400))
+            await Moment.pass(400)
             // 바탕은 창이 그리므로 창틀까지 함께 그린다.
             guard let v = host.superview, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
             v.cacheDisplay(in: v.bounds, to: rep)
@@ -90,7 +90,7 @@ enum HistoryTest {
             try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("history-\(mode).png"))
         }
         c.extend(to: at(2, 0)); press(53)
-        try? await Task.sleep(for: .milliseconds(350))
+        await Moment.pass(350)
         check("esc로 고르기 풀기", c.selected.isEmpty && c.barView.isHidden, "")
         press(24, "=", .command); let big = c.layout.height; press(27, "-", .command); c.resize(to: 9999); let most = c.layout.height
         check("썸네일 크기", big > HistoryLayout.normal && most == HistoryLayout.heights.upperBound && defaults.double(forKey: Pref.historySize) == Double(most) && c.slider.doubleValue == Double(most), "\(big), \(most)")
@@ -101,10 +101,10 @@ enum HistoryTest {
               && c.menu(empty: true).items.count == 2, "")
         // 같은 이름으로 다시 저장하면 새 그림으로 바뀐다.
         let e = folder.appendingPathComponent("e.png"), before = model.items.first { $0.url == e }?.changed
-        try? await Task.sleep(for: .milliseconds(50)); try? Library.writePNG(image, to: e, scale: 1)
-        try? await Task.sleep(for: .milliseconds(600))
+        await Moment.pass(50); try? Library.writePNG(image, to: e, scale: 1)
+        await Moment.pass(600)
         check("다시 저장한 그림 알아보기", model.items.first { $0.url == e }?.changed != before, "")
-        model.kind = .movie; try? await Task.sleep(for: .milliseconds(200))
+        model.kind = .movie; await Moment.pass(200)
         check("종류를 바꾸면 고르기 정리", Set(names()).isSubset(of: ["c.mov", "d.gif"]) && g.numberOfSections == 2, "\(names())")
         w.close()
     }
@@ -137,7 +137,7 @@ enum HistoryTest {
         try? Library.writePNG(page([("처음 문단", 0.02), ("마지막 문단", 0.98)], size: CGSize(width: 1000, height: 6000)), to: long, scale: 1)
         let model = HistoryModel(folder: media)
         model.text.sync(model.items)
-        for _ in 0..<SelfTest.patient(150) where model.text.left > 0 { try? await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<SelfTest.patient(150) where model.text.left > 0 { await Moment.pass(100) }
         func find(_ q: String) -> [String] { model.query = TextQuery(q); return model.sections().flatMap(\.items).map(\.url.lastPathComponent) }
         check("그림 속 글자로 찾기", find("영수증") == ["a.png"] && find("report") == ["b.png"] && find("마지막 문단") == ["long.png"] && find("없는말").isEmpty, "남은 것 \(model.text.left)")
         let top = model.text.boxes(a, TextQuery("영수증")), low = model.text.boxes(long, TextQuery("마지막"))
@@ -150,7 +150,7 @@ enum HistoryTest {
         again.sync(model.items.filter { $0.url != a }, read: false)
         let kept = (try? Data(contentsOf: file)).map { d in ["영수증", "18,500"].contains { d.range(of: $0.data(using: .utf16BigEndian)!) != nil || d.range(of: Data($0.utf8)) != nil } } ?? true
         check("지운 캡처의 글자 지우기", !kept && again.boxes(a, TextQuery("영수증")).isEmpty, "")
-        try? await Task.sleep(for: .milliseconds(30)); try? Library.writePNG(page([("가린 그림", 0.5)]), to: a, scale: 1); model.reload()
+        await Moment.pass(30); try? Library.writePNG(page([("가린 그림", 0.5)]), to: a, scale: 1); model.reload()
         model.text.sync(model.items, read: false)
         check("다시 저장하면 새로 읽기", model.text.left == 1 && find("영수증").isEmpty, "")
     }
@@ -164,7 +164,7 @@ enum HistoryTest {
             lines.append("\(ok ? "PASS" : "FAIL")  \(name)  \(note)")
             try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("history.txt"), atomically: true, encoding: .utf8)
         }
-        func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func wait(_ ms: Int) async { await Moment.pass(ms) }
         let sizes: [(Int, Int, CGFloat)] = [(1600, 1000, 0.62), (1400, 1000, 0.05), (700, 1000, 0.12), (1800, 1000, 0.55), (1500, 1000, 0.95), (1200, 1000, 0.35), (60, 40, 0.8), (600, 3000, 0.7), (1500, 1000, 0.5), (900, 1000, 0.1)]
         for (n, s) in sizes.enumerated() {
             let ctx = CGContext(data: nil, width: s.0, height: s.1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!

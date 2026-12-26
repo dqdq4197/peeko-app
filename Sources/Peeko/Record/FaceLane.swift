@@ -17,7 +17,7 @@ struct FaceLane: View {
     @LocalState private var moved = false
     @LocalState private var hover: CGFloat?
     @LocalState private var stuck: Double?
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     var body: some View {
         GeometryReader { g in

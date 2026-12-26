@@ -74,7 +74,7 @@ extension Capture {
 struct WindowStylePicker: View {
     @AppStorage(Pref.windowStyle) private var raw = WindowStyle.plain.rawValue
     @AppStorage(Pref.windowPadding) private var padding = WindowStyle.padding
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     private var style: WindowStyle { WindowStyle(rawValue: raw) ?? .plain }
 
     var body: some View {

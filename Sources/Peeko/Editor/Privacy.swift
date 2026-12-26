@@ -201,7 +201,7 @@ extension Editor {
 struct PrivacyBar: View {
     @ObservedObject var editor: Editor
     let focus: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     var body: some View {
         // 막대가 사라지는 동안에도 마지막 내용을 보여 준다.

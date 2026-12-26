@@ -136,7 +136,7 @@ struct PermissionView: View {
     static let size = CGSize(width: 440, height: 450)
     @ObservedObject var model: PermissionModel
     let close: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {

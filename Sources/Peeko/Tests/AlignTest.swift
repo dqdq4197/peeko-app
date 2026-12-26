@@ -12,7 +12,7 @@ enum AlignTest {
         let host = NSHostingView(rootView: EditorView(editor: e, canvas: c, copy: {}, save: {}, pin: {}, saveProject: {}))
         w.contentView = host
         w.setContentSize(size)
-        func shot(_ n: String) async { host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(450)); EditorTest.snapshot(host, dir.appendingPathComponent("align-\(n).png")) }
+        func shot(_ n: String) async { host.layoutSubtreeIfNeeded(); await Moment.pass(450); EditorTest.snapshot(host, dir.appendingPathComponent("align-\(n).png")) }
         func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
         let red = CGColor(srgbRed: 0.95, green: 0.2, blue: 0.2, alpha: 1)
         func mark(_ t: Tool, _ a: CGPoint, _ b: CGPoint? = nil, _ change: (inout Mark) -> Void = { _ in }) -> Mark { var m = Mark(tool: t, start: a, end: b ?? a, color: red, width: 4); change(&m); return m }
@@ -85,7 +85,7 @@ enum AlignTest {
             let pw = NSWindow(contentRect: CGRect(origin: .zero, size: panel.fittingSize), styleMask: [.borderless], backing: .buffered, defer: false)
             pw.isReleasedWhenClosed = false; pw.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); pw.contentView = panel
             if dark { e.align(.left) }
-            panel.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(200))
+            panel.layoutSubtreeIfNeeded(); await Moment.pass(200)
             EditorTest.snapshot(panel, dir.appendingPathComponent("align-panel\(dark ? "-dark" : "").png")); pw.close()
         }
         w.close()

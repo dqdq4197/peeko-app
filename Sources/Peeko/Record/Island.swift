@@ -48,7 +48,7 @@ final class Island: ObservableObject {
         recorder = r; live = true; peeking = true
         update()
         // 시작할 때 잠깐 펼쳐 버튼이 어디 있는지 알려 준다.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
+        Moment.after(2.2) { [weak self] in
             guard let self, recorder === r else { return }
             peeking = false
             update()
@@ -59,7 +59,7 @@ final class Island: ObservableObject {
         text = s; toasting = true; toastTurn += 1
         update()
         let mine = toastTurn
-        DispatchQueue.main.asyncAfter(deadline: .now() + (s.count > 30 ? 3.5 : 2)) { [weak self] in
+        Moment.after(s.count > 30 ? 3.5 : 2) { [weak self] in
             guard let self, toastTurn == mine else { return }
             toasting = false
             update()
@@ -69,7 +69,7 @@ final class Island: ObservableObject {
     func hover(_ on: Bool) {
         hoverTurn += 1
         let mine = hoverTurn
-        DispatchQueue.main.asyncAfter(deadline: .now() + (on ? 0.06 : 0.3)) { [weak self] in
+        Moment.after(on ? 0.06 : 0.3) { [weak self] in
             guard let self, hoverTurn == mine, live || !on else { return }
             hovering = on
             update()
@@ -84,7 +84,7 @@ final class Island: ObservableObject {
         guard panel != nil else { return }
         mode = next
         watchMouse(live)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+        Moment.after(0.6) { [weak self] in
             if let self, turn == mine, next == .hidden { close() }
         }
     }
@@ -201,7 +201,7 @@ struct IslandShape: Shape {
 
 struct IslandView: View {
     @ObservedObject var island: Island
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     var body: some View {
         let mode = island.mode, pill = island.notch == nil, size = island.size(mode)

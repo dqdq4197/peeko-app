@@ -154,6 +154,6 @@ struct PanelHelp: View {
         wait?.cancel()
         let want = over || inside
         guard want != open, !pinned else { return }
-        wait = Task { try? await Task.sleep(for: .milliseconds(want ? 350 : 220)); if !Task.isCancelled { open = want } }
+        wait = Task { try? await Moment.wait(Double(want ? 350 : 220) / 1000); if !Task.isCancelled { open = want } }
     }
 }

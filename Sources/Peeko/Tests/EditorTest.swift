@@ -16,7 +16,7 @@ enum EditorTest {
         let host = NSHostingView(rootView: EditorView(editor: editor, canvas: canvas, copy: {}, save: {}, pin: {}, saveProject: {}))
         window.contentView = host
         window.setContentSize(size)
-        func settle() async { host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(80)) }
+        func settle() async { host.layoutSubtreeIfNeeded(); await Moment.pass(80) }
         await settle()
 
         func event(_ type: NSEvent.EventType, _ p: CGPoint, _ flags: NSEvent.ModifierFlags = [], clicks: Int = 1) -> NSEvent {
@@ -82,7 +82,7 @@ enum EditorTest {
         check("Delete로 삭제", editor.drawing.marks.count == count - 1, "")
 
         drag(CGPoint(x: 650, y: 500), CGPoint(x: 650, y: 500))
-        await settle(); try? await Task.sleep(for: .milliseconds(400))
+        await settle(); await Moment.pass(400)
         snapshot(host, dir.appendingPathComponent("editor.png"))
 
         // 펜, 채운 도형, 손잡이, 고른 표시의 색과 굵기, 텍스트 고치기
@@ -172,7 +172,7 @@ enum EditorTest {
 
         window.appearance = NSAppearance(named: .darkAqua)
         editor.tool = .rect
-        await settle(); try? await Task.sleep(for: .milliseconds(400))
+        await settle(); await Moment.pass(400)
         snapshot(host, dir.appendingPathComponent("editor-dark.png"))
         editor.tool = .select
         if let rep = NSBitmapImageRep(data: (try? Data(contentsOf: dir.appendingPathComponent("editor-dark.png"))) ?? Data()),
@@ -185,7 +185,7 @@ enum EditorTest {
             NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber,
                              context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
         }
-        func pause() async { try? await Task.sleep(for: .milliseconds(500)); await settle() }
+        func pause() async { await Moment.pass(500); await settle() }
 
         // 확대: 가리킨 곳이 제자리에 있고, 옮겨도 이미지가 화면을 벗어나지 않는다.
         let spotView = CGPoint(x: 300, y: 400), under = spotView.applying(canvas.transform.inverted())
@@ -303,7 +303,7 @@ enum EditorTest {
         w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: .aqua)
         let host = NSHostingView(rootView: EditorView(editor: e, canvas: c, copy: {}, save: {}, pin: {}, saveProject: {}))
         w.contentView = host; w.setContentSize(CGSize(width: 1040, height: 760))
-        host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(200))
+        host.layoutSubtreeIfNeeded(); await Moment.pass(200)
         func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
         func send(_ t: NSEvent.EventType, _ p: CGPoint, _ n: Int = 1) {
             let v = NSEvent.mouseEvent(with: t, location: c.convert(p.applying(c.transform), to: nil), modifierFlags: .command, timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1)!
@@ -374,7 +374,7 @@ enum EditorTest {
         e.undo(); e.undo()
         // 화면 모습
         e.tool = .arrow; click(P(730, 420)); send(.mouseMoved, P(200, 158))
-        host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(400))
+        host.layoutSubtreeIfNeeded(); await Moment.pass(400)
         snapshot(host, dir.appendingPathComponent("editor-reuse.png"))
         w.close()
     }
@@ -384,7 +384,7 @@ enum EditorTest {
                                drag: (CGPoint, CGPoint, NSEvent.ModifierFlags) -> Void, check: (String, Bool, String) -> Void) async {
         func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
         func near(_ a: CGPoint, _ b: CGPoint, _ d: CGFloat = 1) -> Bool { hypot(a.x - b.x, a.y - b.y) < d }
-        func pause(_ ms: Int = 450) async { host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(ms)) }
+        func pause(_ ms: Int = 450) async { host.layoutSubtreeIfNeeded(); await Moment.pass(ms) }
         let base = editor.renderer.base
         editor.drawing = Drawing()
 
@@ -473,7 +473,7 @@ enum EditorTest {
         // 형광펜: 글자 줄, 자유롭게, 상자
         editor.selected = nil
         editor.tool = .highlight
-        for _ in 0..<SelfTest.patient(100) where editor.textLines == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<SelfTest.patient(100) where editor.textLines == nil { await Moment.pass(100) }
         let found = editor.textLines?.lines ?? []
         check("글자 줄 찾기", found.count >= 10, "\(found.count)줄")
         let left = found.filter { $0[0].minX < 40 && $0[0].midY < 520 }.sorted { $0[0].midY > $1[0].midY }
@@ -569,18 +569,18 @@ enum EditorTest {
         window.center()
         AppWindows.present(window)
         window.makeFirstResponder(canvas)
-        try? await Task.sleep(for: .milliseconds(600))
+        await Moment.pass(600)
         /// 바꾼 뒤 멈출 때까지의 배율. 처음과 끝 사이의 값이 여럿이고 한 방향이어야 부드럽다.
         func watch(_ name: String, shot: String, least: Double = 0, _ change: () -> Void) async {
             let from = canvas.transform.a, began = Date()
             change()
             var seen: [CGFloat] = []
-            try? await Task.sleep(for: .milliseconds(8))
+            await Moment.pass(8)
             while Date().timeIntervalSince(began) < 1.5 {
                 seen.append(canvas.transform.a)
                 if seen.count == 9 { snapshot(host, dir.appendingPathComponent(shot)) }
                 if seen.count > 3, !canvas.isMoving, Date().timeIntervalSince(began) > least { break }
-                try? await Task.sleep(for: .milliseconds(8))
+                await Moment.pass(8)
             }
             let time = Date().timeIntervalSince(began), to = canvas.transform.a, between = Set(seen.filter { $0 != from && $0 != to })
             let steady = zip(seen, seen.dropFirst()).allSatisfy { to > from ? $1 >= $0 - 0.0001 : $1 <= $0 + 0.0001 }
@@ -593,28 +593,28 @@ enum EditorTest {
         let edge = CGPoint(x: canvas.bounds.maxX - 40, y: canvas.bounds.midY)
         let drag = FakeDrag(board, canvas.convert(CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY), to: nil))
         let over = canvas.draggingEntered(drag)
-        try? await Task.sleep(for: .milliseconds(300))
+        await Moment.pass(300)
         snapshot(host, dir.appendingPathComponent("live-drop0.png"))
         drag.spot = canvas.convert(edge, to: nil)
         _ = canvas.draggingUpdated(drag)
-        try? await Task.sleep(for: .milliseconds(300))
+        await Moment.pass(300)
         snapshot(host, dir.appendingPathComponent("live-drop1.png"))
         check("끌고 있을 때 자리 표시", over == .copy && canvas.dropHint.alphaValue > 0.9 && canvas.dropHint.frame.maxX > canvas.bounds.midX + 200, "\(canvas.dropHint.frame)")
         let small = canvas.transform.a
         let landed = canvas.performDragOperation(drag)
         canvas.draggingEnded(drag)
         var sizes: [CGFloat] = [], tries = 0
-        while tries < 200, sizes.isEmpty || canvas.isMoving || editor.drawing.marks.isEmpty { sizes.append(canvas.transform.a); tries += 1; try? await Task.sleep(for: .milliseconds(8)) }
+        while tries < 200, sizes.isEmpty || canvas.isMoving || editor.drawing.marks.isEmpty { sizes.append(canvas.transform.a); tries += 1; await Moment.pass(8) }
         check("놓으면 옆에 붙고 물러나기", landed && editor.paper.width == 4800 && Set(sizes).count >= 8 && canvas.transform.a < small, String(format: "%.2f → %.2f, 중간 %d번", small, canvas.transform.a, Set(sizes).count))
-        try? await Task.sleep(for: .milliseconds(300))
+        await Moment.pass(300)
         snapshot(host, dir.appendingPathComponent("live-joined.png"))
         board.releaseGlobally()
         editor.undo()
-        try? await Task.sleep(for: .milliseconds(900))
+        await Moment.pass(900)
         await watch("확대", shot: "live-zoom.png") { canvas.zoom(to: 200) }
         await watch("화면에 맞춤", shot: "live-fit.png") { canvas.zoomToFit() }
         editor.tool = .crop
-        try? await Task.sleep(for: .milliseconds(400))
+        await Moment.pass(400)
         editor.cropDraft = CGRect(x: 1200, y: 300, width: 800, height: 500)
         await watch("자르고 다가가기", shot: "live-crop.png") { editor.settleCrop() }
         await watch("배경 넣고 물러나기", shot: "live-back.png") { editor.changeBackdrop { $0.backdrop = 0; $0.padding = 0.2 } }
@@ -622,8 +622,8 @@ enum EditorTest {
         await watch("세로 비율로", shot: "live-ratio.png") { editor.changeBackdrop { $0.stage.ratio = 9.0 / 16 } }
         await watch("배경 패널 열기", shot: "live-panel.png", least: 0.6) { editor.changeBackdrop { $0.stage.ratio = nil }; editor.toggleBackdrop() }
         editor.changeBackdrop { $0.backdrop = 1 }
-        for i in 0..<3 { try? await Task.sleep(for: .milliseconds(50)); snapshot(host, dir.appendingPathComponent("live-fade\(i).png")) }
-        try? await Task.sleep(for: .milliseconds(500))
+        for i in 0..<3 { await Moment.pass(50); snapshot(host, dir.appendingPathComponent("live-fade\(i).png")) }
+        await Moment.pass(500)
         await watch("배경 패널 닫기", shot: "live-close.png", least: 0.6) { editor.toggleBackdrop() }
         await SurfaceTest.live(window, editor, room, dir, check)
         // 지금 바탕화면 사진을 실제로 읽는지 본다. 보관은 점검용 폴더에만 한다.
@@ -632,12 +632,12 @@ enum EditorTest {
         let paper = window.screen.flatMap { NSWorkspace.shared.desktopImageURL(for: $0) }, name = paper.flatMap(PictureStore.add)
         check("지금 바탕화면 사진", name.flatMap(PictureStore.image) != nil, name.flatMap(PictureStore.image).map { "\($0.width)×\($0.height)" } ?? "없음")
         editor.changeBackdrop { $0.stage.picture = name; $0.backdrop = Stage.picked }
-        try? await Task.sleep(for: .milliseconds(600))
+        await Moment.pass(600)
         snapshot(host, dir.appendingPathComponent("live-desktop.png"))
         PictureStore.folder = real
         try? FileManager.default.removeItem(at: mine)
         canvas.pick(.rect)
-        for i in 0..<4 { try? await Task.sleep(for: .milliseconds(70)); snapshot(host, dir.appendingPathComponent("live-bar\(i).png")) }
+        for i in 0..<4 { await Moment.pass(70); snapshot(host, dir.appendingPathComponent("live-bar\(i).png")) }
         window.orderOut(nil)
         await RewriteTest.live(dir: dir, check: check)
         await TurnTest.live(dir: dir, check: check)

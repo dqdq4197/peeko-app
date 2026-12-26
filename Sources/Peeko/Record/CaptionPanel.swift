@@ -4,7 +4,7 @@ import SwiftUI
 /// 글 패널의 '자막'. 말소리로 만들고, 줄을 고치고, 모양을 고른다.
 struct CaptionPanel: View {
     let model: MovieModel
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let w = model.scribing { working(w).transition(.opacity) }
@@ -137,7 +137,7 @@ extension CaptionLook { static func color(_ i: Int) -> Color { let c = tints[i].
 private struct StyleCard: View {
     let style: CaptionLook.Style, tint: Int, on: Bool, look: (CaptionLook.Style?) -> Void, pick: (CaptionLook.Style) -> Void
     @LocalState private var over = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         PictureTile(title: style.name, label: "모양 \(style.name)", on: on) { pick(style) } picture: { _ in
             RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(white: 0.62)).frame(height: 44).overlay {
@@ -319,7 +319,7 @@ struct CaptionLane: View {
     let model: MovieModel
     let grip: CGFloat
     @LocalState private var over: Caption.Key?
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         GeometryReader { g in
             let span = max(1, g.size.width - grip * 2), ruler = model.ruler(g.size.width), t = model.trim

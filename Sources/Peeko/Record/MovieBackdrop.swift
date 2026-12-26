@@ -16,8 +16,8 @@ extension MovieModel: BackdropHost {
         change(&s)
         s = fitted(s)
         guard s != stage else { return }
-        if let t = stageTouch, Date().timeIntervalSince(t) < 0.8, before == nil, !done.isEmpty { stage = s; undone = []; keep() } else { edit { stage = s } }
-        stageTouch = Date(); lookTouch = nil; faceTouch = nil
+        if let t = stageTouch, Moment.date.timeIntervalSince(t) < 0.8, before == nil, !done.isEmpty { stage = s; undone = []; keep() } else { edit { stage = s } }
+        stageTouch = Moment.date; lookTouch = nil; faceTouch = nil
         presets.remember(s); glances.end()
     }
     /// 멈춰 있을 때 배경의 색만 비춰 본다. 영상의 자리나 크기가 달라지는 것은 화면이 크게 움직여 보여 주지 않는다.

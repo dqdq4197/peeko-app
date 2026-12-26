@@ -42,7 +42,7 @@ enum RewriteTest {
 
     /// 실제로 뜬 창에 이벤트를 차례로 보내, 더블클릭부터 글을 쳐서 마치기까지 사람이 할 때와 같은 길로 본다.
     static func live(dir: URL, check: (String, Bool, String) -> Void) async {
-        func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func nap(_ ms: Int) async { await Moment.pass(ms) }
         let store = UserDefaults(suiteName: "rewrite-live-\(getpid())")!
         defer { store.removePersistentDomain(forName: "rewrite-live-\(getpid())") }
         let e = Editor(image: picture(words: true), scale: 1, defaults: store), c = CanvasView(editor: e), room = PanelRoom(), bar = TitleBar()
@@ -115,7 +115,7 @@ enum RewriteTest {
         let e = Editor(image: shot, scale: 1, defaults: store)
         let start = Date()
         e.tool = .text
-        for _ in 0..<SelfTest.patient(200) where e.textLines == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<SelfTest.patient(200) where e.textLines == nil { await Moment.pass(50) }
         print("INFO  글자 찾기 \(Int(Date().timeIntervalSince(start) * 1000)) ms")
 
         var made: [Mark?] = [], slowest = 0.0
@@ -144,7 +144,7 @@ enum RewriteTest {
         let w = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: .aqua)
         let host = NSHostingView(rootView: EditorView(editor: e, canvas: c, copy: {}, save: {}, pin: {}, saveProject: {}))
-        w.contentView = host; w.setContentSize(size); host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(200))
+        w.contentView = host; w.setContentSize(size); host.layoutSubtreeIfNeeded(); await Moment.pass(200)
         func mouse(_ type: NSEvent.EventType, _ p: CGPoint, _ clicks: Int, _ flags: NSEvent.ModifierFlags = []) -> NSEvent { NSEvent.mouseEvent(with: type, location: c.convert(p.applying(c.transform), to: nil), modifierFlags: flags, timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)! }
         /// 입력 칸이 위에 있으면 실제처럼 그 칸이 먼저 받는다.
         func press(_ p: CGPoint, _ clicks: Int) {
@@ -162,7 +162,7 @@ enum RewriteTest {
         check("머물면 안내가 나오고 ⌥를 누르면 사라짐", told && plain && c.readable != nil, "\(told) \(plain)")
         c.mouseMoved(with: mouse(.mouseMoved, P(1000, 300), 0))
         check("글자 위에 올리면 테두리", lit != nil && c.readable == nil, "\(lit ?? .zero)")
-        func shoot(_ n: String) async { try? await Task.sleep(for: .milliseconds(450)); host.layoutSubtreeIfNeeded(); EditorTest.snapshot(host, dir.appendingPathComponent("rewrite-\(n).png")) }
+        func shoot(_ n: String) async { await Moment.pass(450); host.layoutSubtreeIfNeeded(); EditorTest.snapshot(host, dir.appendingPathComponent("rewrite-\(n).png")) }
 
         c.mouseDown(with: mouse(.leftMouseDown, name, 1, .option)); c.mouseUp(with: mouse(.leftMouseUp, name, 1, .option))
         check("⌥클릭하면 글자 위에 새 글", c.field?.string == "" && e.drawing.marks.isEmpty, "\(c.field?.string ?? "-")"); finish()
@@ -227,7 +227,7 @@ enum RewriteTest {
         }
         do {
             let e = Editor(image: badges(true), scale: 1, defaults: store), flat = bytes(badges(false)); e.tool = .text
-            for _ in 0..<SelfTest.patient(200) where e.textLines == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            for _ in 0..<SelfTest.patient(200) where e.textLines == nil { await Moment.pass(50) }
             var gone = Drawing(), found: [String] = []
             for x in [90, 262, 475, 735] as [CGFloat] { if let p = e.phrase(at: P(x, 100)), var m = e.rewritten(p) { found.append(m.text); m.text = ""; gone.marks.append(m) } }
             // 가상 컴퓨터의 글자 인식은 홀로 있는 숫자의 자리를 잘못 잡기도 한다. 그때는 그 배지만 빼고, 찾은 글이 깨끗이 지워지는지 본다.
@@ -243,7 +243,7 @@ enum RewriteTest {
             guard let image = (NSImage(contentsOf: dir.appendingPathComponent("settings-card-\(name).png"))?.representations.first as? NSBitmapImageRep)?.cgImage else { continue }
             let e = Editor(image: image, scale: 2)
             e.tool = .text
-            for _ in 0..<SelfTest.patient(200) where e.textLines == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            for _ in 0..<SelfTest.patient(200) where e.textLines == nil { await Moment.pass(50) }
             var gone = Drawing(), same = Drawing(), tried = 0
             for words in e.textLines?.lines ?? [] { for r in words {
                 guard let p = e.phrase(at: P(r.midX, r.midY)), !same.marks.contains(where: { $0.patch!.rect.contains(P(r.midX, r.midY)) }) else { continue }

@@ -52,11 +52,11 @@ enum MovieTest {
         } catch { check("동영상 자르기", false, "\(error)") }
 
         guard let model = await MovieModel.load(movie) else { check("동영상 편집 창", false, "열지 못함"); return }
-        for _ in 0..<SelfTest.patient(40) where model.thumbs.count < 12 { try? await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<SelfTest.patient(40) where model.thumbs.count < 12 { await Moment.pass(50) }
         let same = try? await model.export()
         check("바꾸지 않은 동영상은 원본 그대로", same == movie && !model.changed, "")
         model.setStart(1); model.setEnd(3); model.seek(2)
-        try? await Task.sleep(for: .milliseconds(300))
+        await Moment.pass(300)
         check("동영상 편집 창", model.thumbs.count == 12 && model.trim.length == 2 && model.changed && abs(model.time - 2) < 0.05
               && abs(model.player.currentTime().seconds - 2) < 0.05, "썸네일 \(model.thumbs.count)개, 위치 \(model.time)")
         let host = NSHostingView(rootView: MovieEditorView(model: model))
@@ -66,7 +66,7 @@ enum MovieTest {
         w.orderFrontRegardless()
         for mode in ["light", "dark"] {
             w.appearance = NSAppearance(named: mode == "dark" ? .darkAqua : .aqua)
-            try? await Task.sleep(for: .milliseconds(250))
+            await Moment.pass(250)
             EditorTest.snapshot(host, dir.appendingPathComponent("movie-\(mode).png"))
         }
         func film(_ l: CALayer?) -> AVPlayerLayer? { l as? AVPlayerLayer ?? (l?.sublayers ?? []).lazy.compactMap(film).first }
@@ -75,9 +75,9 @@ enum MovieTest {
         check("동영상 미리 보기", layer?.isReadyForDisplay == true && (layer?.videoRect.width ?? 0) > 200, "\(layer?.videoRect ?? .zero)")
         model.setEnd(1.6); model.muted = true
         model.togglePlay()
-        try? await Task.sleep(for: .milliseconds(200))
+        await Moment.pass(200)
         let moving = model.playing
-        try? await Task.sleep(for: .milliseconds(1100))
+        await Moment.pass(1100)
         check("재생하면 끝점에서 멈춤", moving && !model.playing && abs(model.player.currentTime().seconds - 1.6) < 0.1, String(format: "%.2f초, 재생 중 %@ → %@", model.player.currentTime().seconds, "\(moving)", "\(model.playing)"))
         w.close()
         model.close()

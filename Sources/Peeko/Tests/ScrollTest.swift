@@ -275,7 +275,7 @@ enum ScrollTest {
         let rise = NSHostingView(rootView: ScrollPreview(model: m)); rise.frame.size = rise.fittingSize; rise.layoutSubtreeIfNeeded()
         EditorTest.snapshot(rise, dir.appendingPathComponent("scroll-preview-4.png"))
         let layer = CALayer(); AreaMarks.shake(layer)
-        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let still = Motion.still
         // 막대는 12pt, 미리보기는 10pt 여백 안에서 흔들려야 잘리지 않는다.
         check("가득 차면 여백 안에서 흔들리고 제자리로", (layer.animation(forKey: "shake") != nil) == !still && AreaMarks.sway.allSatisfy { abs($0) < 10 } && AreaMarks.sway.first == 0 && AreaMarks.sway.last == 0, "동작 줄이기 \(still)")
         m.pose(.auto, 60_000, i); m.fill()
@@ -318,24 +318,24 @@ enum ScrollTest {
         let dot = NSView(frame: CGRect(x: size.width - 60, y: 20, width: 40, height: 40)); dot.wantsLayer = true; dot.layer?.backgroundColor = color(0.1, 0.4, 1); dot.layer?.cornerRadius = 20
         box.addSubview(menu); box.addSubview(dot); win.contentView = box
         win.orderFrontRegardless(); Capture.visibleWindows.insert(CGWindowID(win.windowNumber))
-        try? await Task.sleep(for: .milliseconds(500))
+        await Moment.pass(500)
         let rect = win.convertToScreen(box.frame), raw = bytes(p), end = CGFloat(long) / k - size.height
         func at(_ y: CGFloat) { scroll.contentView.scroll(to: CGPoint(x: 0, y: y)); scroll.reflectScrolledClipView(scroll.contentView) }
         /// from에서 시작해 lo~hi를 담는다. lo가 없으면 0부터 멈춘 곳까지.
         func shoot(_ name: String, from: CGFloat = 0, reach: (() -> [Int])? = nil, _ go: () async -> Void) async {
             // open --env PEEKO_ONLY=steady,here 처럼 몇 가지만 골라 볼 수 있다.
             if let only = ProcessInfo.processInfo.environment["PEEKO_ONLY"], !only.split(separator: ",").contains(Substring(name)) { return }
-            at(from); try? await Task.sleep(for: .milliseconds(250))
+            at(from); await Moment.pass(250)
             var image: CGImage?, done = false
             ScrollCapture.onResult = { image = $0; done = true }
             ScrollCapture.start(rect, on: screen)
-            try? await Task.sleep(for: .milliseconds(900))
+            await Moment.pass(900)
             await go()
             let deepest = Int((scroll.contentView.bounds.minY * k).rounded())
-            try? await Task.sleep(for: .milliseconds(150))
+            await Moment.pass(150)
             if let f = try? await Capture.image(of: screen, rect: rect.insetBy(dx: -2, dy: -2).intersection(screen.frame)) { try? Library.writePNG(f, to: dir.appendingPathComponent("screen-\(name).png"), scale: k) }
             ScrollCapture.stop()
-            for _ in 0..<SelfTest.patient(60) where !done { try? await Task.sleep(for: .milliseconds(50)) }
+            for _ in 0..<SelfTest.patient(60) where !done { await Moment.pass(50) }
             guard let image else { note("FAIL \(name): 결과 없음"); return }
             try? Library.writePNG(image, to: dir.appendingPathComponent("live-\(name).png"), scale: k)
             var s = Scene(name: name, path: reach?() ?? [0, deepest]); s.left = 240; s.skip = [CGRect(x: w - 34, y: 0, width: 34, height: long)]
@@ -343,12 +343,12 @@ enum ScrollTest {
             note(String(format: "%@ %@: %d/%d px, 어긋남 %.2f%%", r.height == r.want && r.bad < 0.01 ? "PASS" : "FAIL", name, r.height, r.want, r.bad * 100))
         }
         func glide(_ from: CGFloat, _ to: CGFloat, _ seconds: Double) async {
-            let t = CACurrentMediaTime()
+            let t = Moment.now
             while true {
-                let f = min(1, (CACurrentMediaTime() - t) / seconds), e = 1 - pow(1 - f, 3)
+                let f = min(1, (Moment.now - t) / seconds), e = 1 - pow(1 - f, 3)
                 at(((from + (to - from) * e) * k).rounded() / k)
                 if f >= 1 { return }
-                try? await Task.sleep(for: .milliseconds(8))
+                await Moment.pass(8)
             }
         }
         await shoot("slow") { await glide(0, 1200, 2.5) }
@@ -356,16 +356,16 @@ enum ScrollTest {
         await shoot("enter") {
             await glide(0, 600, 1)
             let held = HotKeys.shared.enter != nil && HotKeys.shared.escape != nil
-            SelectionTest.pressReturn(); try? await Task.sleep(for: .milliseconds(120))
+            SelectionTest.pressReturn(); await Moment.pass(120)
             note("\(held && !ScrollCapture.isRunning && HotKeys.shared.enter == nil && HotKeys.shared.escape == nil ? "PASS" : "FAIL") Return으로 끝나고 키를 놓아 줌")
         }
         await shoot("fast") { for i in 0..<5 { await glide(CGFloat(i) * 500, CGFloat(i + 1) * 500, 0.35) } }
         await shoot("back") { await glide(0, 900, 0.8); await glide(900, 300, 0.5); await glide(300, 1500, 0.9) }
         if AXIsProcessTrusted() {
-            await shoot("auto") { ScrollCapture.current?.toggleAuto(); let t = CACurrentMediaTime(); while ScrollCapture.isRunning, CACurrentMediaTime() - t < 15 { try? await Task.sleep(for: .milliseconds(50)) }; note(String(format: "자동 %.1f초, 끝 %.0f/%.0f", CACurrentMediaTime() - t, scroll.contentView.bounds.minY, end)) }
+            await shoot("auto") { ScrollCapture.current?.toggleAuto(); let t = Moment.now; while ScrollCapture.isRunning, Moment.now - t < 15 { await Moment.pass(50) }; note(String(format: "자동 %.1f초, 끝 %.0f/%.0f", Moment.now - t, scroll.contentView.bounds.minY, end)) }
         }
         if AXIsProcessTrusted() {
-            func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+            func nap(_ ms: Int) async { await Moment.pass(ms) }
             func y() -> CGFloat { scroll.contentView.bounds.minY }
             func ok(_ name: String, _ good: Bool, _ more: String) { note("\(good ? "PASS" : "FAIL") \(name): \(more)") }
             let top = NSScreen.screens[0].frame.maxY
@@ -384,9 +384,9 @@ enum ScrollTest {
             // 채팅처럼 맨 아래에서 시작: 위로 돌아서 끝까지
             await shoot("auto-up", from: end, reach: { [0, Int(end * k)] }) {
                 guard let c = ScrollCapture.current else { return }
-                c.toggleAuto(); let t = CACurrentMediaTime(); var waited = false
-                while ScrollCapture.isRunning, CACurrentMediaTime() - t < 15 { if c.phase == .waiting { waited = true }; await nap(30) }
-                note(String(format: "위로 자동 %.1f초, 남은 거리 %.0f, 끝인지 기다림 \(waited)", CACurrentMediaTime() - t, y()))
+                c.toggleAuto(); let t = Moment.now; var waited = false
+                while ScrollCapture.isRunning, Moment.now - t < 15 { if c.phase == .waiting { waited = true }; await nap(30) }
+                note(String(format: "위로 자동 %.1f초, 남은 거리 %.0f, 끝인지 기다림 \(waited)", Moment.now - t, y()))
             }
             // 중간에서 위로 살짝 올리고 자동
             let mid = end / 2
@@ -394,8 +394,8 @@ enum ScrollTest {
                 guard let c = ScrollCapture.current else { return }
                 let before = c.aim.up; await glide(mid, mid - 60, 0.3); await nap(200)
                 ok("위로 살짝 올리면 화살표도 위로", !before && c.aim.up, "\(before) → \(c.aim.up)")
-                c.toggleAuto(); let t = CACurrentMediaTime()
-                while ScrollCapture.isRunning, CACurrentMediaTime() - t < 15 { await nap(30) }
+                c.toggleAuto(); let t = Moment.now
+                while ScrollCapture.isRunning, Moment.now - t < 15 { await nap(30) }
                 ok("맨 위까지 올라가 저장", !ScrollCapture.isRunning && y() < 1, "\(y())")
             }
             // 아래로 찍다가 위로 올리고 자동: 찍은 곳을 거슬러 올라가 시작한 곳 위로 잇는다
@@ -404,8 +404,8 @@ enum ScrollTest {
                 await glide(mid, mid + 700, 0.7); await nap(150); let down = c.aim.up
                 await glide(mid + 700, mid + 600, 0.3); await nap(200)
                 ok("아래로 찍다가 올리면 화살표가 위로", !down && c.aim.up && c.phase == .back, "\(down) → \(c.aim.up)")
-                c.toggleAuto(); let t = CACurrentMediaTime()
-                while ScrollCapture.isRunning, CACurrentMediaTime() - t < 15 { await nap(30) }
+                c.toggleAuto(); let t = Moment.now
+                while ScrollCapture.isRunning, Moment.now - t < 15 { await nap(30) }
                 ok("거슬러 올라가 맨 위에서 저장", !ScrollCapture.isRunning && y() < 1, "\(y())")
             }
             // 이미 맨 위인데 위로 자동: 저장하지 않고 알린다
@@ -434,10 +434,10 @@ enum ScrollTest {
             clip.floor = 1200
             await shoot("auto-load", from: end, reach: { [0, Int(end * k)] }) {
                 guard let c = ScrollCapture.current else { return }
-                c.toggleAuto(); let t = CACurrentMediaTime(); var hit = 0.0, seen = false
-                while ScrollCapture.isRunning, CACurrentMediaTime() - t < 20 {
+                c.toggleAuto(); let t = Moment.now; var hit = 0.0, seen = false
+                while ScrollCapture.isRunning, Moment.now - t < 20 {
                     if c.phase == .waiting { seen = true }
-                    if clip.floor > 0, y() <= clip.floor { if hit == 0 { hit = CACurrentMediaTime() } else if CACurrentMediaTime() - hit > 2 { clip.floor = 0 } }
+                    if clip.floor > 0, y() <= clip.floor { if hit == 0 { hit = Moment.now } else if Moment.now - hit > 2 { clip.floor = 0 } }
                     await nap(15)
                 }
                 ok("늦게 불러와도 끝으로 보지 않고 이어 감", seen && y() == 0, "\(seen) \(y())")
@@ -483,18 +483,18 @@ enum ScrollTest {
         ScrollCapture.most = 3000
         await shoot("full") {
             let go = Task { await glide(0, 1200, 1.2) }
-            let t = CACurrentMediaTime()
-            while ScrollCapture.current?.phase != .full, CACurrentMediaTime() - t < 4 { try? await Task.sleep(for: .milliseconds(4)) }
+            let t = Moment.now
+            while ScrollCapture.current?.phase != .full, Moment.now - t < 4 { await Moment.pass(4) }
             guard let c = ScrollCapture.current, c.phase == .full else { note("FAIL full: 가득 찼다고 알리지 않음"); return }
-            let since = CACurrentMediaTime(), all = c.windows.reduce(rect) { $0.union($1.frame) }.intersection(screen.frame)
+            let since = Moment.now, all = c.windows.reduce(rect) { $0.union($1.frame) }.intersection(screen.frame)
             for x in c.windows { Capture.visibleWindows.insert(CGWindowID(x.windowNumber)) }
             for i in 0..<8 {
-                let at = CACurrentMediaTime() - since
+                let at = Moment.now - since
                 if let f = try? await Capture.image(of: screen, rect: all) { try? Library.writePNG(f, to: dir.appendingPathComponent(String(format: "shake-%d-%03.0fms.png", i, at * 1000)), scale: k) }
             }
             await go.value
-            while ScrollCapture.isRunning, CACurrentMediaTime() - since < 4 { try? await Task.sleep(for: .milliseconds(10)) }
-            note(String(format: "가득 찬 뒤 %.2f초에 스스로 저장", CACurrentMediaTime() - since))
+            while ScrollCapture.isRunning, Moment.now - since < 4 { await Moment.pass(10) }
+            note(String(format: "가득 찬 뒤 %.2f초에 스스로 저장", Moment.now - since))
             at(CGFloat(3000 - h) / k)
         }
         ScrollCapture.most = nil

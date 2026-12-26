@@ -455,7 +455,7 @@ final class SelectionView: NSView {
             return CGPath(roundedRect: r, cornerWidth: round, cornerHeight: round, transform: nil)
         }
         windowShade.path = path; windowEdge.path = path
-        guard path != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        guard path != nil, !Motion.still else { return }
         // 창을 옮겨 다닐 때 번쩍이지 않게 어두운 데서 서서히 밝힌다.
         let shade = CABasicAnimation(keyPath: "fillColor"), edge = CABasicAnimation(keyPath: "opacity")
         shade.fromValue = dim.fillColor; edge.fromValue = 0

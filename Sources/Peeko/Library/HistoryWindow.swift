@@ -70,7 +70,7 @@ final class HistoryModel: ObservableObject {
             MainActor.assumeIsolated {
                 self?.pending?.cancel()
                 self?.pending = Task { [weak self] in
-                    try? await Task.sleep(for: .milliseconds(250))
+                    try? await Moment.wait(0.25)
                     if !Task.isCancelled { self?.reload() }
                 }
             }

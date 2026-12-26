@@ -60,7 +60,7 @@ struct FillSlider: View {
     var tint = Color.accentColor
     /// 가운데가 0인 값. 0에서 어느 쪽으로 얼마나 갔는지 채워 보여 준다.
     var middle = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     @Environment(\.isEnabled) private var enabled
     @LocalState private var hovering = false
     @LocalState private var dragging = false
@@ -97,8 +97,8 @@ struct FillSlider: View {
                 dragging = false
                 held?(false)
                 guard let normal, abs(d.translation.width) < 3 else { return }
-                if Date().timeIntervalSince(lastClick) < NSEvent.doubleClickInterval { withAnimation(still ? nil : .snappy(duration: 0.25)) { value = normal } }
-                lastClick = Date()
+                if Moment.date.timeIntervalSince(lastClick) < NSEvent.doubleClickInterval { withAnimation(still ? nil : .snappy(duration: 0.25)) { value = normal } }
+                lastClick = Moment.date
             })
         }
         .frame(height: Self.height).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))

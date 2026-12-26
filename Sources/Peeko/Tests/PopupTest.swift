@@ -10,7 +10,7 @@ enum PopupTest {
         w.isReleasedWhenClosed = false
         let host = NSHostingView(rootView: EditorView(editor: e, canvas: c, copy: {}, save: {}, pin: {}, saveProject: {}))
         w.contentView = host; w.setContentSize(size); host.layoutSubtreeIfNeeded()
-        try? await Task.sleep(for: .milliseconds(100))
+        await Moment.pass(100)
         func click(_ x: CGFloat, _ y: CGFloat, at t: TimeInterval) {
             let p = c.convert(CGPoint(x: x, y: y).applying(c.transform), to: nil)
             for k in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -38,7 +38,7 @@ enum PopupTest {
         e.tool = .text; e.selected = nil; click(300, 420, at: now + 0.01); c.field?.string = "글"
         _ = open(); click(560, 420, at: now); let writing = c.field?.string == "글"
         w.makeFirstResponder(nil); let lost = w.firstResponder !== c.field
-        let back = open(); e.popup.finished(back); try? await Task.sleep(for: .milliseconds(60))
+        let back = open(); e.popup.finished(back); await Moment.pass(60)
         check("닫힌 뒤 쓰던 글을 이어서 씀", writing && lost && c.field != nil && w.firstResponder === c.field, "")
         _ = open(); _ = c.field.map { c.textView($0, doCommandBy: #selector(NSResponder.cancelOperation(_:))) }
         let still = c.field != nil && !e.popup.isOpen

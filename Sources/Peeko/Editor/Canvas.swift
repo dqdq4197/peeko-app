@@ -83,7 +83,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     /// 움직이는 동안 화면에 보이는 위치. 멈춰 있으면 nil.
     private var shown: Camera?
     private var rest = Camera(k: 1, center: .zero)
-    private var link: CADisplayLink?
+    private var link: Frames?
     private var pinching = false
 
     private var visibleDrawing: Drawing {
@@ -212,7 +212,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     private func sync(animated: Bool) {
-        let smooth = animated && window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let smooth = animated && window?.isVisible == true && !Motion.still
         let d = visibleDrawing, target = held ?? editor.renderer.layout(d), content = editor.renderer.contentRect(d)
         let turned = restDrawing.flatMap { $0.turn == d.turn ? nil : $0 }
         if let turned {   // 확대해서 보던 곳도 이미지를 따라 돈다.
@@ -247,8 +247,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             }
         } else if !smooth { shown = nil } else if rest != before, place == nil { shown = shown ?? before }
         if !isMoving { stop() } else if link == nil {
-            link = displayLink(target: self, selector: #selector(tick))
-            link?.add(to: .main, forMode: .common)
+            link = Frames(self) { [weak self] in self?.tick($0) }
         }
         restDrawing = d; restCrop = editor.cropDraft
         if rest != before || isMoving { readable = nil; placeField(); needsDisplay = true }
@@ -270,7 +269,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             }
         }
         tuned = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: w)
+        Moment.after(0.15, w)
     }
     private func prepareScreen() {
         guard !isMoving, !pinching, heldCamera == nil, let window else { return }
@@ -282,15 +281,15 @@ final class CanvasView: NSView, NSTextViewDelegate {
         if percent != editor.zoom { DispatchQueue.main.async { [editor] in if editor.zoom != percent { editor.zoom = percent } } }
     }
     private func stop() { link?.invalidate(); link = nil }
-    @objc private func tick(_ l: CADisplayLink) {
-        let f = 1 - exp(-CGFloat(min(0.05, max(0.004, l.targetTimestamp - l.timestamp))) * 17)
+    private func tick(_ step: Frames.Step) {
+        let f = 1 - exp(-CGFloat(min(0.05, max(0.004, step.long))) * 17)
         if let p = place, let t = restPlace {
             let next = p.toward(t, f)
             place = next.near(t, 0.3 / rest.k) ? nil : next
             rest = goal
             report()
         }
-        if spin != nil { spin!.time += CGFloat(min(0.05, max(0.004, l.targetTimestamp - l.timestamp))); if spin!.done { spin = nil } }
+        if spin != nil { spin!.time += CGFloat(min(0.05, max(0.004, step.long))); if spin!.done { spin = nil } }
         if let l = lean { lean = l.left < 0.01 ? nil : (l.from, l.frame, l.left * (1 - f)) }
         if let m = melt { melt = m.left < 0.02 ? nil : (m.tone, m.left * (1 - f)) }
         if let old = fading { fading = old.left < 0.02 ? nil : (old.stage, old.left * (1 - f)) }
@@ -784,7 +783,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             self.needsDisplay = true
         }
         sharpening = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: w)
+        Moment.after(0.12, w)
     }
     private func holdImage() {
         heldCamera = shown ?? goal
@@ -1165,7 +1164,7 @@ final class TextEntry: NSTextView {
     /// 이미지 속 글을 찾으면 그 글로 바뀔 수 있으니 안내 글을 잠깐 늦춘다.
     func hold() {
         held = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval) { [weak self] in self?.held = false; self?.needsDisplay = true }
+        Moment.after(NSEvent.doubleClickInterval) { [weak self] in self?.held = false; self?.needsDisplay = true }
     }
     /// 비어 있는 칸을 다시 누른 것은 아래에 있는 글을 더블클릭한 것이다.
     override func mouseDown(with event: NSEvent) {

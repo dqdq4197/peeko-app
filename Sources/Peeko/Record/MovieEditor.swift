@@ -539,7 +539,7 @@ struct MovieEditorView: View {
     @ObservedObject var bar = TitleBar()
     var room: PanelRoom?, tip: MovieModel.Side?
     @LocalState private var strip: CGFloat = 0
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     var body: some View {
         VStack(spacing: 0) {

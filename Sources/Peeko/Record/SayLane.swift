@@ -10,7 +10,7 @@ struct SayLane: View {
     @LocalState private var moved = false
     @LocalState private var over: UUID?
     @LocalState private var stuck: Double?
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     var body: some View {
         GeometryReader { g in
@@ -180,7 +180,7 @@ struct TakeCard: View {
 /// 녹음하는 동안 영상 위에 보이는 것. 저장한 영상에는 나오지 않는다.
 struct TakeStage: View {
     let model: MovieModel
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         ZStack {
             if let t = model.take {

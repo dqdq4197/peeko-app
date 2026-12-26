@@ -28,7 +28,7 @@ struct SoundSide: View {
 
 struct SoundPanel: View {
     let model: MovieModel
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         ZStack(alignment: .top) {
             if model.choosing { ChimePicker(model: model).transition(still ? .opacity : .move(edge: .trailing).combined(with: .opacity)) }
@@ -232,7 +232,7 @@ final class Compare: ObservableObject {
         mix(0)
         let at = a.deviceCurrentTime + 0.05
         if !Listen.silent { for p in pair { p.play(atTime: at) } }
-        end = Task { try? await Task.sleep(for: .seconds(long + 0.05)); if !Task.isCancelled { stop() } }
+        end = Task { try? await Moment.wait(long + 0.05); if !Task.isCancelled { stop() } }
     }
     private func mix(_ fade: Double) { guard pair.count == 2 else { return }; pair[0].setVolume(side == false ? 1 : 0, fadeDuration: fade); pair[1].setVolume(side == true ? 1 : 0, fadeDuration: fade) }
     func stop() { end?.cancel(); end = nil; pair.forEach { $0.stop() }; pair = []; if side != nil { side = nil } }
@@ -281,7 +281,7 @@ private struct VoiceCompare: View {
 
 /// 말이 나오는 동안 음악이 낮아지는 그림.
 struct DuckPicture: View {
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { t in
             Canvas { c, size in

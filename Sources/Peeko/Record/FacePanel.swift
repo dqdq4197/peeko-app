@@ -6,7 +6,7 @@ struct FacePanel: View {
     let model: MovieModel
     var close: () -> Void = {}
     var needs: (CGFloat) -> Void = { _ in }
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     private var look: FaceLook { model.face.look }
     private var base: FaceLook { model.faceBase.look }
 
@@ -65,7 +65,7 @@ struct CornerPad: View {
     let look: FaceLook, aspect: CGFloat, image: CGImage?
     let pick: (FaceLook.Corner) -> Void
     @LocalState private var over: FaceLook.Corner?
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     static let height: CGFloat = 112
     var body: some View {
         GeometryReader { g in
@@ -99,7 +99,7 @@ struct CornerPad: View {
 private struct ShrinkPicture: View {
     let shape: FaceLook.Shape, image: CGImage?, flipped: Bool
     @LocalState private var near = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             VStack(alignment: .leading, spacing: 7) {
@@ -108,6 +108,6 @@ private struct ShrinkPicture: View {
             FaceThumb(image: image, shape: shape, height: 38, flipped: flipped).scaleEffect(near ? 0.55 : 1, anchor: .bottomTrailing).padding(8)
         }
         .frame(height: 96).background(.primary.opacity(0.06)).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)).accessibilityHidden(true)
-        .task { guard !still else { near = true; return }; while !Task.isCancelled { try? await Task.sleep(for: .seconds(1.1)); guard !Task.isCancelled else { return }; withAnimation(.smooth(duration: 0.7)) { near.toggle() } } }
+        .task { guard !still else { near = true; return }; while !Task.isCancelled { try? await Moment.wait(1.1); guard !Task.isCancelled else { return }; withAnimation(.smooth(duration: 0.7)) { near.toggle() } } }
     }
 }

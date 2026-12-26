@@ -5,7 +5,7 @@ import SwiftUI
 /// 효과음: 든 소리 스물네 개, 겹쳐 섞기, 장면을 따라가는지, 줄과 고르는 패널.
 @MainActor
 enum EffectTest {
-    private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    private static func nap(_ ms: Int) async { await Moment.pass(ms) }
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
         let real = MusicStore.folder, made = Chime.folder, fm = FileManager.default
         MusicStore.folder = dir.appendingPathComponent("effect-store-\(getpid())", isDirectory: true); Chime.folder = dir.appendingPathComponent("chimes-\(getpid())", isDirectory: true); Listen.silent = true
@@ -179,8 +179,8 @@ enum EffectTest {
         check("넣을 때 영상이 깜빡이지 않음", seen.allSatisfy { abs($0 - before) < 6 }, "\(before) → \(seen)")
         m.follow(.sound); await nap(500); check("시간 줄에서 고르면 그 효과음의 설정이 나옴", !m.choosing && m.pickedEffect == m.effects.first?.id, ""); await save(w, "picked")
         m.toggle(.sound); await nap(700); check("닫힘", m.side == nil, "")
-        m.addEffect(.click, at: 7); await settle(m, 2); m.muted = true; m.seek(5); await nap(300); m.togglePlay(); var times: [Double] = []; for _ in 0..<100 { await nap(16); times.append(m.time) }; m.togglePlay()
-        check("효과음을 지나며 멈칫하지 않음", (times.last ?? 0) > 6.2 && zip(times, times.dropFirst()).allSatisfy { $1 >= $0 && $1 - $0 < 0.2 }, String(format: "%.2f초까지", times.last ?? 0))
+        m.addEffect(.click, at: 7); await settle(m, 2); m.muted = true; m.seek(5); await nap(300); m.togglePlay(); var times: [Double] = [], ahead = 0.0; let left = Deck.clock; for _ in 0..<100 { await nap(16); let t = m.time; times.append(t); ahead = max(ahead, t - 5 - (Deck.clock - left)) }; m.togglePlay()
+        check("효과음을 지나며 멈칫하지 않음", (times.last ?? 0) > 6.2 && zip(times, times.dropFirst()).allSatisfy { $1 >= $0 && $1 - $0 < SelfTest.slack(0.2) } && ahead < 0.05, String(format: "%.2f초까지, 앞선 때 %.3f", times.last ?? 0, ahead))
         while m.canUndo { m.undo() }; w.close()
     }
 }

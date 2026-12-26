@@ -165,7 +165,7 @@ extension MovieModel {
 /// 비율과 채우기를 고르는 칸.
 struct FillPicker: View {
     let model: MovieModel
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         VStack(spacing: 6) {
             HStack(spacing: 6) { card(false); card(true) }
@@ -209,7 +209,7 @@ final class GhostLayer {
         if key != t || item !== now {
             key = t; item = now; job?.cancel()
             job = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(60))
+                try? await Moment.wait(0.06)
                 guard !Task.isCancelled else { return }
                 let g = AVAssetImageGenerator(asset: now.asset)
                 g.appliesPreferredTrackTransform = true; g.maximumSize = CGSize(width: 1400, height: 1400)

@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 enum PointerTest {
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
-        func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func nap(_ ms: Int) async { await Moment.pass(ms) }
         let suite = "pointer-test-\(getpid())", d = UserDefaults(suiteName: suite)!
         defer { d.removePersistentDomain(forName: suite) }
         d.set(true, forKey: Pref.recordClicks)

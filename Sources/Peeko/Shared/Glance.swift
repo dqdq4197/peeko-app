@@ -20,7 +20,7 @@ final class Glance<Value: Equatable> {
         guard v != value else { return }
         if v != nil, value != nil { set(v); return }
         wait = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(v == nil ? Self.linger : Self.dwell))
+            try? await Moment.wait(Double(v == nil ? Self.linger : Self.dwell) / 1000)
             if !Task.isCancelled { self?.set(v) }
         }
     }

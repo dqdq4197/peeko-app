@@ -77,7 +77,7 @@ struct LaneShelf: View {
     let model: MovieModel
     let grip: CGFloat
     @LocalState private var hot: LaneKind?
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     static let gap: CGFloat = 8, full: CGFloat = 26 + gap, bar: CGFloat = 8, thin: CGFloat = 13
 
     /// 그 높이에 있는 줄.
@@ -214,7 +214,7 @@ struct FoldButton: View {
     static let height: CGFloat = 42
     let model: MovieModel
     @LocalState private var over = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         let open = model.roomy
         Button { model.toggleRoomy() } label: {

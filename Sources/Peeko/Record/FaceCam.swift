@@ -149,7 +149,7 @@ final class FaceCam {
         feed.film(nil)
         leaving?.cancel()
         let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.close() } }
-        leaving = w; DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: w)
+        leaving = w; Moment.after(2, w)
     }
     static func end() { current?.close() }
     private func close() {
@@ -209,7 +209,7 @@ final class FaceCam {
         if touch.ignoresMouseEvents == on { touch.ignoresMouseEvents = !on; if !on { hands.left() } }
         var hand = FaceLayers.Hand()
         if let h = hold { hand.sizing = h.sizing; if !h.sizing, h.moved { hand.moving = true; hand.offset = CGSize(width: h.by.width, height: -h.by.height) } }
-        art.update(FaceShow(look: look, spans: [], from: 0, to: 0), deck: nil, ready: true, at: 0, view: .unit, size: area.size, live: false, seat: on, hand: hand, still: jump || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && hold == nil)
+        art.update(FaceShow(look: look, spans: [], from: 0, to: 0), deck: nil, ready: true, at: 0, view: .unit, size: area.size, live: false, seat: on, hand: hand, still: jump || Motion.still && hold == nil)
         jump = false
         let b = art.box.bounds, side = min(b.width, b.height) * 0.46
         wait.isHidden = feed.frame != nil; wait.frame = CGRect(x: b.midX - side / 2, y: b.midY - side / 2, width: side, height: side)

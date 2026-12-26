@@ -105,7 +105,7 @@ enum ToneTest {
         let host = NSHostingView(rootView: EditorView(editor: e, canvas: c, copy: {}, save: {}, pin: {}, saveProject: {}))
         w.contentView = host; w.setContentSize(size); w.orderFrontRegardless(); w.makeFirstResponder(c)
         defer { w.close() }
-        func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func nap(_ ms: Int) async { await Moment.pass(ms) }
         func key(_ code: UInt16, _ s: String, up: Bool = false) {
             guard let v = NSEvent.keyEvent(with: up ? .keyUp : .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code) else { return }
             if up { c.keyUp(with: v) } else { c.keyDown(with: v) }
@@ -131,7 +131,7 @@ enum ToneTest {
         // 원본 크기에 바로 입힐 때와 견준다. 그리기를 미루는 일이 없게 화소까지 읽는다.
         func full(_ i: Int) -> Double { let t = CACurrentMediaTime(); _ = Tone(light: 0.3, contrast: CGFloat(i) / 90).render(big).dataProvider?.data; return (CACurrentMediaTime() - t) * 1000 }
         let whole = (1...3).map(full).sorted()[1]
-        check("끄는 동안 바로 따라옴", rough && usual < SelfTest.slack(16, or: whole * 0.4) && worst < SelfTest.slack(33, or: whole * 0.6), String(format: "처음 %.0fms, 보통 %.1fms, 가장 느린 %.1fms, 원본 크기로는 %.0fms", cost[0], usual, worst, whole))
+        check("끄는 동안 바로 따라옴", rough && usual < SelfTest.slack(16) && worst < SelfTest.slack(33), String(format: "처음 %.0fms, 보통 %.1fms, 가장 느린 %.1fms, 원본 크기로는 %.0fms", cost[0], usual, worst, whole))
         for _ in 0..<SelfTest.patient(40) where e.renderer.tuning { await nap(50) }
         let t = CACurrentMediaTime(); c.display(); let sharp = (CACurrentMediaTime() - t) * 1000
         check("멈추면 원본 크기로 다시 그림", !e.renderer.tuning && e.renderer.tones.contains { $0.image.width == 5120 }, String(format: "%.0fms", sharp))

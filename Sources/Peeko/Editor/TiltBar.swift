@@ -48,7 +48,7 @@ final class DialView: NSView {
     private(set) var shown: CGFloat = 0
     /// 0°에 붙기 전, 손이 가리키는 각도.
     private var raw: CGFloat?, last = CGFloat.zero, moved = false, rolled: CGFloat = 0
-    private var link: CADisplayLink?
+    private var link: Frames?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -64,14 +64,14 @@ final class DialView: NSView {
         guard v != value else { return }
         value = v
         setAccessibilityValue(Tilt.text(v))
-        if raw != nil || abs(shown - v) < 0.6 || window == nil || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { settle() } else if link == nil {
-            link = displayLink(target: self, selector: #selector(tick)); link?.add(to: .main, forMode: .common)
+        if raw != nil || abs(shown - v) < 0.6 || window == nil || Motion.still { settle() } else if link == nil {
+            link = Frames(self) { [weak self] in self?.tick($0) }
         }
         needsDisplay = true
     }
     private func settle() { link?.invalidate(); link = nil; shown = value; needsDisplay = true }
-    @objc private func tick(_ l: CADisplayLink) {
-        shown += (value - shown) * (1 - exp(-CGFloat(min(0.05, max(0.004, l.targetTimestamp - l.timestamp))) * 17))
+    private func tick(_ f: Frames.Step) {
+        shown += (value - shown) * (1 - exp(-CGFloat(min(0.05, max(0.004, f.long))) * 17))
         if abs(value - shown) < 0.02 { settle() }
         needsDisplay = true
     }

@@ -12,7 +12,7 @@ enum SurfaceTest {
     }
 
     static func live(_ window: NSWindow, _ editor: Editor, _ room: PanelRoom, _ dir: URL, _ check: (String, Bool, String) -> Void) async {
-        func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func wait(_ ms: Int) async { await Moment.pass(ms) }
         // 창 높이. 작은 화면에서는 화면 높이까지만 커지고, 아래에 닿으면 위로 올라간다.
         let tight = CGRect(x: 0, y: 70, width: 1470, height: 850), low = CGRect(x: 100, y: 90, width: 1040, height: 500)
         check("화면을 넘지 않기", PanelRoom.grown(low, to: 1000, in: tight) == CGRect(x: 100, y: 78, width: 1040, height: 834)

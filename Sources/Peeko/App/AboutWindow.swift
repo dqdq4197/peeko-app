@@ -51,7 +51,7 @@ struct AboutView: View {
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
     var copy: (String) -> Void = { NSPasteboard.general.clearContents(); NSPasteboard.general.setString($0, forType: .string) }
     @LocalState private var copied: String?
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     var body: some View {
         VStack(spacing: 0) {
@@ -97,7 +97,7 @@ struct AboutView: View {
         return action(done ? "checkmark" : symbol, done ? "복사했습니다" : name, text) {
             copy(text)
             withAnimation(still ? nil : .snappy(duration: 0.2)) { copied = name }
-            Task { try? await Task.sleep(for: .seconds(1.6)); if copied == name { withAnimation(still ? nil : .snappy(duration: 0.2)) { copied = nil } } }
+            Task { try? await Moment.wait(1.6); if copied == name { withAnimation(still ? nil : .snappy(duration: 0.2)) { copied = nil } } }
         }
     }
     private func action(_ symbol: String, _ name: String, _ help: String, run: @escaping () -> Void) -> some View {

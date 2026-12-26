@@ -21,7 +21,7 @@ struct EffectLane: View {
     @LocalState private var moved = false
     @LocalState private var over: UUID?
     @LocalState private var stuck: Double?
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     var body: some View {
         GeometryReader { g in
@@ -180,7 +180,7 @@ struct ChimeChip: View {
     @LocalState private var over = false
     @LocalState private var overAdd = false
     @LocalState private var beat = 0
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         HStack(spacing: 0) {
             Text(chime.name).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85).padding(.leading, 9).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

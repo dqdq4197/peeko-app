@@ -23,7 +23,7 @@ enum ShelfTest {
         let area = CGRect(x: -20000, y: -20000, width: 1440, height: 860)
         var copied: [URL] = [], opened: [URL] = []
         func make(_ f: URL) -> Shelf { let s = Shelf(folder: f, area: area); s.copier = { copied = $0 }; s.opener = { opened.append($0) }; return s }
-        func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func wait(_ ms: Int) async { await Moment.pass(ms) }
         let s = make(folder)
         s.open()
         await wait(900)

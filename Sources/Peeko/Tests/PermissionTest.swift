@@ -53,7 +53,7 @@ enum PermissionTest {
                 w.isReleasedWhenClosed = false; w.titlebarAppearsTransparent = true
                 w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 w.contentView = host; w.orderFrontRegardless()
-                try? await Task.sleep(for: .milliseconds(150))
+                await Moment.pass(150)
                 EditorTest.snapshot(host, dir.appendingPathComponent("permission-\(name)-\(dark ? "dark" : "light").png"))
                 w.close()
             }
