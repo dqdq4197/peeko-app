@@ -14,6 +14,13 @@ enum SelfTest {
     /// 될 때까지 기다리는 횟수. 되면 바로 넘어가므로 느린 컴퓨터에서만 오래 기다린다.
     nonisolated static func patient(_ n: Int) -> Int { virtual ? n * 10 : n }
 
+    /// 재생이 to초(이은 때)에 닿을 때까지 본다. 재생기는 컴퓨터의 시계로 흐르므로, 정한 만큼 기다리면 느린 Mac에서는 그사이 끝까지 가 버린다.
+    @MainActor static func play(_ m: MovieModel, to: Double) async {
+        for _ in 0..<patient(600) where m.playing && m.reel.joined(m.time) < to { await Moment.pass(16) }
+    }
+    /// 그렇게 될 때까지 본다. 많아야 ms만큼 기다린다. 화면 밖의 창에는 화면이 넘어가는 신호가 오지 않으므로 tick으로 직접 넘긴다.
+    @MainActor static func until(_ ms: Int, tick: () -> Void = {}, _ ok: () -> Bool) async { for _ in 0..<(ms / 16) where !ok() { tick(); await Moment.pass(16) } }
+
     /// 글자 찾기가 끝나기를 기다린다. macOS의 글자 인식은 코어 수만큼 한꺼번에 돌면 서로 기다리다 영영 멈춘다.
     /// 코어가 셋뿐인 GitHub의 Mac에서는 편집기 셋이 겹치기만 해도 그렇다.
     @MainActor static func reading(_ e: Editor) async {
@@ -45,10 +52,11 @@ enum SelfTest {
             if !ok { failures += 1 }
         }
         let args = CommandLine.arguments
-        let dir = args.last == "--self-test"
+        let place = args.last == "--self-test"
             ? FileManager.default.temporaryDirectory.appendingPathComponent("peeko-test-\(getpid())")
             : URL(fileURLWithPath: args.last!)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        let dir = place.real
 
         // 만드는 동안 돋보기만 빠르게 볼 때 쓴다.
         // 앱의 시계를 손으로 넘기고, '동작 줄이기'도 이 Mac의 설정과 상관없이 정한다. 켠 것은 PEEKO_STILL로 따로 돌린다.

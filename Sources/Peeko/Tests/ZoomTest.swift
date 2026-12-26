@@ -147,7 +147,7 @@ enum ZoomTest {
         m.togglePlay(); var seen: [String] = [], widths: [CGFloat] = []
         for _ in 0..<60 { await nap(16); widths.append(s.shown.width) }
         for i in stride(from: 0, to: 60, by: 10) { seen.append(String(format: "%.2f", widths[i])) }
-        await nap(250); await shot("playing"); let close = s.shown.width
+        await SelfTest.until(600) { s.shown.width < 0.56 }; await shot("playing"); let close = s.shown.width
         m.togglePlay(); await nap(300)
         let steps = zip(widths, widths.dropFirst()).map { abs($0 - $1) }
         check("재생하면 미리보기가 부드럽게 다가감", wide == 1 && close < 0.56 && (steps.max() ?? 1) < 0.08, "\(seen), 가장 큰 걸음 \(String(format: "%.3f", steps.max() ?? 0))")

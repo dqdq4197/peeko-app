@@ -55,16 +55,7 @@ jobs:
       - name: 자동 점검
         env:
           PEEKO_STILL: 1
-        run: |
-          code=0
-          Release/selftest.sh build/Peeko.app "$RUNNER_TEMP/self-test" || code=$?
-          if [ "$code" != 0 ]; then
-            sleep 15
-            for f in "$HOME"/Library/Logs/DiagnosticReports/Peeko*.ips; do [ -f "$f" ] || continue
-              echo "--- $f"; python3 -c 'import json,sys; j=json.loads(open(sys.argv[1]).read().split("\n",1)[1]); print(j.get("exception"), j.get("asi")); [print("  ", x.get("symbol"), x.get("sourceFile",""), x.get("sourceLine","")) for x in j["threads"][j.get("faultingThread",0)]["frames"][:25]]' "$f" || true
-            done
-          fi
-          exit "$code"
+        run: Release/selftest.sh build/Peeko.app "$RUNNER_TEMP/self-test"
       - name: 인증서와 공증용 키 준비
         env:
           DEVID_P12: ${{ secrets.DEVID_P12 }}

@@ -127,7 +127,7 @@ enum FillTest {
         // 조각을 지워도 따라감
         m.reel = Reel(duration: 14, clips: [Clip(start: 0, end: 4), Clip(start: 7, end: 14)]); check("지운 곳의 클릭은 따라가지 않음", abs(m.view(5.1).midX - DemoFilm.clicks[2].x) < 0.02 && m.pan!.path.stops.count == 3, "\(m.view(5.1).midX) \(m.pan!.path.stops.count)"); m.reel = Reel(duration: 14, clips: nil)
         // 재생하면 걷힌다
-        m.open(.backdrop); m.seek(4); await run(300); m.togglePlay(); await run(700); check("재생하면 양옆이 사라짐", s.ghosted == 0 && m.playing, "\(s.ghosted)"); m.stopPlaying(); await run(700)
+        m.open(.backdrop); m.seek(4); await run(300); m.togglePlay(); await SelfTest.until(700, tick: s.tick) { s.ghosted == 0 }; check("재생하면 양옆이 사라짐", s.ghosted == 0 && m.playing, "\(s.ghosted)"); m.stopPlaying(); await run(700)
         w.appearance = NSAppearance(named: .aqua); m.changeStage { $0.backdrop = 5 }; m.seek(8.5); await run(900); snap("light")
         m.changeStage { $0.fills = nil }; await run(700); snap("fit"); m.close()
     }

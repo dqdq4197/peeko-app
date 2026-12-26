@@ -135,6 +135,12 @@ enum HistoryTest {
         try? Library.writePNG(page([("영수증", 0.2), ("합계 18,500원", 0.8)]), to: a, scale: 1)
         try? Library.writePNG(page([("Weekly Report", 0.5)]), to: b, scale: 1)
         try? Library.writePNG(page([("처음 문단", 0.02), ("마지막 문단", 0.98)], size: CGSize(width: 1000, height: 6000)), to: long, scale: 1)
+        // 다른 곳으로 이어 둔 폴더에서도 같은 파일은 같은 주소여야 한다.
+        let link = root.appendingPathComponent("link", isDirectory: true); try? FileManager.default.createSymbolicLink(at: link, withDestinationURL: media)
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-real-\(getpid())", isDirectory: true); try? FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        try? Data([1]).write(to: temp.appendingPathComponent("a.png")); defer { try? FileManager.default.removeItem(at: temp) }
+        let same = [link, temp].map { d in (try? FileManager.default.contentsOfDirectory(at: d.real, includingPropertiesForKeys: nil))?.contains(d.real.appendingPathComponent("a.png")) == true }
+        check("이어 둔 폴더에서도 같은 파일은 같은 주소", same == [true, true] && Library.folder.real == Library.folder, "\(same) \(temp.path) → \(temp.real.path)")
         let model = HistoryModel(folder: media)
         model.text.sync(model.items)
         for _ in 0..<SelfTest.patient(150) where model.text.left > 0 { await Moment.pass(100) }

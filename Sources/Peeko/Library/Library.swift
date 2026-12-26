@@ -2,13 +2,23 @@ import AppKit
 import ImageIO
 import UniformTypeIdentifiers
 
+extension URL {
+    /// 폴더의 진짜 주소. 홈 폴더를 다른 디스크로 이어 둔 Mac에서는 macOS가 폴더 안의 파일을 진짜 주소로 알려 준다.
+    /// 처음부터 진짜 주소를 써야 같은 파일을 다른 파일로 보지 않는다.
+    var real: URL {
+        guard let p = realpath(path, nil) else { return self }
+        defer { free(p) }
+        return URL(fileURLWithPath: String(cString: p), isDirectory: true)
+    }
+}
+
 /// 캡처 보관함. 모든 결과물은 Application Support/Peeko/media에 먼저 저장된다.
 enum Library {
     static let folder: URL = {
         let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Peeko/media", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
+        return url.real
     }()
 
     /// 설정에서 정한 이름으로 새 파일 자리를 만든다. app을 주지 않으면 지금 쓰고 있는 앱으로 본다.

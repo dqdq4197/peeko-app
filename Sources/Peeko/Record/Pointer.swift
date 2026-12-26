@@ -213,10 +213,8 @@ final class PointerMark {
         all.duration = alone ? 0.6 : 0.55
         all.beginTime = CACurrentMediaTime() + wait
         all.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 0.8, 0.35, 1)
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { w.removeFromSuperlayer() }
         w.add(all, forKey: "wave")
-        CATransaction.commit()
+        Moment.after(wait + all.duration) { w.removeFromSuperlayer() }
     }
     /// 퍼지는 도중에 멈춘 모습. 움직이지 않는 썸네일에서 '클릭할 때'임을 알아보게 한다.
     func freeze(at p: CGPoint) {

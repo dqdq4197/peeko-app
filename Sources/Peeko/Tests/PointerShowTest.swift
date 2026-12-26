@@ -239,8 +239,8 @@ enum PointerShowTest {
             } else { check("미리보기와 저장한 영상이 같음", false, "찍지 못함") }
         } catch { check("저장", false, "\(error)") }
         m.smoothing = true; m.seek(0.6); await nap(500); _ = await shot("trail"); m.smoothing = false
-        m.seek(0); await nap(300); m.togglePlay(); await nap(700)
-        let at = m.player.currentTime().seconds; m.changeLook { $0.size = 1.8 }; await nap(500)
+        m.seek(0); await nap(300); m.togglePlay(); await SelfTest.play(m, to: 0.5)
+        let at = m.player.currentTime().seconds; m.changeLook { $0.size = 1.8 }; await SelfTest.play(m, to: at + 0.4)
         check("재생하면서 바꿔도 이어짐", m.playing && m.player.currentTime().seconds > at + 0.3, "\(at) → \(m.player.currentTime().seconds)"); _ = await shot("playing")
         m.togglePlay(); m.toggle(.pointer); await nap(900)
         check("패널을 닫으면 창 크기도 돌아옴", abs(w.frame.width - before.width) < 1, "\(w.frame.width)")

@@ -173,7 +173,7 @@ enum NoteTest {
         for st in Note.Style.allCases { m.setNote(st); await run(350); snap("look-\(st.rawValue)") }
         m.changeStage { $0.ratio = 9.0 / 16; $0.fills = true }; await run(800); snap("tall"); m.undo(); await run(600)
         m.dropPick(); await run(300); snap("idle"); check("고른 것이 없으면 안내", m.pickedWords == nil && m.side == .note, "")
-        m.seek(1.8); m.togglePlay(); await run(700); let live = s.noteSpot; m.stopPlaying(); await run(200); check("재생하는 동안에는 잡히지 않음", live == nil, "")
+        m.seek(1.8); m.togglePlay(); await SelfTest.until(700, tick: s.tick) { m.playing && s.noteSpot == nil }; let live = s.noteSpot, ran = m.playing; m.stopPlaying(); await run(200); check("재생하는 동안에는 잡히지 않음", ran && live == nil, "")
         m.pickNote(m.notes[0].id); m.removeNote(); await run(300); check("지우기", m.notes.isEmpty && s.noteSpot == nil, "")
         w.appearance = NSAppearance(named: .aqua); m.seek(2); m.insertNote(); m.type("밝은 모양"); m.finishWriting(); await run(500); snap("light"); m.close()
     }

@@ -109,8 +109,8 @@ enum StretchTest {
         mouse(.leftMouseDown, 40, high); await nap(30); mouse(.leftMouseUp, 40, high); await nap(500); check("끝에 붙은 때를 누르면 돌아감", m.ruler(all).shows(1) && m.time == 1, "\(m.ruler(all).lead)")
         // 재생하며 따라가기. 재생기 대신 때만 흘려 본다.
         m.reach.lead = 0; m.tow.held = false
-        m.seek(0); await nap(300); m.togglePlay(); await nap(2600); let run = m.ruler(all), here = m.reel.joined(m.time), spot = run.x(here); m.togglePlay()
-        check("재생하면 줄이 흐름", here > 1.9 && run.lead > 0.1 && spot < all * 0.79 && spot > all * 0.6, String(format: "%.2f초 %.0f/%.0f", here, spot, all))
+        m.seek(0); await nap(300); m.togglePlay(); await SelfTest.play(m, to: 2.5); let run = m.ruler(all), here = m.reel.joined(m.time), spot = run.x(here); m.togglePlay()
+        check("재생하면 줄이 흐름", here > 1.9 && here < 5 && run.lead > 0.1 && spot < all * 0.79 && spot > all * 0.6, String(format: "%.2f초 %.0f/%.0f", here, spot, all))
 
         // 아래의 전체 보기
         let own = all - 24 - 16 - StretchBar.width - StretchBar.name - StretchBar.gap, t = StripMap.thumb(m.ruler(all), total: 10, own), far = StripMap.thumb(Ruler(width: 800, grip: 12, per: 0.001, lead: 599), total: 600, 776)
