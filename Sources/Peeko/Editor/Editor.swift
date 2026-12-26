@@ -282,8 +282,8 @@ final class Editor: ObservableObject {
         for i in marks.indices where ids.contains(marks[i].id) { change(&marks[i]) }
         guard marks != drawing.marks else { return }
         let touch = selected ?? Self.groupTouch
-        if lastTouch?.id != touch || Date().timeIntervalSince(lastTouch!.time) > 0.8 { checkpoint() }
-        lastTouch = (touch, Date())
+        if lastTouch?.id != touch || Moment.date.timeIntervalSince(lastTouch!.time) > 0.8 { checkpoint() }
+        lastTouch = (touch, Moment.date)
         drawing.marks = marks
     }
     private static let backdropTouch = UUID(), groupTouch = UUID()
@@ -292,8 +292,8 @@ final class Editor: ObservableObject {
         var d = drawing
         change(&d)
         guard d != drawing else { return }
-        if lastTouch?.id != Self.backdropTouch || Date().timeIntervalSince(lastTouch!.time) > 0.8 { checkpoint() }
-        lastTouch = (Self.backdropTouch, Date())
+        if lastTouch?.id != Self.backdropTouch || Moment.date.timeIntervalSince(lastTouch!.time) > 0.8 { checkpoint() }
+        lastTouch = (Self.backdropTouch, Moment.date)
         drawing = d; endLook()
         presets.remember(d.stage)
     }
@@ -357,8 +357,8 @@ final class Editor: ObservableObject {
     func checkpoint() { stopPrivacy(); undoStack.append(drawing); redoStack = []; lastTouch = nil }
     /// 잇달아 하는 조작을 한 번에 취소되게 묶는다. apart면 새로 시작한다.
     func touch(_ id: UUID, apart: Bool = false) {
-        if apart || lastTouch?.id != id || Date().timeIntervalSince(lastTouch!.time) > 0.8 { checkpoint() }
-        lastTouch = apart ? nil : (id, Date())
+        if apart || lastTouch?.id != id || Moment.date.timeIntervalSince(lastTouch!.time) > 0.8 { checkpoint() }
+        lastTouch = apart ? nil : (id, Moment.date)
     }
     func dropCheckpointIfUnchanged() { if undoStack.last == drawing { undoStack.removeLast() } }
     func undo() { if let d = undoStack.popLast() { cropFrom = min(cropFrom, undoStack.count); redoStack.append(drawing); restore(d) } }

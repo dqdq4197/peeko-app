@@ -15,7 +15,7 @@ struct AutoSettings: View {
                     LabeledContent("Claude Code에 연결") {
                         Button(copied ? "복사했습니다" : "명령 복사") {
                             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Agent.command, forType: .string); copied = true
-                            Task { try? await Task.sleep(for: .seconds(1.6)); copied = false }
+                            Task { try? await Moment.wait(1.6); copied = false }
                         }.help(Agent.command)
                     }
                 }

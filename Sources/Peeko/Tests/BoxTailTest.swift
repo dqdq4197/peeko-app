@@ -12,7 +12,7 @@ enum BoxTailTest {
         let host = NSHostingView(rootView: EditorView(editor: e, canvas: c, copy: {}, save: {}, pin: {}, saveProject: {}))
         w.contentView = host
         w.setContentSize(size)
-        func settle(_ ms: Int = 80) async { host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(ms)) }
+        func settle(_ ms: Int = 80) async { host.layoutSubtreeIfNeeded(); await Moment.pass(ms) }
         func shot(_ n: String) async { await settle(450); EditorTest.snapshot(host, dir.appendingPathComponent("boxtail-\(n).png")) }
         await settle()
         func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }

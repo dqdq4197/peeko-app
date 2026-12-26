@@ -150,7 +150,7 @@ final class FaceLayers {
         var want = goal ?? { var p = pose!; p.alpha = 0; return p }()
         if hand.moving { want.rect = want.rect.offsetBy(dx: hand.offset.width, dy: hand.offset.height) }
         // 재생하는 동안에는 때에 맞춰 그리고, 멈춘 채 고치면 다가간다. 손으로 옮기는 동안은 손에 붙는다.
-        let now = CACurrentMediaTime(), dt = min(0.03, max(0.004, now - ticked)); ticked = now
+        let now = Moment.now, dt = min(0.03, max(0.004, now - ticked)); ticked = now
         if let p = pose, !still, !hand.moving, !live || !p.near(want) && settling > now { let n = p.toward(want, 1 - exp(-CGFloat(dt) * 17)); pose = n.near(want) ? want : n } else { pose = want }
         if live, pose == want { settling = 0 }
         let p = pose!, r = CGRect(x: p.rect.minX, y: size.height - p.rect.maxY, width: p.rect.width, height: p.rect.height)

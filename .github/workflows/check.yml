@@ -1,0 +1,28 @@
+# main에 올릴 때마다 다른 컴퓨터에서도 되는지 본다. 배포할 때 처음 알게 되지 않게 한다. 비밀 값은 쓰지 않는다.
+# 여기서는 보통 상태만 본다. '동작 줄이기' 상태와 인텔용 빌드는 푸시하기 전에 개발하는 Mac에서, 그리고 배포 연습에서 본다.
+name: 점검
+on:
+  push:
+    branches: [main]
+    # 글과 그림만 바뀌었으면 돌리지 않는다.
+    paths: ['Sources/**', 'Package.swift', 'build.sh', 'Release/clock.sh', 'Release/selftest.sh', '.github/workflows/check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    name: 점검
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: Release/clock.sh
+      - name: 빌드
+        run: SIGN_ID=- ./build.sh
+      - name: 점검
+        run: Release/selftest.sh build/Peeko.app

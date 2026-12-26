@@ -71,7 +71,7 @@ enum WindowStyleTest {
         w.title = "창 캡처"
         w.contentView = NSHostingView(rootView: Form { Section("창 캡처") { WindowStylePicker() } }.formStyle(.grouped))
         w.orderFrontRegardless()
-        try? await Task.sleep(for: .milliseconds(700))
+        await Moment.pass(700)
         for s in WindowStyle.allCases {
             do {
                 let i = try await Capture.image(ofWindow: CGWindowID(w.windowNumber), on: screen, style: s)

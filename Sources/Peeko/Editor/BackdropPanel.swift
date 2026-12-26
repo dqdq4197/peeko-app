@@ -12,7 +12,7 @@ struct BackdropPanel<Host: BackdropHost>: View {
     var needs: (CGFloat) -> Void = { _ in }
     @LocalState private var dropping = false
     @LocalState private var picking = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     private static var grid: [GridItem] { Array(repeating: GridItem(.fixed(34), spacing: 6), count: 6) }
     private static var ratios: [(String, CGFloat?)] { [("자동", nil), ("1:1", 1), ("4:3", 4.0 / 3), ("3:2", 1.5), ("16:9", 16.0 / 9), ("9:16", 9.0 / 16)] }
@@ -239,7 +239,7 @@ private struct Removable<Content: View>: View {
 private struct AlignPicker: View {
     let selected: Int, pick: (Int) -> Void
     @Namespace private var space
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     private static let names = ["왼쪽 위", "위", "오른쪽 위", "왼쪽", "가운데", "오른쪽", "왼쪽 아래", "아래", "오른쪽 아래"]
     var body: some View {
         VStack(spacing: 2) {

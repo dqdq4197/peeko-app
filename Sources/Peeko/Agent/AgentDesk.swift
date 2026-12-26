@@ -235,7 +235,7 @@ struct AgentDesk {
 
     /// 표시를 넣고 고치고 지운다. 모두 만들어 본 뒤에 시작하므로 하나라도 잘못되면 아무것도 바뀌지 않는다.
     /// 새 표시는 하나씩 놓아, 보고 있는 사람이 무엇이 생기는지 따라갈 수 있게 한다.
-    func annotate(_ items: [[String: Any]], pace: Duration = .milliseconds(140)) async -> AgentReply {
+    func annotate(_ items: [[String: Any]], pace: Double = 0.14) async -> AgentReply {
         guard !items.isEmpty, items.count <= 40 else { return .fail("marks는 1개에서 40개까지다") }
         editor.settleCrop()
         let lines = await words(), before = editor.drawing
@@ -263,7 +263,7 @@ struct AgentDesk {
             // 넣는 도중에 취소하거나 지웠으면 거기서 그만둔다.
             if let last = put.last, !editor.drawing.marks.contains(where: { $0.id == last }) { stopped = true; break }
             editor.drawing.marks.append(m); put.append(m.id)
-            if pace > .zero, m.id != fresh.last?.id { try? await Task.sleep(for: pace) }
+            if pace > 0, m.id != fresh.last?.id { try? await Moment.wait(pace) }
         }
         editor.chosenNumber = nil
         editor.dropCheckpointIfUnchanged()

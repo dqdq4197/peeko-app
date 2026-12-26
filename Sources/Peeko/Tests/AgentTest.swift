@@ -36,7 +36,7 @@ enum AgentTest {
         check("화면 속 글자와 자리를 알려 줌", pay.count == 4 && abs(pay[0] - 930) < 12 && pay[1] > 630 && pay[1] < 672, "\(pay), \(texts.count)줄")
 
         let r = await desk.annotate([["kind": "number", "target": "받는 사람"], ["kind": "number", "target": "쿠폰 적용"], ["kind": "arrow", "target": "결제하기", "text": "마지막으로 누르기"],
-                                     ["kind": "box", "target": "변경", "nth": 2], ["kind": "text", "target": "김하늘", "text": "이름을 확인하세요"]], pace: .zero)
+                                     ["kind": "box", "target": "변경", "nth": 2], ["kind": "text", "target": "김하늘", "text": "이름을 확인하세요"]], pace: 0)
         save(r, "marks")
         let m = e.drawing.marks, button = CGRect(x: 880, y: 110, width: 200, height: 60), whole = CGRect(x: 0, y: 0, width: 1200, height: 800)
         let arrow = m.first { $0.tool == .arrow }, box = m.first { $0.tool == .rect }, lines = await desk.words()
@@ -49,15 +49,15 @@ enum AgentTest {
 
         // 고치기와 지우기
         let list = ids(r), first = list.first ?? "", was = e.drawing.marks[0].start
-        let fix = await desk.annotate([["id": first, "at": [600, 90], "color": "#2266EE"], ["id": list.last ?? "", "remove": true]], pace: .zero), moved = e.drawing.marks[0]
+        let fix = await desk.annotate([["id": first, "at": [600, 90], "color": "#2266EE"], ["id": list.last ?? "", "remove": true]], pace: 0), moved = e.drawing.marks[0]
         check("id로 옮기고 색을 바꾸고 지움", !fix.failed && moved.start != was && abs(moved.start.x - 600) < 1 && abs(moved.start.y - 710) < 1 && (moved.color.components?[2] ?? 0) > 0.9 && e.drawing.marks.count == 5, "\(moved.start)")
-        let held = e.drawing, bad = await desk.annotate([["kind": "box", "target": "쿠폰"], ["kind": "box", "target": "변경"]], pace: .zero), lost = await desk.annotate([["kind": "arrow", "target": "없는 글자"]], pace: .zero)
-        let odd = await desk.annotate([["kind": "box", "box": [1, 2]]], pace: .zero), far = await desk.annotate([["kind": "box", "box": [5000, 10, 20, 20]]], pace: .zero)
+        let held = e.drawing, bad = await desk.annotate([["kind": "box", "target": "쿠폰"], ["kind": "box", "target": "변경"]], pace: 0), lost = await desk.annotate([["kind": "arrow", "target": "없는 글자"]], pace: 0)
+        let odd = await desk.annotate([["kind": "box", "box": [1, 2]]], pace: 0), far = await desk.annotate([["kind": "box", "box": [5000, 10, 20, 20]]], pace: 0)
         check("잘못된 요청은 이유를 알리고 아무것도 바꾸지 않음", bad.failed && lost.failed && odd.failed && far.failed && e.drawing == held && "\(bad.body)".contains("2곳"), "\(bad.body["error"] ?? "")")
 
         // 넣는 동안 사람이 취소하면 멈춘다.
-        e.drawing = Drawing(); async let slow = desk.annotate((0..<5).map { ["kind": "number", "at": [100 + $0 * 60, 700]] }, pace: .milliseconds(120))
-        for _ in 0..<400 where e.drawing.marks.isEmpty { try? await Task.sleep(for: .milliseconds(20)) }
+        e.drawing = Drawing(); async let slow = desk.annotate((0..<5).map { ["kind": "number", "at": [100 + $0 * 60, 700]] }, pace: 0.12)
+        for _ in 0..<400 where e.drawing.marks.isEmpty { await Moment.pass(20) }
         e.undo(); let cut = await slow
         check("넣는 동안 취소하면 멈춤", e.drawing.marks.isEmpty && cut.body["note"] != nil, "\(e.drawing.marks.count)")
 

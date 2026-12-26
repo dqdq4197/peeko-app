@@ -88,7 +88,7 @@ enum LensTest {
         let w = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: .aqua)
         let host = NSHostingView(rootView: EditorView(editor: e, canvas: c, copy: {}, save: {}, pin: {}, saveProject: {}))
-        w.contentView = host; w.setContentSize(size); host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(150))
+        w.contentView = host; w.setContentSize(size); host.layoutSubtreeIfNeeded(); await Moment.pass(150)
         func mouse(_ type: NSEvent.EventType, _ p: CGPoint) -> NSEvent { NSEvent.mouseEvent(with: type, location: c.convert(p.applying(c.transform), to: nil), modifierFlags: .command, timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)! }
         func drag(_ a: CGPoint, _ b: CGPoint) { c.mouseDown(with: mouse(.leftMouseDown, a)); for i in 1...4 { let f = CGFloat(i) / 4; c.mouseDragged(with: mouse(.leftMouseDragged, P(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f))) }; c.mouseUp(with: mouse(.leftMouseUp, b)) }
         func key(_ code: UInt16) { c.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!) }
@@ -104,14 +104,14 @@ enum LensTest {
         let from = e.selectedMark!.rect; drag(P(from.midX, from.midY), P(from.midX - 200, from.midY - 100))
         check("돋보기를 끌면 옮겨짐", e.drawing.marks.count == 1 && abs(e.selectedMark!.rect.midX - from.midX + 200) < 2 && e.selectedMark!.zoom == 2.3, "")
         e.undo()
-        e.setPower(2); try? await Task.sleep(for: .milliseconds(450)); host.layoutSubtreeIfNeeded()
+        e.setPower(2); await Moment.pass(450); host.layoutSubtreeIfNeeded()
         EditorTest.snapshot(host, dir.appendingPathComponent("lens-editor.png"))
         // 예전 사각형을 골라 보기만 해도 다음에 그릴 모양은 그대로 돋보기다.
         var old = lens(CGRect(x: 200, y: 200, width: 300, height: 200)); old.style = 0; e.drawing.marks.append(old)
         e.selected = old.id; let shown = e.style == 0 && e.drawsLens
         drag(P(1500, 200), P(1700, 380)); check("위쪽 그림대로 그려짐", shown && e.drawing.marks.last?.isLens == true && e.drawsLens, "")
         e.undo(); e.drawing.marks.removeAll { $0.id == old.id }
-        e.tool = .arrow; try? await Task.sleep(for: .milliseconds(450)); EditorTest.snapshot(host, dir.appendingPathComponent("lens-idle.png")); e.tool = .spotlight
+        e.tool = .arrow; await Moment.pass(450); EditorTest.snapshot(host, dir.appendingPathComponent("lens-idle.png")); e.tool = .spotlight
         e.selected = nil; e.style = 0; let plain = e.style; check("모양을 바꾸면 위쪽 그림도 돌아옴", !e.drawsLens, ""); e.style = Lens.style
         let again = Editor(image: dot, scale: 2, defaults: store)
         check("다음에 열어도 돋보기와 배율을 기억", plain == 0 && again.tool == .spotlight && again.style == Lens.style && again.power == 2, "\(again.style) \(again.power)")

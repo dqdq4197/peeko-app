@@ -61,7 +61,7 @@ struct ColorPalette: View {
     @LocalState private var mine: [String]
     @LocalState private var held: Part?
     @FocusState private var typing: Bool
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     private enum Part { case field, hue }
     static let width: CGFloat = 220, field: CGFloat = 138, strip: CGFloat = 14

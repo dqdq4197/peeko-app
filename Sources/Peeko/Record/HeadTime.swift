@@ -30,7 +30,7 @@ struct HeadTime: View {
     /// 오른쪽 끝에서는 자리가 없어 가위가 왼쪽에 나온다.
     var flipped = false
     @LocalState private var over = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         let cuts = !model.playing && !held && model.take == nil && model.canSplit && away == 0, fine = !model.playing || model.take != nil
         let now = MovieModel.clock(model.spot, fine: fine), main = fine ? String(now.dropLast(2)) : now
@@ -74,7 +74,7 @@ struct HeadTime: View {
 /// 바로 그때 시작하는 재생이 늦어진다. 이미 그린 두 그림을 움직이기만 하면 기다리지 않는다.
 struct SwapIcon: View {
     let name: String
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         ZStack { Image(systemName: name).id(name).transition(still ? .opacity : .scale(scale: 0.55).combined(with: .opacity)) }
             .animation(still ? nil : .snappy(duration: 0.18), value: name)
@@ -86,7 +86,7 @@ struct PlayButton: View {
     static let width: CGFloat = 32
     let model: MovieModel
     @LocalState private var over = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         Button { model.togglePlay() } label: {
             SwapIcon(name: model.take != nil ? "stop.fill" : model.playing ? "pause.fill" : "play.fill").font(.system(size: 15, weight: .medium)).foregroundStyle(model.take != nil ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(0.9)))
@@ -99,7 +99,7 @@ struct PlayButton: View {
     private struct Press: ButtonStyle {
         let over: Bool
         @Environment(\.isEnabled) private var enabled
-        @Environment(\.accessibilityReduceMotion) private var still
+        @Still private var still
         func makeBody(configuration c: Configuration) -> some View {
             c.label.scaleEffect(c.isPressed && !still ? 0.88 : 1)
                 .background(.primary.opacity(c.isPressed ? 0.2 : over && enabled ? 0.14 : 0.09), in: RoundedRectangle(cornerRadius: 8)).contentShape(RoundedRectangle(cornerRadius: 8))
@@ -126,7 +126,7 @@ struct TotalTime: View {
     let model: MovieModel
     @LocalState private var cut: Double?
     @LocalState private var fade: Task<Void, Never>?
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         let t = model.trim.length
         HStack(spacing: 6) {
@@ -141,7 +141,7 @@ struct TotalTime: View {
             fade?.cancel()
             guard model.before == nil, old - new > 0.05 else { cut = nil; return }
             cut = old - new
-            fade = Task { try? await Task.sleep(for: .seconds(2.4)); if !Task.isCancelled { cut = nil } }
+            fade = Task { try? await Moment.wait(2.4); if !Task.isCancelled { cut = nil } }
         }
         .onDisappear { fade?.cancel() }
     }

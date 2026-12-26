@@ -12,7 +12,7 @@ struct MusicLane: View {
     @LocalState private var moved = false
     @LocalState private var over = false
     @LocalState private var snapped: Double?
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     var body: some View {
         GeometryReader { g in

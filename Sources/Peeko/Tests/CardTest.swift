@@ -9,7 +9,7 @@ enum CardTest {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var lines: [String] = []
         func check(_ name: String, _ ok: Bool, _ note: String) { lines.append("\(ok ? "PASS" : "FAIL")  \(name)  \(note)") }
-        func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func wait(_ ms: Int) async { await Moment.pass(ms) }
         let c = CGContext(data: nil, width: 440, height: 292, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         c.setFillColor(CGColor(srgbRed: 0.5, green: 0.5, blue: 0.95, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 440, height: 292))
         let urls = (0..<2).map { dir.appendingPathComponent("card\($0).png") }
@@ -107,7 +107,7 @@ enum CardTest {
                 p.orderFrontRegardless(); panels.append(p)
             }
         }
-        try? await Task.sleep(for: .milliseconds(500))
+        await Moment.pass(500)
         // 창을 골라 찍으면 그림자가 빠져서 화면 그대로 찍는다. 우리 바탕이 찍는 곳을 모두 덮는다.
         let top = NSScreen.screens[0].frame.maxY
         if #available(macOS 15.2, *), let i = try? await SCScreenshotManager.captureImage(in: CGRect(x: area.minX, y: top - area.maxY, width: area.width, height: area.height)) {
@@ -164,7 +164,7 @@ enum CardTest {
         check("버튼 위치 판정", card.hitTest(spot) === copy, "")
         copy.performClick(nil)
         check("카드 버튼 실행", take() == ["복사"], "")
-        try? await Task.sleep(for: .milliseconds(300))
+        await Moment.pass(300)
         if let rep = card.bitmapImageRepForCachingDisplay(in: card.bounds), let c = NSGraphicsContext(bitmapImageRep: rep) {
             card.layer?.render(in: c.cgContext)
             try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("card.png"))

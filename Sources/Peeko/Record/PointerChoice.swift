@@ -6,7 +6,7 @@ struct PointerThumb: View {
     let shape: PointerStyle.Shape, tint: PointerStyle.Tint
     var mode = PointerStyle.Mode.always
     var zoom: CGFloat = 1
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         PointerStage(style: PointerStyle(mode: mode, shape: shape, tint: tint, size: .small), still: still, zoom: zoom, thumb: true).accessibilityHidden(true)
     }
@@ -120,7 +120,7 @@ struct PointerStage: NSViewRepresentable {
             if !thumb { put(a, over: 0) }
             let quick = thumb, move = quick ? 0.45 : 0.8, wait = quick ? 520 : 1000, pause = quick ? 480 : 1100
             show = Task { [weak self] in
-                func nap(_ ms: Int) async -> Bool { (try? await Task.sleep(for: .milliseconds(ms))) != nil }
+                func nap(_ ms: Int) async -> Bool { (try? await Moment.wait(Double(ms) / 1000)) != nil }
                 if !quick { guard await nap(500) else { return } }
                 while !Task.isCancelled {
                     for p in [b, a] {
@@ -155,7 +155,7 @@ struct PointerStage: NSViewRepresentable {
 struct PointerSettings: View {
     var defaults = UserDefaults.standard
     @LocalState private var style: PointerStyle
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     init(defaults: UserDefaults = .standard) { self.defaults = defaults; _style = LocalState(wrappedValue: PointerStyle.load(defaults)) }
 
     private func set(_ change: (inout PointerStyle) -> Void) {

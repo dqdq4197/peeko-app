@@ -9,7 +9,7 @@ final class PanelRoom {
     var wider: CGFloat = 0
     private var before: CGRect?, target: CGRect?
     private var open = false
-    private var link: CADisplayLink?, goal: CGRect?, now = CGRect.zero
+    private var link: Frames?, goal: CGRect?, now = CGRect.zero
     /// 움직인 시각과 걸린 시간. 점검에서 끊김을 잰다.
     private(set) var steps: [(at: Double, cost: Double)] = []
 
@@ -48,20 +48,19 @@ final class PanelRoom {
         return goal != nil || (abs(window.frame.width - target.width) < 1 && abs(window.frame.height - target.height) < 1)
     }
     private func move(_ window: NSWindow, to frame: CGRect, panel: CGFloat) {
-        guard window.isVisible, let view = window.contentView, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { window.setFrame(frame, display: true); return }
+        guard window.isVisible, let view = window.contentView, !Motion.still else { window.setFrame(frame, display: true); return }
         let inside = view.frame.size
         canvas?.future = CGSize(width: inside.width + frame.width - window.frame.width - panel, height: inside.height + frame.height - window.frame.height - 47)
         goal = frame; now = window.frame
         steps = []
         if link == nil {
-            link = view.displayLink(target: self, selector: #selector(tick))
-            link?.add(to: .main, forMode: .common)
+            link = Frames(view) { [weak self] in self?.tick($0) }
         }
     }
     /// 캔버스의 이미지와 같은 빠르기로 다가간다.
-    @objc private func tick(_ l: CADisplayLink) {
+    private func tick(_ step: Frames.Step) {
         guard let window, let goal else { stop(); return }
-        let f = 1 - exp(-CGFloat(min(0.05, max(0.004, l.targetTimestamp - l.timestamp))) * 17)
+        let f = 1 - exp(-CGFloat(min(0.05, max(0.004, step.long))) * 17)
         func near(_ a: CGFloat, _ b: CGFloat) -> CGFloat { abs(b - a) < 0.7 ? b : a + (b - a) * f }
         let top = near(now.maxY, goal.maxY), h = near(now.height, goal.height)
         now = CGRect(x: near(now.minX, goal.minX), y: top - h, width: near(now.width, goal.width), height: h)
@@ -74,6 +73,6 @@ final class PanelRoom {
     private func stop() {
         link?.invalidate(); link = nil; goal = nil
         // 옆 패널이 자리를 다 잡은 뒤에 놓아준다.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in if self?.goal == nil { self?.canvas?.future = nil } }
+        Moment.after(0.15) { [weak self] in if self?.goal == nil { self?.canvas?.future = nil } }
     }
 }

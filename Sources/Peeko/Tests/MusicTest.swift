@@ -5,7 +5,7 @@ import SwiftUI
 /// 음악 넣기: 크기 셈, 이은 동영상에 깔기, 내보낸 소리, 음악 줄의 조작.
 @MainActor
 enum MusicTest {
-    private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    private static func nap(_ ms: Int) async { await Moment.pass(ms) }
     /// 때마다의 크기를 정해 한 가지 높이의 소리를 만든다.
     static func tone(_ url: URL, _ hz: Double, _ seconds: Double, channels: Int = 1, aac: Bool = false, _ size: (Double) -> Double) throws {
         try? FileManager.default.removeItem(at: url)
@@ -68,8 +68,8 @@ enum MusicTest {
         }
         // 스레드가 모두 묶이면 Task.sleep도 깨어나지 않고 뒤의 점검도 끝나지 않는다. 그래서 다른 시계로 지켜보다가 그만둔다.
         let watch = DispatchWorkItem { print("FAIL  소리를 한꺼번에 많이 읽다가 멈춤  \(done.n)/\(n)"); fflush(stdout); _exit(1) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + SelfTest.slack(20), execute: watch); defer { watch.cancel() }
-        for _ in 0..<SelfTest.patient(400) where done.n < n { try? await Task.sleep(for: .milliseconds(50)) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Double(SelfTest.patient(20)), execute: watch); defer { watch.cancel() }
+        for _ in 0..<SelfTest.patient(400) where done.n < n { await Moment.pass(50) }
         check("소리를 한꺼번에 많이 읽어도 멈추지 않음", done.n == n && done.wrong == 0, String(format: "%d/%d, 틀린 것 %d, %.2f초", done.n, n, done.wrong, CACurrentMediaTime() - began))
     }
 

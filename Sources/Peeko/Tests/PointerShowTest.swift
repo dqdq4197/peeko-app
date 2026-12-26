@@ -5,7 +5,7 @@ import SwiftUI
 /// 녹화한 뒤에 고치는 포인터: 자리 셈, 저장, 패널의 조작.
 @MainActor
 enum PointerShowTest {
-    private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    private static func nap(_ ms: Int) async { await Moment.pass(ms) }
     private static func frame(_ url: URL, _ t: Double) async throws -> CGImage {
         let g = AVAssetImageGenerator(asset: AVURLAsset(url: url)); g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
         return try await g.image(at: CMTime(seconds: t, preferredTimescale: 600)).image

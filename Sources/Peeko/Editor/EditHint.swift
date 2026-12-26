@@ -34,7 +34,7 @@ final class EditHint: NSView {
     func show(over r: CGRect, in room: CGRect) {
         let spot = Self.spot(frame.size, over: r, in: room)
         waiting?.cancel()
-        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let still = Motion.still
         if shown {
             guard spot != frame.origin else { return }
             NSAnimationContext.runAnimationGroup { c in
@@ -56,7 +56,7 @@ final class EditHint: NSView {
             }
         }
         waiting = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)
+        Moment.after(0.25, w)
     }
     func hide() {
         waiting?.cancel(); waiting = nil

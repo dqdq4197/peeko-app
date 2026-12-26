@@ -70,7 +70,7 @@ extension MovieModel {
             let was = r.x(reel.joined(old)), edge = max(Self.grip + CGFloat(span(width)) * 0.75, was - 2)
             if r.shows(reel.joined(old)), r.x(u) > edge { slide(r.x(u) - edge, width) }
         // 멈춘 뒤에 재생기가 때를 바로잡는 것은 옮긴 것으로 치지 않는다. Mac이 바쁘면 꽤 늦게, 크게 바뀌어 온다.
-        } else if asked, !r.shows(u), abs(new - old) > 0.05 { withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .snappy(duration: 0.28)) { reveal(u, width) } }
+        } else if asked, !r.shows(u), abs(new - old) > 0.05 { withAnimation(Motion.still ? nil : .snappy(duration: 0.28)) { reveal(u, width) } }
     }
 
     // MARK: 끌면서 밀기
@@ -105,7 +105,7 @@ extension MovieModel {
         let n = cells
         guard n > 12, !closed else { return }
         sharpening = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(90))
+            try? await Moment.wait(0.09)
             guard !Task.isCancelled, let self else { return }
             let r = self.ruler(width), step = self.duration / Double(n)
             var want: [Int] = []
@@ -136,14 +136,13 @@ extension MovieModel {
 @MainActor
 final class Tow {
     var held = false, slid: CGFloat = 0
-    private var timer: Timer?, speed: CGFloat = 0, last = 0.0, step: ((CGFloat) -> Bool)?
+    private var timer: Moment.Rhythm?, speed: CGFloat = 0, last = 0.0, step: ((CGFloat) -> Bool)?
     func run(_ s: CGFloat, _ move: @escaping (CGFloat) -> Bool) {
         speed = s; step = move
         guard s != 0 else { timer?.invalidate(); timer = nil; step = nil; return }
         guard timer == nil else { return }
-        last = CACurrentMediaTime()
-        let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick(CACurrentMediaTime()) } }
-        RunLoop.main.add(t, forMode: .common); timer = t
+        last = Moment.now
+        timer = Moment.every(1 / 60) { [weak self] in self?.tick(Moment.now) }
     }
     /// 가장자리에 깊이 들어갈수록 빠르다. Mac이 바빠 시계가 늦게 울려도 지난 시간만큼 흘러 빠르기가 같다. 오래 멈췄다 이어지면 훌쩍 뛰지 않게 조금만 간다.
     func tick(_ now: Double) {
@@ -153,7 +152,6 @@ final class Tow {
     }
     /// 그동안 흐르는 거리(pt). 끝까지 들어가면 1초에 540pt다.
     static func shift(_ speed: CGFloat, _ gone: Double) -> CGFloat { speed * 540 * CGFloat(min(0.25, max(0, gone))) }
-    deinit { timer?.invalidate() }
 }
 
 /// 시간 줄 위에서 두 손가락을 벌리고 미는 것을 받는다. 누르는 것은 그대로 아래로 보낸다.
@@ -208,7 +206,7 @@ struct StripGestures: NSViewRepresentable {
 }
 
 extension MovieModel {
-    static func glide(_ run: () -> Void) { withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .snappy(duration: 0.26), run) }
+    static func glide(_ run: () -> Void) { withAnimation(Motion.still ? nil : .snappy(duration: 0.26), run) }
     /// 화면에 보이는 시간 줄의 너비.
     var stripWidth: CGFloat { max(Self.grip * 2 + 1, strip.width) }
     func stretchMore() { Self.glide { stretch(by: 2, stripWidth) } }
@@ -267,7 +265,7 @@ struct StretchBar: View {
 /// 막대가 무엇을 늘리는지 알려 주는 이름. 늘린 뒤에는 한 번에 되돌리는 단추가 된다.
 struct StretchName: View {
     let model: MovieModel
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         ZStack(alignment: .trailing) {
             if model.reach.stretched {
@@ -286,7 +284,7 @@ struct StripMap: View {
     let model: MovieModel
     @LocalState private var from: Double?
     @LocalState private var over = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     /// 보이는 부분의 자리. 아무리 늘려도 잡을 수 있는 너비를 지킨다.
     static func thumb(_ r: Ruler, total: Double, _ w: CGFloat) -> (x: CGFloat, w: CGFloat) {
         let seen = r.per * Double(r.width - r.grip * 2), part = min(1, seen / max(0.001, total)), own = max(28, w * CGFloat(part)), room = max(0.001, total - seen)

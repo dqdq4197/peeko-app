@@ -5,7 +5,7 @@ import SwiftUI
 /// 가운데 잘라내기와 빨리 감기: 때 계산, 이은 동영상, 내보내기, 시간 줄의 조작.
 @MainActor
 enum ReelTest {
-    private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    private static func nap(_ ms: Int) async { await Moment.pass(ms) }
 
     /// 1초마다 밝기가 다르고 삐 소리가 나는 10초짜리. 장면은 1초에 하나뿐이라 멈춘 화면을 자르는 것도 본다.
     static func movie(_ url: URL) async throws {

@@ -147,7 +147,7 @@ enum TiltTest {
         let e = Editor(image: scene(3000, 2000, 3.4), scale: 1, defaults: store)
         e.tool = .crop
         let t = Date(); e.level()
-        for _ in 0..<SelfTest.patient(200) where e.levels { try? await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<SelfTest.patient(200) where e.levels { await Moment.pass(20) }
         check("단추 한 번으로 바로 섬", abs(e.drawing.tilt + 3.4) <= 0.3 && e.canUndo, String(format: "%.1f°, %.2f초", e.drawing.tilt, Date().timeIntervalSince(t)))
     }
 
@@ -159,7 +159,7 @@ enum TiltTest {
         let w = NSWindow(contentRect: CGRect(x: 60, y: 60, width: size.width, height: size.height), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false; w.contentView = host; w.setContentSize(size); w.orderFrontRegardless(); w.makeFirstResponder(c)
         defer { w.close() }
-        func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func nap(_ ms: Int) async { await Moment.pass(ms) }
         func shot(_ n: String) { host.layoutSubtreeIfNeeded(); EditorTest.snapshot(host, dir.appendingPathComponent("tilt-\(n).png")) }
         func find(_ v: NSView) -> DialView? { v as? DialView ?? v.subviews.lazy.compactMap(find).first }
         await nap(300); e.tool = .crop; await nap(900)
@@ -188,7 +188,7 @@ enum TiltTest {
         c.refresh(); let still = time(), again = (0..<5).map { _ in time() }.sorted()[2]
         e.drawing.marks = []; let bare = time(); let flat = { let was = e.drawing; e.drawing = { var d = was; d.tilt = 0; return d }(); let t = (0..<3).map { _ in time() }.sorted()[1]; e.drawing = was; return t }()
         e.drawing.marks = before.leaned(to: at, e.renderer).marks
-        check("5K 사진도 손을 바로 따라옴", sorted[sorted.count / 2] < SelfTest.slack(16, or: flat * 2.5) && sorted.last! < SelfTest.slack(33, or: flat * 5), String(format: "처음 %.0fms, 보통 %.1fms, 가장 느린 %.1fms, 기울이지 않으면 %.1fms", cost[0], sorted[sorted.count / 2], sorted.last!, flat))
+        check("5K 사진도 손을 바로 따라옴", sorted[sorted.count / 2] < SelfTest.slack(16) && sorted.last! < SelfTest.slack(33), String(format: "처음 %.0fms, 보통 %.1fms, 가장 느린 %.1fms, 기울이지 않으면 %.1fms", cost[0], sorted[sorted.count / 2], sorted.last!, flat))
         check("놓으면 원본으로 또렷하게", !e.renderer.leaning && !e.renderer.live, String(format: "처음 %.0fms, 그다음 %.0fms, 표시 없이 %.0fms, 기울이지 않으면 %.0fms", still, again, bare, flat))
         await nap(200); shot("done")
 

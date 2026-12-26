@@ -4,7 +4,7 @@ import SwiftUI
 /// 동영상에서 누르기 전에 미리 보기: 머물 때만 나오고, 영상의 크기와 재생 위치, 편집한 것은 그대로인지.
 @MainActor
 enum GlanceTest {
-    private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    private static func nap(_ ms: Int) async { await Moment.pass(ms) }
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
         // 박자. 스치거나 바로 누르면 아무것도 나오지 않는다.
         // 느린 컴퓨터에서는 쉬는 시간이 늘어나 스친 것이 머문 것이 되기도 하므로 몇 번 더 본다.
@@ -42,27 +42,35 @@ enum GlanceTest {
         // 자막 모양
         let work = m.captionLook, n = m.done.count, time = m.time, line = c.spot?.line
         // GitHub의 Mac은 '동작 줄이기'가 켜져 있다. 어디서 돌려도 흐르는 것과 멈춘 것을 모두 본다.
-        CaptionStage.still = true; defer { CaptionStage.still = nil }
+        let own = Motion.forced; Motion.forced = true; defer { Motion.forced = own }
         m.glance(CaptionLook.Style.spot); var calm: Set<Double> = []
         for _ in 0..<60 { s.tick(); if c.trial != nil { calm.insert(c.acting) }; await nap(16) }
         check("동작 줄이기를 켰으면 모양만 바뀌고 흐르지 않음", c.trial?.style == .spot && calm == [time] && c.spot?.line == line, "\(calm)")
-        m.glance(CaptionLook.Style?.none); await run(300); CaptionStage.still = false
-        let began = CACurrentMediaTime(); m.glance(CaptionLook.Style.spot)
-        // 나오는 순간부터 다 지나갈 때까지 지켜본다. 몇 번 보았는지는 컴퓨터의 빠르기에 달렸으므로 때가 고르게 흐르는지만 보고,
-        // 낱말이 옮겨 가는 것은 그 사이를 촘촘히 훑어 본다.
-        var acts: [Double] = [], longest = 0.0, before = CACurrentMediaTime()
-        while CACurrentMediaTime() - began < 20, c.trial.map({ CACurrentMediaTime() - $0.since < 2.7 }) ?? true {
-            s.tick(); if c.trial != nil { acts.append(c.acting) }
-            await nap(16); let now = CACurrentMediaTime(); longest = max(longest, now - before); before = now
+        m.glance(CaptionLook.Style?.none); await run(300); Motion.forced = false
+        let began = Moment.now; CaptionStage.onFirst = { Moment.stall(0.4) }; defer { CaptionStage.onFirst = nil }; m.glance(CaptionLook.Style.spot)
+        // 다 지나갈 때까지 지켜본다. 언제 처음 보고 몇 번 보는지는 컴퓨터의 빠르기에 달렸으므로, 볼 때마다 시계에 맞는 때를 보이는지 잰다.
+        // 낱말이 옮겨 가는 것은 줄 전체를 촘촘히 훑어 본다. PEEKO_GAP은 느린 컴퓨터를 흉내 낼 때 보는 틈(ms)을 늘린다.
+        let from = m.nearestCaption(time)!.start + 0.001, to = said[1].0 + 1.4, gap = ProcessInfo.processInfo.environment["PEEKO_GAP"].flatMap { Int($0) } ?? 16
+        var off = 0.0, timed = 0
+        var acts: [Double] = [], longest = 0.0, before = Moment.now
+        while Moment.now - began < 20, c.trial.map({ Moment.now - $0.since < 2.7 }) ?? true {
+            let was = c.trial, a = Moment.now; s.tick(); let b = Moment.now
+            if let t = c.trial {
+                acts.append(c.acting)
+                // 이번에 처음 나온 그림은 첫 낱말이고, 그 뒤로는 재기 전과 잰 뒤의 시계 사이에 든다.
+                let low = was?.shown == true ? CaptionStage.said(from, to, a - t.since) : from, high = was?.shown == true ? CaptionStage.said(from, to, b - t.since) : from
+                off = max(off, low - c.acting, c.acting - high); timed += 1
+            }
+            await nap(gap); let now = Moment.now; longest = max(longest, now - before); before = now
         }
         let early = (c.trial?.since ?? 0) - began > 0.38; snap("spot")
         var lit: [CGRect] = []
-        if let t = c.trial, let f = m.triedFilm(t.style, c.bounds.size, scale: w.backingScaleFactor), let a = acts.first, let b = acts.last, b > a {
-            for u in stride(from: a, through: b, by: 0.01) { if let k = f.mark(u)?.state.chip, lit.last != k { lit.append(k) } }
+        if let t = c.trial, let f = m.triedFilm(t.style, c.bounds.size, scale: w.backingScaleFactor), let b = acts.last {
+            for u in stride(from: from, through: b, by: 0.01) { if let k = f.mark(u)?.state.chip, lit.last != k { lit.append(k) } }
         }
-        let fresh = (acts.first ?? 9) < said[1].0 + 0.05, flows = zip(acts, acts.dropFirst()).allSatisfy { $1 >= $0 }
+        let fresh = from > said[1].0 - 0.1 && from < said[1].0 + 0.01 && c.trial.map { $0.shown && abs($0.since - $0.asked - 0.4) < 0.001 } == true && timed > 2 && off < 0.002 && abs((acts.last ?? 0) - to) < 0.002, flows = zip(acts, acts.dropFirst()).allSatisfy { $1 >= $0 }
         check("자막 모양을 비추면 낱말이 말하듯 지나감", early && fresh && flows && Set(lit.map { Int($0.midX) }).count > 6 && zip(lit, lit.dropFirst()).allSatisfy { $1.midX >= $0.midX - 0.5 },
-              "칸이 옮겨 간 자리 \(Set(lit.map { Int($0.midX) }).count), 본 횟수 \(acts.count), 가장 긴 틈 \(Int(longest * 1000))ms, \(early) \(fresh) \(flows), \(acts.first ?? -1)~\(acts.last ?? -1)")
+              "칸이 옮겨 간 자리 \(Set(lit.map { Int($0.midX) }).count), 본 횟수 \(acts.count), 가장 긴 틈 \(Int(longest * 1000))ms, \(early) \(fresh) \(flows), 시계와 어긋남 \(off), 첫 그림 \(Int((c.trial.map { $0.since - $0.asked } ?? 0) * 1000))ms, \(acts.first ?? -1)~\(acts.last ?? -1)")
         let last = c.acting; await run(400)
         check("한 번 지나간 뒤 멈춤", c.acting == last && c.trial != nil, "\(last)")
         check("재생 위치와 고친 것은 그대로", m.time == time && !m.playing && m.captionLook == work && m.done.count == n && m.noteFilm(card: m.size, space: ZoomPainter.film) != nil && c.spot?.line == line, "")

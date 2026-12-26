@@ -7,7 +7,7 @@ struct SideRail: View {
     /// 점검에서 이름표를 띄워 볼 때 쓴다.
     var preview: MovieModel.Side?
     @LocalState private var pointing = Pointing()
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     /// 이름표를 띄울 단추. 방금 누른 단추에는 열린 패널을 가리지 않게 다른 단추로 옮길 때까지 띄우지 않는다.
     struct Pointing: Equatable {

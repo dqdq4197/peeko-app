@@ -22,7 +22,7 @@ enum Look: String, CaseIterable {
     @MainActor func apply(fade: Bool = true) {
         guard self != Self.current else { return }
         Self.current = self
-        if fade, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if fade, !Motion.still {
             for w in NSApp.windows where w.isVisible && w.styleMask.contains(.titled) {
                 let t = CATransition(); t.type = .fade; t.duration = 0.28; t.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 w.contentView?.superview?.layer?.add(t, forKey: "look")

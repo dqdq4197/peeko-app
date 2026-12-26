@@ -132,11 +132,11 @@ final class PointerMark {
         release?.cancel(); release = nil; linger?.cancel()
         held = false; long = false
         move(to: p)
-        held = true; pressedAt = CACurrentMediaTime(); pressedFrom = p
+        held = true; pressedAt = Moment.now; pressedFrom = p
         settle()
         let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { if let self, self.held, !self.long { self.long = true; self.settle() } } }
         linger = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: work)
+        Moment.after(0.28, work)
         // 오른쪽 클릭은 물결이 두 번 퍼진다.
         ripple(at: p)
         if right { ripple(at: p, after: 0.13) }
@@ -144,10 +144,10 @@ final class PointerMark {
     func up() {
         guard held, release == nil else { return }
         linger?.cancel(); linger = nil
-        let left = Self.least - (CACurrentMediaTime() - pressedAt)
+        let left = Self.least - (Moment.now - pressedAt)
         let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.release = nil; self?.held = false; self?.long = false; self?.settle() } }
         release = work
-        if left > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + left, execute: work) } else { work.perform() }
+        if left > 0 { Moment.after(left, work) } else { work.perform() }
     }
 
     /// 지금 상태에 맞는 크기와 진하기로 옮겨 간다.
@@ -235,16 +235,8 @@ final class PointerMark {
 
 /// 화면이 그려질 때마다 부른다.
 @MainActor
-final class FrameTicker: NSObject {
-    private var link: CADisplayLink?
-    private let run: () -> Void
-    init(_ view: NSView, _ run: @escaping () -> Void) {
-        self.run = run
-        super.init()
-        let l = view.displayLink(target: self, selector: #selector(tick))
-        l.add(to: .main, forMode: .common)
-        link = l
-    }
-    @objc private func tick() { run() }
-    func stop() { link?.invalidate(); link = nil }
+final class FrameTicker {
+    private var frames: Frames?
+    init(_ view: NSView, _ run: @escaping () -> Void) { frames = Frames(view) { _ in run() } }
+    func stop() { frames?.invalidate(); frames = nil }
 }

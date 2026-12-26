@@ -25,7 +25,7 @@ enum IslandStyle: String, CaseIterable {
 /// 고르면 어떻게 보이는지 작은 그림으로 보여 주는 선택 칸.
 struct IslandStylePicker: View {
     @Binding var style: IslandStyle
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

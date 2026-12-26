@@ -21,7 +21,7 @@ final class CardMover: NSObject {
     private let panel: NSPanel
     private var x: Spring, y: Spring
     private var alpha: CGFloat, alphaTarget: CGFloat = 1, alphaRate: CGFloat = 12
-    private var link: CADisplayLink?
+    private var link: Frames?
     private var last: CFTimeInterval = 0
     private var done: (() -> Void)?
 
@@ -51,19 +51,17 @@ final class CardMover: NSObject {
         x.response = response; y.response = response
         x.damping = damping; y.damping = damping
         alphaTarget = a; alphaRate = fade
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { finish(); return }
+        if Motion.still { finish(); return }
         guard link == nil else { return }
-        guard let l = (panel.screen ?? NSScreen.main)?.displayLink(target: self, selector: #selector(tick(_:))) else { finish(); return }
-        l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        guard let screen = panel.screen ?? NSScreen.main else { finish(); return }
         last = 0
-        link = l
-        l.add(to: .main, forMode: .common)
+        link = Frames(screen, fast: true) { [weak self] in self?.tick($0) }
     }
 
-    @objc private func tick(_ l: CADisplayLink) {
+    private func tick(_ f: Frames.Step) {
         // 첫 프레임이나 밀린 프레임에서 한꺼번에 건너뛰지 않게 한다.
-        let dt = last == 0 ? l.duration : min(l.targetTimestamp - last, 1.0 / 30)
-        last = l.targetTimestamp
+        let dt = last == 0 ? f.long : min(f.at - last, 1.0 / 30)
+        last = f.at
         x.step(dt); y.step(dt)
         alpha += (alphaTarget - alpha) * (1 - exp(-alphaRate * dt))
         // 사라지는 카드는 투명해지면 바로 끝낸다.

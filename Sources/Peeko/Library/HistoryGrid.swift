@@ -158,7 +158,7 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
         for x in sections { s.appendSections([x.title]); s.appendItems(x.items.map(\.url), toSection: x.title) }
         let had = Set(source.snapshot().itemIdentifiers)
         s.reloadItems(order.filter { had.contains($0) && old[$0] != nil && old[$0] != items[$0] })
-        let calm = first || view.window?.isVisible != true || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let calm = first || view.window?.isVisible != true || Motion.still
         first = false
         source.apply(s, animatingDifferences: !calm)
         // 남아 있는 날짜 줄의 개수도 고친다.

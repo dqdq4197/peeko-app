@@ -10,7 +10,7 @@ struct NoteLane: View {
     @LocalState private var moved = false
     @LocalState private var hover: CGFloat?
     @LocalState private var stuck: Double?
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     var body: some View {
         GeometryReader { g in
@@ -138,7 +138,7 @@ struct NoteLane: View {
 struct NotePanel: View {
     let model: MovieModel
     var close: () -> Void = {}, needs: (CGFloat) -> Void = { _ in }
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         SidePanel(title: "글", key: "", tabs: AnyView(tabs), close: close, needs: needs) { if model.captionTab, !model.captions.isEmpty, model.scribing == nil { CaptionMenu(model: model) } } content: {
             VStack(alignment: .leading, spacing: 10) {
@@ -198,7 +198,7 @@ struct NotePanel: View {
 private struct SeatGrid: View {
     let x: Double, y: Double, pick: (Double, Double) -> Void
     @LocalState private var over: Int?
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     private static let spots: [Double] = [0, 0.5, 1], across = ["왼쪽", "가운데", "오른쪽"], down = ["위", "가운데", "아래"]
     var body: some View {
         VStack(spacing: 0) {

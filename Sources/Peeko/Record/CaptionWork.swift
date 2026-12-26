@@ -222,7 +222,7 @@ extension MovieModel {
         let end = min(trim.end, w.end + 0.35); seek(reel.source(max(trim.start, w.start - 0.35)))
         togglePlay()
         listening = Task { [weak self] in
-            for _ in 0..<1500 { try? await Task.sleep(for: .milliseconds(20)); guard let self, !Task.isCancelled, !self.closed else { return }; if self.deck.rolling, self.playhead >= end { self.stopPlaying(); return } }
+            for _ in 0..<1500 { try? await Moment.wait(0.02); guard let self, !Task.isCancelled, !self.closed else { return }; if self.deck.rolling, self.playhead >= end { self.stopPlaying(); return } }
         }
     }
     func saveSRT(to folder: URL? = nil) {
@@ -252,10 +252,8 @@ final class CaptionStage: NSView {
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     override func hitTest(_ p: NSPoint) -> NSView? { nil }
-    /// 점검에서 '동작 줄이기'가 켜지고 꺼진 두 경우를 모두 볼 때만 정한다.
-    static var still: Bool?
-    /// 비춰 보기 시작한 모양과 때, 그 줄.
-    private(set) var trial: (style: CaptionLook.Style, since: Double, line: Caption.Shown, lent: Bool, shown: Bool)?
+    /// 비춰 볼 모양과 고른 때(asked), 첫 그림이 나와 말하기 시작한 때(since), 그 줄.
+    private(set) var trial: (style: CaptionLook.Style, asked: Double, since: Double, line: Caption.Shown, lent: Bool, shown: Bool)?
     /// 지금 보이는 자막의 때.
     private(set) var acting = 0.0
     /// 비춰 보는 동안 보일 때. 재생 위치는 그대로 두고 그 줄을 한 번만 말하듯 지나간 뒤 멈춘다.
@@ -263,14 +261,18 @@ final class CaptionStage: NSView {
         guard !live, case .caption(let style) = model.glances.value else { trial = nil; return nil }
         if trial?.style != style {
             guard let s = model.nearestCaption(u) else { trial = nil; return nil }
-            trial = (style, CACurrentMediaTime(), s, model.caption(at: u) == nil, false)
+            let t = Moment.now; trial = (style, t, t, s, model.caption(at: u) == nil, false)
         }
         guard let t = trial else { return nil }
         let from = t.line.start + 0.001, last = max(from, (t.line.words.last?.start ?? from) + 0.2), to = min(last, t.line.end - 0.001)
-        if style == .plain || Self.still ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return t.lent ? (from + to) / 2 : u }
-        // 긴 줄은 조금 빨리 지나가 2.5초를 넘지 않는다.
-        return min(to, from + (CACurrentMediaTime() - t.since) * max(1, (to - from) / 2.5))
+        if style == .plain || Motion.still { return t.lent ? (from + to) / 2 : u }
+        // 첫 그림이 나올 때까지는 첫 낱말에서 기다린다.
+        return t.shown ? Self.said(from, to, Moment.now - t.since) : from
     }
+    /// 비춰 볼 그림을 처음 만들 때 부른다. 점검에서 느린 Mac을 흉내 낸다.
+    static var onFirst: (() -> Void)?
+    /// 말하기 시작한 지 s초 뒤에 보일 때. 긴 줄은 조금 빨리 지나가 2.5초를 넘지 않는다.
+    static func said(_ from: Double, _ to: Double, _ s: Double) -> Double { min(to, from + s * max(1, (to - from) / 2.5)) }
     func update(at now: Double, live: Bool) {
         let scale = window?.backingScaleFactor ?? 2, act = rehearse(now, live: live), u = act ?? now
         acting = u
@@ -279,7 +281,7 @@ final class CaptionStage: NSView {
         }
         // 멈춰 있을 때는 나타나는 중이어도 또렷하게 보인다.
         if !live { m.alpha = 24 }
-        if let t = trial, t.lent { m.alpha = UInt8(min(1, (CACurrentMediaTime() - t.since) / 0.16) * 24) }
+        if let t = trial, t.lent { m.alpha = UInt8(min(1, (Moment.now - t.since) / 0.16) * 24) }
         spot = (i.box, i.shown.id)
         if drawn.map({ $0.film !== film || $0.mark != m }) ?? true {
             if drawn.map({ $0.film !== film || $0.mark.id != m.id || $0.mark.state != m.state }) ?? true { picture.layer?.contents = film.image(i, m.state) }
@@ -293,8 +295,9 @@ final class CaptionStage: NSView {
             tint.layer?.cornerRadius = i.art.radius; ring.layer?.cornerRadius = i.art.radius + 4
             for v in [glass, tint, picture] { if v.isHidden { v.isHidden = false }; if v.frame != i.box { v.frame = i.box }; v.alphaValue = CGFloat(m.alpha) / 24 }
         }
+        if act != nil, trial?.shown == false { Self.onFirst?() }
         // 첫 그림을 만드는 데 걸린 시간은 빼고 여기서부터 말하기 시작한다. 느린 Mac에서 앞의 낱말을 건너뛰지 않게 한다.
-        if act != nil, trial?.shown == false { trial?.since = CACurrentMediaTime(); trial?.shown = true }
+        if act != nil, trial?.shown == false { trial?.since = Moment.now; trial?.shown = true }
         let picked = model.pickedCaption == i.shown.id, on = !live && !model.playing && model.progress == nil && (picked || over)
         if ring.isHidden == on { ring.isHidden = !on }
         if on { ring.frame = i.box.insetBy(dx: -4, dy: -4); ring.alphaValue = picked ? 1 : 0.55; ring.layer?.borderColor = NSColor(srgbRed: 0.98, green: 0.45, blue: 0.66, alpha: 1).cgColor }

@@ -70,9 +70,9 @@ enum PrivacyTest {
         let host = NSHostingView(rootView: EditorView(editor: e, canvas: c, copy: {}, save: {}, pin: {}, saveProject: {}))
         w.contentView = host
         w.setContentSize(size)
-        func settle(_ ms: Int = 80) async { host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(ms)) }
+        func settle(_ ms: Int = 80) async { host.layoutSubtreeIfNeeded(); await Moment.pass(ms) }
         func shot(_ n: String) async { await settle(450); EditorTest.snapshot(host, dir.appendingPathComponent("privacy-\(n).png")) }
-        func found() async { for _ in 0..<SelfTest.patient(200) where e.privacy?.looking == true { try? await Task.sleep(for: .milliseconds(50)) } }
+        func found() async { for _ in 0..<SelfTest.patient(200) where e.privacy?.looking == true { await Moment.pass(50) } }
         func click(_ p: CGPoint) {
             for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 let v = NSEvent.mouseEvent(with: t, location: c.convert(p.applying(c.transform), to: nil), modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
@@ -111,7 +111,7 @@ enum PrivacyTest {
         key(53); check("Esc로 그만두기", e.privacy == nil && e.drawing.marks == marks, "")
         e.undo(); check("한 번에 되돌리기", e.drawing.marks.isEmpty && !e.canUndo, "")
 
-        e.findPrivacy(); e.tool = .rect; try? await Task.sleep(for: .milliseconds(1500))
+        e.findPrivacy(); e.tool = .rect; await Moment.pass(1500)
         check("찾는 중에 다른 도구를 쥐면 그만둠", e.privacy == nil && e.tool == .rect, "")
         e.drawing.crop = CGRect(x: 0, y: spots[0].minY - 20, width: CGFloat(image.width), height: 140)
         e.findPrivacy(); await found()

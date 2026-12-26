@@ -47,7 +47,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
     private var tab: KeyPanel?
     private let limit = 4
     private var closed = ClosedCards()
-    private var clock: Timer?
+    private var clock: Moment.Rhythm?
 
     private override init() {
         super.init()
@@ -57,7 +57,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] n in
                 let screens = n.name == NSApplication.didChangeScreenParametersNotification
                 // 앱이 바뀐 직후에는 창 순서가 아직 옛것일 수 있다.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { if screens { self?.screensChanged() } else { self?.follow() } }
+                Moment.after(0.12) { if screens { self?.screensChanged() } else { self?.follow() } }
             }
         }
     }
@@ -87,7 +87,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
             let p = item.panel.frame.origin
             item.mover.go(to: CGPoint(x: p.x + corner.way * 24, y: p.y), alpha: 0, response: 0.3, damping: 1, fade: 26)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.16)) { [weak self] in
+        Moment.after(Motion.still ? 0 : 0.16) { [weak self] in
             guard let self, moving == mine else { return }
             screen = next
             corner = .current
@@ -312,9 +312,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
 
     private func startClock() {
         guard clock == nil else { return }
-        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick(0.5) } }
-        RunLoop.main.add(t, forMode: .common)
-        clock = t
+        clock = Moment.every(0.5) { [weak self] in self?.tick(0.5) }
     }
     private func tick(_ dt: TimeInterval) {
         if items.isEmpty { clock?.invalidate(); clock = nil; return }

@@ -38,7 +38,7 @@ enum OCRTest {
     @MainActor private static func prompt(link: URL, live: Bool, dir: URL, check: (String, Bool, String) -> Void) async {
         var opened: [URL] = []
         LinkPrompt.show([link]) { opened.append($0) }
-        try? await Task.sleep(for: .milliseconds(500))
+        await Moment.pass(500)
         guard let p = LinkPrompt.panel else { check("QR 링크 알림", false, ""); return }
         check("QR 링크 알림", p.isVisible && p.alphaValue == 1 && opened.isEmpty && !p.isKeyWindow, "\(p.frame.size)")
         guard live else { LinkPrompt.close(); return }
@@ -51,13 +51,13 @@ enum OCRTest {
         for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             NSApp.postEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: p.frame.width - 60, y: 30), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: p.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
         }
-        try? await Task.sleep(for: .milliseconds(500))
+        await Moment.pass(500)
         check("눌러야 열리고 알림이 닫힘", opened == [link] && LinkPrompt.panel == nil && !p.isVisible, "\(opened)")
         LinkPrompt.show([link]) { opened.append($0) }
         // 실제 마우스가 알림 위에 있으면 일부러 닫지 않는다.
         var over = false
         for _ in 0..<87 {
-            try? await Task.sleep(for: .milliseconds(100))
+            await Moment.pass(100)
             if let f = LinkPrompt.panel?.frame, f.contains(NSEvent.mouseLocation) { over = true }
         }
         check("그냥 두면 사라짐", (LinkPrompt.panel == nil) != over && opened.count == 1, "마우스가 위에 있었음 \(over), 닫힘 \(LinkPrompt.panel == nil), 마우스 \(NSEvent.mouseLocation)")

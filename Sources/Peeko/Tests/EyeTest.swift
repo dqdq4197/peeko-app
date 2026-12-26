@@ -89,5 +89,5 @@ enum EyeTest {
         }
         return worst
     }
-    private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    private static func nap(_ ms: Int) async { await Moment.pass(ms) }
 }

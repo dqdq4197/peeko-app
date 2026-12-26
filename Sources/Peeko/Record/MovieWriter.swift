@@ -39,12 +39,22 @@ final class MovieWriter {
         return s
     }
 
+    /// 이 Mac이 할 수 있는 설정. 할 수 없는 설정을 그대로 넣으면 앱이 꺼지므로 언제나 먼저 묻는다.
+    /// 인텔 Mac의 HEVC는 '빠르게'를 모르는 것이 있다. 그것만 빼 보고, 그래도 안 되면 H.264로 받는다.
+    static func fit(_ kind: Kind, width: Int, height: Int, fps: Int, _ can: ([String: Any]) -> Bool) throws -> [String: Any] {
+        let best = settings(kind, width: width, height: height, fps: fps)
+        var calm = best, how = calm[AVVideoCompressionPropertiesKey] as? [String: Any]
+        how?[kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality as String] = nil; calm[AVVideoCompressionPropertiesKey] = how
+        guard let s = [best, calm, settings(.main, width: width, height: height, fps: fps)].first(where: can) else { throw CaptureError("이 Mac에서는 \(width)×\(height) 영상을 만들 수 없습니다.") }
+        return s
+    }
+
     init(url: URL, width: Int, height: Int, fps: Int, tracks: [Track], kind: Kind = .main) throws {
-        writer = try AVAssetWriter(url: url, fileType: .mov)
+        let writer = try AVAssetWriter(url: url, fileType: .mov); self.writer = writer
         // 몇 초마다 파일에 매듭을 지어, 앱이 갑자기 꺼져도 그때까지의 영상을 읽을 수 있게 한다.
         writer.initialMovieFragmentInterval = CMTime(value: 1, timescale: 1)
         writer.movieFragmentInterval = CMTime(value: 3, timescale: 1)
-        video = AVAssetWriterInput(mediaType: .video, outputSettings: Self.settings(kind, width: width, height: height, fps: fps))
+        video = AVAssetWriterInput(mediaType: .video, outputSettings: try Self.fit(kind, width: width, height: height, fps: fps) { writer.canApply(outputSettings: $0, forMediaType: .video) })
         video.expectsMediaDataInRealTime = true
         adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: nil)
         writer.add(video)

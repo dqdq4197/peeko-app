@@ -5,7 +5,7 @@ struct EffectsPicker: View {
     @ObservedObject var editor: Editor
     let rim: Bool, shadow: Bool, scheme: ColorScheme
     @LocalState private var open = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         let on = (rim && editor.rim ? ["흰 테두리"] : []) + (shadow && editor.shadow ? ["그림자"] : [])
         Button { open.toggle() } label: {
@@ -23,7 +23,7 @@ struct EffectsPicker: View {
 
 struct EffectsPanel: View {
     @ObservedObject var editor: Editor
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     let rim: Bool, shadow: Bool
     var body: some View {
         VStack(spacing: 4) {

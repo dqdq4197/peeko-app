@@ -6,7 +6,7 @@ import ScreenCaptureKit
 /// 녹화할 때의 내 모습. 진짜 카메라는 켜지 않고 그린 장면을 쓴다.
 @MainActor
 enum CameraTest {
-    private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    private static func nap(_ ms: Int) async { await Moment.pass(ms) }
     /// 왼쪽은 빨강, 오른쪽은 초록. 켠 뒤 1초마다 밝기가 바뀐다.
     nonisolated private static func colors(_ t: Double) -> CVPixelBuffer? {
         FaceTest.picture { c in

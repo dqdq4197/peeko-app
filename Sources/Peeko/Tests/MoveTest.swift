@@ -52,7 +52,7 @@ enum MoveTest {
         w.orderFrontRegardless()
         editor.tool = .select
         editor.insert([insert], side)
-        try? await Task.sleep(for: .milliseconds(700))
+        await Moment.pass(700)
         guard let m = editor.selectedMark else { return Cost() }
         let from = CGPoint(x: m.rect.midX, y: m.rect.midY)
         func event(_ t: NSEvent.EventType, _ p: CGPoint) -> NSEvent {
@@ -63,7 +63,7 @@ enum MoveTest {
         let press = CACurrentMediaTime()
         canvas.mouseDown(with: event(.leftMouseDown, start)); w.displayIfNeeded(); CATransaction.flush()
         cost.press = (CACurrentMediaTime() - press) * 1000
-        try? await Task.sleep(for: .milliseconds(150))
+        await Moment.pass(150)
         let used = cpu(), before = canvas.drawn
         for i in 1...steps {
             let p = CGPoint(x: start.x + CGFloat(i) * 2.5, y: start.y + sin(CGFloat(i) / 5) * 30)
@@ -76,7 +76,7 @@ enum MoveTest {
             w.displayIfNeeded(); CATransaction.flush()
             let t2 = CACurrentMediaTime()
             cost.event += (t1 - t0) * 1000 / Double(steps); cost.panel += (tp - t1) * 1000 / Double(steps); cost.draw += (t2 - tp) * 1000 / Double(steps); cost.worst = max(cost.worst, (t2 - t0) * 1000)
-            try? await Task.sleep(for: .milliseconds(4))
+            await Moment.pass(4)
         }
         cost.cpu = (cpu() - used) / Double(steps); cost.drawn = canvas.drawn - before
         let t = CACurrentMediaTime()

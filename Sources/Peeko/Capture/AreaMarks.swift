@@ -80,7 +80,7 @@ final class AreaMarks {
         layer.add(a, forKey: "shake")
     }
 
-    private static var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private static var still: Bool { Motion.still }
     private func animate(_ key: String, from: Any?, duration: Double) {
         let a = CABasicAnimation(keyPath: key)
         a.fromValue = from

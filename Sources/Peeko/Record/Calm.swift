@@ -148,7 +148,7 @@ extension MovieModel {
 /// 멈춘 곳을 찾았을 때만 나오는 제안. 가리키면 어디인지 시간 줄에 보여 준다.
 struct CalmButton: View {
     let model: MovieModel
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         let c = model.idle, on = !c.isEmpty && model.progress == nil && !model.playing
         ZStack {

@@ -118,7 +118,7 @@ struct ExportPanel: View {
     @ObservedObject var exporter: Exporter
     let save: () -> Void, saveAs: () -> Void
     var saveProject: () -> Void = {}
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         let o = exporter.options
         VStack(alignment: .leading, spacing: 12) {
@@ -189,7 +189,7 @@ struct ExportControls: View {
 /// 만들어질 파일의 모습과 용량. 다른 앱으로 끌어다 놓을 수도 있다.
 struct ExportPreview: View {
     @ObservedObject var exporter: Exporter
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             RoundedRectangle(cornerRadius: 9).fill(.primary.opacity(0.05))

@@ -5,7 +5,7 @@ import SwiftUI
 struct ToolIcon: View {
     let tool: Tool
     var lens = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         ZStack { picture.transition(.scale(scale: 0.6).combined(with: .opacity)) }.animation(still ? nil : .snappy(duration: 0.22), value: lens)
     }

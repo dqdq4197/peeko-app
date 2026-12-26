@@ -32,20 +32,20 @@ enum RecordTest {
         async let picked = SelectionOverlay.pick(.record, hint: "점검", initial: rect)
         var found: (NSWindow, SelectionView)?
         for _ in 0..<SelfTest.patient(50) where found == nil {
-            try? await Task.sleep(for: .milliseconds(100))
+            await Moment.pass(100)
             for w in NSApp.windows { if let v = w.contentView as? SelectionView, !v.selection.isEmpty { found = (w, v) } }
         }
         guard let (window, view) = found, let bar = view.bar else { check("막대가 화면에 나옴", false, ""); return }
-        try? await Task.sleep(for: .milliseconds(400))
+        await Moment.pass(400)
         check("막대가 화면에 나옴", window.isVisible && window.isKeyWindow && !bar.isHidden && view.recording.width == Int(rect.width), "")
         func click(_ item: RecordBarModel.Item) async {
             let f = view.recording.frames[item] ?? .zero, p = CGPoint(x: bar.frame.minX + f.midX, y: bar.frame.maxY - f.midY)
             for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 NSApp.postEvent(NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
-                try? await Task.sleep(for: .milliseconds(60))
+                await Moment.pass(60)
             }
-            try? await Task.sleep(for: .milliseconds(200))
+            await Moment.pass(200)
         }
         // 팝업이 펼쳐지고 다른 팝업으로 옮겨 가는 장면을 실제 화면에서 이어서 찍는다.
         let id = CGWindowID(window.windowNumber)
@@ -60,7 +60,7 @@ enum RecordTest {
                     let b = CGRect(x: bar.frame.minX - 20, y: bar.frame.minY - 190, width: bar.frame.width + 40, height: bar.frame.height + 210)
                     if let part = shot.cropping(to: CGRect(x: b.minX * k, y: (view.bounds.height - b.maxY) * k, width: b.width * k, height: b.height * k)) { shots.append(part) }
                 }
-                try? await Task.sleep(for: .milliseconds(300))
+                await Moment.pass(300)
             }
             for (i, shot) in shots.enumerated() { try? Library.writePNG(shot, to: dir.appendingPathComponent(String(format: "bar-%02d.png", i)), scale: 1) }
         }
@@ -83,14 +83,14 @@ enum RecordTest {
     private static func marks(_ rect: CGRect, on screen: NSScreen, dir: URL) async {
         let m = AreaMarks(rect, limit: screen.frame)
         async let count = Countdown.run(3, over: rect, marks: m)
-        try? await Task.sleep(for: .milliseconds(500))
+        await Moment.pass(500)
         let ids = NSApp.windows.filter { $0 is KeyPanel && $0.isVisible && $0.frame.intersects(rect) }.map { CGWindowID($0.windowNumber) }
         Capture.visibleWindows.formUnion(ids)
         if let content = try? await Capture.content() {
             for (i, state) in [AreaMarks.State.waiting, .active, .paused].enumerated() {
                 if i == 1 { _ = Countdown.cancel(); _ = await count }
                 m.set(state)
-                try? await Task.sleep(for: .milliseconds(400))
+                await Moment.pass(400)
                 if let shot = try? await Capture.image(of: screen, rect: rect.insetBy(dx: -30, dy: -30), content: content) {
                     try? Library.writePNG(shot, to: dir.appendingPathComponent("marks-\(i).png"), scale: 1)
                 }
@@ -109,7 +109,7 @@ enum RecordTest {
         }
         func view() async -> (NSWindow, SelectionView)? {
             for _ in 0..<40 {
-                try? await Task.sleep(for: .milliseconds(100))
+                await Moment.pass(100)
                 for w in NSApp.windows where w.isVisible { if let v = w.contentView as? SelectionView, !v.selection.isEmpty { return (w, v) } }
             }
             return nil
@@ -122,15 +122,15 @@ enum RecordTest {
         v1.recording.ratioIndex = 2
         let area = v1.selection
         key(w1, 36, "\r")
-        for _ in 0..<SelfTest.patient(30) where HotKeys.shared.escape == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<SelfTest.patient(30) where HotKeys.shared.escape == nil { await Moment.pass(100) }
         SelectionTest.pressEscape()
         guard let (w2, v2) = await view() else { check("Esc로 앵글 화면 복귀", false, "돌아온 화면 없음"); return }
         check("Esc로 앵글 화면 복귀", v2.selection == area && v2.recording.ratioIndex == 2 && Recorder.current == nil && !ended, "\(v2.selection)")
         key(w2, 53, "\u{1b}", held: true)
-        try? await Task.sleep(for: .milliseconds(200))
+        await Moment.pass(200)
         let stayed = !ended
         key(w2, 53, "\u{1b}")
-        for _ in 0..<SelfTest.patient(20) where !ended { try? await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<SelfTest.patient(20) where !ended { await Moment.pass(50) }
         check("한 번 더 누르면 종료", stayed && ended && Recorder.current == nil && !FileManager.default.fileExists(atPath: url.path), "")
         RecordBarModel.lastRatio = 0
     }
@@ -138,7 +138,7 @@ enum RecordTest {
     /// 조작 막대를 실제로 눌러 일시정지하고, 폭과 포커스가 그대로인지 본다. 옮겨 둔 자리를 돌려준다.
     private static func controls(_ r: Recorder, on screen: NSScreen, dir: URL, check: (String, Bool, String) -> Void) async -> CGPoint? {
         guard let p = r.controls, let host = p.contentView else { check("조작 막대", false, ""); return nil }
-        try? await Task.sleep(for: .milliseconds(400))
+        await Moment.pass(400)
         let id = CGWindowID(p.windowNumber), size = p.frame.size
         Capture.visibleWindows.insert(id)
         let content = try? await Capture.content()
@@ -154,13 +154,13 @@ enum RecordTest {
         }
         await shot("0")
         click(84)
-        try? await Task.sleep(for: .milliseconds(60))
+        await Moment.pass(60)
         for i in 1...4 { await shot("\(i)") }
-        try? await Task.sleep(for: .milliseconds(300))
+        await Moment.pass(300)
         await shot("5")
         let paused = r.paused, steady = p.frame.size == size && host.fittingSize == size, quiet = !p.isKeyWindow
         click(84)
-        try? await Task.sleep(for: .milliseconds(300))
+        await Moment.pass(300)
         check("일시정지와 계속", paused && !r.paused && steady && quiet, "\(size), 일시정지 \(paused), 폭 유지 \(steady), 포커스 안 뺏음 \(quiet)")
         let hit = host.hitTest(CGPoint(x: size.width - 15, y: size.height / 2))
         check("옮기는 손잡이", hit is HoverSensor.Sensor, "\(hit.map { "\(type(of: $0))" } ?? "없음")")
@@ -195,7 +195,7 @@ enum RecordTest {
         let url = dir.appendingPathComponent("record-real.mov")
         try? FileManager.default.removeItem(at: url)
         await Recorder.start(rect, on: screen, options: RecordOptions(), url: url)
-        try? await Task.sleep(for: .milliseconds(1200))
+        await Moment.pass(1200)
         await Recorder.current?.stop()
         guard let raw = RawStore.find(url), let track = RawStore.track(raw), let s = track.spot(0.6), track.shapes.indices.contains(s.shape) else { check("진짜 포인터 자리", false, "기록 없음"); return }
         func frame(_ u: URL) async -> CGImage? {
@@ -254,9 +254,9 @@ enum RecordTest {
             var o = RecordOptions(); o.raw = true
             await Recorder.start(f, on: screen, options: o, url: url)
             try? await Task.sleep(for: .seconds(2))
-            if hold { Recorder.current?.togglePause(); try? await Task.sleep(for: .milliseconds(700)) }
+            if hold { Recorder.current?.togglePause(); await Moment.pass(700) }
             Recorder.current?.shrinkRest()
-            if hold { try? await Task.sleep(for: .milliseconds(500)); Recorder.current?.togglePause() }
+            if hold { await Moment.pass(500); Recorder.current?.togglePause() }
             try? await Task.sleep(for: .seconds(2)); await Recorder.current?.stop()
             guard let r = RawStore.find(url) else { out += "이어 받기: 원본 없음\n"; continue }
             let two = FileManager.default.fileExists(atPath: r.tail.path), early = await PointerRaw.load(url) == nil, ok = await RawSlim.make(r)
@@ -284,7 +284,7 @@ enum RecordTest {
         await marks(rect, on: screen, dir: dir)
         await comeBack(rect, url: url, check: check)
         async let started = Recorder.start(rect, on: screen, options: RecordOptions(countdown: 3), url: url)
-        try? await Task.sleep(for: .milliseconds(600))
+        await Moment.pass(600)
         SelectionTest.pressEscape()
         let kept = await started
         check("Esc로 녹화 시작 취소", !kept && Recorder.current == nil && !FileManager.default.fileExists(atPath: url.path), "")
@@ -298,16 +298,16 @@ enum RecordTest {
         // 실제 마우스 대신 정해 둔 자리를 따라가게 한다. 오른쪽에 있다가 왼쪽에서 누른다.
         var at = CGPoint(x: rect.minX + 300, y: rect.minY + 200)
         overlay.locate = { at }
-        try? await Task.sleep(for: .milliseconds(500))
+        await Moment.pass(500)
         at = CGPoint(x: rect.minX + 100, y: rect.minY + 200)
         overlay.down(at: CGPoint(x: rect.minX + 100, y: rect.minY + 200))
         r.note(CGPoint(x: rect.minX + 100, y: rect.minY + 200), at: ProcessInfo.processInfo.systemUptime)
         overlay.key(KeyCombo(6, .command), characters: "z")
-        try? await Task.sleep(for: .milliseconds(800))
+        await Moment.pass(800)
         overlay.up()
-        try? await Task.sleep(for: .milliseconds(200))
+        await Moment.pass(200)
         at = CGPoint(x: rect.minX - 50, y: rect.minY + 200)
-        try? await Task.sleep(for: .milliseconds(1000))
+        await Moment.pass(1000)
         await r.stop()
         do {
             let asset = AVURLAsset(url: url), seconds = try await asset.load(.duration).seconds
@@ -350,9 +350,9 @@ enum RecordTest {
         await Recorder.start(rect, on: screen, options: RecordOptions(pointer: PointerStyle(mode: .click, shape: .disc), systemAudio: true, gif: true), url: clip)
         let spot = CGPoint(x: rect.minX + 100, y: rect.minY + 200)
         Recorder.current?.overlay?.locate = { spot }
-        try? await Task.sleep(for: .milliseconds(700))
-        Recorder.current?.overlay?.down(at: spot); try? await Task.sleep(for: .milliseconds(80)); Recorder.current?.overlay?.up()
-        try? await Task.sleep(for: .milliseconds(800))
+        await Moment.pass(700)
+        Recorder.current?.overlay?.down(at: spot); await Moment.pass(80); Recorder.current?.overlay?.up()
+        await Moment.pass(800)
         await Recorder.current?.stop()
         let frames = CGImageSourceCreateWithURL(gif as CFURL, nil).map(CGImageSourceGetCount) ?? 0
         check("GIF 녹화", (12...40).contains(frames) && !FileManager.default.fileExists(atPath: clip.path), "\(frames)장")

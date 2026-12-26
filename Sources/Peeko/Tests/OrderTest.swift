@@ -10,7 +10,7 @@ enum OrderTest {
         w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: .aqua)
         let host = NSHostingView(rootView: EditorView(editor: e, canvas: c, copy: {}, save: {}, pin: {}, saveProject: {}))
         w.contentView = host; w.setContentSize(size)
-        host.layoutSubtreeIfNeeded(); try? await Task.sleep(for: .milliseconds(100))
+        host.layoutSubtreeIfNeeded(); await Moment.pass(100)
         func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
         let red = CGColor(srgbRed: 0.95, green: 0.2, blue: 0.2, alpha: 1), blue = CGColor(srgbRed: 0.1, green: 0.4, blue: 1, alpha: 1)
         func box(_ x: CGFloat, _ y: CGFloat, _ color: CGColor, _ t: Tool = .rect) -> Mark { var m = Mark(tool: t, start: P(x, y), end: P(x + 120, y + 80), color: color, width: 4); m.filled = t == .rect; return m }

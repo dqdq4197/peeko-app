@@ -5,7 +5,7 @@ import AppKit
 @MainActor
 enum DeckTest {
     private struct Dice: RandomNumberGenerator { var s: UInt64; mutating func next() -> UInt64 { s &+= 0x9E3779B97F4A7C15; var z = s; z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) &* 0x94D049BB133111EB; return z ^ (z >> 31) } }
-    private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    private static func nap(_ ms: Int) async { await Moment.pass(ms) }
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
         let real = MusicStore.folder; MusicStore.folder = dir.appendingPathComponent("deck-store-\(getpid())", isDirectory: true); Listen.silent = true
         defer { try? FileManager.default.removeItem(at: MusicStore.folder); MusicStore.folder = real; Listen.silent = false }
@@ -18,13 +18,15 @@ enum DeckTest {
         // 준비가 끝나기 전에 눌러도 잊지 않는다.
         m.seek(2); m.togglePlay(); let kept = m.playing && d.phase == .preparing; _ = await settle(); await nap(250)
         check("준비 중에 눌러도 이어서 재생함", kept && d.rolling && m.playing && d.now > 2, "\(d.now)")
+        // 재생기는 컴퓨터의 시계로 흐른다. 옮긴 뒤 실제로 지난 때보다 앞서 있으면 건너뛴 것이다.
+        var left = Deck.clock; func ahead(_ from: Double) -> Double { let t = d.now; return t - from - (Deck.clock - left) }
         m.seek(4); let on = m.playing && d.now == 4; _ = await settle(); await nap(200)
-        check("재생하다 옮기면 그 자리에서 이어 감", on && d.rolling && d.now > 4 && d.now < 4.6, "\(d.now)")
+        check("재생하다 옮기면 그 자리에서 이어 감", on && d.rolling && d.now > 4 && ahead(4) < 0.03, "\(d.now) \(ahead(4))")
         m.togglePlay(); m.togglePlay(); m.togglePlay(); _ = await settle()
         check("빨리 여러 번 눌러도 마지막 뜻대로", !m.playing && d.phase == .set && !d.wants && d.bench.film.rate == 0, "")
         m.seek(m.trim.end - 0.25); m.togglePlay(); for _ in 0..<SelfTest.patient(200) where m.playing { await nap(10) }; _ = await settle()
         check("끝에 닿으면 멈추고 준비됨", !m.playing && d.phase == .set && abs(d.now - m.trim.end) < 0.1, "\(d.now)")
-        m.togglePlay(); _ = await settle(); await nap(150); check("끝에서 누르면 처음부터", d.rolling && d.now < 0.6, "\(d.now)"); m.stopPlaying(); _ = await settle()
+        left = Deck.clock; m.togglePlay(); _ = await settle(); await nap(150); check("끝에서 누르면 처음부터", d.rolling && d.now > 0 && ahead(0) < 0.03, "\(d.now) \(ahead(0))"); m.stopPlaying(); _ = await settle()
 
         // 멈췄다 이을 때 자리가 이어진다.
         var worst = 0.0

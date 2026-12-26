@@ -5,7 +5,7 @@ import SwiftUI
 /// 영상에 설명 글 넣기.
 @MainActor
 enum NoteTest {
-    private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    private static func nap(_ ms: Int) async { await Moment.pass(ms) }
     private static func image(_ url: URL, _ t: Double) async throws -> CGImage {
         let g = AVAssetImageGenerator(asset: AVURLAsset(url: url)); g.appliesPreferredTrackTransform = true; g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
         return try await g.image(at: CMTime(seconds: t, preferredTimescale: 600)).image

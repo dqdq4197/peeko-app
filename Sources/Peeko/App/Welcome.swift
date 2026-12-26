@@ -58,7 +58,7 @@ enum WelcomeWindow {
             guard let window else { return false }
             await leave(window)
             let ok = await Actions.firstArea()
-            if ok { try? await Task.sleep(for: .milliseconds(900)) }
+            if ok { try? await Moment.wait(0.9) }
             NSApp.activate(ignoringOtherApps: true)
             comeBack(window)
             return ok
@@ -77,7 +77,7 @@ enum WelcomeWindow {
     }
     static func show() { single.show() }
 
-    private static var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private static var still: Bool { Motion.still }
     /// 화면을 찍기 전에 옅어지며 비킨다. 완전히 사라진 뒤에 돌아온다.
     static func leave(_ w: NSWindow) async {
         await NSAnimationContext.runAnimationGroup { c in
@@ -86,7 +86,7 @@ enum WelcomeWindow {
             w.animator().alphaValue = 0
         }
         w.orderOut(nil)
-        try? await Task.sleep(for: .milliseconds(80))
+        try? await Moment.wait(0.08)
     }
     /// 살짝 아래에서 떠오르며 제자리로 돌아온다.
     static func comeBack(_ w: NSWindow) {
@@ -122,7 +122,7 @@ struct WelcomeView: View {
     @LocalState private var rivals: [String] = []
     /// 수락하면 체크가 위에서부터 하나씩 붙는다.
     @LocalState private var ticked = 0
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -153,13 +153,13 @@ struct WelcomeView: View {
         .task(id: setup.state) {
             guard setup.state == .on else { ticked = 0; return }
             while ticked < KeySetup.targets.count {
-                if !still { try? await Task.sleep(for: .milliseconds(ticked == 0 ? 180 : 130)) }
+                if !still { try? await Moment.wait(Double(ticked == 0 ? 180 : 130) / 1000) }
                 if Task.isCancelled { return }
                 withAnimation(still ? nil : .spring(duration: 0.34, bounce: 0.45)) { ticked += 1 }
             }
         }
         .onReceive(clock) { _ in model.tick(); rivals = setup.rivals() }
-        .task(id: model.allowed) { if model.step == .permission, model.allowed { try? await Task.sleep(for: .seconds(1)); if !Task.isCancelled { model.go(.shot) } } }
+        .task(id: model.allowed) { if model.step == .permission, model.allowed { try? await Moment.wait(1); if !Task.isCancelled { model.go(.shot) } } }
     }
     private var slide: AnyTransition {
         still ? .opacity : .asymmetric(insertion: .offset(x: 60).combined(with: .opacity), removal: .offset(x: -60).combined(with: .opacity))

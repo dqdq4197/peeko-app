@@ -6,7 +6,7 @@ struct TextPicker: View {
     @ObservedObject var editor: Editor
     let scheme: ColorScheme
     @LocalState private var open = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         Button { open.toggle() } label: {
             HStack(spacing: 5) {

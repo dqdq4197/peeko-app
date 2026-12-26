@@ -165,9 +165,9 @@ extension MovieModel {
         change(&l)
         guard let l = l.checked(), l != face.look else { return }
         if before != nil { face.look = l }
-        else if let t = faceTouch, Date().timeIntervalSince(t) < 0.8, !done.isEmpty { face.look = l; undone = []; keep() }
+        else if let t = faceTouch, Moment.date.timeIntervalSince(t) < 0.8, !done.isEmpty { face.look = l; undone = []; keep() }
         else { edit { face.look = l } }
-        faceTouch = Date(); stageTouch = nil; lookTouch = nil
+        faceTouch = Moment.date; stageTouch = nil; lookTouch = nil
         renew()
     }
 

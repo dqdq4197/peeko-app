@@ -56,7 +56,7 @@ struct FilmDesk {
 
     /// times가 하나면 크게 보여 주고 글자도 읽는다. 여럿이면 나란히 붙인다. result면 편집된 모습이다.
     func watch(_ times: [Double]?, result: Bool) async -> AgentReply {
-        for _ in 0..<400 where !(model.looked && model.listened) && !model.closed { try? await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<400 where !(model.looked && model.listened) && !model.closed { try? await Moment.wait(0.02) }
         let d = model.duration, all = times ?? (0..<12).map { d * (Double($0) + 0.5) / 12 }
         guard !all.isEmpty, all.count <= 16, all.allSatisfy({ $0.isFinite && $0 >= 0 && $0 <= d + 0.05 }) else { return .fail("times는 0부터 \(near(d))까지의 초를 1개에서 16개까지 적는다") }
         var body = describe()
@@ -252,7 +252,7 @@ struct FilmDesk {
         guard !m.captionSources.isEmpty else { return .fail("받아 적을 소리가 없다") }
         let was = m.captions
         m.makeCaptions()
-        while m.scribing != nil, !m.closed { try? await Task.sleep(for: .milliseconds(60)) }
+        while m.scribing != nil, !m.closed { try? await Moment.wait(0.06) }
         guard !m.closed else { return .fail("편집기 창이 닫혔다") }
         guard m.captions != was else { return .fail("자막을 만들지 못했다. 말소리를 찾지 못했거나 사용자가 멈췄다") }
         return AgentReply(body: describe())

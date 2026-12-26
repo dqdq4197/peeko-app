@@ -19,6 +19,6 @@ enum HUD {
         p.contentView = label
         p.orderFrontRegardless()
         panel = p
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if panel === p { p.close(); panel = nil } }
+        Moment.after(2) { if panel === p { p.close(); panel = nil } }
     }
 }

@@ -267,10 +267,10 @@ struct MovieStage: NSViewRepresentable {
         /// 배경을 바꾼 만큼 자리를 옮긴다.
         private func settle() -> Bool {
             let goal = model.layout, wide: CGFloat = model.dressed.backdrop == nil ? 0 : 1
-            guard goal != spot || air != wide || tint != model.worn else { ticked = CACurrentMediaTime(); warm = 0; return false }
+            guard goal != spot || air != wide || tint != model.worn else { ticked = Moment.now; warm = 0; return false }
             tint = model.worn
             // 화면 주사율이 달라도 같은 빠르기로 다가간다. 멈춰 있다가 떠날 때는 살며시 떠난다.
-            let now = CACurrentMediaTime(), dt = min(0.02, max(0.004, now - ticked))
+            let now = Moment.now, dt = min(0.02, max(0.004, now - ticked))
             warm = min(1, warm + dt / 0.1)
             let k: CGFloat = still ? 1 : (1 - exp(-CGFloat(dt) * 16)) * CGFloat(warm), next = spot.toward(goal, k), done = still || next.near(goal, max(goal.out.width, goal.out.height) / 3000)
             ticked = now
@@ -280,7 +280,7 @@ struct MovieStage: NSViewRepresentable {
             return true
         }
         private var tint: Stage?, ticked = 0.0, warm = 0.0
-        private var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+        private var still: Bool { Motion.still }
         /// 재생 중에는 때에 맞춰, 멈춘 채 배율이나 자리를 바꾸면 부드럽게 따라간다.
         func tick() { model.deck.pair(); swap(); follow(); beyond(); point(); sit(); write() }
         /// 글은 줌과 상관없이 화면에 붙어 있다.
@@ -318,7 +318,7 @@ struct MovieStage: NSViewRepresentable {
             var hand = FaceLayers.Hand()
             if let g = seat, !g.sizing, g.moved { hand.moving = true; hand.offset = CGSize(width: g.by.width, height: -g.by.height) }
             hand.sizing = seat?.sizing == true
-            if worn != model.face { if worn != nil { person.settling = CACurrentMediaTime() + 0.5 }; worn = model.face }
+            if worn != model.face { if worn != nil { person.settling = Moment.now + 0.5 }; worn = model.face }
             let moved = person.update(bare ? model.faceShow : nil, deck: model.deck, ready: !model.seeking, at: u, view: seen, size: clip.bounds.size, live: live, seat: model.canSeat, hand: hand, still: still)
             if moved, model.side == .face, !live { window?.invalidateCursorRects(for: self) }
         }
@@ -530,7 +530,7 @@ struct ZoomLane: View {
     @LocalState private var moved = false
     @LocalState private var hover: CGFloat?
     @LocalState private var snapped: Double?
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     var body: some View {
         GeometryReader { g in

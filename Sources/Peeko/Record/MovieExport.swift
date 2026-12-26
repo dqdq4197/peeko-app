@@ -152,7 +152,7 @@ enum MovieExport {
         reader.add(video)
         try? FileManager.default.removeItem(at: url)
         let writer = try AVAssetWriter(url: url, fileType: .mov)
-        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: [
+        let made: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: size.width, AVVideoHeightKey: size.height,
             AVVideoColorPropertiesKey: [
                 AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
@@ -160,7 +160,9 @@ enum MovieExport {
                 AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: quality.bitRate(size, source: Double(rate)),
-                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel]])
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel]]
+        guard writer.canApply(outputSettings: made, forMediaType: .video) else { throw CaptureError("이 Mac에서는 \(Int(size.width))×\(Int(size.height)) 영상을 만들 수 없습니다. 크기를 줄여 보세요.") }
+        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: made)
         videoInput.transform = plate == nil ? transform : .identity
         videoInput.expectsMediaDataInRealTime = false
         writer.add(videoInput)

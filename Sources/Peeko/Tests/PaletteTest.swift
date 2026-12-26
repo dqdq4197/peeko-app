@@ -20,14 +20,14 @@ enum PaletteTest {
     private static func shots(_ w: NSWindow, _ name: String, _ dir: URL) async {
         for dark in [false, true] {
             w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            try? await Task.sleep(for: .milliseconds(150))
+            await Moment.pass(150)
             EditorTest.snapshot(w.contentView!, dir.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
         }
         w.appearance = nil
     }
 
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
-        func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func wait(_ ms: Int) async { await Moment.pass(ms) }
         let codes = ["3B82F6", "FFFFFF", "000000", "808080", "FF0000", "00FF7F", "E5B80B", "7A00FF"]
         let round = codes.map { HSB.hex(HSB(HSB.color(hex: $0)!).color) }
         check("색 바꾸기", round == codes, "\(round)")

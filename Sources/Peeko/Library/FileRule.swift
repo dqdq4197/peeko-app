@@ -65,7 +65,7 @@ struct FileSettings: View {
     @AppStorage(Pref.nameStamp) private var stamp = FileRule.Stamp.date.rawValue
     @AppStorage(Pref.nameNumber) private var number = 1
     @AppStorage(Pref.singleScale) private var single = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     private var rule: FileRule { FileRule(prefix: prefix, app: app, stamp: .init(rawValue: stamp) ?? .date) }
 
     var body: some View {

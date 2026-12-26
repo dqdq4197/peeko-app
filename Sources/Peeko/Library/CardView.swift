@@ -354,7 +354,7 @@ final class CardButton: NSButton {
 @MainActor
 enum Motion {
     static func duration(_ seconds: TimeInterval) -> TimeInterval {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : seconds
+        Motion.still ? 0 : seconds
     }
     static let smooth = CAMediaTimingFunction(controlPoints: 0.22, 0.8, 0.24, 1)
     static let leave = CAMediaTimingFunction(name: .easeIn)

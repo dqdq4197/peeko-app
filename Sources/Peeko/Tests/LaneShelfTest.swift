@@ -5,7 +5,7 @@ import SwiftUI
 /// 얇은 시간 줄: 다루는 줄만 펼치기, 올리면 커지기, 누르면 바뀌기, 높이가 그대로인지.
 @MainActor
 enum LaneShelfTest {
-    private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+    private static func nap(_ ms: Int) async { await Moment.pass(ms) }
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
         let real = MusicStore.folder; MusicStore.folder = dir.appendingPathComponent("shelf-store-\(getpid())", isDirectory: true); Listen.silent = true
         defer { try? FileManager.default.removeItem(at: MusicStore.folder); MusicStore.folder = real; Listen.silent = false }

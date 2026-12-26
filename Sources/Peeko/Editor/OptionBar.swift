@@ -8,7 +8,7 @@ struct OptionBar: View {
     @LocalState private var picking = false
     /// 막대 안은 항상 어둡지만 팝업은 창의 라이트/다크를 따른다.
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     /// 같은 값이면 막대를 다시 만들지 않는다.
     private struct Shape: Hashable { var crop = false, privacy = false, color = false, width = false, fill = false, dash = false, selected = false, shadow = false, dim = false, strength = false, image = false, many = false, rim = false, lens = false, pointer = false, styles: Tool? }
@@ -203,7 +203,7 @@ struct Segments<Content: View>: View {
     let name: (Int) -> String, pick: (Int) -> Void
     @ViewBuilder let content: (Int) -> Content
     @Namespace private var space
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     var body: some View {
         HStack(spacing: 1) {

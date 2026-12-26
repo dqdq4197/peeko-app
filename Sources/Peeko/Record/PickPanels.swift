@@ -83,7 +83,7 @@ struct PanelTabs<T: Hashable>: View {
     let name: String, all: [T], value: T?
     let title: (T) -> String, pick: (T) -> Void
     @Namespace private var space
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         HStack(spacing: 1) {
             ForEach(all, id: \.self) { v in PanelTab(title: title(v), label: "\(name) \(title(v))", on: v == value, space: space) { pick(v) } }
@@ -152,7 +152,7 @@ struct PanelSwitch: View {
 struct ZoomPanel: View {
     let model: MovieModel
     var close: () -> Void = {}, needs: (CGFloat) -> Void = { _ in }
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     static let scales = [1.5, 2, 2.5, 3]
     var body: some View {
         let z = model.zoomOn ? model.pickedZoom : nil
@@ -188,7 +188,7 @@ struct AimPad: View {
     @LocalState private var shot: CGImage?
     @LocalState private var grip: CGSize?
     @LocalState private var over = false
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         let aspect = model.size.width / max(1, model.size.height), n = model.paced(zoom).stop(at: model.time), many = zoom.stops.count > 1
         VStack(alignment: .leading, spacing: 6) {
@@ -232,7 +232,7 @@ struct AimPad: View {
     }
     /// 그 줌이 보여 주는 장면. 칸을 끄는 동안에는 잠깐 기다렸다가 읽는다.
     private func load(_ n: Int) async {
-        if shot != nil { try? await Task.sleep(for: .milliseconds(120)) }
+        if shot != nil { try? await Moment.wait(0.12) }
         guard !Task.isCancelled else { return }
         let g = AVAssetImageGenerator(asset: AVURLAsset(url: model.url)), t = max(zoom.held.lowerBound, zoom.stops[n].t)
         g.appliesPreferredTrackTransform = true; g.maximumSize = CGSize(width: 520, height: 520)
@@ -289,7 +289,7 @@ struct TimeInfo: View {
     let model: MovieModel
     let grip: CGFloat
     @LocalState private var own: CGFloat = 90
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     var body: some View {
         GeometryReader { g in
             let w = g.size.width, x = model.ruler(w).x(model.reel.joined(model.time))

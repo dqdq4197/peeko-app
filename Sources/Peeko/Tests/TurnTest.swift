@@ -209,12 +209,12 @@ enum TurnTest {
         s.send(.mail) { closed += 1 }
         let waits = s.waiting == .mail
         s.send(.airdrop) { closed += 1 }   // 기다리는 동안의 두 번째 누름은 받지 않는다.
-        for _ in 0..<SelfTest.patient(200) where sent.isEmpty { try? await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<SelfTest.patient(200) where sent.isEmpty { await Moment.pass(20) }
         let i = sent.first.flatMap { CGImageSourceCreateWithURL($0.1 as CFURL, nil) }.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
         check("고른 형식과 크기로 한 번만 보냄", waits && sent.count == 1 && closed == 1 && sent.first?.0 == .mail && sent.first?.1.lastPathComponent == "공유 점검.jpg" && i?.width == 300 && s.waiting == nil, "\(sent.first?.1.lastPathComponent ?? "-") \(i?.width ?? 0)")
         x.options.percent = 100
         s.send(.message) { closed += 1 }; s.cancel()
-        try? await Task.sleep(for: .milliseconds(600))
+        await Moment.pass(600)
         check("기다리다 닫으면 보내지 않음", sent.count == 1 && closed == 1 && s.waiting == nil, "\(sent.count)")
         for dark in [false, true] {
             let v = NSHostingView(rootView: SharePanel(exporter: x, sharer: s) {}.background(Color(nsColor: .windowBackgroundColor)))
@@ -222,7 +222,7 @@ enum TurnTest {
             w.isReleasedWhenClosed = false
             w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             w.contentView = v; w.setContentSize(v.fittingSize); v.layoutSubtreeIfNeeded()
-            try? await Task.sleep(for: .milliseconds(250))
+            await Moment.pass(250)
             EditorTest.snapshot(v, dir.appendingPathComponent("share-\(dark ? "dark" : "light").png"))
             w.close()
         }
@@ -232,7 +232,7 @@ enum TurnTest {
     // MARK: 실제 창
 
     static func live(dir: URL, check: (String, Bool, String) -> Void) async {
-        func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func nap(_ ms: Int) async { await Moment.pass(ms) }
         let suite = "turn-live-\(getpid())", store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         let e = Editor(image: picture(1600, 1000), scale: 1, defaults: store), c = CanvasView(editor: e), room = PanelRoom(), bar = TitleBar(), s = Sharer(exporter: e.exporter)

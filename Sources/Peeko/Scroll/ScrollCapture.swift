@@ -126,7 +126,7 @@ final class ScrollCapture: ObservableObject {
     private var activity: NSObjectProtocol?
     private var lostSince: Double?
     // 자동 스크롤
-    private var ticker: Timer?, speed: CGFloat = 0, carry: CGFloat = 0, grew = 0.0, autoStart = 0, lastTick = 0.0, first = 0, offset = 0
+    private var ticker: Moment.Rhythm?, speed: CGFloat = 0, carry: CGFloat = 0, grew = 0.0, autoStart = 0, lastTick = 0.0, first = 0, offset = 0
 
     static func start(_ rect: CGRect, on screen: NSScreen) {
         guard current == nil else { return }
@@ -152,7 +152,7 @@ final class ScrollCapture: ObservableObject {
         // 튕김과 스크롤을 가리는 데만 쓴다. 다른 앱의 스크롤을 보는 데는 권한이 필요 없다.
         watch = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
             let y = e.scrollingDeltaY
-            if y != 0 { MainActor.assumeIsolated { self?.wheel = (CACurrentMediaTime(), y > 0) } }
+            if y != 0 { MainActor.assumeIsolated { self?.wheel = (Moment.now, y > 0) } }
         }
         _ = HotKeys.shared.holdEscape { [weak self] in self?.finish(save: false) }
         // 쓰던 앱이 키보드를 갖고 있으므로 Return도 전역으로 받는다. 첫 장면이 오기 전에 누른 것은 넘긴다.
@@ -162,7 +162,7 @@ final class ScrollCapture: ObservableObject {
         activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "스크롤 캡처")
         Task {
             // 패널이 화면에 올라온 뒤 목록을 받아야 우리 앱을 캡처에서 뺄 수 있다.
-            try? await Task.sleep(for: .milliseconds(200))
+            try? await Moment.wait(0.2)
             do {
                 let scale = screen.backingScaleFactor, config = SCStreamConfiguration()
                 config.sourceRect = Capture.sourceRect(rect, inScreenFrame: screen.frame)
@@ -203,11 +203,11 @@ final class ScrollCapture: ObservableObject {
         }
         if r.outcome == .first { first = r.pixels }
         // 이미 찍은 곳을 지나는 동안에도 움직이고 있는 것이다.
-        if r.pixels != pixels || (r.outcome == .moved && abs(r.offset - offset) > 2) { grew = CACurrentMediaTime(); went = true }
+        if r.pixels != pixels || (r.outcome == .moved && abs(r.offset - offset) > 2) { grew = Moment.now; went = true }
         pixels = r.pixels; offset = r.offset
         var next = aim
         if auto { next.mark = r.position } else {
-            let recent = wheel.flatMap { CACurrentMediaTime() - $0.time < 1 ? $0.up : nil }
+            let recent = wheel.flatMap { Moment.now - $0.time < 1 ? $0.up : nil }
             next.follow(r.position, slack: Int(24 * screen.backingScaleFactor), wheelUp: recent)
         }
         if next != aim { aim = next }
@@ -220,7 +220,7 @@ final class ScrollCapture: ObservableObject {
         case .moved: lostSince = nil; set(.back)
         case .noMatch:
             // 한두 장 놓친 것은 금방 다시 이어지므로 알리지 않는다.
-            let now = CACurrentMediaTime()
+            let now = Moment.now
             if let l = lostSince { if now - l > 0.35 { set(.lost) } } else { lostSince = now }
         case .limit:
             fill()
@@ -234,7 +234,7 @@ final class ScrollCapture: ObservableObject {
         for p in panels { AreaMarks.shake(p.contentView?.layer) }
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         if let host = panels.first?.contentView { NSAccessibility.post(element: host, notification: .announcementRequested, userInfo: [.announcement: "가득 찼습니다. 여기까지 저장합니다", .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
-        Task { try? await Task.sleep(for: .milliseconds(1500)); finish(save: true) }
+        Task { try? await Moment.wait(1.5); finish(save: true) }
     }
     /// 점검에서 막대의 모습만 볼 때 쓴다.
     func pose(_ p: Phase, _ pixels: Int, _ preview: CGImage?, most: Int = 60_000, spot: ClosedRange<CGFloat>? = nil, upward: Bool = false, more: More? = nil) {
@@ -254,7 +254,7 @@ final class ScrollCapture: ObservableObject {
         if now != length {
             if now == .long {
                 tellsLong = true
-                Task { try? await Task.sleep(for: .seconds(6)); tellsLong = false }
+                Task { try? await Moment.wait(6); tellsLong = false }
             }
             length = now
         }
@@ -283,17 +283,15 @@ final class ScrollCapture: ObservableObject {
         heading = aim.up ? -1 : 1; went = false
         auto = true; phase = .auto; speed = 0; carry = 0; autoStart = pixels
         mayTurn = pixels <= first && !aim.up; if mayTurn { upward = false }
-        lastTick = CACurrentMediaTime(); grew = lastTick + 0.4
-        let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
-        RunLoop.main.add(t, forMode: .common)
-        ticker = t
+        lastTick = Moment.now; grew = lastTick + 0.4
+        ticker = Moment.every(1 / 60) { [weak self] in self?.tick() }
     }
     /// 아직 어느 쪽으로도 가지 않았으면, 아래로 가 보고 막혀 있을 때 위로 돌아선다.
     private var mayTurn = false, heading: CGFloat = 1, went = false
     private func stopAuto(_ next: Phase) { ticker?.invalidate(); ticker = nil; auto = false; phase = next }
     /// 뚝뚝 끊어 넘기지 않고 매 순간 조금씩 민다. 놓치면 멈췄다가 되돌아가서 다시 잇는다.
     private func tick() {
-        let now = CACurrentMediaTime(), dt = CGFloat(min(0.05, now - lastTick))
+        let now = Moment.now, dt = CGFloat(min(0.05, now - lastTick))
         lastTick = now
         guard rect.insetBy(dx: -1, dy: -1).contains(NSEvent.mouseLocation) else {
             speed = 0; grew = now; set(.away)
@@ -348,7 +346,7 @@ final class ScrollCapture: ObservableObject {
             if let activity { ProcessInfo.processInfo.endActivity(activity) }
             guard save else { return }
             // 긴 그림은 저장에 1초가 넘게 걸린다. 금방 끝나면 안내 없이 닫는다.
-            let slow = Task { try await Task.sleep(for: .milliseconds(250)); phase = .saving }
+            let slow = Task { try await Moment.wait(0.25); phase = .saving }
             defer { slow.cancel(); fade() }
             let image = await feed.result(here: here)
             if let done = Self.onResult { done(image); return }
@@ -366,7 +364,7 @@ final class ScrollCapture: ObservableObject {
 
 struct ScrollPanel: View {
     @ObservedObject var model: ScrollCapture
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     private var text: (symbol: String, title: String, detail: String) {
         let up = model.aim.up
         return switch model.phase {
@@ -458,7 +456,7 @@ struct ScrollPanel: View {
 /// 그림은 제자리에 못 박아 두고 바탕과 가리개만 움직인다. 그림까지 움직이면 새 그림으로 바뀔 때마다 떨린다.
 struct ScrollPreview: View {
     @ObservedObject var model: ScrollCapture
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     private var tall: CGFloat { model.preview.map { min(model.thumb.height, CGFloat($0.height) / 2) } ?? 0 }
     private var end: Alignment { model.upward ? .bottom : .top }
     private var grow: Animation? { still ? nil : .easeOut(duration: 0.14) }

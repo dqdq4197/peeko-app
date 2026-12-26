@@ -5,7 +5,7 @@ struct TonePanel: View {
     @ObservedObject var editor: Editor
     var close: () -> Void = {}
     var needs: (CGFloat) -> Void = { _ in }
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
 
     private var tone: Tone { editor.drawing.tone }
     private static let tile = CGSize(width: 74, height: 52)

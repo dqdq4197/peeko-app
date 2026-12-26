@@ -30,7 +30,7 @@ final class DropHint: NSView {
         label.setFrameOrigin(CGPoint(x: 12, y: (26 - label.frame.height) / 2))
         if !showing { frame = r; pill.frame = spot }
         showing = true
-        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let still = Motion.still
         NSAnimationContext.runAnimationGroup { c in
             c.duration = still ? 0 : 0.18
             c.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)

@@ -135,11 +135,11 @@ final class RecordOverlay {
         pointer?.move(to: local(p), inside: rect.contains(p))
         if p != spot { spot = p; wake() }
     }
-    private func wake() { busy = CACurrentMediaTime() + 1.2 }
+    private func wake() { busy = Moment.now + 1.2 }
     /// 투명한 창 안의 그림만 바뀌면 macOS가 녹화 화면을 새로 그리지 않아, 사라진 강조와 키가 영상에 끝까지 남을 때가 있다.
     /// 바뀌는 동안에는 창의 투명도를 눈에 안 띄게 건드려 다시 그리게 한다.
     private func nudge() {
-        let on = CACurrentMediaTime() < busy
+        let on = Moment.now < busy
         for p in panels { let a: CGFloat = on && p.alphaValue == 1 ? 0.99 : 1; if p.alphaValue != a { p.alphaValue = a } }
     }
 
@@ -179,7 +179,7 @@ final class RecordOverlay {
             }
         }
         hide = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+        Moment.after(1.5, work)
     }
 }
 

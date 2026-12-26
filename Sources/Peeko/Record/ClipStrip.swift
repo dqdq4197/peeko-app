@@ -44,7 +44,7 @@ struct MovieTimeline: View {
     @LocalState private var hold: CGFloat = 0
     /// 재생선의 때를 잡았을 때의 위치.
     @LocalState private var grabbed: Double?
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     private enum Target: Equatable { case start, end, head, hold(Clip) }
     static let grip: CGFloat = 12
     private var grip: CGFloat { Self.grip }

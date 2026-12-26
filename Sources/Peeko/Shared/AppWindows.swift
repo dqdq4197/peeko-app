@@ -10,7 +10,7 @@ enum AppWindows {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-        if fresh { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { claimMenuBar(window) } }
+        if fresh { Moment.after(0.15) { claimMenuBar(window) } }
     }
     /// 메뉴 막대 앱에서 일반 앱으로 바뀌며 나오면 메뉴 막대에 앞 앱의 메뉴가 남는다. 다시 앞으로 불러도 그대로라, Dock에 잠깐 넘겼다가 돌려받는다.
     private static func claimMenuBar(_ window: NSWindow) {
@@ -19,7 +19,7 @@ enum AppWindows {
               let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return }
         let key = NSApp.keyWindow ?? window
         dock.activate()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        Moment.after(0.05) {
             guard window.isVisible else { return }
             NSApp.activate(ignoringOtherApps: true)
             key.makeKeyAndOrderFront(nil)

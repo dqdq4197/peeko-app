@@ -63,7 +63,7 @@ extension MovieModel {
         let steps = done.count
         edit(go)
         // 이어서 누른 것은 처음 누르기 전으로 한 번에 돌아간다.
-        if let n = nudged, n.id == id, Date().timeIntervalSince(n.at) < 0.8, done.count == steps + 1, steps > 0 { done.removeLast() }
-        nudged = done.count == steps && nudged?.id != id ? nil : (Date(), id)
+        if let n = nudged, n.id == id, Moment.date.timeIntervalSince(n.at) < 0.8, done.count == steps + 1, steps > 0 { done.removeLast() }
+        nudged = done.count == steps && nudged?.id != id ? nil : (Moment.date, id)
     }
 }

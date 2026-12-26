@@ -85,7 +85,7 @@ enum WelcomeTest {
         await WelcomeWindow.leave(w)
         let gone = !w.isVisible
         WelcomeWindow.comeBack(w)
-        try? await Task.sleep(for: .milliseconds(600))
+        await Moment.pass(600)
         check("안내 창이 비켰다가 돌아오기", gone && w.isVisible && w.alphaValue == 1 && w.frame == home, "\(w.alphaValue) \(w.frame)")
         w.close()
         // 끄다가 만 상태로 앱이 꺼졌으면 다음에 되돌린다.
@@ -107,10 +107,10 @@ enum WelcomeTest {
         w.appearance = NSAppearance(named: .darkAqua)
         w.contentView = host
         w.orderFrontRegardless()
-        try? await Task.sleep(for: .milliseconds(300))
+        await Moment.pass(300)
         k.accept()
         for i in 0..<4 {
-            try? await Task.sleep(for: .milliseconds(150))
+            await Moment.pass(150)
             EditorTest.snapshot(host, dir.appendingPathComponent("welcome-tick-\(i).png"))
         }
         w.close()
@@ -128,7 +128,7 @@ enum WelcomeTest {
             w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             w.contentView = host
             w.orderFrontRegardless()
-            try? await Task.sleep(for: .milliseconds(250))
+            await Moment.pass(250)
             EditorTest.snapshot(host, dir.appendingPathComponent("welcome-\(name)-\(dark ? "dark" : "light").png"))
             w.close()
         }

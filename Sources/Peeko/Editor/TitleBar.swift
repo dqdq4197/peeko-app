@@ -55,7 +55,7 @@ final class TitleBar: ObservableObject {
     private var placing = false
     /// macOS가 전체 화면을 거절하면 끝났다는 알림이 오지 않는다. 그대로 창이면 버튼 자리를 되돌린다.
     private func enterCheck() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+        Moment.after(1.5) { [weak self] in
             guard let self, let w = self.window, self.full, !w.styleMask.contains(.fullScreen) else { return }
             self.full = false; self.place()
         }

@@ -29,7 +29,7 @@ enum Agent {
                 if MovieEditor.canOpen(u) { return try await film(u) }
                 return try await show(u)
             case "look": let w = try pick(args); w.settle(); return await named(w, w.desk.look())
-            case "annotate": let w = try pick(args); w.settle(); return await named(w, w.desk.annotate(args["marks"] as? [[String: Any]] ?? [], pace: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .zero : .milliseconds(140)))
+            case "annotate": let w = try pick(args); w.settle(); return await named(w, w.desk.annotate(args["marks"] as? [[String: Any]] ?? [], pace: Motion.still ? 0 : 0.14))
             case "hide_private": let w = try pick(args); w.settle(); return await named(w, w.desk.hide())
             case "record_start": return try await record(args)
             case "record_stop": return try await endRecord()
@@ -62,7 +62,7 @@ enum Agent {
     }
     private static func film(_ u: URL) async throws -> AgentReply {
         MovieEditor.open(u)
-        for _ in 0..<600 where MovieEditor.open[u] == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<600 where MovieEditor.open[u] == nil { try? await Moment.wait(0.05) }
         guard let e = MovieEditor.open[u] else { throw AgentDesk.Problem(text: "동영상을 열 수 없다") }
         return named(e, await FilmDesk(model: e.model).watch(nil, result: false))
     }
@@ -169,7 +169,7 @@ enum Agent {
             func hidden() -> Shown? { all.firstIndex { $0.id == w.id }.flatMap { cover($0, all.map(\.frame)) }.map { all[$0] } }
             if hidden() != nil {
                 NSRunningApplication(processIdentifier: w.pid)?.activate()
-                for _ in 0..<20 where hidden() != nil { try? await Task.sleep(for: .milliseconds(100)); all = try list(); w = try find("\(w.id)", all) }
+                for _ in 0..<20 where hidden() != nil { try? await Moment.wait(0.1); all = try list(); w = try find("\(w.id)", all) }
             }
             // 가린 창의 내용이 대신 찍히지 않게 한다.
             if let h = hidden() { throw AgentDesk.Problem(text: "\(w.app) 창을 \(h.app) 창이 가리고 있다. 사용자에게 앞으로 꺼내 달라고 부탁한다") }
@@ -186,12 +186,12 @@ enum Agent {
             let end = Date().addingTimeInterval(limit)
             while Date() < end, let r, Recorder.current === r {
                 if intruders.isEmpty, filming?.recorder === r { intruders = asked(rect) }
-                try? await Task.sleep(for: .milliseconds(400))
+                try? await Moment.wait(0.4)
             }
             if let r, Recorder.current === r { await r.stop(); HUD.show("정해 둔 시간이 되어 에이전트의 녹화를 끝냈습니다") }
         }
         // 확인 창은 녹화가 시작된 뒤에 뜬다.
-        try? await Task.sleep(for: .milliseconds(900))
+        try? await Moment.wait(0.9)
         var body: [String: Any] = ["recording": name, "size": [Int(rect.width), Int(rect.height)], "limit": limit, "note": "보여 줄 일을 마치면 record_stop을 부른다"]
         if !intruders.isEmpty { body["warning"] = warning }
         return AgentReply(body: body)
@@ -202,7 +202,7 @@ enum Agent {
         let mine = Recorder.current === f.recorder
         if mine { await f.recorder.stop() }
         // 사용자가 조금 전에 멈췄으면 파일을 마무리하는 중일 수 있다.
-        for _ in 0..<100 where !FileManager.default.fileExists(atPath: f.url.path) || Rescue.pending(f.url) { try? await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<100 where !FileManager.default.fileExists(atPath: f.url.path) || Rescue.pending(f.url) { try? await Moment.wait(0.1) }
         guard FileManager.default.fileExists(atPath: f.url.path) else { throw AgentDesk.Problem(text: "녹화한 파일이 없다. 사용자가 버렸을 수 있다") }
         var r = try await film(f.url); r.body["path"] = f.url.path
         if !intruders.isEmpty { r.body["warning"] = warning }

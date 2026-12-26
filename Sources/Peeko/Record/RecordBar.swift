@@ -263,7 +263,7 @@ struct BarButtonStyle: ButtonStyle {
 struct RecordPopup: View {
     static let height: CGFloat = 250
     @ObservedObject var model: RecordBarModel
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Still private var still
     @LocalState private var allowed = KeyAccess.allowed
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
