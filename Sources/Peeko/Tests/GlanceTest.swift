@@ -42,11 +42,21 @@ enum GlanceTest {
         // 자막 모양
         let work = m.captionLook, n = m.done.count, time = m.time, line = c.spot?.line
         let began = CACurrentMediaTime(); m.glance(CaptionLook.Style.spot)
-        var lit: [CGRect] = []
-        // 나오는 순간부터 다 지나갈 때까지 지켜본다.
-        for _ in 0..<1000 where CACurrentMediaTime() - (c.trial?.since ?? CACurrentMediaTime()) < 2.7 { s.tick(); await nap(16); if let t = c.trial, let f = m.triedFilm(t.style, c.bounds.size, scale: w.backingScaleFactor) { let u = c.acting; if let k = f.mark(u)?.state.chip, lit.last != k { lit.append(k) } } }
+        // 나오는 순간부터 다 지나갈 때까지 지켜본다. 몇 번 보았는지는 컴퓨터의 빠르기에 달렸으므로 때가 고르게 흐르는지만 보고,
+        // 낱말이 옮겨 가는 것은 그 사이를 촘촘히 훑어 본다.
+        var acts: [Double] = [], longest = 0.0, before = CACurrentMediaTime()
+        while CACurrentMediaTime() - began < 20, c.trial.map({ CACurrentMediaTime() - $0.since < 2.7 }) ?? true {
+            s.tick(); if c.trial != nil { acts.append(c.acting) }
+            await nap(16); let now = CACurrentMediaTime(); longest = max(longest, now - before); before = now
+        }
         let early = (c.trial?.since ?? 0) - began > 0.38; snap("spot")
-        check("자막 모양을 비추면 낱말이 말하듯 지나감", early && Set(lit.map { Int($0.midX) }).count > (SelfTest.virtual ? 3 : 6) && zip(lit, lit.dropFirst()).allSatisfy { $1.midX >= $0.midX - 0.5 }, "칸이 옮겨 간 자리 \(Set(lit.map { Int($0.midX) }).count)")
+        var lit: [CGRect] = []
+        if let t = c.trial, let f = m.triedFilm(t.style, c.bounds.size, scale: w.backingScaleFactor), let a = acts.first, let b = acts.last, b > a {
+            for u in stride(from: a, through: b, by: 0.01) { if let k = f.mark(u)?.state.chip, lit.last != k { lit.append(k) } }
+        }
+        let fresh = (acts.first ?? 9) < said[1].0 + 0.05, flows = zip(acts, acts.dropFirst()).allSatisfy { $1 >= $0 }
+        check("자막 모양을 비추면 낱말이 말하듯 지나감", early && fresh && flows && Set(lit.map { Int($0.midX) }).count > 6 && zip(lit, lit.dropFirst()).allSatisfy { $1.midX >= $0.midX - 0.5 },
+              "칸이 옮겨 간 자리 \(Set(lit.map { Int($0.midX) }).count), 본 횟수 \(acts.count), 가장 긴 틈 \(Int(longest * 1000))ms, \(early) \(fresh) \(flows), \(acts.first ?? -1)~\(acts.last ?? -1)")
         let last = c.acting; await run(400)
         check("한 번 지나간 뒤 멈춤", c.acting == last && c.trial != nil, "\(last)")
         check("재생 위치와 고친 것은 그대로", m.time == time && !m.playing && m.captionLook == work && m.done.count == n && m.noteFilm(card: m.size, space: ZoomPainter.film) != nil && c.spot?.line == line, "")

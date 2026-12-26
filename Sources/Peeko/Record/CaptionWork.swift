@@ -253,7 +253,7 @@ final class CaptionStage: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ p: NSPoint) -> NSView? { nil }
     /// 비춰 보기 시작한 모양과 때, 그 줄.
-    private(set) var trial: (style: CaptionLook.Style, since: Double, line: Caption.Shown, lent: Bool)?
+    private(set) var trial: (style: CaptionLook.Style, since: Double, line: Caption.Shown, lent: Bool, shown: Bool)?
     /// 지금 보이는 자막의 때.
     private(set) var acting = 0.0
     /// 비춰 보는 동안 보일 때. 재생 위치는 그대로 두고 그 줄을 한 번만 말하듯 지나간 뒤 멈춘다.
@@ -261,7 +261,7 @@ final class CaptionStage: NSView {
         guard !live, case .caption(let style) = model.glances.value else { trial = nil; return nil }
         if trial?.style != style {
             guard let s = model.nearestCaption(u) else { trial = nil; return nil }
-            trial = (style, CACurrentMediaTime(), s, model.caption(at: u) == nil)
+            trial = (style, CACurrentMediaTime(), s, model.caption(at: u) == nil, false)
         }
         guard let t = trial else { return nil }
         let from = t.line.start + 0.001, last = max(from, (t.line.words.last?.start ?? from) + 0.2), to = min(last, t.line.end - 0.001)
@@ -291,6 +291,8 @@ final class CaptionStage: NSView {
             tint.layer?.cornerRadius = i.art.radius; ring.layer?.cornerRadius = i.art.radius + 4
             for v in [glass, tint, picture] { if v.isHidden { v.isHidden = false }; if v.frame != i.box { v.frame = i.box }; v.alphaValue = CGFloat(m.alpha) / 24 }
         }
+        // 첫 그림을 만드는 데 걸린 시간은 빼고 여기서부터 말하기 시작한다. 느린 Mac에서 앞의 낱말을 건너뛰지 않게 한다.
+        if act != nil, trial?.shown == false { trial?.since = CACurrentMediaTime(); trial?.shown = true }
         let picked = model.pickedCaption == i.shown.id, on = !live && !model.playing && model.progress == nil && (picked || over)
         if ring.isHidden == on { ring.isHidden = !on }
         if on { ring.frame = i.box.insetBy(dx: -4, dy: -4); ring.alphaValue = picked ? 1 : 0.55; ring.layer?.borderColor = NSColor(srgbRed: 0.98, green: 0.45, blue: 0.66, alpha: 1).cgColor }
