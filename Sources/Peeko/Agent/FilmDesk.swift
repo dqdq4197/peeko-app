@@ -151,7 +151,7 @@ struct FilmDesk {
         guard let want = o["target"] as? String else { return nil }
         var last: Error = Problem(text: "'\(want)'을 찾지 못했다")
         for t in [(a + b) / 2, a + 0.05, b - 0.05].map({ ($0 * 20).rounded() / 20 }) {
-            if memo[t] == nil { let i = try await frame(t); memo[t] = (await lines(i), CGSize(width: i.width, height: i.height)) }
+            if memo[t] == nil { Self.onRead?(); let i = try await frame(t); memo[t] = (await lines(i), CGSize(width: i.width, height: i.height)) }
             let (l, s) = memo[t]!
             do { let r = try AgentDesk.find(want, o["nth"] as? Int, in: l); return CGPoint(x: r.midX / s.width, y: 1 - r.midY / s.height) } catch { last = error }
         }
@@ -212,6 +212,8 @@ struct FilmDesk {
         }
     }
 
+    /// 장면의 글자를 읽기 시작할 때 부른다. 점검에서만 쓴다.
+    static var onRead: (() -> Void)?
     func edit(_ items: [[String: Any]]) async -> AgentReply {
         guard !items.isEmpty, items.count <= 60 else { return .fail("edits는 1개에서 60개까지다") }
         if let busy { return .fail(busy) }

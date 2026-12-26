@@ -131,6 +131,9 @@ enum CallTest {
         let u = NoteArt.unit(room.size); await drag(CGPoint(x: r2.midX, y: r2.midY), CGPoint(x: q2.x + 3, y: q2.y - CGFloat(NoteTip.Side.below.near) * u - r2.height / 2 - 4), "back"); let t3 = m.notes[0].tip!
         check("가까이 가져오면 꼬리로 붙음", t3.glued && t3.side == .below && t3.slide == 0, "\(t3)")
         let r3 = s.noteSpot!; await drag(knob(), CGPoint(x: knob().x + 40, y: knob().y)); check("붙은 상자는 점을 따라옴", abs(s.noteSpot!.midX - r3.midX - 40) < 3 && m.notes[0].tip!.glued, "\(r3) \(s.noteSpot!)")
+        let chose = words.chose, still = s.noteSpot!; await run(500); let calm = words.chose == chose && s.noteSpot == still
+        m.changeNote { $0.tip?.x -= 0.02 }; await run(100); let moved = words.chose > chose && abs(s.noteSpot!.midX - still.midX + 0.02 * room.width) < 3; m.undo(); await run(100)
+        check("가만히 있으면 말풍선을 다시 고르지 않고 옮기면 따라감", calm && moved && s.noteSpot == still, "\(chose) \(words.chose) \(calm) \(moved)")
         let r4 = s.noteSpot!; mouse(.leftMouseDown, s.convert(CGPoint(x: r4.midX, y: r4.midY), to: nil)); mouse(.leftMouseUp, s.convert(CGPoint(x: r4.midX, y: r4.midY), to: nil)); await run(200)
         check("상자를 누르면 고침", m.writing == m.notes[0].id, ""); m.finishWriting()
         m.stretchNote(1.6); await run(200); snap("big"); let r5 = s.noteSpot!; check("키워도 가리키는 곳에 붙어 있음", abs(r5.maxY - r4.maxY) < 2 && r5.width > r4.width * 1.4, "\(r4) \(r5)"); m.undo()

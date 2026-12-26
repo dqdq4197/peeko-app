@@ -69,8 +69,8 @@ enum AgentFilmTest {
         check("잘못된 영상 요청은 아무것도 바꾸지 않음", bad.allSatisfy(\.failed) && m.reel == before.0 && m.zooms == before.1 && m.notes == before.2 && m.done.count == before.3 && "\(bad[0].body["error"] ?? "")".contains("edits[1]"), bad.filter { !$0.failed }.map { "\($0.body)" }.joined())
         m.beginEdit(); let hands = await desk.edit([["do": "cut", "from": 5, "to": 6]]); m.endEdit(); check("사용자가 고치는 중이면 끼어들지 않음", hands.failed && m.reel == before.0, "\(hands.body["error"] ?? "")")
         // 글자를 찾는 사이에 사용자가 고치면 덮어쓰지 않는다.
-        async let slow = desk.edit([["do": "zoom", "from": 8, "to": 9.2, "target": "312만"]]); await Task.yield(); m.edit { m.notes.removeAll { $0.style == .pill } }
-        let late = await slow; check("그사이 사용자가 고쳤으면 그만둠", late.failed && m.zooms == before.1 && m.notes.count == 1, "\(late.body["error"] ?? "")"); m.undo()
+        var met = 0; FilmDesk.onRead = { met += 1; m.edit { m.notes.removeAll { $0.style == .pill } } }; defer { FilmDesk.onRead = nil }
+        let late = await desk.edit([["do": "zoom", "from": 8, "to": 9.2, "target": "312만"]]); FilmDesk.onRead = nil; check("그사이 사용자가 고쳤으면 그만둠", met == 1 && late.failed && m.zooms == before.1 && m.notes.count == 1, "\(late.body["error"] ?? "")"); m.undo()
 
         let away = await desk.edit([["do": "remove", "id": ids(r)[0]], ["do": "remove", "id": ids(r)[1]], ["do": "restore", "from": 0, "to": 1]])
         check("id로 지우고 자른 곳을 되살림", !away.failed && m.zooms.isEmpty && m.notes.count == 1 && m.reel.clips[0].start == 0, "\(away.body["error"] ?? "")")

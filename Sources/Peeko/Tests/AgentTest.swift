@@ -19,6 +19,15 @@ enum AgentTest {
     }
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
         await AgentFilmTest.run(dir: dir, check: check)
+        var mine = RecordOptions(); mine.microphone = ""; mine.camera = ""; mine.keys = .all; mine.gif = true; mine.systemAudio = true; mine.dim = true
+        let o = Agent.options(mine, sound: false)
+        check("에이전트의 녹화는 마이크, 카메라, 키 입력을 담지 않음", o.microphone == nil && o.camera == nil && o.keys == .off && !o.gif && !o.systemAudio && o.countdown == 3 && o.dim, "")
+        let f = [CGRect(x: 0, y: 0, width: 100, height: 100), CGRect(x: 95, y: 0, width: 100, height: 100), CGRect(x: 50, y: 50, width: 100, height: 100)]
+        check("녹화할 창을 가린 창을 알아챔", Agent.cover(0, f) == nil && Agent.cover(1, f) == nil && Agent.cover(2, f) == 0, "")
+        func w(_ o: String, _ x: Double) -> [String: Any] { [kCGWindowOwnerName as String: o, kCGWindowBounds as String: ["X": x, "Y": 100, "Width": 260, "Height": 300] as NSDictionary] }
+        let zone = CGRect(x: 0, y: 500, width: 600, height: 400)
+        check("녹화하는 곳에 뜬 macOS의 확인 창을 알아챔", Agent.asked(zone, [w("Safari", 100), w("UserNotificationCenter", 100), w("SecurityAgent", 900)], top: 1000) == ["UserNotificationCenter"], "")
+        let stop = await Agent.handle("record_stop", [:]), long = await Agent.handle("record_start", ["limit": 9999]); check("시작하지 않은 녹화는 멈출 수 없고 너무 길게도 못 함", stop.failed && long.failed && Recorder.current == nil, "\(stop.body) \(long.body)")
         let e = Editor(image: page(), scale: 1), desk = AgentDesk(editor: e)
         func save(_ r: AgentReply, _ n: String) { try? r.image?.write(to: dir.appendingPathComponent("agent-\(n).png")) }
         func ids(_ r: AgentReply) -> [String] { (r.body["added"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String } }

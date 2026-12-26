@@ -20,7 +20,7 @@ struct AutoSettings: View {
                     }
                 }
             } header: { Text("에이전트") } footer: {
-                Text("Claude 같은 에이전트가 창을 찍고, 열린 편집기에 화살표와 번호를 넣을 수 있습니다. 찍을 때마다 화면에 알리고, 넣은 것은 ⌘Z로 되돌립니다. 에이전트가 본 그림은 그 AI 서비스로 전해집니다.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Claude 같은 에이전트가 창을 찍거나 녹화하고, 열린 편집기에서 이미지와 영상을 함께 고칠 수 있습니다. 찍을 때마다 화면에 알리고, 고친 것은 ⌘Z로 되돌립니다. 마이크와 카메라는 쓰지 않습니다. 에이전트가 본 화면은 그 AI 서비스로 전해집니다.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
             Section {
                 Toggle("다른 앱에서 바로 캡처 시작", isOn: $urlAllowed)

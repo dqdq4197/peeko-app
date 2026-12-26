@@ -14,6 +14,8 @@ enum Rescue {
     static func begin(_ movie: URL) {
         try? JSONEncoder().encode(Note(file: movie.lastPathComponent, pid: getpid())).write(to: note(for: movie), options: .atomic)
     }
+    /// 아직 찍거나 마무리하는 중인지.
+    static func pending(_ movie: URL) -> Bool { (try? JSONDecoder().decode(Note.self, from: Data(contentsOf: note(for: movie))))?.file == movie.lastPathComponent }
     static func end(_ movie: URL) { try? FileManager.default.removeItem(at: note(for: movie)) }
 
     /// folder에서 끊긴 녹화를 찾아 되살린다. 다른 Peeko가 녹화하는 중이면 건드리지 않는다.
