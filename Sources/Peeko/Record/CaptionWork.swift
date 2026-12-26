@@ -252,6 +252,8 @@ final class CaptionStage: NSView {
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     override func hitTest(_ p: NSPoint) -> NSView? { nil }
+    /// 점검에서 '동작 줄이기'가 켜지고 꺼진 두 경우를 모두 볼 때만 정한다.
+    static var still: Bool?
     /// 비춰 보기 시작한 모양과 때, 그 줄.
     private(set) var trial: (style: CaptionLook.Style, since: Double, line: Caption.Shown, lent: Bool, shown: Bool)?
     /// 지금 보이는 자막의 때.
@@ -265,7 +267,7 @@ final class CaptionStage: NSView {
         }
         guard let t = trial else { return nil }
         let from = t.line.start + 0.001, last = max(from, (t.line.words.last?.start ?? from) + 0.2), to = min(last, t.line.end - 0.001)
-        if style == .plain || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return t.lent ? (from + to) / 2 : u }
+        if style == .plain || Self.still ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return t.lent ? (from + to) / 2 : u }
         // 긴 줄은 조금 빨리 지나가 2.5초를 넘지 않는다.
         return min(to, from + (CACurrentMediaTime() - t.since) * max(1, (to - from) / 2.5))
     }

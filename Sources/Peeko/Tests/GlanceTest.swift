@@ -41,6 +41,12 @@ enum GlanceTest {
 
         // 자막 모양
         let work = m.captionLook, n = m.done.count, time = m.time, line = c.spot?.line
+        // GitHub의 Mac은 '동작 줄이기'가 켜져 있다. 어디서 돌려도 흐르는 것과 멈춘 것을 모두 본다.
+        CaptionStage.still = true; defer { CaptionStage.still = nil }
+        m.glance(CaptionLook.Style.spot); var calm: Set<Double> = []
+        for _ in 0..<60 { s.tick(); if c.trial != nil { calm.insert(c.acting) }; await nap(16) }
+        check("동작 줄이기를 켰으면 모양만 바뀌고 흐르지 않음", c.trial?.style == .spot && calm == [time] && c.spot?.line == line, "\(calm)")
+        m.glance(CaptionLook.Style?.none); await run(300); CaptionStage.still = false
         let began = CACurrentMediaTime(); m.glance(CaptionLook.Style.spot)
         // 나오는 순간부터 다 지나갈 때까지 지켜본다. 몇 번 보았는지는 컴퓨터의 빠르기에 달렸으므로 때가 고르게 흐르는지만 보고,
         // 낱말이 옮겨 가는 것은 그 사이를 촘촘히 훑어 본다.
