@@ -94,7 +94,7 @@ enum DemoFilm {
         let writer = try MovieWriter(url: raw.screen, width: Int(size.width * 2), height: Int(size.height * 2), fps: 60, tracks: [])
         for f in files {
             guard let n = Int(f.deletingPathExtension().lastPathComponent), let image = NSImage(contentsOf: f)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { continue }
-            writer.appendVideo(try buffer(image, Int(size.width * 2), Int(size.height * 2)), at: CMTime(value: CMTimeValue(n), timescale: 60)); try await Task.sleep(for: .milliseconds(12))
+            try await writer.add(try buffer(image, Int(size.width * 2), Int(size.height * 2)), at: CMTime(value: CMTimeValue(n), timescale: 60))
         }
         try await writer.finish(at: CMTime(seconds: length, preferredTimescale: 600))
         var track = track(clicks, size, from: CGPoint(x: 900, y: 420), shaky: shaky)
@@ -124,7 +124,7 @@ enum DemoFilm {
             let r = ImageRenderer(content: Page(t: u)); r.scale = scale
             guard let image = r.cgImage else { throw CaptureError("꾸며 낸 화면을 그리지 못했습니다.") }
             let b = try buffer(image, w, h)
-            writer.appendVideo(b, at: CMTime(value: CMTimeValue(i), timescale: 30)); try await Task.sleep(for: .milliseconds(8))
+            try await writer.add(b, at: CMTime(value: CMTimeValue(i), timescale: 30))
         }
         try await writer.finish(at: CMTime(seconds: length, preferredTimescale: 600))
     }

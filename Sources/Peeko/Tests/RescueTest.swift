@@ -13,7 +13,7 @@ enum RescueTest {
             CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &made)
             // 8초 분량을 쓰고 마무리하지 않은 파일을 떠 둔다. 앱이 갑자기 꺼졌을 때와 같은 상태다.
             for i in 0..<240 {
-                writer.appendVideo(made!, at: CMTime(value: CMTimeValue(i), timescale: 30))
+                try await writer.add(made!, at: CMTime(value: CMTimeValue(i), timescale: 30))
                 try await Task.sleep(for: .milliseconds(4))
             }
             try await Task.sleep(for: .milliseconds(400))
@@ -104,9 +104,8 @@ enum TrackTest {
             for i in 0..<60 {
                 if i == 30 { main.pause(at: at(30)); copy.pause(at: at(30)) }
                 if i == 45 { main.resume(at: at(45)); copy.resume(at: at(45)) }
-                main.appendVideo(made!, at: at(i))
-                if i >= 6 { copy.appendVideo(made!, at: at(i), from: main.origin) }
-                try await Task.sleep(for: .milliseconds(5))
+                try await main.add(made!, at: at(i))
+                if i >= 6 { try await copy.add(made!, at: at(i), from: main.origin) }
             }
             try await main.finish(at: at(60)); try await copy.finish(at: at(60))
             let (a, b) = (try await AVURLAsset(url: movie).load(.duration).seconds, try await AVURLAsset(url: raw.screen).load(.duration).seconds)
@@ -142,7 +141,7 @@ enum TrackTest {
                 CVPixelBufferLockBaseAddress(b!, [])
                 memset(CVPixelBufferGetBaseAddressOfPlane(b!, 0)!, Int32(30 + i * 3), CVPixelBufferGetBytesPerRowOfPlane(b!, 0) * 400); memset(CVPixelBufferGetBaseAddressOfPlane(b!, 1)!, 128, CVPixelBufferGetBytesPerRowOfPlane(b!, 1) * 200)
                 CVPixelBufferUnlockBaseAddress(b!, [])
-                m.appendVideo(b!, at: CMTime(value: CMTimeValue(i), timescale: 60)); try await Task.sleep(for: .milliseconds(6))
+                try await m.add(b!, at: CMTime(value: CMTimeValue(i), timescale: 60))
             }
             try await m.finish(at: CMTime(value: 62, timescale: 60))
         }
@@ -154,13 +153,31 @@ enum TrackTest {
             return l
         }
         do {
+            // 압축이 따라오지 못할 만큼 몰아넣는다. 녹화는 장면이 빠져도 마지막 화면으로 끝나야 하고, 기다려 넣으면 하나도 빠지지 않아야 한다.
+            for wait in [false, true] {
+                let u = work.appendingPathComponent("rush-\(wait).mov"), m = try MovieWriter(url: u, width: 1920, height: 1200, fps: 60, tracks: [], kind: .copy)
+                for i in 0..<60 {
+                    var b: CVPixelBuffer?; CVPixelBufferCreate(nil, 1920, 1200, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &b)
+                    CVPixelBufferLockBaseAddress(b!, [])
+                    memset(CVPixelBufferGetBaseAddressOfPlane(b!, 0)!, Int32(30 + i * 3), CVPixelBufferGetBytesPerRowOfPlane(b!, 0) * 1200); memset(CVPixelBufferGetBaseAddressOfPlane(b!, 1)!, 128, CVPixelBufferGetBytesPerRowOfPlane(b!, 1) * 600)
+                    CVPixelBufferUnlockBaseAddress(b!, [])
+                    let t = CMTime(value: CMTimeValue(i), timescale: 60)
+                    if wait { try await m.add(b!, at: t) } else { m.appendVideo(b!, at: t) }
+                }
+                try await m.finish(at: CMTime(value: 62, timescale: 60))
+                let l = try await read(u), end = l.last?.1 ?? 0
+                if wait { check("기다려 넣으면 장면이 하나도 빠지지 않음", l.count >= 60 && l.count <= 61 && abs(end - 207) <= 3, "\(l.count)장, 끝 \(end)") }
+                else { check("압축이 밀려도 마지막 화면으로 끝남", abs(end - 207) <= 3, "\(l.count)장, 끝 \(end)") }
+            }
+        } catch { check("몰아넣기", false, "\(error)") }
+        do {
             let r = try RawStore.make(); try await film(r)
             try PropertyListEncoder().encode(PointerTrack(width: 320, height: 200)).write(to: r.pointer)
             check("줄이기 전에는 큰 파일을 씀", r.screen == r.wide, "")
             var hold: RawHold? = RawHold(r)
             let was = try await read(r.wide), ok = await RawSlim.make(r), now = try await read(r.small)
             let same = was.count == now.count && zip(was, now).allSatisfy { abs($0.0 - $1.0) < 0.0005 && abs($0.1 - $1.1) <= 3 }
-            check("줄여도 장면과 때가 같음", ok && was.count > 40 && same, "\(was.count)장, \(now.count)장")
+            check("줄여도 장면과 때가 같음", ok && was.count >= 51 && was.count <= 52 && same, "\(was.count)장, \(now.count)장, 줄임 \(ok), 같음 \(same)")
             check("편집하는 동안 큰 파일을 두고, 새로 여는 것은 작은 파일", fm.fileExists(atPath: r.wide.path) && r.screen == r.small, "")
             do { var h: RawHold? = RawHold(r); withExtendedLifetime(h) {}; h = nil }
             let kept = fm.fileExists(atPath: r.wide.path)

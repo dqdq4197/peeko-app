@@ -19,7 +19,7 @@ enum PointerShowTest {
             CVPixelBufferLockBaseAddress(b!, [])
             memset(CVPixelBufferGetBaseAddress(b!)!, 0x80, CVPixelBufferGetDataSize(b!))
             CVPixelBufferUnlockBaseAddress(b!, [])
-            w.appendVideo(b!, at: CMTime(value: CMTimeValue(i), timescale: 1)); await nap(8)
+            try await w.add(b!, at: CMTime(value: CMTimeValue(i), timescale: 1))
         }
         try await w.finish(at: CMTime(value: 8, timescale: 1))
     }

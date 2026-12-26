@@ -30,7 +30,7 @@ enum FaceTest {
                 c.setFillColor(CGColor(srgbRed: v, green: 0, blue: 0, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 240, height: 270))
                 c.setFillColor(CGColor(srgbRed: 0, green: v, blue: 0, alpha: 1)); c.fill(CGRect(x: 240, y: 0, width: 240, height: 270))
             }) else { return }
-            w.appendVideo(b, at: CMTime(value: CMTimeValue(i), timescale: 30)); await nap(3)
+            try await w.add(b, at: CMTime(value: CMTimeValue(i), timescale: 30))
         }
         try await w.finish(at: CMTime(seconds: seconds, preferredTimescale: 600))
     }

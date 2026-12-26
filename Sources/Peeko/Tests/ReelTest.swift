@@ -21,7 +21,7 @@ enum ReelTest {
             c.setFillColor(CGColor(gray: 0.08 + CGFloat(i) * 0.09, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
             c.setFillColor(CGColor(srgbRed: 0.2, green: 0.5, blue: 1, alpha: 1)); c.fill(CGRect(x: 20 + i * 60, y: 20, width: 40, height: 40))
             CVPixelBufferUnlockBaseAddress(b!, [])
-            writer.appendVideo(b!, at: CMTime(value: CMTimeValue(i), timescale: 1)); await nap(8)
+            try await writer.add(b!, at: CMTime(value: CMTimeValue(i), timescale: 1))
         }
         try await writer.finish(at: CMTime(value: 10, timescale: 1))
         // 소리: 440Hz가 이어진다. 빨리 감아도 높이가 같아야 한다.
@@ -122,7 +122,7 @@ enum ReelTest {
                 c.setFillColor(CGColor(srgbRed: 0.2, green: 0.4, blue: 0.9, alpha: 1)); c.fill(CGRect(x: 60 + (moving ? i * 3 : t < 9 ? 90 : 360), y: 200, width: 120, height: 120))
                 if caret { c.setFillColor(CGColor(gray: 0, alpha: 1)); c.fill(CGRect(x: 700, y: 100, width: 2, height: 20)) }
                 CVPixelBufferUnlockBaseAddress(b!, [])
-                writer.appendVideo(b!, at: CMTime(value: CMTimeValue(i), timescale: 10)); await nap(3)
+                try await writer.add(b!, at: CMTime(value: CMTimeValue(i), timescale: 10))
             }
             try await writer.finish(at: CMTime(value: 20, timescale: 1))
             do {

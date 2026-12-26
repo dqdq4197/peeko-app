@@ -187,7 +187,7 @@ enum SelfTest {
             func feed(_ from: Double, _ to: Double) async throws {
                 for i in 0..<Int((to - from) * 30) {
                     let at = from + Double(i) / 30
-                    w.appendVideo(pixelBuffer(320, 240, phase: at / 4), at: t(at))
+                    try await w.add(pixelBuffer(320, 240, phase: at / 4), at: t(at))
                     w.appendAudio(tone(at: t(at), frames: 1600), track: .system)
                     try await Task.sleep(for: .milliseconds(8))
                 }

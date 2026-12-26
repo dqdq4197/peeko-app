@@ -13,6 +13,8 @@ final class MovieWriter {
     private var audio: [Track: AVAssetWriterInput] = [:]
     private(set) var lastBuffer: CVPixelBuffer?
     private var lastTime = CMTime.invalid
+    /// 압축이 밀려 넣지 못한 가장 새로운 장면의 때.
+    private var missed: CMTime?
     private(set) var started = false
     private(set) var pausedAt: CMTime?
     private var offset = CMTime.zero
@@ -79,7 +81,25 @@ final class MovieWriter {
         if !started { writer.startSession(atSourceTime: t); started = true; origin = t }
         guard !lastTime.isValid || t > lastTime else { return }
         lastBuffer = buffer
-        if video.isReadyForMoreMediaData, adaptor.append(buffer, withPresentationTime: t) { lastTime = t }
+        if video.isReadyForMoreMediaData, adaptor.append(buffer, withPresentationTime: t) { lastTime = t; missed = nil } else { missed = t }
+    }
+
+    /// 이미 있는 그림으로 영상을 만들 때 쓴다. 녹화와 달리 서두를 까닭이 없으므로, 압축이 밀리면 기다려서 한 장도 빠뜨리지 않는다.
+    func add(_ buffer: CVPixelBuffer, at time: CMTime, from: CMTime? = nil) async throws {
+        guard pausedAt == nil else { return }
+        guard await ready(30) else { throw failure ?? CaptureError("압축이 밀려 장면을 넣지 못했습니다.") }
+        let was = lastTime
+        appendVideo(buffer, at: time, from: from)
+        guard lastTime.isValid, !was.isValid || lastTime > was else { throw failure ?? CaptureError("장면을 넣지 못했습니다.") }
+    }
+    /// 압축기가 다음 장면을 받을 수 있을 때까지 기다린다. 많아야 most초.
+    private func ready(_ most: Double) async -> Bool {
+        let end = ContinuousClock.now + .seconds(most)
+        while !video.isReadyForMoreMediaData {
+            guard writer.status == .writing, ContinuousClock.now < end else { return false }
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+        return writer.status == .writing
     }
 
     func appendAudio(_ sample: CMSampleBuffer, track: Track) {
@@ -115,7 +135,9 @@ final class MovieWriter {
     func finish(at time: CMTime) async throws {
         guard started else { writer.cancelWriting(); throw CaptureError("녹화된 화면이 없습니다.") }
         let end = (pausedAt ?? time) - offset
-        if let lastBuffer, end > lastTime, video.isReadyForMoreMediaData {
+        // 끝나기 직전에 압축이 밀려 빠진 장면을 제자리에 넣는다. 넣지 않으면 그 앞의 옛 화면으로 끝난다.
+        if let b = lastBuffer, let m = missed, m < end, await ready(2), adaptor.append(b, withPresentationTime: m) { lastTime = m }
+        if let lastBuffer, end > lastTime, await ready(2) {
             adaptor.append(lastBuffer, withPresentationTime: end)
         }
         lastBuffer = nil

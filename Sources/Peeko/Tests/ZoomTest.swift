@@ -22,7 +22,7 @@ enum ZoomTest {
                 c.setFillColor(CGColor(srgbRed: r, green: g, blue: bl, alpha: 1)); c.fill(CGRect(x: x * w / 2, y: y * h / 2, width: w / 2, height: h / 2))
             }
             CVPixelBufferUnlockBaseAddress(b!, [])
-            writer.appendVideo(b!, at: CMTime(value: CMTimeValue(i), timescale: 1)); await nap(8)
+            try await writer.add(b!, at: CMTime(value: CMTimeValue(i), timescale: 1))
         }
         try await writer.finish(at: CMTime(value: 8, timescale: 1))
     }
