@@ -52,7 +52,11 @@ jobs:
       - name: 자동 점검
         run: |
           code=0
+          # 영영 멈추면 끊기 전에 무엇을 기다리는지 남긴다.
+          ( sleep 1740; for p in $(pgrep -x Peeko); do sample "$p" 3 -file "$RUNNER_TEMP/stuck.txt" > /dev/null 2>&1; done ) & watch=$!
           perl -e 'alarm 1800; exec @ARGV' build/Peeko.app/Contents/MacOS/Peeko --self-test "$RUNNER_TEMP/self-test" > "$RUNNER_TEMP/self-test.log" 2>&1 || code=$?
+          kill "$watch" 2>/dev/null || true
+          if [ -s "$RUNNER_TEMP/stuck.txt" ]; then echo "--- 멈춘 자리"; head -400 "$RUNNER_TEMP/stuck.txt"; fi
           echo "통과 $(grep -c '^PASS' "$RUNNER_TEMP/self-test.log" || true)개"
           grep -v '^PASS' "$RUNNER_TEMP/self-test.log" || true
           if [ "$code" != 0 ]; then

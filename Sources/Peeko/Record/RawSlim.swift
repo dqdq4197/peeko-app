@@ -85,7 +85,7 @@ enum RawSlim {
             out.alwaysCopiesSampleData = false
             reader.add(out)
             guard reader.startReading() else { writer.cancelWriting(); return false }
-            while let s = out.copyNextSampleBuffer() {
+            while let s = await out.next() {
                 // 새로 녹화하는 동안은 압축 장치를 비워 준다.
                 while count % 8 == 0, await MainActor.run(body: { Recorder.current != nil }) { try await Task.sleep(for: .milliseconds(500)) }
                 guard let b = s.imageBuffer else { continue }
@@ -111,7 +111,7 @@ enum RawSlim {
         let reader = try AVAssetReader(asset: a), out = AVAssetReaderTrackOutput(track: t, outputSettings: nil)
         reader.add(out); reader.startReading()
         var n = 0
-        while let s = out.copyNextSampleBuffer() { n += s.numSamples }
+        while let s = await out.next() { n += s.numSamples }
         return n
     }
 }

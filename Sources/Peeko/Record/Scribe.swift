@@ -72,7 +72,7 @@ enum Dictation {
         let out = try LongSound()
         var blank = max(0, Int(range.start.seconds * Double(rate)))
         while blank > 0 { let n = min(blank, rate * 10); try out.add([Int16](repeating: 0, count: n)); blank -= n }
-        while let s = o.copyNextSampleBuffer() {
+        while let s = await o.next() {
             if Task.isCancelled { r.cancelReading(); throw CancellationError() }
             guard let b = s.dataBuffer else { continue }
             var d = [Int16](repeating: 0, count: b.dataLength / 2)

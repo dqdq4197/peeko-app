@@ -107,7 +107,7 @@ struct CalmMap: Sendable {
         r.add(o); guard r.startReading() else { return nil }
         // 소리가 늦게 시작하면 그만큼 빈 칸을 둔다.
         var out = [Double](repeating: -120, count: max(0, Int((range.start.seconds / tick).rounded()))), sum = 0.0, n = 0
-        while let s = o.copyNextSampleBuffer() {
+        while let s = await o.next() {
             guard !Task.isCancelled else { r.cancelReading(); return nil }
             guard let b = s.dataBuffer else { continue }
             var d = [Int16](repeating: 0, count: b.dataLength / 2)

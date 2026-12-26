@@ -143,7 +143,7 @@ extension Editor {
         guard let image = renderer.paperImage(d, view, Int(view.width * k), Int(view.height * k)) else { return }
         levels = true
         Task {
-            let found = await Task.detached(priority: .userInitiated) { Level.find(in: image) }.value
+            let found = await Apart.run { Level.find(in: image) }
             levels = false
             guard tool == .crop, drawing.tilt == was else { return }   // 찾는 사이에 직접 고쳤으면 그쪽을 따른다.
             guard let found else { HUD.show("기준이 될 선을 찾지 못했습니다"); return }

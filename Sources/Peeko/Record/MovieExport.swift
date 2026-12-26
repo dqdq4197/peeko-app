@@ -106,7 +106,7 @@ enum MovieExport {
                 }
             }
             // 한 칸에 여러 프레임이 오면 마지막 것만 남긴다. 화면이 멈추기 직전의 모습을 잃지 않는다.
-            while let sample = autoreleasepool(invoking: { video.copyNextSampleBuffer() }) {
+            while let sample = await video.next() {
                 try Task.checkCancellation()
                 guard let buffer = sample.imageBuffer else { continue }
                 let slot = max(0, Int(((sample.presentationTimeStamp - start).seconds * Double(fps) + 0.01).rounded(.down)))
@@ -124,7 +124,7 @@ enum MovieExport {
         }
         func copyAudio() async throws {
             guard let audio, let audioInput else { return }
-            while let sample = autoreleasepool(invoking: { audio.copyNextSampleBuffer() }) {
+            while let sample = await audio.next() {
                 try Task.checkCancellation()
                 try await wait(audioInput)
                 guard audioInput.append(sample) else { throw writer.error ?? CaptureError("소리를 쓰지 못했습니다.") }

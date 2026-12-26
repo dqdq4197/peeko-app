@@ -168,7 +168,7 @@ struct Song: @unchecked Sendable {
         guard reader.canAdd(o) else { throw CaptureError("소리를 읽을 수 없는 파일입니다.") }
         reader.add(o); guard reader.startReading() else { throw CaptureError("소리를 읽을 수 없는 파일입니다.") }
         var power: [Double] = [], sum = 0.0, n = 0
-        while let s = o.copyNextSampleBuffer() {
+        while let s = await o.next() {
             try Task.checkCancellation()
             guard let b = s.dataBuffer else { continue }
             var d = [Int16](repeating: 0, count: b.dataLength / 2)

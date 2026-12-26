@@ -46,8 +46,31 @@ enum MusicTest {
         let real = MusicStore.folder; MusicStore.folder = dir.appendingPathComponent("music-store-\(getpid())", isDirectory: true); Listen.silent = true
         defer { try? FileManager.default.removeItem(at: MusicStore.folder); MusicStore.folder = real; Listen.silent = false }
         sums(check: check)
+        do { try await crowd(dir, check) } catch { check("소리를 한꺼번에 읽기", false, "\(error)") }
         do { try await mixing(dir, check) } catch { check("음악 섞기", false, "\(error)") }
         do { try await window(dir, check) } catch { check("음악 줄", false, "\(error)") }
+    }
+
+    /// 코어 수보다 많은 소리를 한꺼번에 읽어도 서로 기다리다 멈추지 않는지.
+    private static func crowd(_ dir: URL, _ check: (String, Bool, String) -> Void) async throws {
+        let url = dir.appendingPathComponent("crowd.wav"), n = ProcessInfo.processInfo.activeProcessorCount * 2 + 2; try tone(url, 500, 12) { _ in 0.3 }
+        final class Done { var n = 0, wrong = 0 }
+        let done = Done(), began = CACurrentMediaTime()
+        for i in 0..<n {
+            let job = Task.detached { () -> Bool in
+                switch i % 3 {
+                case 0: return try await abs(Song.load(url).seconds - 12) < 0.05
+                case 1: return try await abs(Dictation.read(url, 0).count - 12 * Dictation.rate) < Dictation.rate / 10
+                default: let a = AVURLAsset(url: url); return await CalmMap.volumes(a, try await a.loadTracks(withMediaType: .audio)[0])?.isEmpty == false
+                }
+            }
+            Task { if (try? await job.value) != true { done.wrong += 1 }; done.n += 1 }
+        }
+        // 스레드가 모두 묶이면 Task.sleep도 깨어나지 않고 뒤의 점검도 끝나지 않는다. 그래서 다른 시계로 지켜보다가 그만둔다.
+        let watch = DispatchWorkItem { print("FAIL  소리를 한꺼번에 많이 읽다가 멈춤  \(done.n)/\(n)"); fflush(stdout); _exit(1) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + SelfTest.slack(20), execute: watch); defer { watch.cancel() }
+        for _ in 0..<SelfTest.patient(400) where done.n < n { try? await Task.sleep(for: .milliseconds(50)) }
+        check("소리를 한꺼번에 많이 읽어도 멈추지 않음", done.n == n && done.wrong == 0, String(format: "%d/%d, 틀린 것 %d, %.2f초", done.n, n, done.wrong, CACurrentMediaTime() - began))
     }
 
     private static func sums(check: (String, Bool, String) -> Void) {
