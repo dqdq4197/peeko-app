@@ -85,6 +85,15 @@ enum TrackTest {
         defer { RawStore.folder = was }
         try? fm.removeItem(at: work); try? fm.createDirectory(at: media, withIntermediateDirectories: true)
         RawStore.folder = work.appendingPathComponent("originals", isDirectory: true)
+        // Mac마다 할 수 있는 압축이 다르다. 없는 것을 넣으면 앱이 꺼지므로 되는 것을 골라야 한다.
+        func pick(_ can: @escaping ([String: Any]) -> Bool) -> String {
+            guard let s = try? MovieWriter.fit(.copy, width: 640, height: 400, fps: 60, can) else { return "없음" }
+            let how = s[AVVideoCompressionPropertiesKey] as? [String: Any] ?? [:]
+            return "\((s[AVVideoCodecKey] as? AVVideoCodecType)?.rawValue ?? "?")\(how["PrioritizeEncodingSpeedOverQuality"] != nil ? " 빠르게" : "") \(how[AVVideoAverageBitRateKey] != nil)"
+        }
+        func quick(_ s: [String: Any]) -> Bool { (s[AVVideoCompressionPropertiesKey] as? [String: Any])?["PrioritizeEncodingSpeedOverQuality"] != nil }
+        let picks = [pick { _ in true }, pick { !quick($0) }, pick { $0[AVVideoCodecKey] as? AVVideoCodecType == .h264 }, pick { _ in false }]
+        check("Mac이 할 수 있는 압축을 고름", picks == ["hvc1 빠르게 true", "hvc1 true", "avc1 true", "없음"], "\(picks)")
         do {
             var made: CVPixelBuffer?
             CVPixelBufferCreate(nil, 320, 200, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &made)

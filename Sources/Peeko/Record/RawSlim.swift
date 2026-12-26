@@ -72,7 +72,7 @@ enum RawSlim {
             let asset = AVURLAsset(url: r.wide)
             guard let track = try await asset.loadTracks(withMediaType: .video).first else { return false }
             let size = try await track.load(.naturalSize), writer = try AVAssetWriter(url: part, fileType: .mov)
-            let into = AVAssetWriterInput(mediaType: .video, outputSettings: MovieWriter.settings(.slim, width: Int(size.width), height: Int(size.height), fps: 60))
+            let into = AVAssetWriterInput(mediaType: .video, outputSettings: try MovieWriter.fit(.slim, width: Int(size.width), height: Int(size.height), fps: 60) { writer.canApply(outputSettings: $0, forMediaType: .video) })
             into.expectsMediaDataInRealTime = false
             let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: into, sourcePixelBufferAttributes: nil)
             writer.add(into)
