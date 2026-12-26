@@ -104,6 +104,10 @@ enum AgentRelay {
         default: return nil
         }
     }
+    /// 요청마다 버전을 적는 새 규격과, 처음에 한 번 인사(initialize)하고 시작하는 옛 규격들. 에이전트마다 쓰는 것이 달라 둘 다 받는다.
+    /// https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning
+    static let latest = "2026-07-28", greeted = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"]
+
     /// 요청 한 줄에 대한 대답 한 줄. 대답이 필요 없는 알림이면 nil.
     static func answer(_ line: String, path: String = AgentPort.path) -> String? {
         func out(_ o: [String: Any]) -> String? { (try? JSONSerialization.data(withJSONObject: o, options: .withoutEscapingSlashes)).map { String(decoding: $0, as: UTF8.self) } }
@@ -111,15 +115,32 @@ enum AgentRelay {
             return line.trimmingCharacters(in: .whitespaces).isEmpty ? nil : out(["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32700, "message": "JSON이 아니다"]])
         }
         guard let id = o["id"], !(id is NSNull) else { return nil }
-        let p = o["params"] as? [String: Any] ?? [:]
-        func ok(_ r: [String: Any]) -> String? { out(["jsonrpc": "2.0", "id": id, "result": r]) }
-        func bad(_ c: Int, _ m: String) -> String? { out(["jsonrpc": "2.0", "id": id, "error": ["code": c, "message": m]]) }
-        switch o["method"] as? String {
-        case "initialize":
-            let known = ["2024-11-05", "2025-03-26", "2025-06-18"], asked = p["protocolVersion"] as? String ?? ""
-            return ok(["protocolVersion": known.contains(asked) ? asked : known.last!, "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": "peeko", "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"], "instructions": AgentTools.guide])
-        case "ping": return ok([:])
-        case "tools/list": return ok(["tools": AgentTools.list])
+        let method = o["method"] as? String ?? "", p = o["params"] as? [String: Any] ?? [:], meta = p["_meta"] as? [String: Any] ?? [:], key = "io.modelcontextprotocol/"
+        let me: [String: Any] = ["name": "peeko", "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"]
+        let asked = meta[key + "protocolVersion"] as? String, modern = asked != nil || method == "server/discover"
+        /// keeps: 받은 쪽이 한동안 기억해 두어도 되는 목록인지.
+        func ok(_ r: [String: Any], keeps: Bool = false) -> String? {
+            var r = r
+            if modern { r["resultType"] = "complete"; r["_meta"] = [key + "serverInfo": me]; if keeps { r["ttlMs"] = 3_600_000; r["cacheScope"] = "public" } }
+            return out(["jsonrpc": "2.0", "id": id, "result": r])
+        }
+        func bad(_ c: Int, _ m: String, _ data: [String: Any]? = nil) -> String? {
+            var e: [String: Any] = ["code": c, "message": m]; e["data"] = data
+            return out(["jsonrpc": "2.0", "id": id, "error": e])
+        }
+        if modern {
+            guard let asked else { return bad(-32602, "_meta에 \(key)protocolVersion이 없다") }
+            guard asked == latest else { return bad(-32022, "Unsupported protocol version", ["supported": [latest], "requested": asked]) }
+            guard meta[key + "clientCapabilities"] is [String: Any] else { return bad(-32602, "_meta에 \(key)clientCapabilities가 없다") }
+        }
+        let able: [String: Any] = ["tools": [String: Any]()]
+        switch method {
+        case "server/discover": return ok(["supportedVersions": [latest], "capabilities": able, "instructions": AgentTools.guide], keeps: true)
+        case "initialize" where !modern:
+            let v = p["protocolVersion"] as? String ?? ""
+            return ok(["protocolVersion": greeted.contains(v) ? v : greeted.last!, "capabilities": able, "serverInfo": me, "instructions": AgentTools.guide])
+        case "ping" where !modern: return ok([:])
+        case "tools/list": return ok(["tools": AgentTools.list], keeps: true)
         case "tools/call":
             guard let n = p["name"] as? String, AgentTools.list.contains(where: { $0["name"] as? String == n }) else { return bad(-32602, "없는 도구다") }
             return ok(AgentPort.ask(n, p["arguments"] as? [String: Any] ?? [:], path: path))

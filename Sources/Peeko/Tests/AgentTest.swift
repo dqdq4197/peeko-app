@@ -79,6 +79,17 @@ enum AgentTest {
         let hello = await ask(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#), tools = await ask(#"{"jsonrpc":"2.0","id":"a","method":"tools/list"}"#)
         let call = await ask(#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"look","arguments":{"n":7}}}"#), none = await ask(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#), wrong = await ask(#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"rm"}}"#)
         check("MCP로 묻고 답함", (hello["result"] as? [String: Any])?["protocolVersion"] as? String == "2025-06-18" && ((tools["result"] as? [String: Any])?["tools"] as? [Any])?.count == AgentTools.list.count && "\(call)".contains("look") && none.isEmpty && wrong["error"] != nil, "")
+        // 2026-07-28 규격: 인사 없이 요청마다 버전을 적는다.
+        func fresh(_ method: String, _ more: String = "", version: String = AgentRelay.latest) async -> [String: Any] {
+            await ask(#"{"jsonrpc":"2.0","id":9,"method":"\#(method)","params":{\#(more)"_meta":{"io.modelcontextprotocol/protocolVersion":"\#(version)","io.modelcontextprotocol/clientCapabilities":{}}}}"#)
+        }
+        func result(_ o: [String: Any]) -> [String: Any] { o["result"] as? [String: Any] ?? [:] }
+        func code(_ o: [String: Any]) -> Int { (o["error"] as? [String: Any])?["code"] as? Int ?? 0 }
+        let found = result(await fresh("server/discover")), menu = result(await fresh("tools/list")), did = result(await fresh("tools/call", #""name":"look","arguments":{"n":7},"#))
+        check("인사 없는 새 MCP로도 묻고 답함", found["supportedVersions"] as? [String] == [AgentRelay.latest] && (found["capabilities"] as? [String: Any])?["tools"] != nil && [found, menu, did].allSatisfy { $0["resultType"] as? String == "complete" && $0["_meta"] != nil }
+              && [found, menu].allSatisfy { $0["ttlMs"] is Int && $0["cacheScope"] as? String == "public" } && (menu["tools"] as? [Any])?.count == AgentTools.list.count && "\(did)".contains("look"), "")
+        let old = await fresh("tools/list", version: "1900-01-01"), bare = await ask(#"{"jsonrpc":"2.0","id":9,"method":"server/discover"}"#), gone = await fresh("ping"), newer = await ask(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2099-01-01"}}"#)
+        check("모르는 버전에는 아는 버전을 알려 줌", code(old) == -32022 && "\(old)".contains(AgentRelay.latest) && code(bare) == -32602 && code(gone) == -32601 && result(newer)["protocolVersion"] as? String == "2025-11-25" && result(hello)["resultType"] == nil, "\(code(old)) \(code(bare)) \(code(gone))")
         check("나만 쓸 수 있고 둘이 함께 열리지 않음", mode == 0o600 && AgentPort(path: path, handle: { _, _ in .fail("") }) == nil, String(mode, radix: 8))
         port.stop(); let off = await ask(#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"look"}}"#)
         check("꺼져 있으면 켜는 방법을 알려 줌", (((off["result"] as? [String: Any])?["content"] as? [[String: Any]])?.first?["text"] as? String ?? "").contains("설정") && !FileManager.default.fileExists(atPath: path), "")

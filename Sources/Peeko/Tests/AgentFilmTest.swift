@@ -80,7 +80,7 @@ enum AgentFilmTest {
         // 화면이 6초 동안 그대로인 영상.
         let quiet = dir.appendingPathComponent("agent-quiet.mov"); try? FileManager.default.removeItem(at: quiet)
         let w = try MovieWriter(url: quiet, width: 960, height: 640, fps: 60, tracks: []), a = AgentTest.page(960, 640), b = AgentTest.page(1200, 800)
-        for i in 0..<80 { let t = Double(i) / 10; w.appendVideo(try DemoFilm.buffer(t < 1 && i % 2 == 1 || t >= 7 && i % 2 == 0 ? b : a, 960, 640), at: CMTime(value: CMTimeValue(i), timescale: 10)); try await Task.sleep(for: .milliseconds(4)) }
+        for i in 0..<80 { let t = Double(i) / 10; try await w.add(try DemoFilm.buffer(t < 1 && i % 2 == 1 || t >= 7 && i % 2 == 0 ? b : a, 960, 640), at: CMTime(value: CMTimeValue(i), timescale: 10)) }
         try await w.finish(at: CMTime(seconds: 8, preferredTimescale: 600))
         guard let q = await MovieModel.load(quiet) else { check("멈춘 영상 열기", false, ""); return }
         defer { q.close() }
