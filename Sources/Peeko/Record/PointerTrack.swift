@@ -108,10 +108,9 @@ final class PointerWatch: NSObject {
     }
 }
 
-/// 포인터 없이 찍은 화면과 포인터 기록. 녹화한 동영상에는 이름표만 달아 두고, 편집할 때 찾아 쓴다.
+/// 포인터 없이 찍은 화면과 포인터 기록. 동영상의 편집 정보에 이름을 적어 두고, 편집할 때 찾아 쓴다.
 enum RawStore {
-    static var folder: URL = Library.folder.deletingLastPathComponent().appendingPathComponent("originals", isDirectory: true)
-    private static let tag = "io.github.dqdq4197.peeko.raw"
+    static var folder: URL = Library.home.appendingPathComponent("originals", isDirectory: true)
 
     struct Raw { let folder: URL; 
         /// 넓은 화면을 받아 둔 큰 파일. 줄인 것이 생기면 그것을 쓰고 이것은 지운다.
@@ -128,20 +127,13 @@ enum RawStore {
         try FileManager.default.createDirectory(at: r.folder, withIntermediateDirectories: true)
         return r
     }
-    /// 기록을 마저 쓰고 동영상에 이름표를 단다. 기록이 있어야 온전한 원본이다.
+    /// 기록을 마저 쓰고 동영상과 이어 둔다. 기록이 있어야 온전한 원본이다.
     static func seal(_ r: Raw, _ track: PointerTrack, to movie: URL) throws {
         let e = PropertyListEncoder(); e.outputFormat = .binary
         try e.encode(track).write(to: r.pointer, options: .atomic)
-        let name = Data(r.folder.lastPathComponent.utf8)
-        guard name.withUnsafeBytes({ setxattr(movie.path, tag, $0.baseAddress, name.count, 0, 0) }) == 0 else { throw CaptureError("원본을 이어 두지 못했습니다.") }
+        try Ties.setRaw(r.folder.lastPathComponent, movie)
     }
-    /// 이름표는 다른 곳에서 온 파일에도 있을 수 있으므로 우리가 만든 이름만 받는다.
-    static func name(_ movie: URL) -> String? {
-        var b = [UInt8](repeating: 0, count: 64)
-        let n = getxattr(movie.path, tag, &b, b.count, 0, 0)
-        guard n > 0 else { return nil }
-        return UUID(uuidString: String(decoding: b.prefix(n), as: UTF8.self))?.uuidString
-    }
+    static func name(_ movie: URL) -> String? { Ties.find(movie)?.card.raw.flatMap { UUID(uuidString: $0)?.uuidString } }
     static func find(_ movie: URL) -> Raw? {
         guard let n = name(movie) else { return nil }
         let r = Raw(folder: folder.appendingPathComponent(n, isDirectory: true)), fm = FileManager.default
@@ -150,13 +142,13 @@ enum RawStore {
     static func track(_ r: Raw) -> PointerTrack? { (try? Data(contentsOf: r.pointer)).flatMap { try? PropertyListDecoder().decode(PointerTrack.self, from: $0) } }
     static func drop(_ r: Raw) { try? FileManager.default.removeItem(at: r.folder) }
 
-    /// 보관함에 짝이 되는 동영상이 없는 원본을 지운다. 녹화 중이거나 방금 버린 것을 건드리지 않게 하루가 지난 것만 본다.
+    /// 어느 동영상과도 이어지지 않은 원본을 지운다. 녹화 중이거나 방금 버린 것을 건드리지 않게 하루가 지난 것만 본다.
     static func tidy(_ media: URL = Library.folder, now: Date = Date()) {
         let fm = FileManager.default
         // 보관함을 읽지 못했으면 짝이 없는 것인지 알 수 없다.
         guard let movies = try? fm.contentsOfDirectory(at: media, includingPropertiesForKeys: nil),
               let all = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
-        let used = Set(movies.filter { $0.pathExtension == "mov" }.compactMap(name))
+        let used = Set(movies.filter { $0.pathExtension == "mov" }.compactMap(name)).union(Ties.all().compactMap(\.card.raw))
         for d in all where UUID(uuidString: d.lastPathComponent) != nil && !used.contains(d.lastPathComponent) {
             guard let t = try? d.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, now.timeIntervalSince(t) > 86_400 else { continue }
             try? fm.removeItem(at: d)

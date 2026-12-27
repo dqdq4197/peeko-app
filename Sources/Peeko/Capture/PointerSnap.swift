@@ -78,7 +78,7 @@ extension Mark {
 extension Library {
     /// 포인터를 얹은 PNG와, 포인터가 따로 있는 편집 정보를 함께 만든다. 카드와 공유에는 얹은 것이, 편집기에는 따로인 것이 쓰인다.
     static func write(_ image: CGImage, to url: URL, scale: CGFloat, framed: Bool = false, pointer: PointerSnap? = nil, side given: URL? = nil) throws {
-        guard let mark = pointer?.mark(CGSize(width: image.width, height: image.height)), let side = given ?? Project.sidecar(for: url), let flat = stamped(image, mark) else {
+        guard let mark = pointer?.mark(CGSize(width: image.width, height: image.height)), let flat = stamped(image, mark) else {
             return try writePNG(image, to: url, scale: scale, framed: framed)
         }
         var clean: Data?, failed: Error?
@@ -90,7 +90,7 @@ extension Library {
         // 편집 정보를 못 남겨도 찍은 것은 잃지 않는다.
         do {
             guard let clean else { throw CaptureError("원본 이미지를 담지 못했습니다.") }
-            try Project(scale: scale, png: clean, drawing: Drawing(marks: [mark]), untouched: true).write(to: side)
+            try Project(scale: scale, png: clean, drawing: Drawing(marks: [mark]), untouched: true).write(to: given ?? Ties.make(url).image)
         } catch { NSLog("포인터를 따로 남기지 못했습니다: %@", error.localizedDescription) }
     }
     /// 이미지의 색을 바꾸지 않고 그 위에 표시만 그린다.

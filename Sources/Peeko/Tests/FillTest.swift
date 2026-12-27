@@ -50,7 +50,7 @@ enum FillTest {
         // 예전에 저장한 배경 설정
         let old = try? JSONDecoder().decode(Stage.self, from: Data(#"{"solidColor":[0.9,0.92,0.95,1],"blur":0,"padding":0.07,"corner":0.02,"shadow":0.45,"inset":0,"balance":false,"align":4,"ratio":0.5625,"backdrop":5}"#.utf8))
         check("예전에 고른 비율은 맞추기 그대로", old != nil && old?.fills == nil && old?.ratio == 0.5625, "")
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-fill-\(getpid())"); try? Data().write(to: file); defer { try? FileManager.default.removeItem(at: file) }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-fill-\(getpid())"); try? Data("fill \(getpid())".utf8).write(to: file); defer { try? FileManager.default.removeItem(at: file) }
         MovieNote.setWork(.init(stage: Stage(ratio: 1)), file); let bare = MovieNote.work(file, duration: 5)?.stage; MovieNote.setWork(.init(stage: Stage(ratio: 1, fills: false)), file)
         check("예전에 배경 없이 남아 있던 비율은 쓰지 않음", bare?.ratio == nil && MovieNote.work(file, duration: 5)?.stage?.ratio == 1, "")
     }

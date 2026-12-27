@@ -14,6 +14,8 @@ extension URL {
 
 /// 캡처 보관함. 모든 결과물은 Application Support/Peeko/media에 먼저 저장된다.
 enum Library {
+    /// 앱이 쓰는 폴더. 편집 정보와 원본이 여기에 있다.
+    static let home: URL = folder.deletingLastPathComponent()
     static let folder: URL = {
         let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Peeko/media", isDirectory: true)

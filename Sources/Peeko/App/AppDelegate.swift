@@ -59,8 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         if !trying {
             Look.atLaunch()
-            WelcomeWindow.showIfNew(); Rescue.atLaunch()
-            Task.detached(priority: .background) { RawStore.tidy(); MusicStore.tidy(); RawSlim.resume() }
+            WelcomeWindow.showIfNew(); Rescue.atLaunch(); AnnotateWindow.reopen()
+            Task.detached(priority: .background) { Ties.tidy(); RawStore.tidy(); MusicStore.tidy(); RawSlim.resume() }
             // 시작 안내에는 권한 단계가 따로 있다.
             if UserDefaults.standard.bool(forKey: Pref.welcomed) { PermissionWindow.atLaunch() }
         }
@@ -91,7 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationWillTerminate(_ note: Notification) { MovieNote.flush() }
+    func applicationWillTerminate(_ note: Notification) { MovieNote.flush(); AnnotateWindow.keepAll() }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         WelcomeWindow.quitting = true
         guard let r = Recorder.current else { return .terminateNow }

@@ -100,7 +100,7 @@ enum Speech {
 
 /// 넣은 음악의 사본. 원래 파일을 옮기거나 지워도 다시 열었을 때 그대로 들린다.
 enum MusicStore {
-    static var folder: URL = Library.folder.deletingLastPathComponent().appendingPathComponent("music", isDirectory: true)
+    static var folder: URL = Library.home.appendingPathComponent("music", isDirectory: true)
     static func valid(_ name: String) -> Bool {
         let p = name.split(separator: ".", omittingEmptySubsequences: false)
         return p.count == 2 && p[0].count == 24 && p[0].allSatisfy { "0123456789abcdef".contains($0) } && (1...5).contains(p[1].count) && p[1].allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
@@ -125,12 +125,12 @@ enum MusicStore {
         return name
     }
     static func touch(_ name: String) { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url(name).path) }
-    /// 보관함의 어느 영상에서도 쓰지 않는 곡을 지운다. 방금 뺀 것은 되돌릴 수 있게 하루가 지난 것만 본다.
+    /// 어느 영상에서도 쓰지 않는 곡을 지운다. 방금 뺀 것은 되돌릴 수 있게 하루가 지난 것만 본다.
     static func tidy(_ media: URL = Library.folder, now: Date = Date()) {
         let fm = FileManager.default
         guard let movies = try? fm.contentsOfDirectory(at: media, includingPropertiesForKeys: nil),
               let all = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
-        let used = Set(movies.filter { $0.pathExtension == "mov" }.flatMap(MovieNote.songs)), kept = Set(all.map(\.lastPathComponent))
+        let used = Set(movies.filter { $0.pathExtension == "mov" }.flatMap(MovieNote.songs)).union(Ties.all().flatMap(MovieNote.songs)), kept = Set(all.map(\.lastPathComponent))
         for f in all where (valid(f.lastPathComponent) || f.pathExtension == "part") && !used.contains(f.lastPathComponent) && !kept.contains(f.lastPathComponent + ".keep") {
             guard let t = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, now.timeIntervalSince(t) > 86_400 else { continue }
             try? fm.removeItem(at: f)

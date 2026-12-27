@@ -8,13 +8,15 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     private let editor: Editor
     private let canvas: CanvasView, sharer: Sharer
     private let room = PanelRoom(), bar = TitleBar()
-    private var saved: Drawing
+    /// 마지막으로 저장한 모습. 저장한 적 없이 되살린 것이면 없다.
+    private var saved: Drawing?
+    private var draft: Draft!
     private lazy var original = Project.png(editor.renderer.base)
 
     @discardableResult
     static func open(_ url: URL) -> Bool {
         // 전에 편집해서 저장한 것이면 표시를 고칠 수 있는 상태로 연다.
-        let side = Project.sidecar(for: url).flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+        let side = Ties.find(url).flatMap { $0.hasImage ? $0.image : nil }
         if let file = Project.opens(url) ? url : side {
             do {
                 let p = try Project.load(file)
@@ -30,12 +32,24 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         return true
     }
 
-    private init(image: CGImage, scale: CGFloat, title: String, drawing: Drawing = Drawing(), fresh: Bool = false) {
+    /// 앱이 꺼질 때 저장하지 않은 편집을 다시 연다.
+    static func reopen() {
+        var n = 0
+        for d in Draft.left() {
+            guard let p = try? Draft.load(d.place) else { continue }
+            open.insert(AnnotateWindow(image: p.image, scale: p.scale, title: d.title, drawing: p.drawing, draft: d.place)); n += 1
+        }
+        if n > 0 { HUD.show(n == 1 ? "편집하던 이미지를 이어서 엽니다" : "편집하던 이미지 \(n)개를 이어서 엽니다") }
+    }
+    /// 앱을 끄기 전에 쓰던 글까지 남긴다.
+    static func keepAll() { for w in open { w.settle(); w.draft.keep() }; Draft.flush() }
+
+    private init(image: CGImage, scale: CGFloat, title: String, drawing: Drawing = Drawing(), fresh: Bool = false, draft place: URL? = nil) {
         editor = Editor(image: image, scale: scale, defaults: Editor.store)
         editor.drawing = drawing
         // 처음 여는 이미지에는 정해 둔 배경을 입힌다. 직접 바꾼 것이 아니므로 닫을 때 저장할지 묻지 않는다.
         if fresh, let auto = editor.presets.auto { editor.drawing.stage = auto.stage }
-        saved = editor.drawing
+        saved = place == nil ? editor.drawing : nil
         if drawing.marks.contains(where: { $0.tool != .pointer }) { editor.tool = .select }
         canvas = CanvasView(editor: editor)
         sharer = Sharer(exporter: editor.exporter)
@@ -45,6 +59,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: w, height: h),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
+        draft = Draft(editor, title: title, at: place) { [weak self] in $0 == self?.saved }
         window.title = title
         window.isReleasedWhenClosed = false
         window.delegate = self
@@ -71,9 +86,9 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         let url = Library.newURL("png")
         do { try Library.writePNG(image, to: url, scale: editor.scale) }
         catch { HUD.show(error.localizedDescription); return nil }
-        saved = editor.drawing
-        if editor.drawing != Drawing(), let side = Project.sidecar(for: url), let png = original {
-            do { try Project(scale: editor.scale, png: png, drawing: editor.drawing).write(to: side) }
+        saved = editor.drawing; draft.clear()
+        if editor.drawing != Drawing(), let png = original {
+            do { try Project(scale: editor.scale, png: png, drawing: editor.drawing).write(to: Ties.make(url).image) }
             catch { NSLog("편집 정보를 저장하지 못했습니다: %@", error.localizedDescription) }
         }
         return url
@@ -90,7 +105,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         do {
             guard let png = original else { throw CaptureError("원본 이미지를 담지 못했습니다.") }
             try Project(scale: editor.scale, png: png, drawing: editor.drawing).write(to: url)
-            saved = editor.drawing
+            saved = editor.drawing; draft.clear()
             HUD.show("프로젝트를 저장했습니다")
         } catch { HUD.show("프로젝트 저장 실패: \(error.localizedDescription)") }
     }
@@ -151,7 +166,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         }
     }
     func windowWillClose(_ notification: Notification) {
-        bar.detach()
+        bar.detach(); draft.end()
         Self.open.remove(self)
         AppWindows.closed(window)
     }

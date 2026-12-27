@@ -44,7 +44,9 @@ enum Rescue {
             session.outputFileType = .mov
             await session.export()
             if session.status == .completed, let made = try? await AVURLAsset(url: temp).load(.duration).seconds, abs(made - seconds) < 0.5 {
+                let tie = Ties.find(movie)
                 _ = try? FileManager.default.replaceItemAt(movie, withItemAt: temp)
+                Ties.renew(tie, movie)
             }
         }
         return seconds

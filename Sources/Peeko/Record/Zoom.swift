@@ -123,17 +123,16 @@ extension [Zoom] {
     }
 }
 
-/// 동영상 파일에 붙여 두는 정보. 이름을 바꾸거나 복사해도 따라가고, 내용은 건드리지 않는다.
+/// 동영상의 편집 정보. 이름을 바꾸거나 복사해도 따라가고, 동영상 파일은 건드리지 않는다.
 enum MovieNote {
     struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook?, sound: [Double]?, tunes: [Tune]?, effects: [Effect]?, effectLevel: Double?, face: FaceWork?, pan: PanWork?, notes: [Note]?, captions: [Caption]?, captionLook: CaptionLook?, says: [Say]?, sayLevel: Double?, raw: Bool? }
-    private static let clicks = "io.github.dqdq4197.peeko.clicks", work = "io.github.dqdq4197.peeko.zoom"
 
-    static func clicks(_ url: URL) -> [ClickSpot] { read(url, clicks) ?? [] }
-    static func setClicks(_ v: [ClickSpot], _ url: URL) { if !v.isEmpty { write(url, clicks, v) } }
+    static func clicks(_ url: URL) -> [ClickSpot] { read(url, \.clicks) ?? [] }
+    static func setClicks(_ v: [ClickSpot], _ url: URL) { if !v.isEmpty { write(url, \.clicks, v) } }
     /// 손상된 값은 쓰지 않는다.
     static func work(_ url: URL, duration: Double) -> Work? {
         flush()
-        guard var w: Work = read(url, work) else { return nil }
+        guard var w: Work = read(url, \.work) else { return nil }
         w.zooms = w.zooms.filter { !$0.stops.isEmpty && $0.start >= 0 && $0.end <= duration + 0.01 && $0.length > 0 && $0.scale > 1 && $0.scale <= 10 }.sorted { $0.start < $1.start }
         w.stage = w.stage?.checked()
         if let s = w.stage, s.backdrop == nil, s.fills == nil { w.stage?.ratio = nil }
@@ -152,7 +151,8 @@ enum MovieNote {
         return w
     }
     /// 이 영상이 쓰는 음악과 효과음 파일들.
-    static func songs(_ url: URL) -> [String] { flush(); guard let w: Work = read(url, work) else { return [] }; return (w.tunes?.map(\.file) ?? []) + (w.effects?.map(\.file) ?? []) + (w.says?.flatMap { [$0.file, $0.clean].compactMap { $0 } } ?? []) }
+    static func songs(_ url: URL) -> [String] { flush(); return Ties.find(url).map(songs) ?? [] }
+    static func songs(_ t: Tie) -> [String] { guard let w = (try? Data(contentsOf: t.work)).flatMap({ try? JSONDecoder().decode(Work.self, from: $0) }) else { return [] }; return (w.tunes?.map(\.file) ?? []) + (w.effects?.map(\.file) ?? []) + (w.says?.flatMap { [$0.file, $0.clean].compactMap { $0 } } ?? []) }
     /// 고칠 때마다 부른다. 긴 영상은 적을 것이 몇 MB여서 뒤에서 적고, 잇따라 고치면 마지막 것만 적는다. 읽거나 창을 닫거나 앱을 끝내기 전에는 `flush`가 마저 적는다.
     static func setWork(_ v: Work, _ url: URL) {
         lock.lock(); let waits = pending[url] != nil; pending[url] = v; lock.unlock()
@@ -163,19 +163,14 @@ enum MovieNote {
     nonisolated(unsafe) private static var pending: [URL: Work] = [:]
     private static func settle(_ url: URL) {
         lock.lock(); let v = pending.removeValue(forKey: url); lock.unlock()
-        if let v { write(url, work, v) }
+        if let v { write(url, \.work, v) }
     }
 
-    private static func read<T: Decodable>(_ url: URL, _ name: String) -> T? {
-        let n = getxattr(url.path, name, nil, 0, 0, 0)
-        guard n > 0 else { return nil }
-        var d = Data(count: n)
-        guard d.withUnsafeMutableBytes({ getxattr(url.path, name, $0.baseAddress, n, 0, 0) }) == n else { return nil }
-        return try? JSONDecoder().decode(T.self, from: d)
+    private static func read<T: Decodable>(_ url: URL, _ at: KeyPath<Tie, URL>) -> T? {
+        Ties.find(url).flatMap { try? Data(contentsOf: $0[keyPath: at]) }.flatMap { try? JSONDecoder().decode(T.self, from: $0) }
     }
-    private static func write<T: Encodable>(_ url: URL, _ name: String, _ v: T) {
-        guard let d = try? JSONEncoder().encode(v) else { return }
-        if d.withUnsafeBytes({ setxattr(url.path, name, $0.baseAddress, d.count, 0, 0) }) != 0 { NSLog("동영상에 정보를 붙이지 못했습니다: %d", errno) }
+    private static func write<T: Encodable>(_ url: URL, _ at: KeyPath<Tie, URL>, _ v: T) {
+        do { try JSONEncoder().encode(v).write(to: Ties.make(url)[keyPath: at], options: .atomic) } catch { NSLog("편집 정보를 남기지 못했습니다: %@", error.localizedDescription) }
     }
 }
 
