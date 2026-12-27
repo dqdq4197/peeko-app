@@ -11,6 +11,8 @@ struct Tie: Equatable {
         var bookmark: Data?
         /// 포인터 없는 원본의 폴더 이름.
         var raw: String?
+        /// 이어서 편집할 파일에서 꺼낸 것이면 그 파일의 번호.
+        var pack: String?
         /// 파일을 처음 찾지 못한 때.
         var gone: Date?
     }
@@ -19,6 +21,8 @@ struct Tie: Equatable {
     var image: URL { folder.appendingPathComponent("image").appendingPathExtension(Project.ext) }
     var work: URL { folder.appendingPathComponent("work.json") }
     var clicks: URL { folder.appendingPathComponent("clicks.json") }
+    /// 배경 사진의 사본. 다른 Mac에서 온 것에만 있다.
+    var picture: URL { folder.appendingPathComponent("picture.jpg") }
     var hasImage: Bool { FileManager.default.fileExists(atPath: image.path) }
 }
 
@@ -70,6 +74,17 @@ enum Ties {
         }
     }
     static func setRaw(_ name: String, _ url: URL) throws { try lock.withLock { var t = try make(url); t.card.raw = name; try save(t) } }
+    /// 다른 Mac에서 온 편집 정보를 심는다.
+    static func plant(_ url: URL, pack: String, raw: String?, _ fill: (Tie) throws -> Void) throws {
+        try lock.withLock {
+            guard let p = print(url) else { throw CaptureError("파일을 읽을 수 없습니다.") }
+            var t = try start(url, p); t.card.pack = pack; t.card.raw = raw
+            do { try fill(t); try save(t) } catch { try? FileManager.default.removeItem(at: t.folder); known[t.folder.lastPathComponent] = nil; throw error }
+        }
+    }
+    static func planted(_ pack: String) -> URL? {
+        all().first { $0.card.pack == pack && print(URL(fileURLWithPath: $0.card.path)) == $0.card.print }.map { URL(fileURLWithPath: $0.card.path) }
+    }
     static func all() -> [Tie] { lock.withLock { scan(); return Array(known.values) } }
 
     /// 버릴 때 함께 버릴 것. 복사한 파일이 아직 쓰는 것은 남긴다.

@@ -252,6 +252,7 @@ enum SelfTest {
             ("ocr", { await OCRTest.run(dir: dir, check: check) }),
             ("pin", { await PinTest.run(image: base, dir: dir, check: check) }),
             ("history", { await HistoryTest.run(image: base, dir: dir, check: check) }),
+            ("pack", { await PackTest.run(image: base, dir: dir, check: check) }),
             ("ties", { await TiesTest.run(image: base, dir: dir, check: check) }),
             ("shelf", { await ShelfTest.run(image: base, dir: dir, check: check) }),
         ]

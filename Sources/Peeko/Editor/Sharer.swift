@@ -10,7 +10,16 @@ final class Sharer: NSObject, ObservableObject {
             switch self { case .airdrop: NSSharingService(named: .sendViaAirDrop); case .message: NSSharingService(named: .composeMessage); case .mail: NSSharingService(named: .composeEmail); case .more: nil }
         }
     }
-    private let exporter: Exporter
+    /// 보낼 것. 완성본에는 가린 것과 잘라 낸 것이 남지 않는다.
+    enum What { case finished, work }
+    @Published var what = What.finished
+    private let finished: () async -> URL?
+    /// 이어서 편집할 파일을 만든다.
+    var editable: () async -> URL? = { nil }
+    /// 날아가는 그림.
+    var shot: () -> CGImage? = { nil }
+    /// 만드는 데 오래 걸려서 팝업을 먼저 닫는지. 그동안의 모습과 그만두기는 편집 창이 맡는다.
+    private let long: Bool
     /// 보내는 창이 뜰 때 이미지가 여기서 나와 날아간다.
     weak var window: NSWindow?
     var frame: () -> CGRect = { .zero }
@@ -25,25 +34,39 @@ final class Sharer: NSObject, ObservableObject {
     var perform: ((Way, URL) -> Void)?
     private var picker: NSSharingServicePicker?, service: NSSharingService?
 
-    init(exporter: Exporter) { self.exporter = exporter }
+    init(exporter: Exporter) { finished = { await exporter.file() }; long = false; super.init(); shot = { exporter.shot } }
+    init(long make: @escaping () async -> URL?) { finished = make; long = true }
+
+    /// 건넬 파일을 두는 곳. 하루가 지나면 치운다.
+    nonisolated static let outbox = FileManager.default.temporaryDirectory.appendingPathComponent("Peeko-export", isDirectory: true)
+    static func place(_ name: String, _ ext: String) -> URL {
+        try? FileManager.default.createDirectory(at: outbox, withIntermediateDirectories: true)
+        return outbox.appendingPathComponent(name).appendingPathExtension(ext)
+    }
+    static func temp(_ name: String, _ ext: String, _ write: (URL) throws -> Void) -> URL? {
+        let u = place(name, ext)
+        do { try write(u); return u } catch { return nil }
+    }
 
     /// 파일이 준비되면 팝업을 닫고 보내는 창을 연다.
     func send(_ way: Way, close: @escaping () -> Void) {
         guard waiting == nil else { return }
         waiting = way
+        let make = what == .work ? editable : finished
+        if long { close() }
         job = Task {
-            let file = await exporter.file()
+            let file = await make()
             guard !Task.isCancelled else { return }
             waiting = nil
-            guard let file else { HUD.show("공유할 파일을 만들지 못했습니다"); return }
-            close()
+            guard let file else { if !long { HUD.show("공유할 파일을 만들지 못했습니다") }; return }
+            if !long { close() }
             // 팝업이 접힌 다음에 떠야 보내는 창이 가려지거나 함께 닫히지 않는다.
             try? await Moment.wait(0.22)
             begin(way, file)
         }
     }
     /// 기다리는 동안 팝업을 닫으면 그만둔다.
-    func cancel() { if waiting != nil { job?.cancel(); waiting = nil } }
+    func cancel() { if waiting != nil, !long { job?.cancel(); waiting = nil } }
 
     func closePicker() { picker?.close(); picker = nil }
     private func begin(_ way: Way, _ file: URL) {
@@ -73,7 +96,7 @@ extension Sharer: @preconcurrency NSSharingServicePickerDelegate, @preconcurrenc
     }
     func sharingService(_ s: NSSharingService, sourceFrameOnScreenForShareItem item: Any) -> NSRect { frame() }
     func sharingService(_ s: NSSharingService, transitionImageForShareItem item: Any, contentRect: UnsafeMutablePointer<NSRect>) -> NSImage? {
-        exporter.shot.map { NSImage(cgImage: $0, size: .zero) }
+        shot().map { NSImage(cgImage: $0, size: .zero) }
     }
     func sharingService(_ s: NSSharingService, sourceWindowForShareItems items: [Any], sharingContentScope: UnsafeMutablePointer<NSSharingService.SharingContentScope>) -> NSWindow? {
         sharingContentScope.pointee = .item
@@ -92,6 +115,7 @@ struct AnchorView: NSViewRepresentable {
 struct SharePanel: View {
     @ObservedObject var exporter: Exporter
     @ObservedObject var sharer: Sharer
+    var saveWork: () -> Void = {}
     let close: () -> Void
     @LocalState private var adjusting = false
     @Still private var still
@@ -99,14 +123,10 @@ struct SharePanel: View {
     var body: some View {
         let o = exporter.options
         VStack(alignment: .leading, spacing: 12) {
-            ExportPreview(exporter: exporter)
-            HStack(spacing: 4) {
-                ForEach(Sharer.Way.allCases, id: \.self) { way in
-                    ShareTile(way: way, busy: sharer.waiting == way) { sharer.send(way, close: close) }
-                        .disabled(sharer.waiting != nil && sharer.waiting != way)
-                }
-            }
-            VStack(alignment: .leading, spacing: 12) {
+            if sharer.what == .finished { ExportPreview(exporter: exporter).transition(.opacity) }
+            ShareChoice(sharer: sharer, finished: ("photo", "누구나 열 수 있는 \(o.format.name)"), work: "Peeko가 있는 Mac에서 그대로 이어서", warning: "모자이크로 가린 부분과 잘라 낸 부분의 원본도 들어갑니다. 믿을 수 있는 사람에게만 보내세요.")
+            ShareTiles(sharer: sharer, close: close)
+            if sharer.what == .work { SaveWorkRow(action: saveWork) } else { VStack(alignment: .leading, spacing: 12) {
                 Button { adjusting.toggle() } label: {
                     HStack(spacing: 6) {
                         Text("형식과 크기")
@@ -116,9 +136,11 @@ struct SharePanel: View {
                     }.padding(.horizontal, 9).frame(height: 30).contentShape(Rectangle())
                 }.buttonStyle(BarButtonStyle(fill: 0.05, tint: .primary)).accessibilityLabel("형식과 크기, \(detail)")
                 if adjusting { ExportControls(exporter: exporter).transition(.opacity) }
-            }
+            } }
         }
         .font(.system(size: 12)).padding(14).frame(width: 288)
+        .onDisappear { sharer.what = .finished }
+        .animation(still ? nil : .snappy(duration: 0.22), value: sharer.what)
         .animation(still ? nil : .snappy(duration: 0.22), value: adjusting)
         .animation(still ? nil : .snappy(duration: 0.22), value: o)
         .animation(still ? nil : .snappy(duration: 0.22), value: exporter.width)
@@ -127,6 +149,83 @@ struct SharePanel: View {
         guard let s = exporter.source else { return exporter.options.format.name }
         let now = exporter.options.size(s.width, s.height, width: exporter.width)
         return "\(exporter.options.format.name) · \(String(now.w)) × \(String(now.h))"
+    }
+}
+
+/// 완성본을 보낼지, 이어서 편집할 파일을 보낼지. 늘 완성본이 먼저 골라져 있어 원본이 실수로 나가지 않는다.
+struct ShareChoice: View {
+    @ObservedObject var sharer: Sharer
+    let finished: (symbol: String, note: String), work: String, warning: String
+    @Still private var still
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            row(.finished, finished.symbol, "완성본", finished.note)
+            row(.work, "square.and.pencil", "이어서 편집할 파일", work)
+            if sharer.what == .work {
+                Label { Text(warning).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+                    .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4).transition(.opacity)
+            }
+        }
+        .animation(still ? nil : .snappy(duration: 0.22), value: sharer.what)
+    }
+    private func row(_ w: Sharer.What, _ symbol: String, _ title: String, _ note: String) -> some View {
+        let on = sharer.what == w
+        return Button { sharer.what = w } label: {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(on ? Color.white : .primary.opacity(0.7)).frame(width: 30, height: 30)
+                    .background(on ? Color.accentColor : .primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 12.5, weight: .semibold))
+                    Text(note).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 8).frame(height: 46).contentShape(Rectangle())
+        }
+        .buttonStyle(BarButtonStyle(fill: on ? 0.05 : 0, tint: .primary))
+        .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(on ? Color.accentColor : .primary.opacity(0.1), lineWidth: on ? 1.5 : 1).allowsHitTesting(false) }
+        .disabled(sharer.waiting != nil).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+struct ShareTiles: View {
+    @ObservedObject var sharer: Sharer
+    let close: () -> Void
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Sharer.Way.allCases, id: \.self) { way in
+                ShareTile(way: way, busy: sharer.waiting == way) { sharer.send(way, close: close) }
+                    .disabled(sharer.waiting != nil && sharer.waiting != way)
+            }
+        }
+    }
+}
+
+struct SaveWorkRow: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) { Text("이 Mac에 저장…"); Spacer(minLength: 0); Text("⇧⌘S").foregroundStyle(.secondary) }.padding(.horizontal, 9).frame(height: 30).contentShape(Rectangle())
+        }.buttonStyle(BarButtonStyle(fill: 0.05, tint: .primary))
+    }
+}
+
+/// 동영상 편집기의 공유 팝업.
+struct FilmSharePanel: View {
+    let model: MovieModel
+    @ObservedObject var sharer: Sharer
+    let close: () -> Void
+    @LocalState private var size: Int64 = 0
+    @Still private var still
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ShareChoice(sharer: sharer, finished: ("film", "누구나 볼 수 있는 동영상"), work: "Peeko가 있는 Mac에서 이어서\(size > 0 ? " · \(DiskRoom.text(size))" : "")", warning: "잘라 낸 장면과 소리의 원본도 들어갑니다. 믿을 수 있는 사람에게만 보내세요.")
+            ShareTiles(sharer: sharer, close: close)
+            if sharer.what == .work { SaveWorkRow { close(); model.saveWork() } }
+        }
+        .font(.system(size: 12)).padding(14).frame(width: 288)
+        .onDisappear { sharer.what = .finished }
+        .animation(still ? nil : .snappy(duration: 0.22), value: sharer.what)
+        .task { let u = model.url; size = await Task.detached { FilmPack.size(u) }.value }
     }
 }
 

@@ -147,11 +147,14 @@ enum MovieNote {
         w.effects = w.effects?.compactMap { $0.checked(duration) }
         if let v = w.effectLevel, !v.isFinite || !Loudness.range.contains(v) { w.effectLevel = nil }
         // 배경 사진이 없는 다른 컴퓨터에서는 영상의 색으로 대신한다.
+        // 다른 Mac에서 온 배경 사진은 편집 정보와 함께 있다.
+        if let name = w.stage?.picture, PictureStore.data(name) == nil, let d = Ties.find(url).flatMap({ try? Data(contentsOf: $0.picture) }) { _ = PictureStore.embed(d, as: name) }
         if let s = w.stage, s.backdrop == Stage.picked, s.picture.flatMap(PictureStore.data) == nil { w.stage?.backdrop = Stage.autoColor; w.stage?.picture = nil }
         return w
     }
     /// 이 영상이 쓰는 음악과 효과음 파일들.
     static func songs(_ url: URL) -> [String] { flush(); return Ties.find(url).map(songs) ?? [] }
+    static func picture(_ t: Tie) -> String? { (try? Data(contentsOf: t.work)).flatMap { try? JSONDecoder().decode(Work.self, from: $0) }?.stage?.picture }
     static func songs(_ t: Tie) -> [String] { guard let w = (try? Data(contentsOf: t.work)).flatMap({ try? JSONDecoder().decode(Work.self, from: $0) }) else { return [] }; return (w.tunes?.map(\.file) ?? []) + (w.effects?.map(\.file) ?? []) + (w.says?.flatMap { [$0.file, $0.clean].compactMap { $0 } } ?? []) }
     /// 고칠 때마다 부른다. 긴 영상은 적을 것이 몇 MB여서 뒤에서 적고, 잇따라 고치면 마지막 것만 적는다. 읽거나 창을 닫거나 앱을 끝내기 전에는 `flush`가 마저 적는다.
     static func setWork(_ v: Work, _ url: URL) {

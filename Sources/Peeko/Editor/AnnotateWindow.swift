@@ -15,6 +15,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
 
     @discardableResult
     static func open(_ url: URL) -> Bool {
+        if FilmPack.isFilm(url) { MovieEditor.unpack(url); return true }
         // 전에 편집해서 저장한 것이면 표시를 고칠 수 있는 상태로 연다.
         let side = Ties.find(url).flatMap { $0.hasImage ? $0.image : nil }
         if let file = Project.opens(url) ? url : side {
@@ -53,12 +54,18 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         if drawing.marks.contains(where: { $0.tool != .pointer }) { editor.tool = .select }
         canvas = CanvasView(editor: editor)
         sharer = Sharer(exporter: editor.exporter)
+        let e = editor, name = (title as NSString).deletingPathExtension
         let visible = NSScreen.main!.visibleFrame
         let w = min(visible.width * 0.85, max(1040, CGFloat(image.width) / scale + 60))
         let h = min(visible.height * 0.85, max(520, CGFloat(image.height) / scale + 160))
         window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: w, height: h),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
+        sharer.editable = { [weak self] in
+            self?.settle()
+            guard let png = self?.original else { return nil }
+            return Sharer.temp(name, Project.ext) { try Project(scale: e.scale, png: png, drawing: e.drawing).write(to: $0) }
+        }
         draft = Draft(editor, title: title, at: place) { [weak self] in $0 == self?.saved }
         window.title = title
         window.isReleasedWhenClosed = false

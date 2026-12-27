@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !trying {
             Look.atLaunch()
             WelcomeWindow.showIfNew(); Rescue.atLaunch(); AnnotateWindow.reopen()
-            Task.detached(priority: .background) { Ties.tidy(); RawStore.tidy(); MusicStore.tidy(); RawSlim.resume() }
+            Task.detached(priority: .background) { Ties.tidy(); RawStore.tidy(); MusicStore.tidy(); RawSlim.resume(); FilmPack.tidy() }
             // 시작 안내에는 권한 단계가 따로 있다.
             if UserDefaults.standard.bool(forKey: Pref.welcomed) { PermissionWindow.atLaunch() }
         }

@@ -94,7 +94,7 @@ final class Exporter: ObservableObject {
     }
     /// 다른 앱에 건넬 파일. 아직 만드는 중이면 없다.
     private func write() -> URL? {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Peeko-export", isDirectory: true)
+        let folder = Sharer.outbox
         let url = folder.appendingPathComponent(name).appendingPathExtension(options.format.ext)
         guard !working, let data = result?.data, (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
               (try? data.write(to: url, options: .atomic)) != nil else { return nil }
@@ -136,11 +136,11 @@ struct ExportPanel: View {
             Button(action: saveProject) {
                 HStack(spacing: 8) {
                     Image(systemName: "square.and.arrow.down.on.square").font(.system(size: 13, weight: .medium)).frame(width: 18)
-                    Text("다시 편집할 수 있게 저장…")
+                    Text("이어서 편집할 파일로 저장…")
                     Spacer(minLength: 0)
                     Text("⇧⌘S").foregroundStyle(.secondary)
                 }.padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
-            }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("표시를 나중에 고칠 수 있는 Peeko 파일로 저장합니다").padding(.vertical, -4)
+            }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("다른 Mac의 Peeko에서도 그대로 이어서 고칠 수 있습니다").padding(.vertical, -4)
         }
         .font(.system(size: 12)).padding(14).frame(width: 288)
         .animation(still ? nil : .snappy(duration: 0.22), value: o)
