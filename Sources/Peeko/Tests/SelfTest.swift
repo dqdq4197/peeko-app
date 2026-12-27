@@ -64,8 +64,6 @@ enum SelfTest {
     static func run() async -> Bool {
         // 중간에 멈춰도 어디까지 했는지 남게 한다.
         setvbuf(stdout, nil, _IONBF, 0)
-        // 어느 점검부터 돌려도 앱이 준비되어 있게 한다.
-        await MainActor.run { _ = NSApplication.shared; MovieModel.defaults = nil; Cue.silent = true }
         var failures = 0
         func check(_ name: String, _ ok: Bool, _ detail: String = "") {
             print("\(ok ? "PASS" : "FAIL")  \(name)  \(detail)")
@@ -77,6 +75,10 @@ enum SelfTest {
             : URL(fileURLWithPath: args.last!)
         try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
         let dir = place.real
+        Library.apart = dir.appendingPathComponent("home-\(getpid())", isDirectory: true)
+        // 어느 점검부터 돌려도 앱이 준비되어 있게 한다.
+        await MainActor.run { _ = NSApplication.shared; MovieModel.defaults = nil; Cue.silent = true }
+        check("점검은 사용자의 보관함을 쓰지 않음", [Library.home, Vault.home, Library.folder, RawStore.folder, MusicStore.folder, Joined.folder].allSatisfy { $0.real.path.hasPrefix(dir.path) }, Library.folder.path)
         // 편집 정보도 사용자의 것과 섞이지 않게 점검 폴더에 둔다.
         Ties.folder = dir.appendingPathComponent("notes-\(getpid())", isDirectory: true); Draft.folder = dir.appendingPathComponent("drafts-\(getpid())", isDirectory: true)
 

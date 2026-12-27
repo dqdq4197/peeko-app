@@ -14,8 +14,11 @@ extension URL {
 
 /// 캡처 보관함. 모든 결과물은 고른 폴더나 Application Support/Peeko/media에 먼저 저장된다.
 enum Library {
+    /// 점검이 쓰는 폴더. 맨 먼저 정해 두면 기록, 편집 정보, 음악까지 모두 여기로 가고 사용자의 것은 건드리지 않는다.
+    nonisolated(unsafe) static var apart: URL?
     /// 앱이 쓰는 폴더. 편집 정보와 원본이 여기에 있다.
     static let home: URL = {
+        if let apart { try? FileManager.default.createDirectory(at: apart, withIntermediateDirectories: true); return apart.real }
         let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Peeko", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url.real
