@@ -5,6 +5,17 @@ import SwiftUI
 final class AnnotateWindow: NSObject, NSWindowDelegate {
     private static var open: Set<AnnotateWindow> = []
     static let narrowest: CGFloat = 1040
+    /// 앞에 있는 것부터의 편집기 창. 에이전트가 고를 때 쓴다.
+    static var front: [AnnotateWindow] {
+        let order = NSApp.orderedWindows
+        return open.sorted { (order.firstIndex(of: $0.window) ?? .max, $0.tag) < (order.firstIndex(of: $1.window) ?? .max, $1.tag) }
+    }
+    private static var count = 0
+    let tag: String = { count += 1; return "d\(count)" }()
+    var title: String { window.title }
+    var depth: Int { NSApp.orderedWindows.firstIndex(of: window) ?? .max }
+    var desk: AgentDesk { AgentDesk(editor: editor) }
+    func keep() -> URL? { export() }
     /// 연 파일. 붙여넣은 것처럼 파일이 없으면 없다.
     private var source: URL?
     /// 저장하지 않은 편집이 있는지.
@@ -110,7 +121,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         return url
     }
     /// 쓰던 글과 맞추던 자르기를 그림에 넣는다.
-    private func settle() { canvas.commitText(); editor.settleCrop() }
+    func settle() { canvas.commitText(); editor.settleCrop() }
     private func saveProject() {
         settle()
         let panel = NSSavePanel()

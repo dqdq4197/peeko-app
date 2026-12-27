@@ -16,13 +16,13 @@ struct Page<Content: View>: View {
 
 /// 이름이 붙은 묶음. 안의 줄 사이에만 선이 보인다.
 struct PageGroup<Content: View>: View {
-    let title: String
+    let title: String?
     var note: String?
     @ViewBuilder let content: () -> Content
-    init(_ title: String, note: String? = nil, @ViewBuilder content: @escaping () -> Content) { self.title = title; self.note = note; self.content = content }
+    init(_ title: String?, note: String? = nil, @ViewBuilder content: @escaping () -> Content) { self.title = title; self.note = note; self.content = content }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            if let title { Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader) }
             if let note { PageNote(note).padding(.top, 3) }
             VStack(alignment: .leading, spacing: 0, content: content)
                 // 줄마다 위에 선을 긋고 맨 위의 것만 덮는다. 조건에 따라 줄이 생기거나 없어져도 맞는다.
