@@ -305,7 +305,7 @@ final class VaultKeeper: ObservableObject {
             moving = nil; trouble = r.failed; measure()
             if r.done > 0 { HUD.show("\(r.done)개를 보관함으로 옮겼습니다") }
             // 쓰고 있던 것은 다 쓴 뒤에 옮긴다.
-            if r.busy > 0 { again = Task { try? await Task.sleep(for: .seconds(30)); if !Task.isCancelled { self.settle() } } }
+            if r.busy > 0 { again = Task { try? await Moment.wait(30); if !Task.isCancelled { self.settle() } } }
         }
     }
     func measure() { Task { room = await Task.detached(priority: .utility) { Vault.room() }.value } }
