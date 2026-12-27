@@ -10,7 +10,7 @@
 set -uo pipefail
 APP="$1/Contents/MacOS/Peeko" OUT="${2:-$(mktemp -d)}" LIMIT="${LIMIT:-1500}" PARTS="${PARTS:-4}"
 PART="${PART:-$(seq -s ' ' "$PARTS")}"
-for n in $PART; do [[ "$n" =~ ^[1-9][0-9]*$ ]] && [ "$n" -le "$PARTS" ] || { echo "PART는 1에서 $PARTS까지입니다: $PART" >&2; exit 1; }; done
+for n in $PART; do [[ "$n" =~ ^[1-9][0-9]*$ ]] && [ "$n" -le "$PARTS" ] || { echo "PART는 1에서 ${PARTS}까지입니다: $PART" >&2; exit 1; }; done
 [ -x "$APP" ] || { echo "앱이 없습니다: $1" >&2; exit 1; }
 mkdir -p "$OUT"; touch "$OUT/began"
 one() {

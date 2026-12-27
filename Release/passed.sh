@@ -14,13 +14,13 @@ runs() { gh run list --repo "$REPO" --workflow "$1" --commit "$SHA" --branch mai
 rm -rf "$OUT"; mkdir -p "$OUT"
 for r in $(runs release.yml); do
     # 게시만 한 실행에는 만든 파일이 없다.
-    if gh run download "$r" --repo "$REPO" --name release --dir "$OUT" 2>/dev/null; then echo "연습 $r에서 점검한 파일을 씁니다."; break; fi
+    if gh run download "$r" --repo "$REPO" --name release --dir "$OUT" 2>/dev/null; then echo "연습 ${r}에서 점검한 파일을 씁니다."; break; fi
 done
 [ -s "$ZIP" ] || no "이 커밋(${SHA:0:7})에서 통과한 배포 연습의 $V 파일이 없습니다. 버전을 비우고 연습부터 돌려 주세요"
 
 # 받은 파일이 사용자의 Mac에서 바로 열리는 온전한 파일인지 본다.
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 ditto -x -k "$ZIP" "$TMP"; APP="$TMP/Peeko.app"
-[ "$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")" = "$V" ] || no "파일의 버전이 $V가 아닙니다"
+[ "$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")" = "$V" ] || no "파일의 버전이 ${V}가 아닙니다"
 codesign --verify --strict "$APP"; xcrun stapler validate "$APP"; spctl --assess --type execute --verbose "$APP"
 echo "확인했습니다: $(shasum -a 256 "$ZIP" | cut -d' ' -f1)"

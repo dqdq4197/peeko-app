@@ -2,6 +2,9 @@
 # 앱이 컴퓨터의 시계나 '동작 줄이기' 설정을 직접 읽는 곳을 찾는다. 있으면 느리거나 설정이 다른 Mac에서 점검이 달라진다.
 # 화면의 시간은 Moment, 설정은 Motion.still과 @Still로 본다. 실제 장치와 파일을 기다리는 파일만 예외다.
 cd "$(dirname "$0")/.." || exit 1
+# 스크립트에서 변수 뒤에 한글을 바로 붙이면, 언어 설정에 따라 한글까지 이름으로 읽어 멈춘다. 드물게 도는 게시 단계에서 처음 드러나지 않게 여기서 본다.
+glued=$(LC_ALL=C grep -nE '\$[A-Za-z_][A-Za-z0-9_]*[^[:print:][:space:]]' build.sh Release/*.sh .github/workflows/*.yml)
+[ -z "$glued" ] || { echo "변수 이름을 중괄호로 감싸야 하는 곳:"; echo "$glued"; exit 1; }
 real='Moment|Recorder|MovieWriter|PointerTrack|FaceCam|PanelRoom|MenuIcon|RawSlim|MovieExport|Take|Deck|Exporter|LaneShelf|MovieEditor|Countdown'
 found=$(grep -rnE 'DispatchQueue\.main\.asyncAfter|CACurrentMediaTime\(\)|Task\.sleep|accessibilityDisplayShouldReduceMotion|accessibilityReduceMotion' Sources/Peeko --include='*.swift' \
   | grep -vE "/(Tests|Tools)/|/($real)\.swift:" | grep -vE 'Pointer\.swift:[0-9]+:.*beginTime|ScrollCapture\.swift:[0-9]+:.*shown')
