@@ -76,7 +76,7 @@ final class AgentPort: @unchecked Sendable {
 
     /// 에이전트 쪽에서 요청 하나를 보내고 기다린다.
     static func ask(_ tool: String, _ args: [String: Any], path: String = AgentPort.path) -> [String: Any] {
-        let off = AgentReply.fail("Peeko에 연결하지 못했다. Peeko를 열고 설정 › \(SettingsPane.auto.title)에서 'AI 에이전트가 Peeko를 쓰도록 허용'을 켜 달라고 사용자에게 부탁한다").result
+        let off = AgentReply.fail("Peeko에 연결하지 못했다. Peeko를 열고 설정 › \(SettingsPane.agent.title)에서 'AI 에이전트가 Peeko를 쓰도록 허용'을 켜 달라고 사용자에게 부탁한다").result
         guard let a = address(path) else { return off }
         let c = socket(AF_UNIX, SOCK_STREAM, 0); defer { close(c) }
         var on: Int32 = 1; setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
