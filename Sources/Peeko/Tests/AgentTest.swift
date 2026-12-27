@@ -1,5 +1,6 @@
 @testable import PeekoCore
 import AppKit
+import SwiftUI
 
 /// 에이전트가 편집기에 표시를 넣고 고치는 일과, 그 요청이 오가는 길.
 @MainActor
@@ -111,7 +112,7 @@ enum AgentTest {
 
         // 오가는 길: 실제 소켓으로 MCP 요청을 주고받는다.
         let path = "/tmp/peeko-\(getpid()).sock"
-        guard let port = AgentPort(path: path, handle: { t, a in await MainActor.run { AgentReply(body: ["tool": t, "n": a["n"] ?? 0]) } }) else { check("에이전트 통로", false, "열지 못함"); return }
+        guard let port = AgentPort(path: path, handle: { t, a, _ in await MainActor.run { AgentReply(body: ["tool": t, "n": a["n"] ?? 0]) } }) else { check("에이전트 통로", false, "열지 못함"); return }
         func ask(_ s: String) async -> [String: Any] { await Apart.run { AgentRelay.answer(s, path: path) }.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } ?? [:] }
         let mode = (try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int) ?? 0
         let hello = await ask(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#), tools = await ask(#"{"jsonrpc":"2.0","id":"a","method":"tools/list"}"#)
@@ -128,8 +129,111 @@ enum AgentTest {
               && [found, menu].allSatisfy { $0["ttlMs"] is Int && $0["cacheScope"] as? String == "public" } && (menu["tools"] as? [Any])?.count == AgentTools.list.count && "\(did)".contains("look"), "")
         let old = await fresh("tools/list", version: "1900-01-01"), bare = await ask(#"{"jsonrpc":"2.0","id":9,"method":"server/discover"}"#), gone = await fresh("ping"), newer = await ask(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2099-01-01"}}"#)
         check("모르는 버전에는 아는 버전을 알려 줌", code(old) == -32022 && "\(old)".contains(AgentRelay.latest) && code(bare) == -32602 && code(gone) == -32601 && result(newer)["protocolVersion"] as? String == "2025-11-25" && result(hello)["resultType"] == nil, "\(code(old)) \(code(bare)) \(code(gone))")
-        check("나만 쓸 수 있고 둘이 함께 열리지 않음", mode == 0o600 && AgentPort(path: path, handle: { _, _ in .fail("") }) == nil, String(mode, radix: 8))
+        check("나만 쓸 수 있고 둘이 함께 열리지 않음", mode == 0o600 && AgentPort(path: path, handle: { _, _, _ in .fail("") }) == nil, String(mode, radix: 8))
         port.stop(); let off = await ask(#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"look"}}"#)
         check("꺼져 있으면 켜는 방법을 알려 줌", (((off["result"] as? [String: Any])?["content"] as? [[String: Any]])?.first?["text"] as? String ?? "").contains("설정") && !FileManager.default.fileExists(atPath: path), "")
+        await links(dir: dir, check: check)
     }
+
+    /// 어떤 에이전트가 있고 연결되었는지와 그것을 보여 주는 설정 화면. 실제 설정, 클립보드, 다른 앱은 건드리지 않는다.
+    static func links(dir: URL, check: (String, Bool, String) -> Void) async {
+        let exe = "/Applications/내 앱/Pee'ko.app/Contents/MacOS/Peeko"
+        func sh(_ k: AgentKind) async -> [String] {
+            guard case .paste(let s) = k.way(exe) else { return [] }
+            // 셸이 읽은 그대로의 낱말로 되돌려 본다.
+            return await Apart.run {
+                let p = Process(), o = Pipe(); p.executableURL = URL(fileURLWithPath: "/bin/zsh"); p.arguments = ["-fc", "printf '%s\\n' " + s]; p.standardOutput = o
+                try? p.run(); let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+                return String(decoding: d, as: UTF8.self).split(separator: "\n").map(String.init)
+            }
+        }
+        let c = await sh(.claude), x = await sh(.codex), g = await sh(.gemini)
+        check("에이전트마다 맞는 명령", c == ["claude", "mcp", "add", "--scope", "user", "peeko", "--", exe, "mcp"] && x == ["codex", "mcp", "add", "peeko", "--", exe, "mcp"] && g == ["gemini", "mcp", "add", "--scope", "user", "peeko", exe, "mcp"], "\(c) \(x) \(g)")
+        func opened(_ k: AgentKind) -> URL? { if case .open(let u) = k.way(exe) { u } else { nil } }
+        func object(_ d: Data?) -> [String: Any] { d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:] }
+        let cursor = opened(.cursor).flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }, conf = object(cursor?.queryItems?.first { $0.name == "config" }?.value.flatMap { Data(base64Encoded: $0) })
+        let code = opened(.code)?.absoluteString ?? "", put = object(code.components(separatedBy: "install?").last?.removingPercentEncoding.map { Data($0.utf8) })
+        check("앱을 여는 주소", cursor?.scheme == "cursor" && conf["command"] as? String == exe && conf["args"] as? [String] == ["mcp"] && code.hasPrefix("vscode:mcp/install?") && put["name"] as? String == "peeko" && put["command"] as? String == exe, code)
+        let names = ["claude-code", "codex-mcp-client", "gemini-cli-mcp-client", "Cursor", "cursor-vscode", "Visual Studio Code", "claude-ai", "zed"].map { AgentKind.named($0) }
+        check("이름으로 에이전트 알아보기", names == [.claude, .codex, .gemini, .cursor, .cursor, .code, nil, nil], "\(names)")
+
+        let suite = "peeko-agents-\(getpid())", d = UserDefaults(suiteName: suite)!; defer { d.removePersistentDomain(forName: suite) }
+        var has: [AgentKind] = [], pasted: [String] = [], went: [URL] = [], can = true
+        func make() -> AgentBook { AgentBook(defaults: d, exe: exe, look: { has }, copy: { pasted.append($0) }, open: { went.append($0); return can }) }
+        func state(_ b: AgentBook, _ id: String) -> AgentBook.Row.State? { b.rows.first { $0.id == id }?.state }
+        let b = make(); b.refresh(); let none = b.rows.isEmpty && b.rest == AgentKind.allCases
+        has = [.claude, .codex]; b.refresh()
+        check("있는 에이전트가 바로 보임", none && b.rows.map(\.id) == ["claude", "codex"] && b.rows.allSatisfy { $0.state == .idle } && b.rest == [.gemini, .cursor, .code], "\(b.rows)")
+        b.connect("codex"); let asked = b.copied == "codex" && pasted.count == 1 && b.rows.map(\.id) == ["claude", "codex"]; await Moment.pass(1800); let calm = b.copied == nil
+        b.connect("cursor"); let away = went.count == 1 && pasted.count == 1; can = false; b.connect("code")
+        var lost = false; if case .asked(let n)? = state(b, "code") { lost = n.contains("찾지 못했습니다") }
+        check("연결을 누르면 복사하거나 그 앱을 엶", asked && calm && away && lost, "\(asked) \(calm) \(away) \(lost)")
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        b.met("codex-mcp-client", used: false, at: t); let greeted = state(b, "codex") == .linked(nil)
+        b.met("codex-mcp-client", used: true, at: t)
+        check("연결되면 안내가 사라짐", greeted && state(b, "codex") == .linked(t) && b.asked["codex"] == nil, "\(b.rows)")
+        // 예전에 이미 연결해 둔 것: 누르지 않아도 인사하는 순간 연결됨으로 바뀌고, 다시 켜도 기억한다.
+        b.met("claude-code", used: false, at: t); let again = make(); again.refresh()
+        check("이미 연결해 둔 것도 알아보고 기억함", state(b, "claude") == .linked(nil) && state(again, "claude") == .linked(nil) && state(again, "codex") == .linked(t) && again.linked, "\(again.rows)")
+        again.connect(AgentBook.other); let waits = state(again, AgentBook.other) != nil && pasted.last?.contains("mcpServers") == true
+        again.met("Zed\n\u{202E}편집기", used: true, at: t); let mine = again.rows.last
+        for i in 0..<20 { again.met("낯선 \(i)", used: true, at: t + Double(i + 10)) }
+        check("모르는 에이전트도 이름으로 보임", waits && mine?.title == "Zed편집기" && again.asked[AgentBook.other] == nil && again.rows.count <= 9, "\(mine?.title ?? "") \(again.rows.count)")
+        again.forget("claude"); check("목록에서 지우기", state(again, "claude") == .idle && state(make(), "claude") == nil, "")
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "Asia/Seoul")!
+        let noon = cal.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 12))!
+        let said = [nil, 5, 300, 7200, 86400, 864000].map { (s: Double?) in AgentBook.when(s.map { noon - $0 }, now: noon, calendar: cal) }
+        check("마지막으로 쓴 때", said == ["연결됨", "방금 사용", "5분 전 사용", "2시간 전 사용", "어제 사용", "12월 18일 사용"], "\(said)")
+
+        // 실제 소켓: 인사와 도구에 에이전트의 이름이 함께 간다.
+        let path = "/tmp/peeko-who-\(getpid()).sock", heard = Heard()
+        if let port = AgentPort(path: path, handle: { tool, _, from in await heard.add("\(tool):\(from ?? "-")"); return AgentReply(body: [:]) }) {
+            let v = AgentRelay.latest
+            for s in [#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"claude-code","version":"1"}}}"#, #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"look"}}"#,
+                      #"{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"\#(v)","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"codex","version":"1"}}}}"#] { _ = await Apart.run { AgentRelay.answer(s, path: path) } }
+            port.stop(); let all = await heard.all
+            check("누가 연결했는지 앱에 알림", all == ["hello:claude-code", "look:claude-code", "hello:codex"], "\(all)")
+        } else { check("누가 연결했는지 앱에 알림", false, "열지 못함") }
+
+        // 연결을 먼저 하고 허용을 나중에 켠 것: 켜져 있던 에이전트가 아무 일도 하지 않아도 나타난다.
+        let late = Heard(), mcp = Process(), input = Pipe(), output = Pipe()
+        mcp.executableURL = Bundle.main.executableURL; mcp.arguments = ["mcp"]; mcp.standardInput = input; mcp.standardOutput = output
+        mcp.environment = ProcessInfo.processInfo.environment.merging(["PEEKO_SOCKET": path]) { $1 }
+        try? mcp.run()
+        input.fileHandleForWriting.write(Data((#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"claude-code","version":"1"}}}"# + "\n").utf8))
+        let greetedOff = await Apart.run { output.fileHandleForReading.availableData.count } > 0
+        let open = AgentPort(path: path, handle: { tool, _, from in await late.add("\(tool):\(from ?? "-")"); return AgentReply(body: [:]) })
+        for _ in 0..<50 { if await !late.all.isEmpty { break }; await Moment.pass(100) }
+        let came = await late.all; open?.stop(); try? input.fileHandleForWriting.close(); await Apart.run { mcp.waitUntilExit() }
+        check("먼저 연결하고 나중에 허용해도 나타남", greetedOff && came == ["hello:claude-code"] && mcp.terminationStatus == 0, "\(came)")
+
+        // 안내 그림: 순서마다 한 장.
+        for k in [AgentKind.claude, .cursor, nil] {
+            let row = HStack(spacing: 0) { ForEach([1.2, 3.1, 4.2, 6.5], id: \.self) { AgentGuide(kind: k, at: $0) } }.background(Color(nsColor: .windowBackgroundColor))
+            for dark in [false, true] {
+                let host = NSHostingView(rootView: row); host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); host.frame = CGRect(origin: .zero, size: host.fittingSize)
+                let w = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: host.fittingSize), styleMask: [.borderless], backing: .buffered, defer: false)
+                w.isReleasedWhenClosed = false; w.appearance = host.appearance; w.contentView = host; w.orderFrontRegardless(); await Moment.pass(100)
+                if let rep = EditorTest.sharp(host) { host.cacheDisplay(in: host.bounds, to: rep); try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("guide-\(k?.rawValue ?? "other")-\(dark ? "dark" : "light").png")) }
+                if !dark { check("연결 안내 \(k?.title ?? "그 밖")", host.fittingSize.width == 1216 && host.fittingSize.height < 270, "\(host.fittingSize)") }
+                w.close()
+            }
+        }
+
+        // 화면: 없을 때, 찾았을 때, 누른 뒤, 연결된 뒤.
+        d.set(true, forKey: Pref.agent)
+        for (name, go) in [("none", { _ in has = [] }), ("found", { _ in has = [.claude, .cursor] }), ("asked", { $0.connect("claude") }), ("linked", { $0.met("claude-code", used: true) })] as [(String, (AgentBook) -> Void)] {
+            for dark in [false, true] {
+                d.removeObject(forKey: Pref.agentSeen); let book = make(); has = [.claude, .cursor]; if name == "none" { go(book) }
+                let host = NSHostingView(rootView: AgentSettings(book: book).defaultAppStorage(d).frame(width: 560, height: 420).background(Color(nsColor: .windowBackgroundColor)))
+                let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 560, height: 420), styleMask: [.titled], backing: .buffered, defer: false)
+                w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); w.contentView = host; w.orderFrontRegardless(); await Moment.pass(200)
+                if name != "none" { go(book); await Moment.pass(1000) }
+                if let rep = EditorTest.sharp(host) { host.cacheDisplay(in: host.bounds, to: rep); try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("agents-\(name)-\(dark ? "dark" : "light").png")) }
+                if !dark { check("에이전트 설정 화면 \(name)", book.rows.count == (name == "none" ? 0 : 2), "\(book.rows)") }
+                w.close()
+            }
+        }
+    }
+    private actor Heard { var all: [String] = []; func add(_ s: String) { all.append(s) } }
 }

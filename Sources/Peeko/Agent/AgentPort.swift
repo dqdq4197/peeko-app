@@ -1,4 +1,6 @@
 import Foundation
+import notify
+import os
 
 /// 켜 둔 Peeko와 에이전트를 잇는 통로. 이 Mac의 같은 사용자만 쓸 수 있는 소켓이고 네트워크에는 열리지 않는다.
 /// 연결 하나에 요청 한 줄, 대답 한 줄이다.
@@ -8,7 +10,13 @@ final class AgentPort: @unchecked Sendable {
     }
     private let queue = DispatchQueue(label: "peeko.agent", attributes: .concurrent), path: String
     private var fd: Int32 = -1, source: DispatchSourceRead?
-    typealias Handler = @Sendable (String, [String: Any]) async -> AgentReply
+    /// 도구, 값, 부른 에이전트가 밝힌 이름.
+    typealias Handler = @Sendable (String, [String: Any], String?) async -> AgentReply
+    /// 도구가 아니라 연결되었다고 알리는 말.
+    static let hello = "hello"
+    /// 통로가 열렸다는 신호. 먼저 연결해 둔 에이전트가 이것을 듣고 스스로 알린다.
+    /// 이 통로를 쓰는 에이전트만 듣고, 앞의 `user.uid`는 다른 사용자가 보내거나 듣지 못하게 하는 macOS의 약속이다.
+    static func opened(_ path: String) -> String { "user.uid.\(getuid()).peeko.agent.opened.\(path)" }
 
     private static func address(_ path: String) -> sockaddr_un? {
         var a = sockaddr_un(); a.sun_family = sa_family_t(AF_UNIX)
@@ -41,15 +49,16 @@ final class AgentPort: @unchecked Sendable {
             var wait = timeval(tv_sec: 10, tv_usec: 0); setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
             queue.async {
                 guard let line = Self.line(c), let o = try? JSONSerialization.jsonObject(with: line) as? [String: Any], let tool = o["tool"] as? String else { close(c); return }
-                let args = o["arguments"] as? [String: Any] ?? [:]
+                let args = o["arguments"] as? [String: Any] ?? [:], from = o["from"] as? String
                 Task {
-                    let r = await handle(tool, args).result
+                    let r = await handle(tool, args, from).result
                     queue.async { Self.send(c, r); close(c) }
                 }
             }
         }
         s.setCancelHandler { close(server) }
         s.resume(); source = s
+        notify_post(Self.opened(path))
     }
     func stop() { source?.cancel(); source = nil; unlink(path) }
     deinit { source?.cancel() }
@@ -75,12 +84,14 @@ final class AgentPort: @unchecked Sendable {
     }
 
     /// 에이전트 쪽에서 요청 하나를 보내고 기다린다.
-    static func ask(_ tool: String, _ args: [String: Any], path: String = AgentPort.path) -> [String: Any] {
-        let off = AgentReply.fail("Peeko에 연결하지 못했다. Peeko를 열고 설정 › \(SettingsPane.agent.title)에서 'AI 에이전트가 Peeko를 쓰도록 허용'을 켜 달라고 사용자에게 부탁한다").result
+    static func ask(_ tool: String, _ args: [String: Any], from: String? = nil, path: String = AgentPort.path) -> [String: Any] {
+        let off = AgentReply.fail("Peeko에 연결하지 못했다. Peeko를 열고 설정 › \(SettingsPane.agent.title)에서 '\(AgentSettings.allow)'를 켜 달라고 사용자에게 부탁한다").result
         guard let a = address(path) else { return off }
         let c = socket(AF_UNIX, SOCK_STREAM, 0); defer { close(c) }
         var on: Int32 = 1; setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-        guard call(a, { connect(c, $0, $1) }) == 0, send(c, ["tool": tool, "arguments": args]) else { return off }
+        // 인사는 에이전트가 켜질 때 하므로, 앱이 바빠도 오래 붙잡지 않는다.
+        if tool == hello { var wait = timeval(tv_sec: 2, tv_usec: 0); setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size)) }
+        guard call(a, { connect(c, $0, $1) }) == 0, send(c, ["tool": tool, "arguments": args].merging(from.map { ["from": $0] } ?? [:]) { $1 }) else { return off }
         guard let d = line(c), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return AgentReply.fail("Peeko가 대답하지 않았다").result }
         return o
     }
@@ -92,6 +103,9 @@ enum AgentRelay {
     static func run(_ args: [String]) -> Int32? {
         switch args.dropFirst().first {
         case "mcp":
+            // 허용을 나중에 켜거나 Peeko를 다시 켜도, 이미 켜져 있던 에이전트가 목록에 바로 나타나게 한다.
+            var token: Int32 = 0
+            notify_register_dispatch(AgentPort.opened(AgentPort.path), &token, .global()) { _ in greet() }
             while let line = readLine() { if let r = answer(line) { print(r); fflush(stdout) } }
             return 0
         case "agent":
@@ -107,6 +121,13 @@ enum AgentRelay {
     /// 요청마다 버전을 적는 새 규격과, 처음에 한 번 인사(initialize)하고 시작하는 옛 규격들. 에이전트마다 쓰는 것이 달라 둘 다 받는다.
     /// https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning
     static let latest = "2026-07-28", greeted = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"]
+
+    /// 처음 인사할 때 에이전트가 밝힌 이름. 이 프로그램은 에이전트 하나가 켜서 쓴다.
+    private static let client = OSAllocatedUnfairLock<String?>(initialState: nil)
+    /// 켜 둔 앱에 누가 연결되었는지 알린다. 꺼져 있으면 바로 끝난다.
+    static func greet(path: String = AgentPort.path) {
+        if let n = client.withLock({ $0 }) { _ = AgentPort.ask(AgentPort.hello, [:], from: n, path: path) }
+    }
 
     /// 요청 한 줄에 대한 대답 한 줄. 대답이 필요 없는 알림이면 nil.
     static func answer(_ line: String, path: String = AgentPort.path) -> String? {
@@ -133,7 +154,8 @@ enum AgentRelay {
             guard asked == latest else { return bad(-32022, "Unsupported protocol version", ["supported": [latest], "requested": asked]) }
             guard meta[key + "clientCapabilities"] is [String: Any] else { return bad(-32602, "_meta에 \(key)clientCapabilities가 없다") }
         }
-        let able: [String: Any] = ["tools": [String: Any]()]
+        let able: [String: Any] = ["tools": [String: Any]()], named = (meta[key + "clientInfo"] ?? p["clientInfo"]) as? [String: Any]
+        if let n = named?["name"] as? String, client.withLock({ let new = $0 != n; $0 = n; return new }) { greet(path: path) }
         switch method {
         case "server/discover": return ok(["supportedVersions": [latest], "capabilities": able, "instructions": AgentTools.guide], keeps: true)
         case "initialize" where !modern:
@@ -143,7 +165,7 @@ enum AgentRelay {
         case "tools/list": return ok(["tools": AgentTools.list], keeps: true)
         case "tools/call":
             guard let n = p["name"] as? String, AgentTools.list.contains(where: { $0["name"] as? String == n }) else { return bad(-32602, "없는 도구다") }
-            return ok(AgentPort.ask(n, p["arguments"] as? [String: Any] ?? [:], path: path))
+            return ok(AgentPort.ask(n, p["arguments"] as? [String: Any] ?? [:], from: client.withLock { $0 }, path: path))
         default: return bad(-32601, "모르는 요청이다")
         }
     }

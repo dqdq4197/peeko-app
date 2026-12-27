@@ -6,11 +6,12 @@ enum Agent {
     private static var port: AgentPort?, last: Task<AgentReply, Never>?
     static var on: Bool { UserDefaults.standard.bool(forKey: Pref.agent) }
     static func sync() {
-        if on, port == nil { port = AgentPort { tool, args in await Agent.handle(tool, args) } } else if !on { port?.stop(); port = nil }
+        if on, port == nil { port = AgentPort { tool, args, from in
+            if let from { await AgentBook.shared.met(from, used: tool != AgentPort.hello) }
+            // 인사는 앞의 일을 기다리지 않는다.
+            return tool == AgentPort.hello ? AgentReply(body: [:]) : await Agent.handle(tool, args)
+        } } else if !on { port?.stop(); port = nil }
     }
-    /// Claude Code에 붙이는 명령.
-    static var command: String { "claude mcp add --scope user peeko -- '\(Bundle.main.executablePath ?? "")' mcp" }
-
     /// 요청은 온 차례대로 하나씩 한다.
     static func handle(_ tool: String, _ args: [String: Any]) async -> AgentReply {
         let before = last, t = Task { _ = await before?.value; return await run(tool, args) }
