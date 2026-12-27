@@ -96,23 +96,22 @@ struct MusicLane: View {
         return (true, text, icon + 5 + text, own > room)
     }
 
-    /// 끄는 동안에는 때를, 이름이 잘렸으면 마우스를 올렸을 때 이름을 보여 준다.
+    /// 이름이 잘렸으면 마우스를 올렸을 때 보여 준다. 끄는 동안의 때는 눈금에 나온다.
     private func bubble(_ t: Tune, _ p: (from: Double, to: Double), _ w: CGFloat, _ x: CGFloat, _ all: CGFloat) -> some View {
-        let drag = moved ? held : nil, name = drag == nil, end = drag?.part == .end
-        let on = !name || over && held == nil && Self.tag(t.name, w).cut
-        return Text(name ? "\(t.name) · \(MovieModel.whole(p.to - p.from))" : end ? (t.end == nil && t.loops ? "영상 끝까지" : "\(MovieModel.seconds(p.to))에 끝") : p.from < 0.05 ? "처음부터" : "\(MovieModel.seconds(p.from))부터")
-            .font(.system(size: name ? 11.5 : 12, weight: name ? .medium : .semibold).monospacedDigit()).foregroundStyle(name ? Color.headText : .white).lineLimit(1).truncationMode(.middle)
-            .padding(.horizontal, 10).frame(height: 24).background { Capsule().fill(name ? Color.head : .music).shadow(color: .black.opacity(0.3), radius: 3, y: 1) }
+        let on = over && held == nil && Self.tag(t.name, w).cut
+        return Text("\(t.name) · \(MovieModel.whole(p.to - p.from))")
+            .font(.system(size: 11.5, weight: .medium).monospacedDigit()).foregroundStyle(Color.headText).lineLimit(1).truncationMode(.middle)
+            .padding(.horizontal, 10).frame(height: 24).background { Capsule().fill(Color.head).shadow(color: .black.opacity(0.3), radius: 3, y: 1) }
             .opacity(on ? 1 : 0).animation(.easeOut(duration: 0.12), value: on).allowsHitTesting(false).accessibilityHidden(true)
-            .modifier(Hung(x: end ? x + w : x, center: !name, all: all, inset: grip))
+            .modifier(Hung(x: x, all: all))
     }
     /// 줄 위에 띄운다. 양 끝에서는 줄 밖으로 나가지 않는다.
     private struct Hung: ViewModifier {
-        let x: CGFloat, center: Bool, all: CGFloat, inset: CGFloat
+        let x: CGFloat, all: CGFloat
         func body(content: Content) -> some View {
             // 조건이 붙은 뷰 안에서는 맞춤 값이 밖으로 전해지지 않아, 줄 너비의 빈 자리를 두고 그 안에서 맞춘다.
             Color.clear.frame(width: all, height: 24).overlay(alignment: .leading) {
-                content.fixedSize(horizontal: false, vertical: true).alignmentGuide(.leading) { d in -(center ? Perch.left(x, d.width, all) : max(inset, min(x, all - inset - d.width))) }
+                content.fixedSize(horizontal: false, vertical: true).alignmentGuide(.leading) { d in -Perch.left(x, d.width, all) }
             }.offset(y: -28).allowsHitTesting(false)
         }
     }
@@ -145,7 +144,7 @@ struct MusicLane: View {
         let edge = h.part == .end ? h.b : h.a, reel = model.reel, marks = [0, model.trim.length, model.spot] + reel.clips.dropFirst().map { reel.joined($0.start) - model.trim.start }
         let hit = marks.min { abs($0 - edge - by) < abs($1 - edge - by) }.flatMap { abs($0 - edge - by) < 5 * per ? $0 : nil }
         if let hit { by = hit - edge; if snapped != hit { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) } }
-        snapped = hit
+        snapped = hit; model.clutch(.music, hit.map { $0 + model.trim.start })
         model.dragMusic(h.part, h.tune, a: h.a, b: h.b, by: by)
     }
     private func finish(_ v: DragGesture.Value) {

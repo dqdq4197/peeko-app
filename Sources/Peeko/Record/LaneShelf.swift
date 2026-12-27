@@ -187,16 +187,13 @@ struct ThinLane: View {
     let model: MovieModel
     let kind: LaneKind
     let grip: CGFloat
-    private var color: Color {
-        switch kind { case .face: .face; case .zoom: .zoom; case .note, .caption: .note; case .say: .say; case .music: .musicBlock; case .effect: .effect }
-    }
     var body: some View {
         GeometryReader { g in
             let all = model.bars(kind, model.ruler(g.size.width))
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 3).fill(.primary.opacity(0.06)).padding(.horizontal, grip)
-                Bars(all: all.filter { !$0.faint }).fill(color)
-                Bars(all: all.filter(\.faint)).fill(color.opacity(0.35))
+                Bars(all: all.filter { !$0.faint }).fill(kind.tint)
+                Bars(all: all.filter(\.faint)).fill(kind.tint.opacity(0.35))
             }
         }
     }

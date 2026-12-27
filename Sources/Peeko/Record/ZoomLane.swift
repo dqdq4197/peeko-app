@@ -696,7 +696,7 @@ struct ZoomLane: View {
         var best: (gap: Double, mark: Double)?
         for e in ends { for m in marks { let gap = m - (e + by); if abs(gap) < 5 * per, abs(gap) < abs(best?.gap ?? .infinity) { best = (gap, m) } } }
         if let b = best { by += b.gap; if snapped != b.mark { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) } }
-        snapped = best?.mark
+        snapped = best?.mark; model.clutch(.zoom, best?.mark)
         if model.anchor == nil { model.anchor = model.time }
         model.drag(d.zoom, d.part, by: by)
         // 바꾸는 끝의 장면을 보여 준다.

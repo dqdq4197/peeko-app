@@ -47,6 +47,17 @@ enum JoinTry {
         // 이음매를 지나며 재생해 본다.
         m.seek(11.3); m.togglePlay(); var seen: [Double] = []; for _ in 0..<16 { await nap(0.1); seen.append(m.time) }; await shot("6"); m.stopPlaying()
         print(zip(seen, seen.dropFirst()).allSatisfy { $1 >= $0 && $1 - $0 < 0.35 } && seen.last! > 12.3 ? "PASS" : "FAIL", " 이음매를 끊김 없이 재생", seen.map { String(format: "%.2f", $0) }.joined(separator: " "))
+        // 시간 눈금: 필름 위의 장면, 줄 위의 때, 끄는 칸.
+        m.edit { m.notes = [] }; m.insertNote(at: 20); m.finishWriting(); m.addEffect(.ding, at: 8); m.addEffect(.whoosh, at: 22); m.roomy = true; m.dropPick(); m.side = nil; m.seek(9); await nap(1.2)
+        let wide = m.strip.width, r = m.ruler(wide), lane = TimeRule.film + 8 + TimeRule.room + 13
+        await shot("rule-rest")
+        m.aim(CGPoint(x: r.x(18.4), y: 24)); await nap(0.7); await shot("rule-film")
+        m.aim(CGPoint(x: r.x(m.trim.end) - 2, y: 24)); await nap(0.7); await shot("rule-film-end")
+        m.aim(CGPoint(x: r.x(18.4), y: lane)); await nap(0.4); await shot("rule-lane"); m.aim(nil)
+        let low = y - (lane - TimeRule.film / 2), z = m.joinedZooms.last!, from = r.x((z.start + z.end) / 2) + m.strip.minX
+        mouse(.leftMouseDown, from, low); for i in 1...20 { mouse(.leftMouseDragged, from + CGFloat(i) * 2.5, low); await nap(0.016) }
+        await nap(0.3); await shot("rule-drag"); mouse(.leftMouseUp, from + 50, low); await nap(0.6)
+        w.appearance = NSAppearance(named: .darkAqua); m.dropPick(); m.side = nil; m.aim(CGPoint(x: m.ruler(m.strip.width).x(12.5), y: 24)); await nap(0.9); await shot("rule-dark"); m.aim(nil)
         w.close(); m.close()
     }
 }

@@ -109,6 +109,12 @@ final class MovieModel: Observable {
     @Watched var gate: Gate?
     /// 들어 옮기고 있는 조각과 놓일 차례. 줌과 글도 이것을 보고 함께 움직인다.
     @Watched var carry: Carry?
+    /// 끌고 있는 칸, 마우스가 가리킨 자리, 가리킨 곳의 장면.
+    @Watched var grasp: Grasp?
+    @Watched var point: CGPoint?
+    @Watched var peeking = false
+    @Watched var peek: Peek?
+    var dwell: Task<Void, Never>?, glimpsing: Task<Void, Never>?, sighted: Double?
     var joinWork: Task<Void, Never>?
     /// 조각을 자르거나 빠르기를 바꾸면 이은 동영상으로 새로 만든다. 재생 위치는 이은 때로 잰다.
     /// 재생은 모두 여기에 부탁한다.
@@ -687,16 +693,19 @@ struct MovieEditorView: View {
                 HStack(alignment: .top, spacing: 10) {
                     VStack(spacing: 8) {
                         PlayButton(model: model)
-                        if model.lanes.count > 2 { FoldButton(model: model).disabled(model.progress != nil || model.take != nil).transition(.opacity) }
+                        if model.lanes.count > 2 { FoldButton(model: model).disabled(model.progress != nil || model.take != nil).padding(.top, TimeRule.room).transition(.opacity) }
                     }.zIndex(1)
                     VStack(spacing: 8) {
-                        MovieTimeline(model: model).frame(height: 48)
+                        MovieTimeline(model: model).frame(height: TimeRule.film)
                             .background(alignment: .top) { TimeInfo(model: model, grip: MovieTimeline.grip) }
                             .background { GeometryReader { g in Color.clear.onAppear { model.strip = g.frame(in: .named("movie")) }.onChange(of: g.frame(in: .named("movie"))) { _, r in model.strip = r } } }
-                        if !model.lanes.isEmpty { LaneShelf(model: model, grip: MovieTimeline.grip).transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
+                        TimeRule(model: model, grip: MovieTimeline.grip).padding(.vertical, -TimeRule.tuck)
+                        if !model.lanes.isEmpty { LaneShelf(model: model, grip: MovieTimeline.grip).background { LaneGrid(model: model).padding(.top, -TimeRule.tuck) }.transition(.opacity.combined(with: .offset(y: still ? 0 : -8))) }
                     }
+                    .overlay { TimeGuides(model: model) }.background { Aim(model: model) }
                     .allowsHitTesting(model.take == nil)
                     .modifier(StripEdges(model: model, width: strip))
+                    .overlay(alignment: .topLeading) { PeekCard(model: model, width: strip) }
                     .background { StripGestures(model: model).padding(.top, -Perch.room).padding(.bottom, -StripFoot.height) }
                     .padding(.bottom, StripFoot.height).overlay(alignment: .bottom) { StripFoot(model: model) }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { strip = $0; model.sharpen($0) }
@@ -779,7 +788,7 @@ struct MovieEditorView: View {
                     .background { AnchorView(view: model.sharer.anchor) }
                     .popover(isPresented: $sharing, arrowEdge: .bottom) { FilmSharePanel(model: model, sharer: model.sharer) { sharing = false } }
                 icon("doc.on.doc") { model.copy() }.keyboardShortcut("c").help("복사 (⌘C)").accessibilityLabel("복사")
-                Button { model.save() } label: { Text("저장").font(.system(size: 12.5, weight: .semibold)).padding(.horizontal, 14).frame(height: 28).contentShape(Rectangle()) }
+                Button { model.save() } label: { Text("저장").font(.system(size: 12.5, weight: .semibold)).fixedSize().padding(.horizontal, 14).frame(height: 28).contentShape(Rectangle()) }
                     .buttonStyle(BarButtonStyle(fill: 0)).keyboardShortcut("s").help("저장 (⌘S)")
                     .foregroundStyle(.white).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).padding(.leading, 6)
             }

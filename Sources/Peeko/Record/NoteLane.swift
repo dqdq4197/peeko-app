@@ -117,7 +117,7 @@ struct NoteLane: View {
         var best: (gap: Double, mark: Double)?
         for e in ends { for m in marks { let gap = m - (e + by); if abs(gap) < 5 * per, abs(gap) < abs(best?.gap ?? .infinity) { best = (gap, m) } } }
         if let b = best { by += b.gap; if stuck != b.mark { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) } }
-        stuck = best?.mark
+        stuck = best?.mark; model.clutch(.note, best?.mark)
         model.drag(d.note, d.part, by: by)
         if let n = model.pickedWords, d.part != .whole { model.seek(d.part == .start ? n.start : n.end) }
     }

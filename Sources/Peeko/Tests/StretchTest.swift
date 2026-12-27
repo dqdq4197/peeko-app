@@ -82,7 +82,7 @@ enum StretchTest {
         check("보는 것만 바뀌고 영상은 그대로", m.reel == before && m.zooms == zooms && m.done.count == steps && !m.reel.isCut(5), "")
 
         // 마우스: 누른 자리가 그때, 끝에서 흐르기
-        let left: CGFloat = 14 + PlayButton.width + 10, film = StripFoot.height + EffectLane.height + MusicLane.height + ZoomLane.height + 24 + 24
+        let left: CGFloat = 14 + PlayButton.width + 10, film = StripFoot.height + EffectLane.height + MusicLane.height + ZoomLane.height + 24 + 24 + TimeRule.room
         func mouse(_ t: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) { w.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: left + x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
         mouse(.leftMouseDown, mid.x(5.4), film); await nap(20); mouse(.leftMouseUp, mid.x(5.4), film); await nap(200)
         check("늘린 필름을 누르면 바로 그때", abs(m.time - 5.4) < 0.01, "\(m.time)")

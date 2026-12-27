@@ -284,7 +284,7 @@ enum ReelTest {
         func photo(_ n: String) async { if let i = try? await Capture.image(ofWindow: CGWindowID(v.windowNumber), scale: 2) { try? Library.writePNG(i, to: dir.appendingPathComponent("calm-\(n).png"), scale: 2) } }
         await photo("offer"); q.pointsCalm = true; await nap(300); await photo("hover"); q.pointsCalm = false
         for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            v.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: v.frame.width - SideRail.width - JoinButton.room - 14 - 12 - 130, y: StripFoot.height + ZoomLane.height + 8 + 48 + Perch.room - HeadTime.height / 2), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: v.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); await nap(30)
+            v.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: v.frame.width - SideRail.width - JoinButton.room - 14 - 12 - 130, y: StripFoot.height + TimeRule.room + ZoomLane.height + 8 + 48 + Perch.room - HeadTime.height / 2), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: v.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); await nap(30)
         }
         await nap(700); await photo("sped")
         check("실제 창에서 제안을 누르면 빨라짐", q.reel.clips.filter { $0.rate == 4 }.count == 2 && q.idle.isEmpty, "\(q.reel.total)")
@@ -316,7 +316,7 @@ enum ReelTest {
         m.setZoom(true); m.seek(4); await nap(350); snap("scissors")
         // 시간 줄은 재생 단추와 간격(10) 오른쪽, 손잡이(12) 안쪽이다.
         var per: Double { 10 / (((m.side == nil ? 900 : 900 - PanelSize.width) - SideRail.width) - JoinButton.room - 14 - 12 - left) }
-        let left: CGFloat = 14 + PlayButton.width + 10 + 12, y: CGFloat = StripFoot.height + 26 + 8 + 24
+        let left: CGFloat = 14 + PlayButton.width + 10 + 12, y: CGFloat = StripFoot.height + TimeRule.room + 26 + 8 + 24
         func x(_ u: Double) -> CGFloat { left + CGFloat(u) / per }
         func mouse(_ t: NSEvent.EventType, _ px: CGFloat, _ py: CGFloat) { w.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: px, y: py), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
         func click(_ px: CGFloat, _ py: CGFloat) async { mouse(.leftMouseDown, px, py); await nap(20); mouse(.leftMouseUp, px, py); await nap(380) }

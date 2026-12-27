@@ -87,7 +87,7 @@ extension MovieModel {
             self.tow.slid += d; again(); return true
         }
     }
-    func letGo() { tow.run(0) { _ in false }; tow.held = false; tow.slid = 0 }
+    func letGo() { tow.run(0) { _ in false }; tow.held = false; tow.slid = 0; if grasp != nil { grasp = nil } }
 
     // MARK: 늘렸을 때의 썸네일
 
@@ -109,7 +109,7 @@ extension MovieModel {
         return k < all.count ? dressed(all[k], here) : nil
     }
     /// 잘라 낸 화면은 그림에서도 자른다. 모양이 다른 영상은 그대로 보인다.
-    private func dressed(_ c: CGImage, _ i: Int) -> CGImage? { basis.seats[i] == .unit ? cropped(c) : c }
+    func dressed(_ c: CGImage, _ i: Int) -> CGImage? { basis.seats[i] == .unit ? cropped(c) : c }
     /// 보이는 곳의 그림을 읽는다. 이어서 늘리거나 미는 동안에는 마지막 자리만 읽는다.
     func sharpen(_ width: CGFloat) {
         sharpening?.cancel()

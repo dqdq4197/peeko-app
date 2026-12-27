@@ -61,13 +61,13 @@ struct EffectLane: View {
         return EffectChip(effect: e, width: w, on: e.id == model.pickedEffect, over: over == e.id, out: at.map { $0 < t.start - 1e-6 || $0 >= t.end - 0.01 } ?? true, at: (at ?? 0) - t.start,
                           level: model.effectLevel, many: model.effects.count > 1, wave: s?.wave ?? [], seconds: s?.seconds ?? 0, model: model)
     }
-    /// 끄는 동안에는 때를, 가리키면 이름과 길이를 보여 준다.
+    /// 파일을 끌어 오면 놓일 때를, 가리키면 이름과 길이를 보여 준다. 칸을 끄는 동안의 때는 눈금에 나온다.
     @ViewBuilder private func bubble(_ ruler: Ruler, _ all: CGFloat) -> some View {
-        let drag = moved ? held?.id : nil, shown = drag ?? (held == nil ? over : nil)
+        let shown = held == nil ? over : nil
         if let l = model.landing {
             tip("\(model.incoming ?? "") · \(MovieModel.seconds(l.at - model.trim.start))", true, ruler.x(l.at), all)
         } else if let e = model.effects.first(where: { $0.id == shown }), let r = box(e, ruler), let p = model.place(e) {
-            tip("\(e.name) · \(drag != nil ? MovieModel.seconds(p.at - model.trim.start) : MovieModel.seconds(p.length))", drag != nil, drag != nil ? r.x : r.x + r.w / 2, all)
+            tip("\(e.name) · \(MovieModel.seconds(p.length))", false, r.x + r.w / 2, all)
         }
     }
     private func tip(_ text: String, _ live: Bool, _ x: CGFloat, _ all: CGFloat) -> some View {
@@ -101,6 +101,7 @@ struct EffectLane: View {
         defer { model.pull(v.location.x, moved: v.translation.width, width) { change(v, width) } }
         let u = h.at + Double(v.translation.width + model.tow.slid) * per, to = model.snapped(u, 5 * per)
         if to != u { if stuck != to { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }; stuck = to } else { stuck = nil }
+        model.clutch(.effect, to == u ? nil : to)
         if let h = held { model.moveEffect(h.id, to: to) }
     }
     private func finish(_ v: DragGesture.Value) {

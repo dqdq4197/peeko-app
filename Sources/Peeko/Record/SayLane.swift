@@ -32,7 +32,6 @@ struct SayLane: View {
                 if case let .active(at) = p, let h = hit(at.x, ruler) { over = h.spot.say.id; (h.part == .whole ? NSCursor.openHand : .resizeLeftRight).set() } else { over = nil; NSCursor.arrow.set() }
             }
             .gesture(DragGesture(minimumDistance: 0).onChanged { change($0, g.size.width) }.onEnded { finish($0) })
-            .overlay(alignment: .topLeading) { bubble(ruler, g.size.width) }
             .animation(still ? nil : .easeOut(duration: 0.18), value: model.says.map(\.id))
         }
         .frame(height: Self.height).disabled(model.progress != nil)
@@ -68,16 +67,6 @@ struct SayLane: View {
     /// 지금까지의 가장 큰 소리에 맞춘 물결.
     static func even(_ t: [Float]) -> [Float] { let top = max(0.05, t.max() ?? 0); return t.map { min(1, $0 / top) } }
 
-    @ViewBuilder private func bubble(_ ruler: Ruler, _ all: CGFloat) -> some View {
-        if moved, let h = held, let p = model.spoken.first(where: { $0.say.id == h.spot.say.id }) {
-            let end = h.part == .end, x = ruler.x(end ? p.at + p.length : p.at)
-            Color.clear.frame(width: all, height: 24).overlay(alignment: .leading) {
-                Text(h.part == .whole ? "\(MovieModel.seconds(p.at - model.trim.start))부터" : MovieModel.seconds(p.length)).font(.system(size: 11.5, weight: .semibold).monospacedDigit()).foregroundStyle(.white).fixedSize()
-                    .padding(.horizontal, 10).frame(height: 24).background { Capsule().fill(Color.say).shadow(color: .black.opacity(0.3), radius: 3, y: 1) }
-                    .alignmentGuide(.leading) { d in -Perch.left(x, d.width, all) }
-            }.offset(y: -28).allowsHitTesting(false).accessibilityHidden(true)
-        }
-    }
     private func hit(_ x: CGFloat, _ ruler: Ruler) -> (spot: Say.Spot, part: MovieModel.Hold)? {
         guard model.take == nil else { return nil }
         for p in model.spoken.sorted(by: { a, _ in a.say.id == model.pickedSay }) {
@@ -98,6 +87,7 @@ struct SayLane: View {
         defer { model.pull(v.location.x, moved: v.translation.width, width) { change(v, width) } }
         let edge = h.part == .end ? h.spot.at + h.spot.length : h.spot.at, u = edge + Double(v.translation.width + model.tow.slid) * per, to = model.snapped(u, 5 * per)
         if to != u { if stuck != to { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }; stuck = to } else { stuck = nil }
+        model.clutch(.say, to == u ? nil : to)
         model.dragSay(h.spot, h.part, by: to - edge)
     }
     private func finish(_ v: DragGesture.Value) {
