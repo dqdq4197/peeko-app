@@ -97,7 +97,8 @@ extension Drawing {
             if !d.marks[i].tool.variants.contains(where: { $0.value == d.marks[i].style }) { d.marks[i].style = 0 }
             if d.marks[i].weights.count != d.marks[i].points.count { d.marks[i].weights = [] }
             d.marks[i].weights = d.marks[i].weights.map { $0.isFinite ? min(Nib.thick, max(0, $0)) : 1 }
-            if !(0...2).contains(d.marks[i].font) { d.marks[i].font = 0 }
+            if !(0...3).contains(d.marks[i].font) { d.marks[i].font = 0 }
+            if !(0...2).contains(d.marks[i].align) { d.marks[i].align = 0 }
             d.marks[i].heft = d.marks[i].heft.flatMap { $0.isFinite ? min(1, max(-1, $0)) : nil }
             if let r = d.marks[i].patch?.rect, d.marks[i].tool != .text || !ok(r.minX, r.minY, r.width, r.height) || r.width < 1 || r.height < 1 { d.marks[i].patch = nil }
             if d.marks[i].tool == .image {
@@ -159,7 +160,7 @@ extension Drawing: Codable {
 }
 
 extension Mark: Codable {
-    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points, weights, sheer, style, font, shadow, strength, bend, wrap, dash, insert, part, cropped, tail, rim, zoom, patch, patchRect, patchTilt, heft, turn, hot }
+    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points, weights, sheer, style, font, shadow, strength, bend, wrap, dash, insert, part, cropped, tail, rim, zoom, patch, patchRect, patchTilt, heft, align, turn, hot }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -185,6 +186,7 @@ extension Mark: Codable {
         turn = try c.decodeIfPresent(Turn.self, forKey: .turn) ?? .none
         hot = try c.decodeIfPresent(CGPoint.self, forKey: .hot) ?? hot
         heft = try c.decodeIfPresent(CGFloat.self, forKey: .heft)
+        align = try c.decodeIfPresent(Int.self, forKey: .align) ?? 0
         if let rect = try c.decodeIfPresent(CGRect.self, forKey: .patchRect), let data = try c.decodeIfPresent(Data.self, forKey: .patch), let i = NSBitmapImageRep(data: data)?.cgImage { patch = Patch(rect: rect, image: i, tilt: (try c.decodeIfPresent(CGFloat.self, forKey: .patchTilt)).flatMap { $0.isFinite ? $0 : nil } ?? 0) }
         cropped = try c.decodeIfPresent(Bool.self, forKey: .cropped) ?? true   // 예전 파일. 자른 적이 없으면 열 때 푼다
     }
@@ -205,6 +207,7 @@ extension Mark: Codable {
         if isLens { try c.encode(zoom, forKey: .zoom) }
         if tool == .pointer { try c.encode(hot, forKey: .hot) }
         try c.encodeIfPresent(heft, forKey: .heft)
+        if align != 0 { try c.encode(align, forKey: .align) }
         if let patch {
             guard let data = patch.png else { throw CaptureError("고친 글자의 바탕을 담지 못했습니다.") }
             try c.encode(patch.rect, forKey: .patchRect); try c.encode(data, forKey: .patch)

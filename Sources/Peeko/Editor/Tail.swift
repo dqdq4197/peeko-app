@@ -10,7 +10,7 @@ extension Mark {
         if tool == .text { return isBox && tail != .zero && !textBox.insetBy(dx: -fontSize * 0.3, dy: -fontSize * 0.3).contains(tip) }
         return tool == .counter && hypot(tail.x, tail.y) > tailReach
     }
-    var isBox: Bool { tool == .text && style == 2 }
+    var isBox: Bool { tool == .text && (style == 2 || style == 4) }
     /// 꼬리와 흰 테두리를 달 수 있는 모양인지.
     var isBadge: Bool { tool == .counter || isBox }
     /// 꼬리를 뺀 몸통.

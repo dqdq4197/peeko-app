@@ -65,7 +65,7 @@ enum Tool: String, CaseIterable, Codable {
         case .arrow: [(0, "직선", nil), (1, "곡선", nil), (2, "양쪽 화살표", nil), (3, "날렵하게", nil)]
         case .pen: [(0, "고른 선", nil), (1, "붓펜", nil), (2, "마커", nil)]
         case .rect: [(0, "각진 모서리", nil), (1, "둥근 모서리", nil)]
-        case .text: [(0, "글자만", nil), (1, "외곽선", nil), (2, "상자", nil)]
+        case .text: [(0, "글자만", nil), (1, "외곽선", nil), (2, "상자", nil), (4, "비치는 상자", nil), (3, "형광 밑칠", nil), (5, "자판 모양", nil)]
         case .counter: [(0, "원", nil), (1, "테두리", nil), (2, "사각형", nil)]
         case .highlight: [(2, "글자 줄에 맞추기", "character.cursor.ibeam"), (1, "자유롭게 긋기", "scribble.variable"), (0, "상자", "rectangle.fill")]
         case .pixelate: [(0, "모자이크", "mosaic.fill"), (1, "흐림", "drop.fill"), (2, "검게 칠하기", "rectangle.fill")]

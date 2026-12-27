@@ -23,6 +23,8 @@ struct Mark: Identifiable, Equatable {
     var style = 0
     /// 글꼴: 0 기본, 1 둥근, 2 고정폭.
     var font = 0
+    /// 여러 줄을 맞추는 쪽: 0 왼쪽, 1 가운데, 2 오른쪽.
+    var align = 0
     var shadow = false
     /// 모자이크와 흐림의 세기(0~1).
     var strength: CGFloat = 0
@@ -50,6 +52,8 @@ struct Mark: Identifiable, Equatable {
     var patch: Patch?
     /// 원래 글자에 맞춘 굵기. 없으면 도구의 굵기로 쓴다.
     var heft: CGFloat?
+    /// 쓰는 동안 바탕만 그린다. 글자는 입력 칸이 보여 준다.
+    var bare = false
     /// 글자를 지우기만 해서 덮은 자리만 남은 표시.
     var erased: Bool { tool == .text && text.isEmpty && patch != nil }
 
@@ -161,6 +165,7 @@ struct Mark: Identifiable, Equatable {
 
     /// 한글에는 둥근 글꼴이 없어서, 조금 가는 글자의 둘레를 둥글게 덧그려 둥글고 도톰하게 만든다.
     static func font(_ kind: Int, _ size: CGFloat, _ heft: CGFloat? = nil) -> NSFont {
+        if kind == 3, let f = NSFont(name: "AppleMyungjo", size: size) { return f }
         let base = NSFont.systemFont(ofSize: size, weight: heft.map { NSFont.Weight($0) } ?? (kind == 1 ? .medium : .bold))
         guard kind > 0, let d = base.fontDescriptor.withDesign(kind == 1 ? .rounded : .monospaced) else { return base }
         return NSFont(descriptor: d, size: size) ?? base
@@ -185,20 +190,65 @@ struct Mark: Identifiable, Equatable {
                 i += n
             } while i < string.length
         }
-        return out
+        guard align > 0, out.count > 1 || wrap > 0 else { return out }
+        func long(_ l: CTLine) -> CGFloat { CGFloat(CTLineGetTypographicBounds(l, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(l)) }
+        let all = max(wrap, out.map { long($0.0) }.max() ?? 0)
+        return out.map { ($0.0, CGPoint(x: $0.1.x + (all - long($0.0)) * (align == 1 ? 0.5 : 1), y: $0.1.y)) }
     }
     /// 글자가 차지하는 자리. 상자 모양이면 상자까지.
     var textBox: CGRect {
         if erased, let patch { return patch.rect }
+        if style == 5, let first = keys.first?.box {
+            let all = keys.reduce(first) { $0.union($1.box) }
+            return CGRect(x: start.x, y: all.minY, width: max(wrap, all.maxX - start.x), height: start.y + fontSize * 1.14 - all.minY)
+        }
         let l = lines, f = face
         var w = l.map { CTLineGetTypographicBounds($0.line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth($0.line) }.max() ?? 0
         if wrap > 0 { w = max(w, Double(wrap)) }
         let bottom = start.y - CGFloat(l.count - 1) * lineHeight + f.descender
         let r = CGRect(x: start.x, y: bottom, width: CGFloat(w), height: start.y + f.ascender - bottom)
-        return style == 2 ? r.insetBy(dx: -fontSize * 0.36, dy: -fontSize * 0.14) : r
+        return r.insetBy(dx: -boxPad, dy: isBox ? -fontSize * 0.14 : style == 3 ? -fontSize * 0.05 : 0)
     }
     /// 상자 모양에서 글자 옆으로 남는 자리.
-    var boxPad: CGFloat { style == 2 ? fontSize * 0.36 : 0 }
+    /// 자판 모양으로 그릴 토막들. 단축키가 하나도 없으면 줄마다 글 전체가 자판 하나다.
+    var keys: [(text: String, cap: Bool, box: CGRect)] {
+        let tall = fontSize * 1.56, step = fontSize * 1.8, f = face, capFont = Self.capFont(fontSize)
+        func plain(_ r: NoteRun) -> Bool { if case .text = r { true } else { false } }
+        let rows = text.components(separatedBy: "\n").map { NoteRun.parse($0) }, bare = rows.allSatisfy { $0.allSatisfy(plain) }
+        var out: [[(text: String, cap: Bool, box: CGRect)]] = []
+        for (n, runs) in zip(text.components(separatedBy: "\n"), rows) {
+            var row: [(text: String, cap: Bool, box: CGRect)] = [], x: CGFloat = 0
+            func put(_ s: String, _ cap: Bool, gap: CGFloat) {
+                let w = (s as NSString).size(withAttributes: [.font: cap ? capFont : f]).width, wide = cap ? max(tall, w + fontSize * 0.8) : w
+                if wrap > 0, x > 0, x + gap + wide > max(wrap, fontSize) { out.append(row); row = []; x = 0 }
+                if x > 0 { x += gap }
+                row.append((s, cap, CGRect(x: x, y: 0, width: wide, height: tall))); x += wide
+            }
+            if bare { let t = n.trimmingCharacters(in: .whitespaces); if !t.isEmpty { put(t, true, gap: 0) } } else {
+                for r in runs {
+                    switch r {
+                    case .key(let s): put(s, true, gap: fontSize * (row.last?.cap == true ? 0.2 : 0.32))
+                    case .text(let s):   // 폭을 정했으면 낱말마다 접힌다.
+                        let words = wrap > 0 ? s.split(separator: " ").map(String.init) : [s.trimmingCharacters(in: .whitespaces)]
+                        for w in words where !w.isEmpty { put(w, false, gap: fontSize * 0.3) }
+                    }
+                }
+            }
+            out.append(row)
+        }
+        let all = max(wrap, out.map { $0.last?.box.maxX ?? 0 }.max() ?? 0)
+        return out.enumerated().flatMap { i, row in
+            let dx = start.x + (all - (row.last?.box.maxX ?? 0)) * CGFloat(align) / 2, y = start.y - fontSize * 0.42 - CGFloat(i) * step
+            return row.map { ($0.text, $0.cap, $0.box.offsetBy(dx: dx, dy: y)) }
+        }
+    }
+    static func capFont(_ size: CGFloat) -> NSFont { .systemFont(ofSize: size * 0.86, weight: .semibold) }
+    /// 글자의 색.
+    var ink: CGColor { style == 2 ? Self.contrast(color) : style == 3 ? CGColor(srgbRed: 0.1, green: 0.1, blue: 0.11, alpha: 1) : color }
+    var isBold: Bool { (heft ?? 1) >= 0.3 }
+    /// 글자 둘레를 덧그리는 굵기. 둥근 서체는 둥글게, 굵은 글자가 따로 없는 명조는 도톰하게.
+    var plump: CGFloat { font == 1 ? Self.roundness : font == 3 && isBold ? 0.035 : 0 }
+    var boxPad: CGFloat { isBox ? fontSize * 0.36 : style == 3 ? fontSize * 0.18 : 0 }
     /// 글이 접히는 폭을 바꾼다. 왼쪽을 끌면 오른쪽 끝이 제자리에 있다.
     func wrapped(to x: CGFloat, left: Bool) -> Mark {
         var m = self
@@ -233,7 +283,9 @@ struct Mark: Identifiable, Equatable {
     var bounds: CGRect {
         switch tool {
         case .text:
-            return (hasTail ? textBox.union(boxPath.boundingBoxOfPath) : textBox).insetBy(dx: -rimWidth, dy: -rimWidth)
+            // 외곽선도 글자 밖으로 나간 만큼 자리로 친다.
+            let edge = max(rimWidth, style == 1 ? fontSize * (font == 1 ? 0.125 : 0.1) : 0)
+            return (hasTail ? textBox.union(boxPath.boundingBoxOfPath) : textBox).insetBy(dx: -edge, dy: -edge)
         case .counter:
             return (hasTail ? disc.union(counterPath().boundingBoxOfPath) : disc).insetBy(dx: -rimWidth, dy: -rimWidth)
         case _ where isStroke:

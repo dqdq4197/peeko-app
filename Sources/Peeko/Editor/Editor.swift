@@ -23,6 +23,8 @@ final class Editor: ObservableObject {
         var rim: Bool?
         var zoom: CGFloat?
         var sheer: Bool?
+        var light: Bool?
+        var align: Int?
         /// 점선으로 긋는 도구들.
         var dashes: Set<String>?
     }
@@ -61,6 +63,10 @@ final class Editor: ObservableObject {
         if m.isCurved, m.bend == .zero { m.bend = Mark.defaultBend }
     } } }
     @Published var font = 0 { didSet { restyle { if $0.tool == .text { $0.font = font } } } }
+    /// 글을 굵게. 이미지 속 글을 고칠 때는 잰 굵기를 쓰고, 여기서 바꾸면 고른 것을 따른다.
+    @Published var bold = true { didSet { if bold != oldValue { restyle { if $0.tool == .text { $0.heft = bold ? nil : 0 } } } } }
+    /// 여러 줄을 맞추는 쪽: 0 왼쪽, 1 가운데, 2 오른쪽.
+    @Published var align = 0 { didSet { restyle { if $0.tool == .text { $0.align = align } } } }
     @Published var shadow = false { didSet { restyle { if $0.tool.hasShadow { $0.shadow = shadow } } } }
     /// 번호와 글 상자의 흰 테두리.
     @Published var rim = false { didSet { restyle { if Self.rims.contains($0.tool) { $0.rim = rim } } } }
@@ -176,7 +182,7 @@ final class Editor: ObservableObject {
     func newMark(_ p: CGPoint) -> Mark {
         var m = Mark(tool: tool, start: p, end: p, color: markColor, width: markWidth, filled: filled && tool.canFill)
         m.style = tool.variants.contains { $0.value == style } ? style : 0
-        if tool == .text { m.font = font }
+        if tool == .text { m.font = font; m.align = align; if !bold { m.heft = 0 } }
         m.dash = dash && tool.canDash
         m.sheer = sheer && tool.canFill
         m.shadow = shadow && tool.hasShadow
@@ -202,14 +208,14 @@ final class Editor: ObservableObject {
             if let m = all.last(where: \.canDash) { dash = m.dash }
             if let m = all.last(where: { $0.tool.hasShadow }) { shadow = m.shadow }
             if let m = all.last(where: { Self.rims.contains($0.tool) }) { rim = m.rim }
-            if styledTool != .select, let m = all.last { style = m.style; font = m.font; strength = m.strength; if m.isLens { power = m.zoom } }
+            if styledTool != .select, let m = all.last { style = m.style; font = m.font; bold = m.isBold; align = m.align; strength = m.strength; if m.isLens { power = m.zoom } }
         } else if let m = selectedMark {
             color = Color(cgColor: m.color)
             thickness = m.width / scale
             if m.canFill { filled = m.filled; sheer = m.sheer }
             style = m.style
             if m.tool.canDash { dash = m.dash }
-            if m.tool == .text { font = m.font }
+            if m.tool == .text { font = m.font; bold = m.isBold; align = m.align }
             if m.tool.hasShadow { shadow = m.shadow }
             if m.tool == .pixelate { strength = m.strength }
             if m.isLens { power = m.zoom }
@@ -223,7 +229,8 @@ final class Editor: ObservableObject {
             sheer = memory.sheer ?? false
             style = memory.styles[tool.rawValue] ?? 0
             dash = memory.dashes?.contains(tool.rawValue) ?? false
-            font = memory.font
+            font = min(3, max(0, memory.font))
+            bold = memory.light != true; align = min(2, max(0, memory.align ?? 0))
             shadow = memory.shadow
             strength = memory.strength
             power = memory.zoom.map { min(Lens.powers.upperBound, max(Lens.powers.lowerBound, $0)) } ?? 2
@@ -239,7 +246,7 @@ final class Editor: ObservableObject {
         if t.canFill { m.filled = filled; m.sheer = sheer }
         if t.canDash { var all = m.dashes ?? []; if dash { all.insert(t.rawValue) } else { all.remove(t.rawValue) }; if all != m.dashes ?? [] { m.dashes = all } }
         if t.variants.contains(where: { $0.value == style }) { m.styles[t.rawValue] = style }
-        if t == .text { m.font = font }
+        if t == .text { m.font = font; m.light = !bold; m.align = align }
         if t.hasShadow { m.shadow = shadow }
         if t == .pixelate { m.strength = strength }
         if t == .spotlight { m.zoom = power }

@@ -264,26 +264,61 @@ final class Renderer {
         if m.style == 2 { tip(0, first) }
     }
 
-    private static func text(_ m: Mark, in ctx: CGContext) {
+    static func text(_ m: Mark, in ctx: CGContext) {
         if m.erased { return }
-        let ink = m.style == 2 ? Mark.contrast(m.color) : m.color, lines = m.lines
-        if m.style == 2 {
+        if m.style == 5 { keys(m, in: ctx); return }
+        let ink = m.ink, lines = m.lines
+        if m.isBox {
             let path = m.boxPath
             if m.rim {
-                ctx.setStrokeColor(m.rimColor); ctx.setLineWidth(m.rimWidth * 2)
+                ctx.saveGState()
+                if m.style == 4 { ctx.addRect(path.boundingBoxOfPath.insetBy(dx: -m.rimWidth * 3, dy: -m.rimWidth * 3)); ctx.addPath(path); ctx.clip(using: .evenOdd) }   // 비치는 안쪽에 테두리가 비쳐 보이지 않게
+                ctx.setStrokeColor(m.rimColor); ctx.setLineWidth(m.rimWidth * 2 + (m.style == 4 ? m.fontSize * 0.075 : 0))
                 ctx.addPath(path); ctx.strokePath()
+                ctx.restoreGState()
+            }
+            if m.style == 4 {   // 글이 읽히게 바탕을 고르게 한 뒤 색을 옅게 얹는다.
+                ctx.setFillColor(Mark.contrast(m.color).copy(alpha: 0.78)!); ctx.addPath(path); ctx.fillPath()
+                ctx.setFillColor(m.color.copy(alpha: 0.16)!); ctx.addPath(path); ctx.fillPath()
+                ctx.setStrokeColor(m.color); ctx.setLineWidth(m.fontSize * 0.075); ctx.addPath(path); ctx.strokePath()
+            } else { ctx.addPath(path); ctx.fillPath() }
+        }
+        if m.style == 3 {   // 줄마다 글이 있는 만큼만 칠한다.
+            let v = m.color.components ?? [1, 0.84, 0.1], pale = (0..<3).map { (v.count >= 3 ? v[$0] : v[0]) * 0.5 + 0.5 }
+            ctx.setFillColor(CGColor(srgbRed: pale[0], green: pale[1], blue: pale[2], alpha: 1))
+            let path = CGMutablePath(), h = m.lineHeight, f = m.face
+            for l in lines {
+                let w = CGFloat(CTLineGetTypographicBounds(l.line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(l.line)), mid = l.at.y + (f.ascender + f.descender) / 2
+                if w > 0 { path.addRoundedRect(in: CGRect(x: l.at.x - m.fontSize * 0.18, y: mid - h / 2 - 0.5, width: w + m.fontSize * 0.36, height: h + 1), cornerWidth: m.fontSize * 0.1, cornerHeight: m.fontSize * 0.1) }
             }
             ctx.addPath(path); ctx.fillPath()
         }
+        if m.bare { return }
         ctx.textMatrix = .identity
         func outline(_ color: CGColor, _ width: CGFloat) {
             for l in lines { ctx.addPath(glyphs(l.line, at: l.at)) }
             ctx.setStrokeColor(color); ctx.setLineWidth(width); ctx.strokePath()
         }
         if m.style == 1 { outline(Mark.contrast(m.color), m.fontSize * (m.font == 1 ? 0.25 : 0.2)) }
-        if m.font == 1 { outline(ink, m.fontSize * Mark.roundness) }
+        if m.plump > 0 { outline(ink, m.fontSize * m.plump) }
         ctx.setFillColor(ink)
         for l in lines { ctx.textPosition = l.at; CTLineDraw(l.line, ctx) }
+    }
+    /// 녹화 화면의 글에 쓰는 것과 같은 밝은 자판.
+    private static func keys(_ m: Mark, in ctx: CGContext) {
+        ctx.textMatrix = .identity
+        func line(_ s: String, _ f: NSFont) -> CTLine { CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: f, Mark.inkFromContext: true])) }
+        for k in m.keys {
+            guard k.cap else {
+                ctx.setFillColor(m.color); ctx.textPosition = CGPoint(x: k.box.minX, y: k.box.midY - m.face.capHeight / 2); CTLineDraw(line(k.text, m.face), ctx); continue
+            }
+            let bend = m.fontSize * 0.3, lip = m.fontSize * 0.1, top = CGRect(x: k.box.minX, y: k.box.minY + lip, width: k.box.width, height: k.box.height - lip)
+            ctx.setFillColor(CGColor(gray: 0.66, alpha: 1)); ctx.addPath(CGPath(roundedRect: k.box, cornerWidth: bend, cornerHeight: bend, transform: nil)); ctx.fillPath()
+            ctx.setFillColor(CGColor(gray: 0.975, alpha: 1)); ctx.addPath(CGPath(roundedRect: top, cornerWidth: bend, cornerHeight: bend, transform: nil)); ctx.fillPath()
+            ctx.setStrokeColor(CGColor(gray: 0.72, alpha: 1)); ctx.setLineWidth(m.fontSize * 0.035); ctx.addPath(CGPath(roundedRect: top, cornerWidth: bend, cornerHeight: bend, transform: nil)); ctx.strokePath()
+            let f = Mark.capFont(m.fontSize), l = line(k.text, f), b = CTLineGetBoundsWithOptions(l, .useGlyphPathBounds)
+            ctx.setFillColor(CGColor(gray: 0.13, alpha: 1)); ctx.textPosition = CGPoint(x: top.midX - b.midX, y: k.text.allSatisfy(\.isASCII) ? top.midY - f.capHeight / 2 : top.midY - b.midY); CTLineDraw(l, ctx)
+        }
     }
     private static func glyphs(_ line: CTLine, at p: CGPoint) -> CGPath {
         let path = CGMutablePath()

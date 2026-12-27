@@ -48,8 +48,57 @@ enum ShapeTest {
         e.tool = .ellipse; e.filled = false; e.sheer = true; await Moment.pass(600)
         EditorTest.snapshot(host, dir.appendingPathComponent("shape-oval.png")); w.close()
     }
+    /// 글 모양 시안.
+    static func words(_ dir: URL) async {
+        let look = Editor(image: CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!, scale: 1, defaults: nil)
+        look.tool = .text; look.font = 3
+        let pane = NSHostingView(rootView: TextPanel(editor: look).background(Color(white: 0.97))), pw = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 230, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+        pw.isReleasedWhenClosed = false; pw.appearance = NSAppearance(named: .aqua); pw.contentView = pane; let ps = pane.fittingSize; pw.setContentSize(ps); await Moment.pass(300)
+        let file = dir.appendingPathComponent("text-pane.png"); EditorTest.snapshot(pane, file); pw.close()
+        let W = 1240, H = 860
+        let c = CGContext(data: nil, width: W * 2, height: H * 2, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.scaleBy(x: 2, y: 2); c.setFillColor(CGColor(gray: 1, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: W, height: H))
+        NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+        func say(_ s: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ color: NSColor, _ weight: NSFont.Weight = .medium) { (s as NSString).draw(at: P(x, y), withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color]) }
+        func box(_ r: CGRect, _ g: CGColor, _ k: CGFloat = 16) { c.setFillColor(g); c.addPath(CGPath(roundedRect: r, cornerWidth: k, cornerHeight: k, transform: nil)); c.fillPath() }
+        let ink = NSColor(white: 0.12, alpha: 1), pale = NSColor(white: 0.42, alpha: 1)
+        let red = CGColor(srgbRed: 0.95, green: 0.2, blue: 0.2, alpha: 1), yellow = CGColor(srgbRed: 1, green: 0.84, blue: 0.1, alpha: 1), dark = CGColor(srgbRed: 0.1, green: 0.1, blue: 0.11, alpha: 1)
+        var marks: [Mark] = []
+        func put(_ s: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ style: Int, _ color: CGColor, font: Int = 0, _ change: (inout Mark) -> Void = { _ in }) {
+            var m = Mark(tool: .text, start: P(x * 2, y * 2), end: P(x * 2, y * 2), color: color, width: size * 2 / 6, text: s); m.style = style; m.font = font; change(&m); marks.append(m)
+        }
+        for (i, n) in ["글자만", "외곽선", "상자", "비치는 상자  새로", "형광 밑칠  새로", "자판 모양  새로"].enumerated() {
+            let x = 50 + CGFloat(i % 3) * 270, y = 800 - CGFloat(i / 3) * 140; say(n, x, y, 15, i > 2 ? .systemBlue : pale, .semibold)
+        }
+        box(CGRect(x: 310, y: 728, width: 184, height: 60), CGColor(srgbRed: 0.45, green: 0.62, blue: 0.78, alpha: 1), 12)
+        put("여기를 눌러요", 50, 748, 28, 0, red); put("여기를 눌러요", 322, 748, 28, 1, red); put("여기를 눌러요", 602, 748, 28, 2, red)
+        put("여기를 눌러요", 62, 608, 28, 4, blue); put("이번 주말은\n바다로 떠나요", 328, 616, 28, 3, yellow); put("⌘⇧4 캡처", 592, 604, 28, 5, dark)
+        say("서체", 50, 520, 15, pale, .semibold)
+        for i in 0..<4 { put("바다 여행 24", 50 + CGFloat(i) * 184, 474, 23, 0, dark, font: i); say(["기본", "둥근", "고정폭", "명조"][i], 50 + CGFloat(i) * 184, 442, 13, pale) }
+        say("굵기", 50, 396, 15, pale, .semibold); put("보통 굵기", 50, 354, 24, 0, dark) { $0.heft = 0 }; put("굵게", 190, 354, 24, 0, dark)
+        say("맞춤", 320, 396, 15, pale, .semibold)
+        for i in 0..<3 { put("첫째 날\n해안 도로 산책", 332 + CGFloat(i) * 184, 358, 20, 2, i == 1 ? blue : dark) { $0.align = i } }
+        say("Aa를 누르면", 940, 800, 15, pale, .semibold)
+        if let i = NSImage(contentsOf: file) { c.setShadow(offset: CGSize(width: 0, height: -4), blur: 30, color: CGColor(gray: 0, alpha: 0.3)); box(CGRect(x: 940, y: 785 - ps.height * 1.1, width: ps.width * 1.1, height: ps.height * 1.1), CGColor(gray: 0.97, alpha: 1)); c.setShadow(offset: .zero, blur: 0, color: nil); i.draw(in: CGRect(x: 940, y: 785 - ps.height * 1.1, width: ps.width * 1.1, height: ps.height * 1.1).insetBy(dx: 2, dy: 6)) }
+        say("실제로 쓰면", 50, 286, 15, pale, .semibold)
+        box(CGRect(x: 50, y: 30, width: 560, height: 240), CGColor(gray: 0.95, alpha: 1)); box(CGRect(x: 640, y: 30, width: 550, height: 240), CGColor(srgbRed: 0.11, green: 0.13, blue: 0.18, alpha: 1))
+        say("제주 1박 2일", 80, 222, 22, ink, .bold); say("숙소 128,000원", 80, 182, 16, ink); say("렌터카 54,000원", 80, 152, 16, ink)
+        box(CGRect(x: 80, y: 62, width: 130, height: 46), CGColor(srgbRed: 0.18, green: 0.42, blue: 1, alpha: 1), 12); say("예약하기", 113, 74, 17, .white, .semibold)
+        put("오늘까지 할인!", 262, 224, 22, 3, yellow); put("여기서 바로 예약해요", 300, 82, 19, 4, blue) { $0.tail = P(-168, 4) }
+        say("첫째 날", 672, 226, 15, NSColor(white: 0.7, alpha: 1)); say("해안 도로 산책", 672, 190, 21, .white, .bold); say("시장에서 저녁", 672, 150, 17, .white)
+        put("⌘F 로 찾기", 900, 190, 22, 5, CGColor(gray: 1, alpha: 1)); put("일정은 끌어서\n바꿀 수 있어요", 900, 118, 19, 4, yellow) { $0.align = 1 }
+        put("느긋하게 걷기", 672, 82, 24, 0, yellow, font: 3)
+        NSGraphicsContext.restoreGraphicsState()
+        let e = Editor(image: c.makeImage()!, scale: 2, defaults: nil), v = CanvasView(editor: e)
+        e.drawing.marks = marks; e.tool = .text; e.style = 4; e.color = Color(red: 0.15, green: 0.5, blue: 1)
+        let size = CGSize(width: 1300, height: 1030), w = NSWindow(contentRect: CGRect(origin: P(-20000, -20000), size: size), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: .aqua)
+        let host = NSHostingView(rootView: EditorView(editor: e, canvas: v, copy: {}, save: {}, pin: {}, saveProject: {}))
+        w.contentView = host; w.setContentSize(size); host.layoutSubtreeIfNeeded(); await Moment.pass(600)
+        EditorTest.snapshot(host, dir.appendingPathComponent("text-sheet.png")); w.close()
+    }
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
-        await sheet(dir)
+        await sheet(dir); await words(dir)
         func mark(_ t: Tool, _ r: CGRect, _ style: Int = 0, width: CGFloat = 10, _ change: (inout Mark) -> Void = { _ in }) -> Mark {
             var m = Mark(tool: t, start: r.origin, end: P(r.maxX, r.maxY), color: blue, width: width); m.style = style; change(&m); return m
         }

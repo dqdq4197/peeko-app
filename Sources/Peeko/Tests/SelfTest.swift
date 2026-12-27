@@ -257,6 +257,7 @@ enum SelfTest {
             ("vault", { await VaultTest.run(image: base, dir: dir, check: check) }),
             ("ties", { await TiesTest.run(image: base, dir: dir, check: check) }),
             ("size", { await SizeTest.run(dir: dir, check: check) }),
+            ("textlook", { await TextLookTest.run(dir: dir, check: check) }),
             ("shape", { await ShapeTest.run(dir: dir, check: check) }),
             ("pen", { await PenTest.run(dir: dir, check: check) }),
             ("cue", { await CueTest.run(dir: dir, check: check) }),

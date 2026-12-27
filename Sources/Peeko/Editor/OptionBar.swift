@@ -25,7 +25,7 @@ struct OptionBar: View {
         // 이미 칠한 형광펜은 상자와 줄이 서로 바뀔 수 없어 모양을 고르지 않는다.
         let picks = !t.variants.isEmpty && !(t == .highlight && !editor.picked.isEmpty)
         return Shape(color: t.hasColor, width: editor.usesWidth && t != .text, fill: t.canFill, dash: editor.canDash, selected: !editor.picked.isEmpty, shadow: t.hasShadow && !(t == .pen && editor.style == 2),
-                     dim: t == .spotlight && editor.style != Lens.style, strength: t == .pixelate && editor.style != 2, image: t == .image && !many, many: many, rim: t == .counter || t == .text && editor.style == 2, lens: t == .spotlight && editor.style == Lens.style, pointer: t == .pointer && !many, styles: picks ? t : nil)
+                     dim: t == .spotlight && editor.style != Lens.style, strength: t == .pixelate && editor.style != 2, image: t == .image && !many, many: many, rim: t == .counter || t == .text && (editor.style == 2 || editor.style == 4), lens: t == .spotlight && editor.style == Lens.style, pointer: t == .pointer && !many, styles: picks ? t : nil)
     }
     private static let palette: [(String, Color)] = [
         ("빨강", Color(red: 0.95, green: 0.2, blue: 0.2)), ("주황", Color(red: 1, green: 0.55, blue: 0.1)), ("노랑", Color(red: 1, green: 0.84, blue: 0.1)),
@@ -225,8 +225,8 @@ private struct VariantPicker: View {
     let tool: Tool
     var body: some View {
         let all = tool.variants
-        Segments(count: all.count, selected: all.firstIndex { $0.value == editor.style }, cell: tool == .rect ? 28 : 32, name: { all[$0].name }, pick: { editor.style = all[$0].value }) { i in
-            if tool == .rect { CornerIcon(round: all[i].value == 1) } else if let symbol = all[i].symbol { Image(systemName: symbol).font(.system(size: 13, weight: .medium)) } else { MarkIcon(mark: Self.sample(tool, all[i].value)) }
+        Segments(count: all.count, selected: all.firstIndex { $0.value == editor.style }, cell: tool == .rect || tool == .text ? 28 : 32, name: { all[$0].name }, pick: { editor.style = all[$0].value }) { i in
+            if tool == .rect { CornerIcon(round: all[i].value == 1) } else if tool == .text, all[i].value == 3 { SwipeIcon() } else if let symbol = all[i].symbol { Image(systemName: symbol).font(.system(size: 13, weight: .medium)) } else { MarkIcon(mark: Self.sample(tool, all[i].value), width: tool == .text ? 28 : 32) }
         }
     }
     static func sample(_ tool: Tool, _ style: Int) -> Mark {
@@ -240,7 +240,9 @@ private struct VariantPicker: View {
             if style == 2 { m.width = 1.7 }
         case .rect: m.start = CGPoint(x: 7.5, y: 7.5); m.end = CGPoint(x: 24.5, y: 20.5); if style == 1 { m.width = 2 }
         case .arrow: if style == 1 { m.bend = CGPoint(x: 0, y: 0.26) }
-        case .text: m.text = "가"; m.width = style == 2 ? 2 : 2.5; m.start = style == 2 ? CGPoint(x: 10.5, y: 9.8) : CGPoint(x: 9, y: 8.8)
+        case .text:
+            m.text = "가"; m.width = style >= 2 ? 2 : 2.5; m.start = style >= 2 ? CGPoint(x: 8.5, y: 9.8) : CGPoint(x: 7, y: 8.8)
+            if style == 5 { m.text = "⌘"; m.start.x = 4; m.width = 2.1 }
         case .counter: m.number = 1; m.width = 2.2; m.start = CGPoint(x: 16, y: 14)
         default: break
         }
@@ -257,6 +259,13 @@ private struct CornerIcon: View {
             p.addLine(to: CGPoint(x: 15, y: 2))
         }
         bend.stroke(.white, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .miter)).frame(width: 16, height: 16)
+    }
+}
+/// 형광펜이 글자 아래쪽을 옆으로 지나간 모습. 상자들과 헷갈리지 않게 한다.
+private struct SwipeIcon: View {
+    var body: some View {
+        Text("가").font(.system(size: 14, weight: .bold)).frame(width: 28, height: 28)
+            .background(alignment: .bottom) { RoundedRectangle(cornerRadius: 2).fill(.white.opacity(0.5)).frame(width: 24, height: 8).rotationEffect(.degrees(-3)).padding(.bottom, 5) }
     }
 }
 /// 안쪽을 어떻게 칠하는지. 타원을 다룰 때는 동그랗다.
