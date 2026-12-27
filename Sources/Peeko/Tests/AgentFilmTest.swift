@@ -101,6 +101,8 @@ enum AgentFilmTest {
         try? r.image?.write(to: dir.appendingPathComponent("agent-film-crop.png"))
         let tip = m.notes.first { $0.style == .call }?.tip, flat = m.notes.first { $0.style == .pill }
         check("자른 영상에서도 가리킨 곳에 놓고 잘린 곳은 알림", out.failed && !r.failed && tip.map { abs($0.x - c.x) < 0.03 && abs($0.y - c.y) < 0.04 } == true && flat.map { abs($0.x - 0.5) < 0.01 && abs($0.y - 0.5) < 0.01 } == true, "\(out.body["error"] ?? "") \(r.body["error"] ?? "") \(tip.map { [$0.x, $0.y] } ?? []) \(flat.map { [$0.x, $0.y] } ?? [])")
+        let was = m.zooms, lost = await desk.edit([["do": "zoom", "from": 9, "to": 10, "target": "326건", "nth": 1]]), again = await desk.edit([["do": "zoom", "id": "z0", "from": 9, "to": 10, "target": "312만"]])
+        check("잘린 글자와 쓸 수 없는 id를 알림", lost.failed && "\(lost.body)".contains("잘린") && again.failed && "\(again.body)".contains("remove") && m.zooms == was, "\(lost.body["error"] ?? "") / \(again.body["error"] ?? "")")
         let z = await desk.edit([["do": "zoom_clicks"]]), want = Zoom.auto(inside, duration: m.duration)
         check("남긴 곳에서 누른 것만 확대", want.isEmpty ? z.failed : !z.failed && m.zooms.map(\.stops) == want.map(\.stops), "\(m.zooms.count) \(z.body["error"] ?? "")")
         let still = try await m.still(m.reel.joined(11)), file = dir.appendingPathComponent("agent-film-crop.mov"); try await m.render(to: file)

@@ -72,6 +72,8 @@ struct AgentDesk {
 
     struct Problem: Error { let text: String }
     private static func plain(_ s: String) -> String { s.lowercased().filter { !$0.isWhitespace } }
+    /// 그 글자가 하나라도 있는지.
+    static func has(_ target: String, in lines: [(box: CGRect, words: [(String, CGRect)])]) -> Bool { (try? find(target, 1, in: lines)) != nil }
     /// 글자가 있는 자리. 줄 전체가 같으면 그것을 먼저, 아니면 그 글자가 든 낱말들을 고른다.
     static func find(_ target: String, _ nth: Int?, in lines: [(box: CGRect, words: [(String, CGRect)])]) throws -> CGRect {
         let want = plain(target)
@@ -87,8 +89,8 @@ struct AgentDesk {
                 }
             }
         }
+        if hits.isEmpty { throw Problem(text: "'\(target)'을 그림에서 찾지 못했다. look이나 watch의 text에 있는 글자를 쓰거나 box로 자리를 준다") }
         if let nth { guard hits.indices.contains(nth - 1) else { throw Problem(text: "'\(target)'은 \(hits.count)곳에만 있다") }; return hits[nth - 1] }
-        if hits.isEmpty { throw Problem(text: "'\(target)'을 그림에서 찾지 못했다. look의 text에 있는 글자를 쓰거나 box로 자리를 준다") }
         if hits.count > 1 { throw Problem(text: "'\(target)'이 \(hits.count)곳에 있다. nth로 위에서부터 몇 번째인지 정한다") }
         return hits[0]
     }

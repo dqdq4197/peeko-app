@@ -161,12 +161,17 @@ struct FilmDesk {
             let (l, s) = memo[t]!
             // 잘려 나간 글자는 찾지 않는다. 남은 곳에 하나뿐이면 nth 없이도 그것이다.
             let shown = l.filter { kept(CGPoint(x: $0.box.midX / s.width, y: 1 - $0.box.midY / s.height)) }
-            do { let r = try AgentDesk.find(want, o["nth"] as? Int, in: shown); return CGPoint(x: r.midX / s.width, y: 1 - r.midY / s.height) } catch { last = error }
+            do { let r = try AgentDesk.find(want, o["nth"] as? Int, in: shown); return CGPoint(x: r.midX / s.width, y: 1 - r.midY / s.height) } catch {
+                // 화면에는 있지만 잘려 나간 글자면 그렇다고 알린다.
+                last = shown.count < l.count && AgentDesk.has(want, in: l) && !AgentDesk.has(want, in: shown) ? Problem(text: "'\(want)'은 화면 자르기로 잘린 곳에 있어 완성본에 보이지 않는다. watch의 crop 안에서 고른다") : error
+            }
         }
         throw last
     }
 
     private func apply(_ o: [String: Any], _ d: inout Draft, _ memo: inout [Double: ([Line], CGSize)]) async throws {
+        // id를 받지 않는 일에 적으면 고친 줄 알고 하나를 더 넣게 되므로 조용히 넘기지 않는다.
+        if let k = o["do"] as? String, o["id"] != nil, k != "caption", k != "remove" { throw Problem(text: "\(k)에는 id를 쓰지 않는다. 이미 있는 것을 바꾸려면 remove로 지우고 새로 넣는다") }
         switch o["do"] as? String {
         case "cut":
             let (a, b) = try span(o, least: Clip.shortest)
