@@ -1,22 +1,22 @@
 # 배포는 두 번에 나눠 한다. Actions 화면의 Run workflow 단추를 쓴다.
-#   1. 버전을 비우고 실행하면 연습이다. main의 커밋으로 사용자가 받을 파일을 만들고(서명, 공증), '동작 줄이기' 상태로 점검한다.
-#   2. 통과한 커밋에 태그를 달고, 버전을 적어 실행하면 게시한다. 연습에서 점검한 그 파일을 다시 만들지 않고 그대로 올린다.
-# 같은 커밋의 점검(check.yml)과 연습이 모두 통과하지 않았으면 게시하지 않는다. 버전을 적어 누르는 것이 배포 승인이다.
+#   1. 버전을 비우고 실행하면 배포 준비다. main의 커밋으로 사용자가 받을 파일을 만들고(서명, 공증), '동작 줄이기' 상태로 점검한다.
+#   2. 통과한 커밋에 태그를 달고, 버전을 적어 실행하면 공개한다. 배포 준비에서 점검한 그 파일을 다시 만들지 않고 그대로 올린다.
+# 같은 커밋의 점검(check.yml)과 배포 준비가 모두 통과하지 않았으면 공개하지 않는다. 버전을 적어 누르는 것이 배포 승인이다.
 # 무료 요금제의 private 저장소에서도 되도록 환경(environment) 승인 대신 이 방식을 쓴다.
 name: 배포
-run-name: ${{ inputs.version && format('{0} 게시', inputs.version) || '배포 연습' }}
+run-name: ${{ inputs.version && format('{0} 공개', inputs.version) || '배포 준비' }}
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "게시할 버전 (예: 0.17.0). 비우면 연습만 합니다"
+        description: "공개할 버전 (예: 0.17.0). 비우면 공개할 파일만 준비합니다"
         required: false
         type: string
 
 permissions:
   contents: read
-  actions: read   # 연습의 결과와 만든 파일을 본다.
+  actions: read   # 배포 준비의 결과와 만든 파일을 본다.
 
 concurrency:
   group: release
@@ -34,7 +34,7 @@ jobs:
         with:
           persist-credentials: false
       # 올리지 않고 쓰기 권한만 본다. 토큰이 만료됐으면 오래 걸리는 빌드 전에 멈춘다.
-      - name: 게시할 저장소의 토큰 확인
+      - name: 공개할 저장소의 토큰 확인
         env:
           GH_TOKEN: ${{ secrets.TAP_TOKEN }}
         run: |
@@ -118,7 +118,7 @@ jobs:
         run: ditto -x -k build/release/Peeko-*.zip build && Release/selftest.sh build/Peeko.app
 
   publish:
-    name: 게시
+    name: 공개
     if: ${{ inputs.version && github.ref == 'refs/heads/main' }}
     runs-on: macos-26
     timeout-minutes: 20
@@ -132,11 +132,11 @@ jobs:
           persist-credentials: false
       - name: 버전 확인
         run: Release/check.sh "v$VERSION"
-      - name: 연습에서 점검한 파일 가져오기
+      - name: 배포 준비에서 점검한 파일 가져오기
         env:
           GH_TOKEN: ${{ github.token }}
         run: Release/passed.sh "$VERSION"
-      - name: 게시
+      - name: 공개
         env:
           GH_TOKEN: ${{ secrets.TAP_TOKEN }}
           GIT_AUTHOR_NAME: github-actions[bot]
