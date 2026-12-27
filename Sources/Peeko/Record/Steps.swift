@@ -15,7 +15,7 @@ extension MovieModel {
         switch (e.modifierFlags.intersection([.command, .control, .option]), flat) {
         case ([], true): if far { leap(Double(way)) } else { step(way) }
         case ([], false): if far { return false }; hop(way)
-        case (.option, true): guard canNudge else { return false }; nudge(Double(way) * (far ? 1 : beat))
+        case (.option, true): if let i = movable { moveClip(i, to: i + way); return true }; guard canNudge else { return false }; nudge(Double(way) * (far ? 1 : beat))
         default: return false
         }
         return true

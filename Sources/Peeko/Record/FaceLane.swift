@@ -38,9 +38,9 @@ struct FaceLane: View {
                             .frame(width: CGFloat((gap.upperBound - gap.lowerBound) / per)).offset(x: ruler.x(gap.lowerBound)).allowsHitTesting(false).transition(.opacity)
                     }
                 }
-                let all = Crowd.split(model.face.spans.compactMap { s in model.joined(s).length < 0.3 ? nil : ruler.cut(x(s.start), x(s.end)).map { Crowd.Seat(item: s, x: $0.x, w: $0.w) } }) { $0.id == model.pickedSpan || $0.id == held?.span.id }
+                let all = Crowd.split(model.face.spans.compactMap { s in model.joined(s).length < 0.3 ? nil : { ruler.cut(x($0.0), x($0.1)) }(model.held(s.start, s.end)).map { Crowd.Seat(item: s, x: $0.x, w: $0.w) } }) { $0.id == model.pickedSpan || $0.id == held?.span.id }
                 CrowdBars(all: all.bars, color: .face, name: "내 모습 구간")
-                ForEach(all.seats) { s in Own { block(s.item, s.w) }.offset(x: s.x).transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity)) }
+                ForEach(all.seats) { s in Own { block(s.item, s.w) }.offset(x: s.x).rides(model, { model.reel.joined(($0.0 + $0.1) / 2) }(model.held(s.item.start, s.item.end)), per).transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity)) }
             }
             .frame(width: g.size.width, height: Self.height, alignment: .topLeading).contentShape(Rectangle())
             .onContinuousHover { p in

@@ -50,6 +50,9 @@ enum MovieExport {
         var pointer: PointerFilm?
         var face: FaceReader?
         var notes: NoteFilm?
+        /// 크기가 다른 영상이 놓인 자리.
+        var holes = Holes()
+        func hole(_ t: Double) -> CGRect? { holes.all.isEmpty ? nil : holes.at(t, view: view(t)) }
         /// 화면이 멈춰 있어도 새로 그려야 하는지 가린다.
         struct Moment: Equatable { var view: CGRect, scene: PointerShow.Scene?, beat: Int?, note: NoteFilm.Mark? }
         func moment(_ t: Double) -> Moment { Moment(view: view(t), scene: pointer?.scene(t), beat: face?.beat(t, view: (pan?.area ?? .unit).part(view(t))), note: notes?.mark(t)) }
@@ -97,7 +100,7 @@ enum MovieExport {
                 var buffer = buffer
                 let now = from + Double(slot) / Double(fps)
                 if let camera, let r = camera.crop(now) {
-                    guard let made = autoreleasepool(invoking: { camera.painter.paint(buffer, r, camera.mark(now), face: camera.person(now), notes: camera.notes.map { n in { n.lay(now, view: camera.view(now), over: $0) } }) }) else { throw CaptureError("확대한 화면을 만들지 못했습니다.") }
+                    guard let made = autoreleasepool(invoking: { camera.painter.paint(buffer, r, camera.mark(now), face: camera.person(now), notes: camera.notes.map { n in { n.lay(now, view: camera.view(now), over: $0) } }, hole: camera.hole(now)) }) else { throw CaptureError("확대한 화면을 만들지 못했습니다.") }
                     buffer = made
                 }
                 let t = at + CMTime(value: CMTimeValue(slot), timescale: CMTimeScale(fps))
@@ -142,10 +145,15 @@ enum MovieExport {
 
     /// spots를 주면 그곳들만 읽어 하나로 이어 만든다. 저장할 크기를 어림할 때 쓴다.
     static func run(_ source: URL, to url: URL, trim: Trim, spots: [Trim] = [], quality: Quality, pace: Pace.Plan? = nil, muted: Bool, levels: [Double] = [], zooms: [Zoom] = [], pan: Pan? = nil, plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, face: FaceFilm? = nil, notes: NoteFilm? = nil, music: Backing? = nil,
+                    footage: Footage? = nil, holes: Holes = Holes(),
                     progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         guard let original = try await AVURLAsset(url: source).loadTracks(withMediaType: .video).first else { throw CaptureError("동영상이 아닙니다.") }
-        let (natural, transform, rate) = try await original.load(.naturalSize, .preferredTransform, .estimatedDataRate)
-        let asset = try await Reel.asset(source, plan, screen: pointer?.screen, music: muted ? nil : music)
+        var (natural, transform, rate) = try await original.load(.naturalSize, .preferredTransform, .estimatedDataRate)
+        let cut: Cut
+        if var footage { footage.screens = pointer != nil; cut = try await Reel.open(footage, plan, music: muted ? nil : music) } else { cut = Cut(film: try await Reel.asset(source, plan, screen: pointer?.screen, music: muted ? nil : music)) }
+        let asset = cut.film, canvas = cut.canvas
+        // 하나씩 맞춰 놓은 장면은 이미 바로 서 있다.
+        if let canvas { natural = canvas.renderSize; transform = .identity }
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw CaptureError("동영상이 아닙니다.") }
         // 빨리 감으면 장면이 촘촘해진다. 눈에 보이지 않는 장면까지 담지 않는다.
         let slots = pace?.slots ?? quality.fps, fps = plan.contains { $0.rate > 1 } ? min(60, slots) : slots
@@ -171,7 +179,7 @@ enum MovieExport {
         videoInput.expectsMediaDataInRealTime = false
         writer.add(videoInput)
         let bare = zooms.isEmpty && plate == nil && pointer == nil && face == nil && notes == nil
-        let camera = Camera(zooms: zooms, pan: pan, natural: natural, transform: transform, painter: ZoomPainter(size: size, plate: plate, transform: transform), plate: plate != nil, pointer: pointer, notes: notes)
+        let camera = Camera(zooms: zooms, pan: pan, natural: natural, transform: transform, painter: ZoomPainter(size: size, plate: plate, transform: transform), plate: plate != nil, pointer: pointer, notes: notes, holes: holes)
         let job = Job(writer: writer, videoInput: videoInput)
 
         let sounds = muted ? [] : try await asset.loadTracks(withMediaType: .audio)
@@ -187,8 +195,8 @@ enum MovieExport {
             var s = Source(reader: try AVAssetReader(asset: asset))
             s.reader.timeRange = CMTimeRange(start: when(t.start), end: when(t.end))
             if sees {
-                let video = AVAssetReaderTrackOutput(track: track, outputSettings: [
-                    kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
+                let form = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange], video: AVAssetReaderOutput
+                if let canvas { let o = AVAssetReaderVideoCompositionOutput(videoTracks: [track], videoSettings: form); o.videoComposition = canvas; video = o } else { video = AVAssetReaderTrackOutput(track: track, outputSettings: form) }
                 video.alwaysCopiesSampleData = false
                 s.reader.add(video); s.video = video
             }

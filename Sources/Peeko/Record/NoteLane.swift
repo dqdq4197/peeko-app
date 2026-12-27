@@ -31,9 +31,9 @@ struct NoteLane: View {
                             .frame(width: CGFloat((gap.upperBound - gap.lowerBound) / per)).offset(x: ruler.x(gap.lowerBound)).allowsHitTesting(false).transition(.opacity)
                     }
                 }
-                let all = Crowd.split(model.notes.compactMap { n in model.joined(n).length < 0.3 ? nil : ruler.cut(x(n.start), x(n.end)).map { Crowd.Seat(item: n, x: $0.x, w: $0.w) } }) { $0.id == model.pickedNote || $0.id == held?.note.id }
+                let all = Crowd.split(model.notes.compactMap { n in model.joined(n).length < 0.3 ? nil : { ruler.cut(x($0.0), x($0.1)) }(model.held(n.start, n.end)).map { Crowd.Seat(item: n, x: $0.x, w: $0.w) } }) { $0.id == model.pickedNote || $0.id == held?.note.id }
                 CrowdBars(all: all.bars, color: .note, name: "설명 글")
-                ForEach(all.seats) { s in Own { block(s.item, s.w) }.offset(x: s.x).transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity)) }
+                ForEach(all.seats) { s in Own { block(s.item, s.w) }.offset(x: s.x).rides(model, { model.reel.joined(($0.0 + $0.1) / 2) }(model.held(s.item.start, s.item.end)), per).transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity)) }
             }
             .frame(width: g.size.width, height: Self.height, alignment: .topLeading).contentShape(Rectangle())
             .onContinuousHover { p in

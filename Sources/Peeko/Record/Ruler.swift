@@ -94,11 +94,22 @@ extension MovieModel {
     /// 줄 전체를 나눈 칸의 수. 한 칸이 늘 58~116pt가 되게 두 배씩 늘린다.
     var cells: Int { 12 << max(0, Int(log2(max(1, reach.scale)).rounded(.down))) }
     /// 그 칸의 그림. 아직 없으면 더 성긴 그림을 대신 쓴다.
-    func thumb(_ i: Int, of n: Int) -> CGImage? {
-        var i = i, n = n
-        while n > 12 { if let c = closeups[n]?[i] { return cropped(c) }; i /= 2; n /= 2 }
-        return i < thumbs.count ? cropped(thumbs[i]) : nil
+    func thumb(_ i: Int, of n: Int) -> CGImage? { thumb(at: (Double(i) + 0.5) * duration / Double(n), of: n) }
+    /// 그때의 그림. 칸의 가운데가 다른 영상에 들어 있으면 그 칸의 그림은 쓰지 않는다.
+    func thumb(at t: Double, of n: Int) -> CGImage? {
+        let here = stock.index(at: t)
+        var n = n
+        while n > 12 {
+            let i = min(n - 1, Int(t / duration * Double(n)))
+            if let c = closeups[n]?[i], stock.index(at: (Double(i) + 0.5) * duration / Double(n)) == here { return dressed(c, here) }
+            n /= 2
+        }
+        let p = place(of: t); guard let all = strips[p.piece.url], !all.isEmpty else { return nil }
+        let k = min(11, max(0, Int(p.time / p.piece.seconds * 12)))
+        return k < all.count ? dressed(all[k], here) : nil
     }
+    /// 잘라 낸 화면은 그림에서도 자른다. 모양이 다른 영상은 그대로 보인다.
+    private func dressed(_ c: CGImage, _ i: Int) -> CGImage? { basis.seats[i] == .unit ? cropped(c) : c }
     /// 보이는 곳의 그림을 읽는다. 이어서 늘리거나 미는 동안에는 마지막 자리만 읽는다.
     func sharpen(_ width: CGFloat) {
         sharpening?.cancel()
@@ -118,13 +129,20 @@ extension MovieModel {
                 for k in k0...max(k0, k1) { want.append(MovieTimeline.cell(k, wide, run, self.duration, n)) }
             }
             if (self.closeups.values.reduce(0) { $0 + $1.count }) > 600 { self.closeups = self.closeups.filter { $0.key == n && $0.value.count < 400 } }
-            let g = AVAssetImageGenerator(asset: self.film)
-            g.appliesPreferredTrackTransform = true
-            g.maximumSize = CGSize(width: 240, height: 120)
-            let near = CMTime(seconds: step / 3, preferredTimescale: 600)
-            g.requestedTimeToleranceBefore = near; g.requestedTimeToleranceAfter = near
+            var open: [URL: AVAssetImageGenerator] = [:]
+            func reader(_ p: Piece) -> AVAssetImageGenerator {
+                if let g = open[p.url] { return g }
+                let g = AVAssetImageGenerator(asset: p.asset), near = CMTime(seconds: step / 3, preferredTimescale: 600)
+                g.appliesPreferredTrackTransform = true
+                g.maximumSize = CGSize(width: 240, height: 120)
+                g.requestedTimeToleranceBefore = near; g.requestedTimeToleranceAfter = near
+                open[p.url] = g; return g
+            }
+            let stock = self.stock
             for i in want where self.closeups[n]?[i] == nil {
-                let image = try? await g.image(at: CMTime(seconds: (Double(i) + 0.5) * step, preferredTimescale: 600)).image
+                let p = self.place(of: (Double(i) + 0.5) * step)
+                let image = try? await reader(p.piece).image(at: CMTime(seconds: p.time, preferredTimescale: 600)).image
+                guard self.stock == stock else { return }
                 guard !Task.isCancelled, !self.closed else { return }
                 if let image { self.closeups[n, default: [:]][i] = image }
             }

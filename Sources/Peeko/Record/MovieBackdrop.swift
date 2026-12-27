@@ -31,10 +31,10 @@ extension MovieModel: BackdropHost {
     func toggleBackdrop() { toggle(.backdrop) }
     /// 내보낼 화면 크기.
     func frame(_ q: MovieExport.Quality) -> CGSize { dressed.backdrop == nil ? q.size(frameSize) : q.size(MovieExport.limit(layout.out.size, source: frameSize)) }
-    func plate(_ q: MovieExport.Quality? = nil) -> Plate? { renderer.plate(dressed, size: frame(q ?? quality), space: ZoomPainter.film, crop: canvasDrawing.crop) }
+    func plate(_ q: MovieExport.Quality? = nil) -> Plate? { renderer.plate(dressed, size: frame(q ?? quality), space: ZoomPainter.film, crop: canvasDrawing.crop, opens: !holes.all.isEmpty) }
     func gifPlate() -> Plate? {
         let out = layout.out.size, k = min(1, 960 / out.width, 1280 / out.height)
-        return renderer.plate(dressed, size: CGSize(width: (out.width * k).rounded(), height: (out.height * k).rounded()), space: CGColorSpace(name: CGColorSpace.sRGB)!, crop: canvasDrawing.crop)
+        return renderer.plate(dressed, size: CGSize(width: (out.width * k).rounded(), height: (out.height * k).rounded()), space: CGColorSpace(name: CGColorSpace.sRGB)!, crop: canvasDrawing.crop, opens: !holes.all.isEmpty)
     }
 
     /// 배경 색을 뽑고 작은 그림을 만들 때 쓰는 한 장면. 크기는 영상과 같다.

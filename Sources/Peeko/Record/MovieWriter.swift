@@ -156,14 +156,15 @@ enum GIF {
     static func delay(_ i: Int, _ fps: Double) -> Double { ((Double(i + 1) * 100 / fps).rounded() - (Double(i) * 100 / fps).rounded()) / 100 }
     static func count(_ seconds: Double, fps: Double = fps) -> Int { max(1, Int(seconds * fps + 0.001)) }
     /// only를 주면 그 차례의 장면만 담는다. 저장할 크기를 어림할 때 쓴다.
-    static func convert(_ movie: URL, to url: URL, fps: Double = GIF.fps, only: [Int]? = nil, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = [], pan: Pan? = nil, plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, face: FaceFilm? = nil, notes: NoteFilm? = nil) async throws {
+    static func convert(_ movie: URL, to url: URL, fps: Double = GIF.fps, only: [Int]? = nil, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = [], pan: Pan? = nil, plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, face: FaceFilm? = nil, notes: NoteFilm? = nil, footage: Footage? = nil, holes: Holes = Holes()) async throws {
         try await Task.detached(priority: .userInitiated) {
-            let asset = try await Reel.asset(movie, plan, screen: pointer?.screen)
+            var cut: Cut
+            if var footage { footage.screens = pointer != nil; cut = try await Reel.open(footage, plan, music: nil) } else { cut = Cut(film: try await Reel.asset(movie, plan, screen: pointer?.screen)) }
+            let asset = cut.film
             let full = try await asset.load(.duration).seconds
             let from = trim?.start ?? 0, seconds = trim?.length ?? full
             let count = count(seconds, fps: fps)
-            let gen = AVAssetImageGenerator(asset: asset)
-            gen.appliesPreferredTrackTransform = true
+            let gen = cut.pictures()
             // 확대할 때는 원본 크기로 읽어야 흐려지지 않는다.
             if zooms.isEmpty, plate == nil { gen.maximumSize = CGSize(width: maxWidth, height: 0) }
             let painter = CIContext()
@@ -184,9 +185,12 @@ enum GIF {
                     c.interpolationQuality = .high
                     c.saveGState(); c.clip(to: plate.card)
                     c.draw(image, in: CGRect(x: plate.card.minX - v.minX * w, y: plate.card.minY - (1 - v.maxY) * h, width: w, height: h))
+                    let open = holes.at(t, view: v).flatMap { plate.ground?.cut($0) }
+                    if let open { c.draw(open, in: CGRect(origin: .zero, size: plate.size)) }
                     pointer?.paint(t, view: v, card: plate.card, c); person?.paint(t, view: (pan?.area ?? .unit).part(v), card: plate.card, c); notes?.paint(t, view: v, at: plate.card, c)
                     c.restoreGState()
-                    c.draw(plate.image, in: CGRect(origin: .zero, size: plate.size))
+                    if let open { c.saveGState(); c.addRect(CGRect(origin: .zero, size: plate.size)); c.addRect(plate.card); c.clip(using: .evenOdd); c.draw(open, in: CGRect(origin: .zero, size: plate.size)); c.restoreGState() }
+                    else { c.draw(plate.image, in: CGRect(origin: .zero, size: plate.size)) }
                     guard let made = c.makeImage() else { throw CaptureError("배경을 만들지 못했습니다.") }
                     image = made
                 } else if !zooms.isEmpty {

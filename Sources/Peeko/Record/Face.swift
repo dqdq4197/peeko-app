@@ -83,6 +83,8 @@ struct FaceShow: Sendable, Equatable {
     }
     static let turn = 0.55
     let look: FaceLook, spans: [FaceSpan], from: Double, to: Double
+    /// 이어 붙인 영상이라 찍은 얼굴이 없는 동안.
+    var away: [ClosedRange<Double>] = []
 
     /// 얼마나 커졌고 얼마나 숨었는지. 영상의 처음과 끝에 닿은 구간은 움직임 없이 그 모습으로 시작하고 끝난다.
     /// 두 구간이 맞닿아 있으면 사이에 구석으로 돌아오지 않고 바로 이어진다.
@@ -106,7 +108,7 @@ struct FaceShow: Sendable, Equatable {
     }
     /// view는 화면에서 보이는 곳(줌).
     func pose(_ t: Double, view: CGRect, card: CGSize) -> Pose? {
-        guard look.shown, card.width > 0, card.height > 0 else { return nil }
+        guard look.shown, card.width > 0, card.height > 0, !away.contains(where: { t >= $0.lowerBound - 1e-6 && t < $0.upperBound - 1e-6 }) else { return nil }
         let (b, hidden) = amounts(t), big = CGFloat(b), hide = CGFloat(hidden)
         guard hide < 1 else { return nil }
         let small = look.frame(card, scale: look.shrinks ? pow(max(0.05, view.width, view.height), 0.6) : 1)
@@ -147,12 +149,13 @@ extension MovieModel {
     var faceShow: FaceShow? {
         guard raw?.face != nil else { return nil }
         let t = trim
-        return FaceShow(look: face.look, spans: joinedSpans, from: t.start, to: t.end)
+        return FaceShow(look: face.look, spans: joinedSpans, from: t.start, to: t.end, away: away)
     }
-    var faceFilm: FaceFilm? { remakes ? raw?.face.flatMap { f in faceShow.map { FaceFilm(url: f.url, show: $0, plan: reel.plan, seconds: reel.total) } } : nil }
+    var faceFilm: FaceFilm? { remakes ? raw?.face.flatMap { f in faceShow.map { FaceFilm(url: f.url, show: $0, plan: reel.plan, seconds: duration, bits: stock.isPlain ? nil : ownBits) } } : nil }
     /// 화면 속 얼굴을 끌어 옮기거나 크기를 바꿀 수 있는지. 크게 보이거나 숨은 동안에는 잡지 않는다.
     var canSeat: Bool {
-        guard side == .face, face.look.shown, !playing, progress == nil, let a = faceShow?.amounts(reel.joined(time)) else { return false }
+        guard side == .face, face.look.shown, !playing, progress == nil, let show = faceShow, !show.away.contains(where: { $0.contains(reel.joined(time)) }) else { return false }
+        let a = show.amounts(reel.joined(time))
         return a.big == 0 && a.hidden == 0
     }
     var joinedSpans: [FaceSpan] { face.spans.map(joined).filter { $0.length >= 0.3 } }

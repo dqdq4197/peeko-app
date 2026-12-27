@@ -200,7 +200,7 @@ extension MovieModel {
     }
 }
 
-/// 창 어디에나 음악 파일을 끌어다 놓을 수 있다.
+/// 창 어디에나 음악과 동영상 파일을 끌어다 놓을 수 있다. 동영상은 시간 줄에서 가리킨 곳에, 다른 곳에서는 맨 뒤에 붙는다.
 struct MusicDrop: DropDelegate {
     let model: MovieModel
     /// 끌고 있는 음악 파일. 놓기 전에도 이름을 알 수 있게 끌기 보관함에서 읽는다.
@@ -211,21 +211,22 @@ struct MusicDrop: DropDelegate {
         // 패널에서 끌어 온 효과음은 놓을 때까지 주소가 비어 있을 수 있다.
         return board.types?.contains(.fileURL) == true ? carried : nil
     }
+    @MainActor static var films: [URL] { ((board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []).filter(Joined.canAdd) }
     /// 패널에서 마지막으로 끌기 시작한 효과음.
     @MainActor static var carried: URL?
-    func validateDrop(info: DropInfo) -> Bool { MainActor.assumeIsolated { model.progress == nil && model.take == nil && Self.file != nil } }
+    func validateDrop(info: DropInfo) -> Bool { MainActor.assumeIsolated { model.progress == nil && model.take == nil && (Self.file != nil || model.joining == nil && !Self.films.isEmpty) } }
     func dropEntered(info: DropInfo) {
         MainActor.assumeIsolated {
-            guard let f = Self.file else { return }
+            guard let f = Self.file else { if !Self.films.isEmpty { model.stopPlaying(); model.gate = gate(info) }; return }
             model.pulling = true; model.incoming = Chime.of(f)?.name ?? MovieModel.title(f)
             model.landing = Song.isShort(f) ? .init(at: spot(info), length: Self.length(f)) : nil
         }
     }
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        MainActor.assumeIsolated { if model.landing != nil { let u = spot(info); if model.landing?.at != u { model.landing?.at = u } } }
+        MainActor.assumeIsolated { if model.gate != nil, model.joining == nil { let g = gate(info); if g != model.gate { if g.index != model.gate?.index { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }; model.gate = g } }; if model.landing != nil { let u = spot(info); if model.landing?.at != u { model.landing?.at = u } } }
         return DropProposal(operation: .copy)
     }
-    func dropExited(info: DropInfo) { MainActor.assumeIsolated { model.pulling = false; model.incoming = nil; model.landing = nil } }
+    func dropExited(info: DropInfo) { MainActor.assumeIsolated { model.pulling = false; model.incoming = nil; model.landing = nil; if model.joining == nil { model.gate = nil } } }
     @MainActor private static func length(_ f: URL) -> Double { (try? AVAudioFile(forReading: f)).map { Double($0.length) / max(1, $0.fileFormat.sampleRate) } ?? 0.5 }
     /// 시간 줄 가까이에서는 가리킨 때에, 영상 위에서는 재생선 자리에 놓인다.
     @MainActor private func spot(_ info: DropInfo) -> Double {
@@ -234,12 +235,22 @@ struct MusicDrop: DropDelegate {
         let ruler = model.ruler(r.width), per = ruler.per, u = ruler.u(info.location.x - r.minX)
         return min(max(t.start, t.end - 0.1), max(t.start, model.snapped(u, 5 * per)))
     }
+    @MainActor private func gate(_ info: DropInfo) -> MovieModel.Gate {
+        let r = model.strip, end = MovieModel.Gate(at: model.trim.end, index: model.reel.clips.count)
+        guard r.width > MovieTimeline.grip * 2, info.location.y > r.minY - Perch.room, info.location.x < r.maxX + 8 else { return end }
+        let ruler = model.ruler(r.width)
+        return model.gate(ruler.u(info.location.x - r.minX), near: 14 * ruler.per)
+    }
     func performDrop(info: DropInfo) -> Bool {
         MainActor.assumeIsolated {
             model.pulling = false
             let at = model.landing?.at
             model.landing = nil
-            guard let f = Self.file else { model.incoming = nil; return false }
+            guard let f = Self.file else {
+                model.incoming = nil
+                let films = Self.films, g = gate(info); guard !films.isEmpty else { model.gate = nil; return false }
+                model.join(films, at: g); return true
+            }
             if at != nil { model.incoming = nil }
             model.addSound(f, at: at); return true
         }

@@ -18,6 +18,8 @@ struct Clip: Codable, Equatable, Identifiable {
 /// 앞뒤로 잘라 낸 곳은 흐리게 보여 주므로 이은 때에도 들어 있다.
 struct Reel: Equatable {
     let duration: Double
+    /// 이어 붙인 영상이 만나는 때(원본의 때). 조각은 이곳을 넘지 않는다.
+    let edges: [Double]
     /// 하나 이상. 때 순서대로 두고 겹치지 않는다.
     private(set) var clips: [Clip] { didSet { chart = Chart(clips, duration) } }
     /// 때를 옮길 때마다 조각을 처음부터 더하지 않게, 조각이 놓인 자리를 한 번만 셈해 둔다.
@@ -38,17 +40,17 @@ struct Reel: Equatable {
             return lo
         }
     }
-    static func == (a: Reel, b: Reel) -> Bool { a.duration == b.duration && a.clips == b.clips }
+    static func == (a: Reel, b: Reel) -> Bool { a.duration == b.duration && a.clips == b.clips && a.edges == b.edges }
 
-    init(duration: Double) { self.duration = duration; clips = [Clip(start: 0, end: duration)]; chart = Chart(clips, duration) }
+    init(duration: Double, edges: [Double] = []) { self.duration = duration; self.edges = edges; clips = [Clip(start: 0, end: duration)]; chart = Chart(clips, duration) }
     /// 손상된 값이면 자르지 않은 동영상으로 본다.
-    init(duration: Double, clips: [Clip]?) {
-        self.init(duration: duration)
+    init(duration: Double, clips: [Clip]?, edges: [Double] = []) {
+        self.init(duration: duration, edges: edges)
         guard let c = clips?.sorted(by: { $0.start < $1.start }), !c.isEmpty, c[0].start >= 0, c.last!.end <= duration + 0.01,
-              c.allSatisfy({ $0.end > $0.start && ($0.isHold ? $0.rate > 0 && $0.length <= Self.longestHold : (0.25...8).contains($0.rate)) }), zip(c, c.dropFirst()).allSatisfy({ $0.end <= $1.start + 1e-6 }) else { return }
+              c.allSatisfy({ $0.end > $0.start && ($0.isHold ? $0.rate > 0 && $0.length <= Self.longestHold : (0.25...8).contains($0.rate)) }), zip(c, c.dropFirst()).allSatisfy({ $0.end <= $1.start + 1e-6 }) else { mend(); chart = Chart(self.clips, duration); return }
         self.clips = c
         self.clips[c.count - 1].end = min(duration, c.last!.end)
-        seal()
+        seal(); mend()
         // 만드는 동안에는 didSet이 불리지 않는다.
         chart = Chart(self.clips, duration)
     }
@@ -96,11 +98,17 @@ struct Reel: Equatable {
 
     // MARK: 고치기
 
+    func meets(_ t: Double) -> Bool { edges.contains { abs($0 - t) < 1e-6 } }
+    /// 되살리거나 끝을 당겨 두 영상에 걸친 조각을 만나는 곳에서 나눈다.
+    mutating func mend() {
+        for e in edges { if let i = clips.firstIndex(where: { !$0.isHold && $0.start < e - 1e-6 && $0.end > e + 1e-6 }) { var r = clips[i]; r.id = UUID(); r.start = e; clips[i].end = e; clips.insert(r, at: i + 1) } }
+    }
+
     func canSplit(_ t: Double) -> Bool { index(at: t).map { t - clips[$0].start >= Clip.shortest && clips[$0].end - t >= Clip.shortest } ?? false }
-    mutating func split(_ t: Double) {
+    mutating func split(_ t: Double, id: UUID = UUID()) {
         guard canSplit(t), let i = index(at: t) else { return }
         var right = clips[i]
-        right.id = UUID(); right.start = t; clips[i].end = t
+        right.id = id; right.start = t; clips[i].end = t
         clips.insert(right, at: i + 1)
     }
     mutating func remove(_ id: UUID) {
@@ -130,7 +138,7 @@ struct Reel: Equatable {
     func cut(after i: Int) -> Double { i + 1 < clips.count ? clips[i + 1].start - clips[i].end : 0 }
     mutating func restore(after i: Int) { if cut(after: i) > 0 { clips.insert(Clip(start: clips[i].end, end: clips[i + 1].start), at: i + 1) } }
     /// 나누기만 하고 지우지 않은 이음매를 다시 붙인다.
-    func canJoin(_ i: Int) -> Bool { i >= 0 && i + 1 < clips.count && cut(after: i) < 1e-6 && clips[i].rate == clips[i + 1].rate }
+    func canJoin(_ i: Int) -> Bool { i >= 0 && i + 1 < clips.count && cut(after: i) < 1e-6 && clips[i].rate == clips[i + 1].rate && !meets(clips[i].end) }
     mutating func join(_ i: Int) { if canJoin(i) { clips[i].end = clips[i + 1].end; clips.remove(at: i + 1) } }
     mutating func setRate(_ id: UUID, _ r: Double) { if let i = clips.firstIndex(where: { $0.id == id }), !clips[i].isHold { clips[i].rate = r } }
     /// 첫 조각이나 끝 조각이 너무 짧아지지 않는 데까지만 당긴다.
@@ -150,34 +158,10 @@ struct Reel: Equatable {
         }
         return out.count == 1 && out[0].rate == 1 ? [] : out
     }
+    /// 파일 하나에서 만든다. 길이를 주지 않으면 짜임새가 닿는 데까지다.
     static func compose(_ tracks: [AVAssetTrack], _ plan: [Clip]) throws -> AVMutableComposition {
-        let film = AVMutableComposition()
-        func time(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600_000) }
-        let made = try tracks.map { t -> (AVAssetTrack, AVMutableCompositionTrack) in
-            guard let c = film.addMutableTrack(withMediaType: t.mediaType, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw CaptureError("동영상을 이을 수 없습니다.") }
-            c.preferredTransform = t.preferredTransform
-            return (t, c)
-        }
-        var at = CMTime.zero
-        for p in plan {
-            let range = CMTimeRange(start: time(p.start), end: time(p.end))
-            for (from, to) in made {
-                if p.isHold {
-                    // 멈춘 동안에는 녹화한 소리가 없다. 화면이 소리보다 먼저 끝났으면 마지막 장면을 쓴다.
-                    guard from.mediaType == .video else { continue }
-                    let last = CMTimeMaximum(from.timeRange.start, CMTimeMinimum(range.start, from.timeRange.end - range.duration))
-                    try to.insertTimeRange(CMTimeRange(start: last, duration: range.duration), of: from, at: at)
-                    continue
-                }
-                // 소리가 화면보다 짧을 수 있다. 있는 만큼만 넣는다.
-                let have = range.intersection(from.timeRange)
-                if have.duration > .zero { try to.insertTimeRange(have, of: from, at: at + (have.start - range.start)) }
-            }
-            var length = range.duration
-            if p.rate != 1 { length = time(p.length); film.scaleTimeRange(CMTimeRange(start: at, duration: range.duration), toDuration: length) }
-            at = at + length
-        }
-        return film
+        let end = plan.map(\.end).max() ?? 0
+        return try compose(tracks.map { Lane($0, end) }, plan, size: .zero).film
     }
     /// 다른 스레드에서 쓸 수 있게 파일에서 새로 읽어 만든다. screen을 주면 화면은 거기에서, 소리는 본 영상에서 가져온다.
     static func asset(_ url: URL, _ plan: [Clip], screen: URL? = nil, music: Backing? = nil) async throws -> AVAsset {
@@ -188,11 +172,7 @@ struct Reel: Equatable {
         tracks += try await asset.loadTracks(withMediaType: .audio)
         for t in tracks { _ = try await t.load(.timeRange, .preferredTransform) }
         let made = try compose(tracks, plan.isEmpty ? [Clip(start: 0, end: try await asset.load(.duration).seconds)] : plan)
-        if let music {
-            var open: [String: (AVURLAsset, AVAssetTrack)] = [:]
-            for f in Set((music.music.map { [$0.file] } ?? []) + (music.rows.joined() + music.voice).map(\.file)) { open[f] = try await Song.track(try Effect.url(f)) }
-            try withExtendedLifetime(open) { try lay(music, { open[$0]?.1 }, into: made) }
-        }
+        if let music { try await lay(music, into: made) }
         return made
     }
 }

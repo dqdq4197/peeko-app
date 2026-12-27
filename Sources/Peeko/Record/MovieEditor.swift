@@ -96,8 +96,20 @@ final class MovieEditor: NSObject, NSWindowDelegate {
 @MainActor
 final class MovieModel: Observable {
     let watching = ObservationRegistrar()
-    let url: URL, size: CGSize, bytes: Int, hasSound: Bool
-    let duration: Double
+    let url: URL, size: CGSize, bytes: Int
+    /// 열어 놓은 영상과, 이어 붙이려고 읽어 둔 영상들. 뺀 것도 되돌릴 수 있게 창을 닫을 때까지 둔다.
+    let main: Piece
+    var pieces: [String: Piece] = [:]
+    /// 편집하는 원본의 짜임새. 조각과 줌, 글의 때는 모두 여기에서 잰다.
+    @Watched private(set) var stock: Stock { didSet { if stock != oldValue { basis = Basis(stock, main, pieces); pacing = nil; closeups = [:]; study() } } }
+    @Watched private(set) var basis: Basis
+    /// 이어 붙이려고 읽고 있는 영상의 이름.
+    @Watched var joining: String?
+    /// 끌어 왔거나 읽고 있는 영상이 들어갈 자리. 시간 줄이 그곳을 벌려 보여 준다.
+    @Watched var gate: Gate?
+    /// 들어 옮기고 있는 조각과 놓일 차례. 줌과 글도 이것을 보고 함께 움직인다.
+    @Watched var carry: Carry?
+    var joinWork: Task<Void, Never>?
     /// 조각을 자르거나 빠르기를 바꾸면 이은 동영상으로 새로 만든다. 재생 위치는 이은 때로 잰다.
     /// 재생은 모두 여기에 부탁한다.
     let deck: Deck
@@ -110,10 +122,11 @@ final class MovieModel: Observable {
     /// 누르기 전에 화면에만 비춰 보는 것. 화면이 매번 읽어 가므로 다른 곳은 다시 그리지 않는다.
     enum Trial: Equatable { case stage(Stage), caption(CaptionLook.Style) }
     let glances = Glance<Trial>()
-    @Watched private(set) var thumbs: [CGImage] = []
+    /// 파일마다 고르게 뽑은 작은 그림. 순서를 바꾸거나 끼워 넣어도 다시 읽지 않는다.
+    @Watched private(set) var strips: [URL: [CGImage]] = [:]
+    var thumbs: [CGImage] { strips[url] ?? [] }
     @Watched var quality = MovieExport.Quality.original { didSet { if quality != oldValue { pace = nil } } }
     /// 원본에 담긴 초당 장수와, 저장할 때 따로 고른 장수. 고르지 않으면 화질에 맞춘다.
-    private(set) var sourceRate = Pace.usual
     @Watched var pace: Int?
     @Watched var gifRate = Pace.loadGIF(MovieModel.defaults) { didSet { if gifRate != oldValue { Self.defaults?.set(gifRate, forKey: Pref.gifRate) } } }
     /// GIF의 장수마다 크기를 견주고 있는지.
@@ -124,11 +137,8 @@ final class MovieModel: Observable {
     @Watched var levels: [Double] { didSet { if levels != oldValue { for i in levels.indices where levels[i] > 0 { loud[i] = levels[i] }; hear() } } }
     /// 끄기 전의 크기.
     private(set) var loud: [Double]
-    let sounds: [String]
     /// 내보내는 중이면 0~1.
     @Watched private(set) var progress: Double?
-    /// 녹화하면서 누른 곳. 다른 앱의 동영상에는 없다.
-    let clicks: [ClickSpot]
     @Watched var zoomOn = false
     @Watched var zooms: [Zoom] = [] { didSet { settled.zooms += 1; look(again: true) } }
     /// 고른 줌. 줌과 조각은 한 번에 하나만 고른다.
@@ -226,14 +236,12 @@ final class MovieModel: Observable {
     /// 늘렸을 때 더 촘촘히 읽은 그림. 바깥 열쇠는 전체를 나눈 칸의 수다.
     @Watched var closeups: [Int: [Int: CGImage]] = [:]
     var sharpening: Task<Void, Never>?
-    var film: AVAsset { asset }
     /// 창 안에서 시간 줄의 자리.
     @Watched var strip = CGRect.zero
     /// 음악 파일을 창 위로 끌고 있는지.
     @Watched var pulling = false
     var adding: Task<Void, Never>?
-    /// 말소리만 녹음한 소리의 번호와, 말하는 동안(원본의 때).
-    let voice: Int?
+    /// 말하는 동안(원본의 때).
     @Watched private(set) var speech: [Calm] = []
     /// 재생하고 있는 동영상에 깔린 소리.
     private var placed: Backing?
@@ -257,8 +265,6 @@ final class MovieModel: Observable {
     var panned: (key: PanKey, pan: Pan)?
     /// 끌 수 있다는 안내를 더 보이지 않아도 되는지.
     @Watched var slid = false
-    /// 누르지 않은 녹화에서 포인터가 머문 곳.
-    lazy var rests: [ClickSpot] = raw.map { r in Pan.rests(r.track.spots.map { ($0.t, $0.x / r.track.width, $0.y / r.track.height) }, duration: duration) } ?? []
     /// 옆에 열린 패널. 한 번에 하나만 연다.
     @Watched var side: Side? {
         didSet {
@@ -288,7 +294,6 @@ final class MovieModel: Observable {
     var pacing: (from: [Zoom], smooth: Double, to: [Zoom])?
     /// 포인터를 끌어 크기를 바꿔 보았으면 안내를 거둔다.
     @Watched var sized = false
-    let raw: PointerRaw?
     var lookTouch: Date?
     /// 포인터 없는 화면을 재생하고 있는지. 한 번 바꾸면 창을 닫을 때까지 그대로 두어 되돌릴 때마다 갈아 끼우지 않는다.
     private(set) var clean = false
@@ -299,6 +304,7 @@ final class MovieModel: Observable {
     @Watched var pointsCalm = false
     @Watched private var calmMap: CalmMap? { didSet { listen() } }
     private var looking: Task<Void, Never>?
+    private var studies = 0
     let presets = PresetStore.of(MovieModel.defaults), popup = PopupState(), renderer: Renderer
     /// 배경을 마지막으로 바꾼 때. 이어서 바꾸면 한 번에 취소된다.
     var stageTouch: Date?
@@ -307,46 +313,45 @@ final class MovieModel: Observable {
     private var work: Task<Void, Never>?, crammed = false
     /// 옮긴 자리의 장면이 아직 준비되지 않았는지.
     var seeking: Bool { deck.phase == .preparing }
-    private let tracks: [AVAssetTrack], asset: AVURLAsset
-    private var plan: [Clip] = []
+    private var plan: [Clip] = [], laid: Stock
 
     static func load(_ url: URL) async -> MovieModel? {
-        let asset = AVURLAsset(url: url)
-        guard let seconds = try? await asset.load(.duration).seconds, seconds.isFinite, seconds > 0,
-              let track = try? await asset.loadTracks(withMediaType: .video).first,
-              let (natural, transform) = try? await track.load(.naturalSize, .preferredTransform), let least = try? await track.load(.minFrameDuration).seconds else { return nil }
-        let sounds = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
-        for t in [track] + sounds { _ = try? await t.load(.timeRange, .preferredTransform) }
-        let r = CGRect(origin: .zero, size: natural).applying(transform), size = CGSize(width: abs(r.width).rounded(), height: abs(r.height).rounded())
-        let poster = await poster(asset, duration: seconds, size: size)
-        let raw = await PointerRaw.load(url)
-        var channels: [Int] = []
-        for t in sounds { channels.append(((try? await t.load(.formatDescriptions))?.first?.audioStreamBasicDescription).map { Int($0.mChannelsPerFrame) } ?? 0) }
-        var note = MovieNote.work(url, duration: seconds), songs: [String: Song] = [:]
+        guard let main = await Piece.load(url) else { return nil }
+        let poster = await poster(main.asset, duration: main.seconds, size: main.size)
+        var note = MovieNote.work(url, duration: main.seconds), songs: [String: Song] = [:], pieces: [String: Piece] = [:]
+        if let saved = note?.stock {
+            for f in Set(saved.compactMap(\.file)) { pieces[f] = await Piece.load(Joined.url(f), joined: true); Joined.touch(f) }
+            // 찾을 수 없는 것은 그 자리만 빼고 나머지 편집은 살린다.
+            var stock = Stock(own: main.seconds, saved)
+            for i in stock.all.indices.reversed() where stock.all[i].file.map({ pieces[$0] == nil }) ?? false {
+                guard stock.all.count > 1 else { note = nil; stock = Stock(own: main.seconds); break }
+                let (next, shift) = stock.removing(i); stock = next; note?.move(shift); if note?.clips?.isEmpty == true { note?.clips = nil }
+            }
+            if stock.files.count < Set(saved.compactMap(\.file)).count { HUD.show("이어 붙인 영상 가운데 찾을 수 없는 것을 뺐습니다") }
+            note?.stock = stock.isPlain ? nil : stock.all
+        }
         for t in note?.tunes ?? [] { songs[t.file] = try? await Song.load(MusicStore.url(t.file)); MusicStore.touch(t.file) }
         if let t = note?.tunes, t.contains(where: { songs[$0.file] == nil }) { note?.tunes = t.filter { songs[$0.file] != nil }; HUD.show("넣었던 음악 파일을 찾을 수 없습니다") }
         for f in Set((note?.says ?? []).flatMap { [$0.file, $0.clean].compactMap { $0 } }) { songs[f] = try? await Song.load(MusicStore.url(f)); MusicStore.touch(f) }
         if let s = note?.says, s.contains(where: { songs[$0.file] == nil && $0.clean.flatMap { songs[$0] } == nil }) { note?.says = s.filter { songs[$0.file] != nil || $0.clean.flatMap { songs[$0] } != nil }; HUD.show("입혔던 목소리 파일을 찾을 수 없습니다") }
         for e in note?.effects ?? [] where songs[e.file] == nil { if let u = try? Effect.url(e.file) { songs[e.file] = try? await Song.load(u) }; if Chime.of(e.file) == nil { MusicStore.touch(e.file) } }
         if let e = note?.effects, e.contains(where: { songs[$0.file] == nil }) { note?.effects = e.filter { songs[$0.file] != nil }; HUD.show("넣었던 효과음 파일을 찾을 수 없습니다") }
-        let m = MovieModel(url: url, asset: asset, duration: seconds, size: size, tracks: [track] + sounds, poster: poster, raw: raw, sounds: names(channels), voice: channels == [2, 1] ? 1 : channels == [1] ? 0 : nil, note: note, songs: songs)
-        m.sourceRate = await Pace.measure(track); m.gifRate = m.gifRates.last { $0 <= m.gifRate } ?? m.gifRates[0]
-        if least.isFinite, least > 0 { m.beat = min(0.1, max(1 / 60, least)) }
+        let m = MovieModel(main, pieces, poster: poster, note: note, songs: songs)
+        m.gifRate = m.gifRates.last { $0 <= m.gifRate } ?? m.gifRates[0]
+        if main.least.isFinite, main.least > 0 { m.beat = min(0.1, max(1 / 60, main.least)) }
         return m
     }
-    private init(url: URL, asset: AVURLAsset, duration: Double, size: CGSize, tracks: [AVAssetTrack], poster: CGImage, raw: PointerRaw?, sounds: [String], voice: Int?, note: MovieNote.Work?, songs: [String: Song]) {
-        self.voice = voice; self.songs = songs
-        self.sounds = sounds
-        self.raw = raw
+    private init(_ main: Piece, _ pieces: [String: Piece], poster: CGImage, note: MovieNote.Work?, songs: [String: Song]) {
+        let stock = Stock(own: main.seconds, note?.stock), basis = Basis(stock, main, pieces)
+        self.songs = songs; self.main = main; self.pieces = pieces; self.stock = stock; self.basis = basis; laid = stock
         renderer = Renderer(poster)
-        self.url = url; self.size = size; hasSound = tracks.count > 1; self.tracks = tracks; self.asset = asset; self.duration = duration
+        url = main.url; size = main.size
         bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        reel = Reel(duration: duration, clips: note?.clips)
-        let heard = Loudness.checked(note?.sound, count: sounds.count)
+        reel = Reel(duration: stock.duration, clips: note?.clips, edges: stock.edges)
+        let heard = Self.fit(note?.sound, basis.channels.count)
         levels = heard; loud = heard.map { $0 == 0 ? 1 : $0 }
-        clicks = MovieNote.clicks(url)
-        if let w = note { zoomOn = w.on; zooms = w.zooms; stage = w.stage ?? Stage(); crop = w.crop; panWork = w.pan ?? PanWork(); if raw != nil { look = w.pointer } }
-        deck = Deck(AVPlayerItem(asset: asset))
+        if let w = note { zoomOn = w.on; zooms = w.zooms; stage = w.stage ?? Stage(); crop = w.crop; panWork = w.pan ?? PanWork(); if basis.raw != nil { look = w.pointer } }
+        deck = Deck(AVPlayerItem(asset: main.asset))
         face = note?.face ?? faceBase; notes = note?.notes ?? []; captions = note?.captions ?? []; captionLook = note?.captionLook ?? Self.lastCaption
         tunes = note?.tunes ?? []; if let v = tunes.first?.level, v > 0 { loudTune = v }
         effects = note?.effects ?? []; effectLevel = note?.effectLevel ?? 1; if effectLevel > 0 { loudEffect = effectLevel }
@@ -356,44 +361,64 @@ final class MovieModel: Observable {
         refresh(); hear()
         if !deck.hasFace { seat() }
         if trim.start > 0 { seek(reel.clips[0].start) }
-        let moves = (raw?.track.spots.map(\.t) ?? []) + clicks.map(\.t), screen = raw?.screen
+        study()
+    }
+    /// 아직 보지 않은 파일의 작은 그림을 읽고, 멈춘 곳과 말소리를 찾는다. 파일마다 한 번만 한다.
+    private func study() {
+        calmMap = mergedCalm; speech = mergedTalk
+        let ready = used.allSatisfy(\.looked)
+        looked = ready; listened = ready || voice == nil
+        guard !ready else { return }
+        studies += 1; let turn = studies, before = looking
         looking = Task { [weak self] in
-            await self?.loadThumbs(asset)
-            let scan = Task.detached(priority: .utility) { await CalmMap.scan(url, screen: screen, duration: duration, moves: moves) }
-            let map = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
-            if let self, !self.closed { self.calmMap = map; self.looked = true }
+            // 앞서 보던 파일을 마저 본 뒤에 새 파일을 본다.
+            await before?.value
+            while let self, !self.closed, !Task.isCancelled, self.studies == turn, let p = self.used.first(where: { !$0.looked }) { await self.study(p) }
+            if let self, !self.closed, self.studies == turn { self.looked = true; self.listened = true }
         }
-        if let voice {
-            let track = tracks[voice + 1]
-            hearing = Task { [weak self] in
-                let job = Task.detached(priority: .utility) { await CalmMap.volumes(asset, track).map { Speech.spans(CalmMap.loud($0)) } }
+    }
+    private func study(_ p: Piece) async {
+        let voice = voice, map = basis.pieces.firstIndex { $0 === p }.map { basis.maps[$0] } ?? []
+        // 말소리를 먼저 알아야 음악을 줄이고 자막을 권할 수 있다.
+        let talk = map.firstIndex { $0 == voice }.map { k in
+            Task { [weak self] in
+                let job = Task.detached(priority: .utility) { await CalmMap.volumes(p.asset, p.sounds[k]).map { Speech.spans(CalmMap.loud($0)) } }
                 let found = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
-                if let self, !self.closed { self.speech = found ?? []; self.listened = true; if self.tune != nil { self.hear() } }
+                p.talk[k] = found ?? []
+                if let self, !self.closed { self.speech = self.mergedTalk; if self.used.count == 1 { self.listened = true }; if self.tune != nil { self.hear() } }
             }
-        } else { listened = true }
+        }
+        await withTaskCancellationHandler {
+            await loadThumbs(p)
+            let moves = (p.raw?.track.spots.map(\.t) ?? []) + p.clicks.map(\.t), screen = p.raw?.screen, url = p.url, seconds = p.seconds
+            let scan = Task.detached(priority: .utility) { await CalmMap.scan(url, screen: screen, duration: seconds, moves: moves) }
+            p.calm = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
+            await talk?.value
+        } onCancel: { talk?.cancel() }
+        guard !closed, !Task.isCancelled else { return }
+        p.looked = true; calmMap = mergedCalm; speech = mergedTalk
     }
     @Watched private(set) var looked = false
     @Watched private(set) var listened = false
-    private var hearing: Task<Void, Never>?
     /// 소리를 끄거나 켜면 멈춘 곳도 달라진다.
     private func listen() { let told = says.map { Calm(start: $0.at, end: reel.source(reel.joined($0.at) + $0.length)) }, next = (calmMap?.spans(heard: levels.map { $0 > 0 }) ?? []).filter { c in !told.contains { $0.start < c.end && $0.end > c.start } }; if next != calm { calm = next } }
     /// 조각이나 빠르기가 바뀌었으면 이은 동영상으로 바꿔 끼운다. 보이던 장면은 새 장면이 준비될 때까지 남는다.
     @discardableResult func refresh() -> Bool {
-        let bare = clean || raw != nil && (remakes || side == .pointer || side == .face)
+        let raw = raw, bare = clean || raw != nil && (remakes || side == .pointer || side == .face)
         let sound = backing
-        guard bare != clean || !(sound ?? Backing()).fits(placed ?? Backing()) || reel.plan.map({ [$0.start, $0.end, $0.rate] }) != plan.map({ [$0.start, $0.end, $0.rate] }) else { return false }
-        let next = reel.plan, from = bare ? [raw!.video] + tracks.dropFirst() : tracks
-        func build() throws -> AVAsset {
-            if next.isEmpty, !bare, sound == nil { return asset }
-            let film = try Reel.compose(from, next.isEmpty ? [Clip(start: 0, end: duration)] : next)
-            if let sound { try Reel.lay(sound, { songs[$0]?.track }, into: film) }
-            return film
+        guard bare != clean || stock != laid || !(sound ?? Backing()).fits(placed ?? Backing()) || reel.plan.map({ [$0.start, $0.end, $0.rate] }) != plan.map({ [$0.start, $0.end, $0.rate] }) else { return false }
+        let next = reel.plan, lanes = bare ? basis.bare : basis.lanes
+        func build() throws -> Cut {
+            if next.isEmpty, !bare, sound == nil, stock.isPlain { return Cut(film: main.asset) }
+            let made = try Reel.compose(lanes, next.isEmpty ? [Clip(start: 0, end: duration)] : next, size: size)
+            if let sound { try Reel.lay(sound, { songs[$0]?.track }, into: made.film) }
+            return Cut(film: made.film, canvas: made.canvas)
         }
         guard let film = try? build() else { HUD.show("동영상을 이을 수 없습니다"); return false }
-        let cut = next != plan
-        plan = next; clean = bare; placed = sound
+        let cut = next != plan || stock != laid
+        plan = next; clean = bare; placed = sound; laid = stock
         if cut || !deck.hasFace { seat() }
-        let item = AVPlayerItem(asset: film)
+        let item = film.item()
         // 저장할 때 쓰는 spectral은 소리를 내기까지 0.06초쯤 더 걸려, 이어 재생할 때마다 앞소리가 빠진다.
         item.audioTimePitchAlgorithm = .timeDomain
         deck.load(item, at: reel.joined(time))
@@ -402,7 +427,12 @@ final class MovieModel: Observable {
     }
     /// 얼굴 영상도 같은 조각으로 이어 둔다.
     private func seat() {
-        guard let f = raw?.face, let film = plan.isEmpty ? f.asset : try? Reel.compose([f.video], plan) else { return }
+        guard let f = raw?.face else { return }
+        func build() throws -> AVAsset {
+            if stock.isPlain { return plan.isEmpty ? f.asset : try Reel.compose([f.video], plan) }
+            return try Reel.compose([Lane(.video, ownBits.map { .init(track: f.video, start: $0.start, length: $0.length, at: $0.at) })], plan.isEmpty ? [Clip(start: 0, end: duration)] : plan, size: .zero).film
+        }
+        guard let film = try? build() else { return }
         deck.load(face: AVPlayerItem(asset: film))
     }
     /// 재생 중에 바꿔도 바로 들린다.
@@ -423,23 +453,24 @@ final class MovieModel: Observable {
     func show(_ t: Double) { if take != nil, time != t { sought = true; time = t } }
     /// 재생기가 간 만큼 재생선을 옮긴다. 녹음하는 동안에는 녹음이 때를 정한다.
     private func follow() { if take == nil, !closed { time = reel.source(deck.now) } }
-    private func loadThumbs(_ asset: AVAsset) async {
-        let g = AVAssetImageGenerator(asset: asset)
+    private func loadThumbs(_ p: Piece) async {
+        let g = AVAssetImageGenerator(asset: p.asset)
         g.appliesPreferredTrackTransform = true
         g.maximumSize = CGSize(width: 240, height: 120)
         // 기본값은 멀리 있는 첫 장면을 가져오기도 해서, 띠가 모두 같은 그림이 된다.
-        let near = CMTime(seconds: duration / 60, preferredTimescale: 600)
+        let near = CMTime(seconds: p.seconds / 60, preferredTimescale: 600)
         g.requestedTimeToleranceBefore = near; g.requestedTimeToleranceAfter = near
+        var all = [CGImage]()
         for i in 0..<12 {
-            guard !closed else { return }
-            let t = CMTime(seconds: duration * (Double(i) + 0.5) / 12, preferredTimescale: 600)
-            if let image = try? await g.image(at: t).image { thumbs.append(image) }
+            guard !closed, !Task.isCancelled else { return }
+            let t = CMTime(seconds: p.seconds * (Double(i) + 0.5) / 12, preferredTimescale: 600)
+            if let image = try? await g.image(at: t).image { all.append(image); strips[p.url] = all }
         }
     }
     func close() {
         recital?.cancel(); scribeWork?.cancel(); listening?.cancel(); finishWriting(); endEdit()
         sharpening?.cancel(); tow.run(0) { _ in false }
-        looking?.cancel(); hearing?.cancel(); adding?.cancel()
+        looking?.cancel(); adding?.cancel(); joinWork?.cancel()
         work?.cancel()
         closed = true; MovieNote.flush()
         deck.close()
@@ -478,10 +509,23 @@ final class MovieModel: Observable {
     }
     func stopPlaying() { deck.stop() }
 
+    /// 이어 붙인 영상에 소리가 더 있으면 녹음한 크기로 더한다.
+    private static func fit(_ v: [Double]?, _ n: Int) -> [Double] { Loudness.checked(v.map { Array(($0 + Array(repeating: 1, count: max(0, n - $0.count))).prefix(n)) }, count: n) }
+    /// 적어 둔 편집을 그대로 입는다. 실행 취소와 이어 붙이기가 함께 쓴다. 원본의 짜임새가 먼저여야 나머지의 때가 맞는다.
+    func wear(_ w: MovieNote.Work) {
+        let next = Stock(own: main.seconds, w.stock)
+        if next != stock { stock = next }
+        face = w.face ?? faceBase; notes = w.notes ?? []; if captions != w.captions ?? [] { captions = w.captions ?? [] }; if let l = w.captionLook { captionLook = l }; look = w.pointer
+        let heard = Self.fit(w.sound, basis.channels.count); if loud.count != heard.count { loud = heard.map { $0 == 0 ? 1 : $0 } }; levels = heard
+        tunes = w.tunes ?? []; effects = w.effects ?? []; effectLevel = w.effectLevel ?? 1; says = w.says ?? []; sayLevel = w.sayLevel ?? 1; polished = w.raw != true
+        stage = w.stage ?? Stage(); crop = w.crop; panWork = w.pan ?? PanWork(); zoomOn = w.on; if zooms != w.zooms { zooms = w.zooms }
+        reel = Reel(duration: duration, clips: w.clips, edges: stock.edges)
+    }
+
     // MARK: 내보내기
 
     var changed: Bool { changed(quality, rate(quality)) }
-    func changed(_ q: MovieExport.Quality, _ rate: Int) -> Bool { !reel.isWhole || q != .original || rate < sourceRate || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !says.isEmpty || !activeZooms.isEmpty || dressed.backdrop != nil || crop != nil || !notes.isEmpty || !burned.isEmpty || remakes }
+    func changed(_ q: MovieExport.Quality, _ rate: Int) -> Bool { !reel.isWhole || !stock.isPlain || q != .original || rate < sourceRate || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !says.isEmpty || !activeZooms.isEmpty || dressed.backdrop != nil || crop != nil || !notes.isEmpty || !burned.isEmpty || remakes }
 
     private func start(_ job: @escaping @MainActor () async throws -> Void) {
         guard progress == nil else { return }
@@ -542,20 +586,20 @@ final class MovieModel: Observable {
     /// 고친 대로 만드는 법. 저장할 때와 크기를 어림할 때가 같은 것을 쓴다.
     func recipe(_ q: MovieExport.Quality, rate r: Int? = nil, spots: [Trim] = []) -> @Sendable (URL, @escaping @Sendable (Double) -> Void) async throws -> Void {
         // 돌려서 보여 주는 동영상은 바로 세워 놓고 글을 얹는다. 자를 때도 배경 없는 판에 남긴 곳만 놓는다.
-        let turned = crop != nil || !(notes.isEmpty && burned.isEmpty) && !tracks[0].preferredTransform.isIdentity ? Plate.clear(frame(q)) : nil, plate = plate(q) ?? turned
+        let turned = crop != nil || !(notes.isEmpty && burned.isEmpty) && !main.video.preferredTransform.isIdentity ? Plate.clear(frame(q)) : nil, plate = plate(q) ?? turned
         let pace = Pace.plan(q, rate: r ?? rate(q), source: sourceRate)
-        let source = url, trim = trim, muted = muted, levels = levels, zooms = joinedZooms, pan = pan, plan = reel.plan, pointer = pointerFilm, face = faceFilm, music = backing
+        let source = url, trim = trim, muted = muted, levels = levels, zooms = joinedZooms, pan = pan, plan = reel.plan, pointer = pointerFilm, face = faceFilm, music = backing, footage = stock.isPlain ? nil : basis.footage, holes = holes
         let notes = noteFilm(card: plate?.card.size ?? frame(q), space: ZoomPainter.film)
         return { to, tell in
-            try await MovieExport.run(source, to: to, trim: trim, spots: spots, quality: q, pace: pace, muted: muted, levels: levels, zooms: zooms, pan: pan, plan: plan, plate: plate, pointer: pointer, face: face, notes: notes, music: music, progress: tell)
+            try await MovieExport.run(source, to: to, trim: trim, spots: spots, quality: q, pace: pace, muted: muted, levels: levels, zooms: zooms, pan: pan, plan: plan, plate: plate, pointer: pointer, face: face, notes: notes, music: music, footage: footage, holes: holes, progress: tell)
         }
     }
     func gifRecipe(_ fps: Int? = nil, only: [Int]? = nil) -> @Sendable (URL) async throws -> Void {
-        let source = url, range = trim, zooms = joinedZooms, pan = pan, plan = reel.plan, pointer = pointerFilm, face = faceFilm, whole = frameSize, k = min(1, 960 / whole.width), small = CGSize(width: (whole.width * k).rounded(), height: (whole.height * k).rounded())
+        let source = url, range = trim, zooms = joinedZooms, pan = pan, plan = reel.plan, pointer = pointerFilm, face = faceFilm, footage = stock.isPlain ? nil : basis.footage, holes = holes, whole = frameSize, k = min(1, 960 / whole.width), small = CGSize(width: (whole.width * k).rounded(), height: (whole.height * k).rounded())
         let plate = gifPlate() ?? (crop == nil ? nil : Plate.clear(small))
         let notes = noteFilm(card: plate?.card.size ?? small, space: CGColorSpace(name: CGColorSpace.sRGB)!)
         let fps = Double(fps ?? gifRate)
-        return { to in try await GIF.convert(source, to: to, fps: fps, only: only, trim: range, zooms: zooms, pan: pan, plan: plan, plate: plate, pointer: pointer, face: face, notes: notes) }
+        return { to in try await GIF.convert(source, to: to, fps: fps, only: only, trim: range, zooms: zooms, pan: pan, plan: plan, plate: plate, pointer: pointer, face: face, notes: notes, footage: footage, holes: holes) }
     }
     /// 고친 대로 새 동영상을 만든다.
     func render(to temp: URL, tell: (@Sendable (Double) -> Void)? = nil) async throws {
@@ -657,6 +701,7 @@ struct MovieEditorView: View {
                     .padding(.bottom, StripFoot.height).overlay(alignment: .bottom) { StripFoot(model: model) }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { strip = $0; model.sharpen($0) }
                     .background { Own { Color.clear.onChange(of: model.time) { old, new in model.chase(old, new, strip) } } }
+                    JoinButton(model: model).disabled(model.progress != nil || model.take != nil)
                 }
             }.padding(.horizontal, 14).padding(.top, 14 + Perch.room - 8).background { MovieKeys(model: model) }
             .animation(still ? nil : .snappy(duration: 0.24), value: model.lanes).animation(still ? nil : .snappy(duration: 0.24), value: [model.openLane.map { "\($0)" } ?? "", model.roomy ? "+" : "-"])

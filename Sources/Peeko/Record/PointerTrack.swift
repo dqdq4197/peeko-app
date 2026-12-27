@@ -13,6 +13,9 @@ struct PointerTrack: Codable, Equatable {
     /// 녹화할 때 고른 강조. 편집은 여기에서 시작한다.
     var look: PointerLook?
 
+    /// 다른 영상과 만나는 때. 자리를 고르게 펼 때 이 너머를 섞지 않는다. 파일에는 적지 않는다.
+    var walls: [Double] = []
+
     /// 길게 녹화하면 수만 줄이 되므로 자리는 한 줄에 16바이트로 묶는다.
     private enum CodingKeys: String, CodingKey { case width, height, shapes, spots, presses, look }
     init(width: Double, height: Double) { self.width = width; self.height = height }

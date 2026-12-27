@@ -60,25 +60,39 @@ enum Dictation {
         return try await OldScribe.open(id)
     }
 
+    /// 이어 붙인 영상에서 소리를 읽을 곳. 파일의 때 start부터 length만큼이 원본의 때 at에 놓인다.
+    struct Bit: Equatable, Sendable { var url: URL, track: Int, start: Double, length: Double, at: Double }
     /// 소리 하나를 읽는다. 늦게 시작하는 소리는 앞을 비워 영상의 때와 맞춘다.
-    static func read(_ url: URL, _ index: Int) async throws -> LongSound {
-        let asset = AVURLAsset(url: url), all = try await asset.loadTracks(withMediaType: .audio)
-        guard all.indices.contains(index) else { throw CaptureError("소리를 읽을 수 없습니다.") }
-        let t = all[index], range = try await t.load(.timeRange), r = try AVAssetReader(asset: asset)
-        let o = AVAssetReaderTrackOutput(track: t, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
-                                                                    AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
-        guard r.canAdd(o) else { throw CaptureError("소리를 읽을 수 없습니다.") }
-        r.add(o); guard r.startReading() else { throw CaptureError("소리를 읽을 수 없습니다.") }
-        let out = try LongSound()
-        var blank = max(0, Int(range.start.seconds * Double(rate)))
-        while blank > 0 { let n = min(blank, rate * 10); try out.add([Int16](repeating: 0, count: n)); blank -= n }
-        while let s = await o.next() {
-            if Task.isCancelled { r.cancelReading(); throw CancellationError() }
-            guard let b = s.dataBuffer else { continue }
-            var d = [Int16](repeating: 0, count: b.dataLength / 2)
-            CMBlockBufferCopyDataBytes(b, atOffset: 0, dataLength: d.count * 2, destination: &d); try out.add(d)
+    static func read(_ url: URL, _ index: Int) async throws -> LongSound { try await read([Bit(url: url, track: index, start: 0, length: .infinity, at: 0)]) }
+    static func read(_ bits: [Bit]) async throws -> LongSound {
+        let out = try LongSound(); var have = 0
+        func blank(to n: Int) throws { while have < n { let k = min(n - have, rate * 10); try out.add([Int16](repeating: 0, count: k)); have += k } }
+        for b in bits {
+            let asset = AVURLAsset(url: b.url), all = try await asset.loadTracks(withMediaType: .audio)
+            guard all.indices.contains(b.track) else { throw CaptureError("소리를 읽을 수 없습니다.") }
+            let t = all[b.track], range = try await t.load(.timeRange), r = try AVAssetReader(asset: asset)
+            let o = AVAssetReaderTrackOutput(track: t, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
+                                                                        AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
+            guard r.canAdd(o) else { throw CaptureError("소리를 읽을 수 없습니다.") }
+            r.add(o)
+            var from = max(b.start, range.start.seconds), end = Int.max
+            if b.length.isFinite {
+                guard from < min(b.start + b.length, range.end.seconds) else { continue }
+                r.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 48_000), duration: CMTime(seconds: b.start + b.length - from, preferredTimescale: 48_000))
+                end = Int((b.at + b.length) * Double(rate))
+            } else { from = max(0, range.start.seconds) }
+            guard r.startReading() else { throw CaptureError("소리를 읽을 수 없습니다.") }
+            try blank(to: Int((b.at + from - b.start) * Double(rate)))
+            while let s = await o.next() {
+                if Task.isCancelled { r.cancelReading(); throw CancellationError() }
+                guard let b = s.dataBuffer else { continue }
+                var d = [Int16](repeating: 0, count: b.dataLength / 2)
+                CMBlockBufferCopyDataBytes(b, atOffset: 0, dataLength: d.count * 2, destination: &d)
+                if d.count > end - have { d.removeLast(d.count - max(0, end - have)) }
+                if !d.isEmpty { try out.add(d); have += d.count }
+            }
+            guard r.status == .completed else { throw CaptureError("소리를 읽을 수 없습니다.") }
         }
-        guard r.status == .completed else { throw CaptureError("소리를 읽을 수 없습니다.") }
         try out.seal(); return out
     }
 

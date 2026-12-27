@@ -47,7 +47,7 @@ enum SelfTest {
     /// 걸리는 때(초). 묶음을 비슷한 길이로 나누는 데만 쓰므로 정확하지 않아도 된다. 여기에 없으면 1초로 친다. 끝에 나오는 TIME 줄을 보고 고친다.
     static let costs: [String: Double] = [
         "voice": 38, "glance": 28, "scroll": 25, "sheet": 23, "reel": 23, "stretch": 22, "deck": 19, "show": 19, "lanes": 19, "tone": 16, "face": 15, "note": 14,
-        "size": 12, "editor": 12, "shelf": 12, "music": 10, "fill": 10, "tilt": 10, "call": 9, "turn": 9, "effect": 9, "rewrite": 8, "zoom": 8, "welcome": 8, "settings": 8,
+        "size": 12, "join": 12, "editor": 12, "shelf": 12, "music": 10, "fill": 10, "tilt": 10, "call": 9, "turn": 9, "effect": 9, "rewrite": 8, "zoom": 8, "welcome": 8, "settings": 8,
         "privacy": 7, "selection": 7, "stage": 7, "combine": 7, "history": 7, "pointer": 7, "camera": 6, "bar": 6, "palette": 6, "pin": 4, "boxTail": 4, "lens": 4,
         "movie": 3, "rescue": 3, "cue": 2, "pen": 12, "shape": 5, "group": 3, "permission": 3, "caption": 3, "align": 2, "snap": 2, "tail": 2,
     ]
@@ -254,6 +254,7 @@ enum SelfTest {
             ("pin", { await PinTest.run(image: base, dir: dir, check: check) }),
             ("history", { await HistoryTest.run(image: base, dir: dir, check: check) }),
             ("pack", { await PackTest.run(image: base, dir: dir, check: check) }),
+            ("join", { await JoinTest.run(dir: dir, check: check) }),
             ("vault", { await VaultTest.run(image: base, dir: dir, check: check) }),
             ("ties", { await TiesTest.run(image: base, dir: dir, check: check) }),
             ("size", { await SizeTest.run(dir: dir, check: check) }),

@@ -5,6 +5,9 @@ import CoreImage
 /// 저장할 때 쓰는 얼굴 영상.
 struct FaceFilm: Sendable {
     let url: URL, show: FaceShow, plan: [Clip], seconds: Double
+    /// 다른 영상을 이어 붙였으면 얼굴 파일의 어디를 원본의 언제 쓰는지.
+    struct Bit: Sendable, Equatable { var start: Double, length: Double, at: Double }
+    var bits: [Bit]?
     func open(_ trim: Trim) async throws -> FaceReader { try await FaceReader(self, trim) }
 }
 
@@ -21,7 +24,8 @@ final class FaceReader: @unchecked Sendable {
         let source = AVURLAsset(url: f.url)
         guard let t = try await source.loadTracks(withMediaType: .video).first else { throw CaptureError("내 모습 영상을 읽을 수 없습니다.") }
         _ = try await t.load(.timeRange, .preferredTransform)
-        asset = try Reel.compose([t], f.plan.isEmpty ? [Clip(start: 0, end: f.seconds)] : f.plan)
+        let plan = f.plan.isEmpty ? [Clip(start: 0, end: f.seconds)] : f.plan
+        asset = try f.bits.map { b in try Reel.compose([Lane(.video, b.map { .init(track: t, start: $0.start, length: $0.length, at: $0.at) })], plan, size: .zero).film } ?? Reel.compose([t], plan)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw CaptureError("내 모습 영상을 읽을 수 없습니다.") }
         let p = try await track.load(.preferredTransform)
         upright = CGAffineTransform(a: p.a, b: -p.b, c: -p.c, d: p.d, tx: 0, ty: 0)

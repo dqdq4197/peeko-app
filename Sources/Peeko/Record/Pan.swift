@@ -131,8 +131,8 @@ extension MovieModel {
         panned = (key, p)
         return p
     }
-    var panKey: PanKey? { filling || crop != nil ? PanKey(stage: stage, work: panWork, clips: reel.clips, smooth: raw == nil ? 0 : shownLook.smooth, crop: crop) : nil }
-    struct PanKey: Equatable { var stage: Stage, work: PanWork, clips: [Clip], smooth: Double, crop: CGRect? }
+    var panKey: PanKey? { filling || crop != nil ? PanKey(stage: stage, work: panWork, stock: stock, clips: reel.clips, smooth: raw == nil ? 0 : shownLook.smooth, crop: crop) : nil }
+    struct PanKey: Equatable { var stage: Stage, work: PanWork, stock: Stock, clips: [Clip], smooth: Double, crop: CGRect? }
     func view(_ u: Double) -> CGRect { joinedZooms.view(u, pan) }
 
     /// 채우기를 켜고 끈다.
@@ -217,7 +217,7 @@ final class GhostLayer {
                 try? await Moment.wait(0.06)
                 guard !Task.isCancelled else { return }
                 let g = AVAssetImageGenerator(asset: now.asset)
-                g.appliesPreferredTrackTransform = true; g.maximumSize = CGSize(width: 1400, height: 1400)
+                g.appliesPreferredTrackTransform = true; g.videoComposition = now.videoComposition; g.maximumSize = CGSize(width: 1400, height: 1400)
                 g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 10)
                 let i = try? await g.image(at: CMTime(seconds: t, preferredTimescale: 600)).image
                 guard let self, let i, !Task.isCancelled else { return }

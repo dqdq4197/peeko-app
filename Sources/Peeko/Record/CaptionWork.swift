@@ -64,7 +64,7 @@ extension MovieModel {
 
     // MARK: 받아 적기
 
-    struct Source: Equatable { var file: String?; var url: URL; var track: Int }
+    struct Source: Equatable { var file: String?; var url: URL; var track: Int; var bits: [Dictation.Bit]? = nil }
     /// 받아 적을 녹화 소리. 고르지 않았으면 내 목소리를, 목소리가 없으면 컴퓨터 소리를 듣는다.
     var captionTrack: Int? {
         if let t = askedTrack, sounds.indices.contains(t) { return t }
@@ -74,7 +74,7 @@ extension MovieModel {
     var captionSources: [Source] {
         var out: [Source] = []
         if sayLevel > 0 { for p in spoken where !out.contains(where: { $0.file == p.say.file }) { out.append(Source(file: p.say.file, url: MusicStore.url(p.say.clean ?? p.say.file), track: 0)) } }
-        if let t = captionTrack { out.append(Source(file: nil, url: url, track: t)) }
+        if let t = captionTrack { out.append(Source(file: nil, url: url, track: t, bits: stock.isPlain ? nil : stock.all.enumerated().compactMap { i, c in basis.maps[i].firstIndex(of: t).map { .init(url: basis.pieces[i].url, track: $0, start: c.start, length: c.length, at: stock.at[i]) } })) }
         return out
     }
     /// 자막을 만든 뒤에 새로 입힌 목소리.
@@ -98,7 +98,7 @@ extension MovieModel {
                 self?.scribing?.waiting = false
                 var made: [Caption] = []
                 for (i, s) in sources.enumerated() {
-                    let sound = try await Task.detached(priority: .userInitiated) { try await Dictation.read(s.url, s.track) }.value
+                    let sound = try await Task.detached(priority: .userInitiated) { if let b = s.bits { return try await Dictation.read(b) } else { return try await Dictation.read(s.url, s.track) } }.value
                     try Task.checkCancellation()
                     let heard = try await Dictation.run(sound, scribe) { [weak self] new, k in
                         let lines = Caption.lines(new).map { Caption.text($0.words) }

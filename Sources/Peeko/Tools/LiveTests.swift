@@ -98,6 +98,9 @@ extension AppDelegate {
         if let i = args.firstIndex(of: "--size-look"), i + 2 < args.count {
             Task { await SizeTry.look(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true), movie: URL(fileURLWithPath: args[i + 2])); exit(0) }
         }
+        if let i = args.firstIndex(of: "--join-try"), i + 4 < args.count {
+            Task { await JoinTry.run(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true), movies: args[(i + 2)...(i + 4)].map { URL(fileURLWithPath: $0) }); exit(0) }
+        }
         if let i = args.firstIndex(of: "--crop-try"), i + 2 < args.count {
             Task { await CropTry.run(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true), movie: URL(fileURLWithPath: args[i + 2])); exit(0) }
         }

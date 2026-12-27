@@ -49,8 +49,9 @@ struct PointerShow: @unchecked Sendable {
         for p in track.presses { far = min(far, t < p.t ? (p.t - t) / 0.35 : t > (p.end ?? p.t) ? (t - (p.end ?? p.t)) / 0.35 : 0) }
         guard far > 0 else { return r }
         var x = 0.0, y = 0.0, all = 0.0
+        let lo = track.walls.last { $0 <= t } ?? -.infinity, hi = track.walls.first { $0 > t } ?? .infinity
         for i in -32...32 {
-            let w = exp(-Double(i * i) / 355), p = raw(t + Double(i) / 32 * wide) ?? r
+            let w = exp(-Double(i * i) / 355), p = raw(min(hi - 1e-4, max(lo, t + Double(i) / 32 * wide))) ?? r
             x += p.x * w; y += p.y * w; all += w
         }
         let k = Zoom.ease(far)

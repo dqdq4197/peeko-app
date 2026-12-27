@@ -281,7 +281,8 @@ extension Renderer {
     }
 
     /// 화면이 놓일 자리를 뚫어 둔 배경. 움직이는 화면 위에 덮으면 둥근 모서리와 그림자까지 한 번에 된다.
-    func plate(_ stage: Stage, size: CGSize, space: CGColorSpace, crop: CGRect? = nil) -> Plate? {
+    /// opens면 크기가 다른 영상이 나올 때 그 모양대로 다시 뚫을 수 있게 한다.
+    func plate(_ stage: Stage, size: CGSize, space: CGColorSpace, crop: CGRect? = nil, opens: Bool = false) -> Plate? {
         guard stage.backdrop != nil else { return nil }
         var d = Drawing(); d.stage = stage; d.crop = crop
         let l = layout(d), near = min(size.width / l.out.width, size.height / l.out.height)
@@ -292,18 +293,46 @@ extension Renderer {
         p.card = CGRect(x: place(l.card.minX - l.out.minX, l.out.width - l.card.width, size.width - w), y: place(l.card.minY - l.out.minY, l.out.height - l.card.height, size.height - h), width: w, height: h)
         guard let c = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         fill(stage, of: d, in: p.out, c)
-        c.saveGState()
-        c.setShadow(offset: .zero, blur: min(w, h) * Layout.shadowSize, color: CGColor(gray: 0, alpha: p.shadow))
-        c.addPath(p.cardPath); c.setFillColor(CGColor(gray: 0, alpha: 1)); c.fillPath()
-        c.restoreGState()
-        c.setBlendMode(.clear); c.addPath(p.cardPath); c.fillPath()
-        return c.makeImage().map { Plate(image: $0, size: size, card: p.card) }
+        let ground = opens ? c.makeImage().map { Plate.Ground(image: $0, layout: p) } : nil
+        Plate.punch(p, c)
+        return c.makeImage().map { Plate(image: $0, size: size, card: p.card, ground: ground) }
     }
 }
 
 /// 자리를 뚫어 둔 배경과 그 자리(왼쪽 아래 기준 화소).
 struct Plate: @unchecked Sendable {
     let image: CGImage, size: CGSize, card: CGRect
+    /// 뚫기 전의 배경.
+    var ground: Ground?
+    final class Ground: @unchecked Sendable {
+        let image: CGImage, layout: Layout
+        private let lock = NSLock()
+        private var last: (hole: CGRect, image: CGImage)?
+        init(image: CGImage, layout: Layout) { self.image = image; self.layout = layout }
+        /// 화면이 hole(판 안의 0~1, 왼쪽 위 기준)만 차지할 때의 배경. 그림자와 둥근 모서리도 그 모양을 따른다.
+        func cut(_ hole: CGRect) -> CGImage? {
+            lock.lock(); defer { lock.unlock() }
+            if let l = last, l.hole == hole { return l.image }
+            guard let c = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            c.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            var p = layout; p.card = Plate.place(hole, in: layout.card)
+            Plate.punch(p, c)
+            guard let made = c.makeImage() else { return nil }
+            last = (hole, made); return made
+        }
+    }
+    /// 가장자리는 화소에 맞춘다. 배경과 화면 사이에 검은 금이 비치지 않는다.
+    static func place(_ hole: CGRect, in card: CGRect) -> CGRect {
+        let l = (card.minX + hole.minX * card.width).rounded(.up), r = (card.minX + hole.maxX * card.width).rounded(.down), b = (card.maxY - hole.maxY * card.height).rounded(.up), t = (card.maxY - hole.minY * card.height).rounded(.down)
+        return CGRect(x: l, y: b, width: max(1, r - l), height: max(1, t - b))
+    }
+    fileprivate static func punch(_ p: Layout, _ c: CGContext) {
+        c.saveGState()
+        c.setShadow(offset: .zero, blur: min(p.card.width, p.card.height) * Layout.shadowSize, color: CGColor(gray: 0, alpha: p.shadow))
+        c.addPath(p.cardPath); c.setFillColor(CGColor(gray: 0, alpha: 1)); c.fillPath()
+        c.restoreGState()
+        c.setBlendMode(.clear); c.addPath(p.cardPath); c.fillPath()
+    }
     /// 배경 없이 화면만 바로 세워 놓을 때 쓴다.
     static func clear(_ size: CGSize) -> Plate? { Renderer.bitmap(1, 1)?.makeImage().map { Plate(image: $0, size: size, card: CGRect(origin: .zero, size: size)) } }
 }

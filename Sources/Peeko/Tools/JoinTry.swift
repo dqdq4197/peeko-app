@@ -1,0 +1,52 @@
+@testable import PeekoCore
+import AVFoundation
+import AppKit
+import ScreenCaptureKit
+import SwiftUI
+
+/// 영상 이어 붙이기를 실제 창에서 본다: Peeko --join-try <폴더> <첫 영상> <둘째> <셋째>. 보관함은 폴더 안에 따로 둔다.
+@MainActor
+enum JoinTry {
+    static func run(dir: URL, movies: [URL]) async {
+        setvbuf(stdout, nil, _IONBF, 0); MovieModel.defaults = nil; Listen.silent = true
+        let fm = FileManager.default, home = dir.appendingPathComponent("home", isDirectory: true)
+        try? fm.createDirectory(at: home, withIntermediateDirectories: true); Vault.home = home.real
+        Ties.folder = home.appendingPathComponent("notes"); RawStore.folder = home.appendingPathComponent("originals"); MusicStore.folder = home.appendingPathComponent("music"); Joined.folder = home.appendingPathComponent("joined")
+        // 보관함에 있는 것처럼 둔다. 첫 영상이 편집하는 것이다.
+        let all = movies.enumerated().map { i, f -> URL in
+            let to = Vault.inside.appendingPathComponent(f.lastPathComponent); try? fm.removeItem(at: to); try? fm.copyItem(at: f, to: to)
+            try? fm.setAttributes([.creationDate: Date().addingTimeInterval([-86_400 * 1.2, -20, -320][min(i, 2)])], ofItemAtPath: to.path); try? ReelTest.own(to); return to
+        }
+        guard let m = await MovieModel.load(all[0]) else { print("FAIL  열지 못함"); return }
+        let host = FirstMouseHost(rootView: MovieEditorView(model: m).ignoresSafeArea()), f = NSScreen.main!.visibleFrame
+        let w = NSWindow(contentRect: CGRect(x: f.minX + 40, y: f.minY + 40, width: min(1100, f.width - 80), height: min(740, f.height - 80)), styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView, .resizable], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false; w.titlebarAppearsTransparent = true; w.titleVisibility = .hidden; w.contentView = host; w.appearance = NSAppearance(named: .aqua); w.orderFrontRegardless()
+        func nap(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        func shot(_ n: String) async {
+            guard let c = try? await SCShareableContent.current, let d = c.displays.first(where: { $0.displayID == CGMainDisplayID() }) else { print("FAIL  창을 찍지 못함"); return }
+            let mine = Set(NSApp.windows.filter(\.isVisible).compactMap { CGWindowID(exactly: $0.windowNumber) }), top = NSScreen.main!.frame.height
+            let k = SCStreamConfiguration(); k.width = Int(w.frame.width * 2); k.height = Int(w.frame.height * 2); k.showsCursor = false
+            k.sourceRect = CGRect(x: w.frame.minX, y: top - w.frame.maxY, width: w.frame.width, height: w.frame.height)
+            if let i = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(display: d, including: c.windows.filter { mine.contains($0.windowID) }), configuration: k) { try? Library.writePNG(i, to: dir.appendingPathComponent("real-\(n).png"), scale: 2) } else { print("FAIL  \(n)") }
+        }
+        func mouse(_ t: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) { w.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
+        var y: CGFloat { host.bounds.height - m.strip.midY }
+        func x(_ u: Double) -> CGFloat { m.strip.minX + m.ruler(m.strip.width).x(u) }
+        await nap(1.5)
+        m.edit { m.stage = Stage(backdrop: 3, padding: 0.09, corner: 0.03, shadow: 0.5); m.zoomOn = true; m.zooms = [Zoom(start: 1.4, end: 4.2, scale: 1.7, stops: [.init(t: 1.4, x: 0.3, y: 0.5)])] }
+        m.seek(6); await nap(1)
+        mouse(.leftMouseDown, m.strip.maxX + JoinButton.gap + JoinButton.width / 2, y); mouse(.leftMouseUp, m.strip.maxX + JoinButton.gap + JoinButton.width / 2, y); await nap(1.5); await shot("1")
+        mouse(.leftMouseDown, m.strip.maxX + JoinButton.gap + JoinButton.width / 2, y); mouse(.leftMouseUp, m.strip.maxX + JoinButton.gap + JoinButton.width / 2, y); await nap(0.7)
+        m.gate = m.gate(7, near: 0.2); await nap(0.7); await shot("2"); m.gate = m.gate(12, near: 0.2); await nap(0.7); await shot("2-end"); m.gate = nil
+        m.join([all[1], all[2]]); await m.joinWork?.value; await nap(2.5); m.edit { m.zooms.append(Zoom(start: 14, end: 17, scale: 1.7, stops: [.init(t: 14, x: 0.6, y: 0.4)])) }
+        m.seek(27); m.pickClip(m.reel.clips[2].id); m.side = .clip; await nap(1.2); await shot("3")
+        m.setFills(2, true); await nap(1); await shot("3-fill"); m.undo()
+        m.seek(15.5); m.pickClip(m.reel.clips[1].id); m.side = nil; await nap(1)
+        let a = x(18), b = x(24.5); mouse(.leftMouseDown, a, y); for i in 1...20 { mouse(.leftMouseDragged, a + (b - a) * CGFloat(i) / 20, y); await nap(0.016) }
+        await nap(0.6); await shot("4"); mouse(.leftMouseUp, b, y); await nap(1); await shot("5")
+        // 이음매를 지나며 재생해 본다.
+        m.seek(11.3); m.togglePlay(); var seen: [Double] = []; for _ in 0..<16 { await nap(0.1); seen.append(m.time) }; await shot("6"); m.stopPlaying()
+        print(zip(seen, seen.dropFirst()).allSatisfy { $1 >= $0 && $1 - $0 < 0.35 } && seen.last! > 12.3 ? "PASS" : "FAIL", " 이음매를 끊김 없이 재생", seen.map { String(format: "%.2f", $0) }.joined(separator: " "))
+        w.close(); m.close()
+    }
+}

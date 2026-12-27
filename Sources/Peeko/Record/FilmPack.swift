@@ -28,6 +28,12 @@ enum FilmPack {
             let screens = r.screen == r.small ? [r.small] : [r.wide, r.tail]
             out += (screens + [r.pointer, r.face, r.faceLook]).map { ("raw/" + $0.lastPathComponent, $0) }
         }
+        // 이어 붙인 영상은 저마다의 원본, 누른 곳과 함께 담는다.
+        for n in Set(MovieNote.joined(t).filter(Joined.valid)).sorted() {
+            let f = Joined.url(n), id = String(n.prefix(32)); out.append(("join/" + n, f))
+            if let t = Ties.find(f) { out.append(("join/\(id)/clicks.json", t.clicks)) }
+            if let r = RawStore.find(f) { out += ((r.screen == r.small ? [r.small] : [r.wide, r.tail]) + [r.pointer, r.face, r.faceLook]).map { ("join/\(id)/" + $0.lastPathComponent, $0) } }
+        }
         out += Set(MovieNote.songs(t).filter(MusicStore.valid)).sorted().map { ("music/" + $0, MusicStore.url($0)) }
         out.append(("picture.jpg", t.picture))
         return out.filter { fm.fileExists(atPath: $0.1.path) }.map { (name: $0.0, file: $0.1) }
@@ -40,7 +46,8 @@ enum FilmPack {
         let fm = FileManager.default
         // 배경 사진은 다른 Mac에 없으므로 함께 담는다.
         if let t = Ties.find(movie), let name = MovieNote.picture(t), let d = PictureStore.data(name) { try d.write(to: t.picture, options: .atomic) }
-        let all = parts(movie), head = Head(id: UUID(), title: movie.deletingPathExtension().lastPathComponent, parts: all.map { Part(name: $0.name, size: length($0.file)) })
+        // 이어 붙인 영상을 모르는 옛 Peeko는 열지 않는다. 앞부분만 열리면 편집이 사라진 것처럼 보인다.
+        let all = parts(movie), head = Head(version: all.contains { $0.name.hasPrefix("join/") } ? 2 : 1, id: UUID(), title: movie.deletingPathExtension().lastPathComponent, parts: all.map { Part(name: $0.name, size: length($0.file)) })
         let json = try JSONEncoder().encode(head), total = max(1, head.parts.reduce(0) { $0 + $1.size })
         if let free = DiskRoom.free(at: url), free < total + 200_000_000 { throw CaptureError("저장 공간이 모자랍니다. \(DiskRoom.text(total))가 필요합니다.") }
         let temp = url.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).peeko-part")
@@ -87,13 +94,17 @@ enum FilmPack {
     static func allows(_ n: String) -> Bool {
         if ["work.json", "clicks.json", "picture.jpg"].contains(n) || films.contains(where: { n == "movie." + $0 }) { return true }
         if n.hasPrefix("raw/") { return raws.contains(String(n.dropFirst(4))) }
+        if n.hasPrefix("join/") {
+            let p = n.dropFirst(5).split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+            return p.count == 1 && Joined.valid(p[0]) || p.count == 2 && Joined.valid(p[0] + ".mov") && (p[1] == "clicks.json" || raws.contains(p[1]))
+        }
         return n.hasPrefix("music/") && MusicStore.valid(String(n.dropFirst(6)))
     }
     static func head(_ h: FileHandle, _ url: URL) throws -> Head {
         guard try h.read(upToCount: magic.count) == magic, let n = try h.read(upToCount: 8), n.count == 8 else { throw broken }
         let size = n.reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
         guard size > 0, size <= longest, let d = try h.read(upToCount: Int(size)), d.count == Int(size), let head = try? JSONDecoder().decode(Head.self, from: d) else { throw broken }
-        guard head.version == 1 else { throw CaptureError("더 새로운 Peeko에서 만든 파일입니다.") }
+        guard (1...2).contains(head.version) else { throw CaptureError("더 새로운 Peeko에서 만든 파일입니다.") }
         var sum = Int64(magic.count + 8) + Int64(size)
         for p in head.parts {
             guard p.size >= 0, allows(p.name) else { throw broken }
@@ -111,7 +122,8 @@ enum FilmPack {
         if let free = DiskRoom.free(at: media.appendingPathComponent("x")), free < total + 200_000_000 { throw CaptureError("저장 공간이 모자랍니다. \(DiskRoom.text(total))가 필요합니다.") }
         let box = inbox.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? fm.removeItem(at: box) }
-        for d in ["raw", "music"] { try fm.createDirectory(at: box.appendingPathComponent(d), withIntermediateDirectories: true) }
+        let joins = head.parts.map(\.name).filter { $0.hasPrefix("join/") }
+        for d in Set(["raw", "music", "join"] + joins.compactMap { let p = $0.split(separator: "/"); return p.count == 3 ? "join/" + p[1] : nil }) { try fm.createDirectory(at: box.appendingPathComponent(d), withIntermediateDirectories: true) }
         var done: Int64 = 0
         for p in head.parts {
             let file = box.appendingPathComponent(p.name); fm.createFile(atPath: file.path, contents: nil)
@@ -121,6 +133,17 @@ enum FilmPack {
         func has(_ n: String) -> URL? { head.parts.contains { $0.name == n } ? box.appendingPathComponent(n) : nil }
         // 이름은 내용으로 정한 것이므로, 다시 셈해서 다르면 받지 않는다.
         for p in head.parts where p.name.hasPrefix("music/") { _ = try? MusicStore.add(box.appendingPathComponent(p.name), keep: false) }
+        for n in joins where n.split(separator: "/").count == 2 {
+            let f = box.appendingPathComponent(n), id = String(n.dropFirst(5).prefix(32))
+            guard let made = try? Joined.add(f), "join/" + made == n, Ties.find(Joined.url(made)) == nil else { continue }
+            let to = Joined.url(made); var r: RawStore.Raw?
+            if has("join/\(id)/pointer.plist") != nil {
+                let new = try RawStore.make(); r = new
+                for k in raws { if let f = has("join/\(id)/" + k) { try fm.moveItem(at: f, to: new.folder.appendingPathComponent(k)) } }
+            }
+            if let r { try Ties.setRaw(r.folder.lastPathComponent, to); RawSlim.shrink(r) }
+            if let c = has("join/\(id)/clicks.json"), let d = try? Data(contentsOf: c), let all = try? JSONDecoder().decode([ClickSpot].self, from: d) { MovieNote.setClicks(all, to) }
+        }
         var raw: RawStore.Raw?
         if has("raw/pointer.plist") != nil {
             let r = try RawStore.make(); raw = r

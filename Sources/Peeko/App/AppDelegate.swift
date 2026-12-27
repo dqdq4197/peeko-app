@@ -61,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !trying {
             Look.atLaunch(); Updates.shared.start()
             WelcomeWindow.showIfNew(); Rescue.atLaunch(); AnnotateWindow.reopen()
-            Task.detached(priority: .background) { Ties.tidy(); RawStore.tidy(); MusicStore.tidy(); RawSlim.resume(); FilmPack.tidy() }
+            Task.detached(priority: .background) { Ties.tidy(); RawStore.tidy(); MusicStore.tidy(); Joined.tidy(); RawSlim.resume(); FilmPack.tidy() }
             VaultKeeper.shared.start()
             // 시작 안내에는 권한 단계가 따로 있다.
             if UserDefaults.standard.bool(forKey: Pref.welcomed) { PermissionWindow.atLaunch() }

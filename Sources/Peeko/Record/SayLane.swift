@@ -22,7 +22,7 @@ struct SayLane: View {
                 }
                 ForEach(all, id: \.say.id) { p in
                     let x = ruler.x(p.at), w = max(4, CGFloat(p.length / ruler.per))
-                    if let r = ruler.cut(x, x + w) { block(p, r.w, full: w, from: r.x - x).offset(x: r.x).opacity(fade(p)).transition(.opacity) }
+                    if let r = ruler.cut(x, x + w) { block(p, r.w, full: w, from: r.x - x).offset(x: r.x).rides(model, p.at, ruler.per).opacity(fade(p)).transition(.opacity) }
                 }
                 if let take, take.hot || take.phase == .ending { live(take, ruler) }
             }

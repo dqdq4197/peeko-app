@@ -96,11 +96,11 @@ enum EffectTest {
         defer { w.close(); m.close() }
         for _ in 0..<SelfTest.patient(100) where m.thumbs.count < 12 { await nap(30) }
         func snap(_ n: String) { EditorTest.snapshot(host, dir.appendingPathComponent("effect-\(n).png")) }
-        var per: Double { 10 / (((m.side == nil ? 900 : 900 - PanelSize.width) - SideRail.width) - 14 - 12 - left) }
+        var per: Double { 10 / (((m.side == nil ? 900 : 900 - PanelSize.width) - SideRail.width) - JoinButton.room - 14 - 12 - left) }
         let left: CGFloat = 14 + PlayButton.width + 10 + 12, y: CGFloat = StripFoot.height + 13
         func x(_ u: Double) -> CGFloat { left + CGFloat(u) / per }
         // 패널에서 시간 줄로 끌기. 줄이 생기기 전이라 시간 줄 위(아래에서 60~108pt)를 가리킨다.
-        check("시간 줄의 자리를 앎", abs(m.strip.minX - (left - 12)) < 1 && abs(m.strip.maxX - (886 - SideRail.width)) < 1, "\(m.strip)")
+        check("시간 줄의 자리를 앎", abs(m.strip.minX - (left - 12)) < 1 && abs(m.strip.maxX - (886 - JoinButton.room - SideRail.width)) < 1, "\(m.strip)")
         let board = NSPasteboard.withUniqueName(), usual = MusicDrop.board; MusicDrop.board = board; defer { MusicDrop.board = usual; board.releaseGlobally() }; board.clearContents(); board.writeObjects([try Chime.ding.url() as NSURL])
         let drag = FakeDrag(board, CGPoint(x: x(7), y: 84))
         func target(_ v: NSView) -> NSView? { v.registeredDraggedTypes.isEmpty ? v.subviews.lazy.compactMap(target).first : v }

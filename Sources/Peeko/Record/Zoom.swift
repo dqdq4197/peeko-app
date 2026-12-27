@@ -131,7 +131,7 @@ extension [Zoom] {
 
 /// 동영상의 편집 정보. 이름을 바꾸거나 복사해도 따라가고, 동영상 파일은 건드리지 않는다.
 enum MovieNote {
-    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook?, sound: [Double]?, tunes: [Tune]?, effects: [Effect]?, effectLevel: Double?, face: FaceWork?, pan: PanWork?, notes: [Note]?, captions: [Caption]?, captionLook: CaptionLook?, says: [Say]?, sayLevel: Double?, raw: Bool?, crop: CGRect? }
+    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook?, sound: [Double]?, tunes: [Tune]?, effects: [Effect]?, effectLevel: Double?, face: FaceWork?, pan: PanWork?, notes: [Note]?, captions: [Caption]?, captionLook: CaptionLook?, says: [Say]?, sayLevel: Double?, raw: Bool?, crop: CGRect?, stock: [Splice]? }
 
     static func clicks(_ url: URL) -> [ClickSpot] { read(url, \.clicks) ?? [] }
     static func setClicks(_ v: [ClickSpot], _ url: URL) { if !v.isEmpty { write(url, \.clicks, v) } }
@@ -139,6 +139,9 @@ enum MovieNote {
     static func work(_ url: URL, duration: Double) -> Work? {
         flush()
         guard var w: Work = read(url, \.work) else { return nil }
+        if let s = w.stock, !Stock.sound(s, duration) { w.stock = nil }
+        // 이어 붙인 것까지 넣은 길이로 살핀다.
+        let duration = Stock.length(w.stock, duration)
         w.zooms = w.zooms.filter { !$0.stops.isEmpty && $0.start >= 0 && $0.end <= duration + 0.01 && $0.length > 0 && $0.scale > 1 && $0.scale <= 10 }.sorted { $0.start < $1.start }
         w.stage = w.stage?.checked()
         if let s = w.stage, s.backdrop == nil, s.fills == nil { w.stage?.ratio = nil }
@@ -162,6 +165,8 @@ enum MovieNote {
     /// 이 영상이 쓰는 음악과 효과음 파일들.
     static func songs(_ url: URL) -> [String] { flush(); return Ties.find(url).map(songs) ?? [] }
     static func picture(_ t: Tie) -> String? { (try? Data(contentsOf: t.work)).flatMap { try? JSONDecoder().decode(Work.self, from: $0) }?.stage?.picture }
+    /// 이 영상에 이어 붙인 파일들.
+    static func joined(_ t: Tie) -> [String] { (try? Data(contentsOf: t.work)).flatMap { try? JSONDecoder().decode(Work.self, from: $0) }?.stock?.compactMap(\.file) ?? [] }
     static func songs(_ t: Tie) -> [String] { guard let w = (try? Data(contentsOf: t.work)).flatMap({ try? JSONDecoder().decode(Work.self, from: $0) }) else { return [] }; return (w.tunes?.map(\.file) ?? []) + (w.effects?.map(\.file) ?? []) + (w.says?.flatMap { [$0.file, $0.clean].compactMap { $0 } } ?? []) }
     /// 고칠 때마다 부른다. 긴 영상은 적을 것이 몇 MB여서 뒤에서 적고, 잇따라 고치면 마지막 것만 적는다. 읽거나 창을 닫거나 앱을 끝내기 전에는 `flush`가 마저 적는다.
     static func setWork(_ v: Work, _ url: URL) {
@@ -217,7 +222,7 @@ final class ZoomPainter: @unchecked Sendable {
             .cropped(to: CGRect(origin: .zero, size: size))
     }
     /// mark는 화면 위에 얹을 그림과 자리(화면의 왼쪽 위 기준), face는 그 위에 얹을 얼굴. 배경 아래, 줌 위에 놓인다.
-    func paint(_ source: CVPixelBuffer, _ r: CGRect, _ mark: (image: CGImage, frame: CGRect)? = nil, face: CIImage? = nil, notes: ((CIImage) -> CIImage)? = nil) -> CVPixelBuffer? {
+    func paint(_ source: CVPixelBuffer, _ r: CGRect, _ mark: (image: CGImage, frame: CGRect)? = nil, face: CIImage? = nil, notes: ((CIImage) -> CIImage)? = nil, hole: CGRect? = nil) -> CVPixelBuffer? {
         if pool == nil {
             let a: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: CVPixelBufferGetPixelFormatType(source), kCVPixelBufferWidthKey as String: Int(size.width),
                                     kCVPixelBufferHeightKey as String: Int(size.height), kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
@@ -235,8 +240,15 @@ final class ZoomPainter: @unchecked Sendable {
         }
         if let plate, let cover {
             if !upright.isIdentity { image = image.transformed(by: upright); image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY)) }
-            image = marked(Self.picture(image, r, to: plate.card.size)).transformed(by: CGAffineTransform(translationX: plate.card.minX, y: plate.card.minY))
-            image = cover.composited(over: image)
+            let home = CGAffineTransform(translationX: plate.card.minX, y: plate.card.minY)
+            if let hole, let open = plate.ground?.cut(hole) {
+                // 화면이 판보다 작다. 드러난 곳을 배경으로 채운 뒤에 글과 포인터를 얹는다.
+                let under = CIImage(cgImage: open, options: [.colorSpace: NSNull()]).composited(over: Self.picture(image, r, to: plate.card.size).transformed(by: home))
+                image = marked(under.cropped(to: plate.card).transformed(by: home.inverted())).cropped(to: CGRect(origin: .zero, size: plate.card.size)).transformed(by: home).composited(over: under)
+            } else {
+                image = marked(Self.picture(image, r, to: plate.card.size)).transformed(by: home)
+                image = cover.composited(over: image)
+            }
         } else { image = marked(Self.picture(image, r, to: size)) }
         context.render(image, to: out, bounds: CGRect(origin: .zero, size: size), colorSpace: nil)
         return out

@@ -336,7 +336,7 @@ struct CaptionLane: View {
                 }) { $0.id == model.pickedCaption || $0.id == over }
                 CrowdBars(all: all.bars, color: .note.opacity(0.78), name: "자막").opacity(clear)
                 ForEach(all.seats) { s in
-                    CaptionChip(line: s.item, width: max(3, s.w), on: s.id == model.pickedCaption, over: over == s.id, model: model).equatable().offset(x: s.x).opacity(s.faint ? 0.35 : clear)
+                    CaptionChip(line: s.item, width: max(3, s.w), on: s.id == model.pickedCaption, over: over == s.id, model: model).equatable().offset(x: s.x).rides(model, (s.item.start + s.item.end) / 2, ruler.per).opacity(s.faint ? 0.35 : clear)
                 }
             }
             .frame(width: g.size.width, height: Self.height, alignment: .topLeading).contentShape(Rectangle())

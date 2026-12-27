@@ -258,7 +258,10 @@ struct ClipPanel: View {
                                text: { MovieModel.seconds((Double(exp2($0)) * 10).rounded() / 10) }, held: { $0 ? model.beginEdit() : model.endEdit() })
                     PanelHint("화면만 멈추고 목소리와 음악은 이어집니다.")
                 } else if let c = clip {
+                    let from = model.source(of: c)
+                    if let from { Text(from.name).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(from.name) }
                     PanelChoice(name: "빠르기", all: Clip.rates, value: c.rate, title: ZoomLane.name) { model.setRate(c.id, $0) }
+                    if let from, from.odd { PanelChoice(name: "화면", all: [false, true], value: from.fills, title: { $0 ? "꽉 채우기" : "모두 보이기" }) { model.setFills(from.index, $0) } }
                 } else {
                     PanelHint(model.reel.clips.count > 1 ? "필름에서 조각을 누르면 빠르기를 바꾸거나 지울 수 있습니다." : "영상을 나누면 조각마다 빠르기를 바꾸거나 지울 수 있습니다.")
                 }
@@ -267,7 +270,7 @@ struct ClipPanel: View {
                     PanelButton(title: "재생선에서 나누기", symbol: "scissors", key: "S", main: clip == nil) { model.split() }.disabled(!model.splits)
                     PanelButton(title: "재생선에서 멈춰 두기", symbol: "pause.rectangle", key: "H") { model.freeze() }
                 }
-                if let c = clip { PanelDelete(title: c.isHold ? "멈춤 빼기" : "이 조각 지우기") { model.removeClip(c.id) }.disabled(!model.canRemoveClip) }
+                if let c = clip { PanelDelete(title: c.isHold ? "멈춤 빼기" : model.alone(c.id) != nil ? "이 조각 빼기" : "이 조각 지우기") { model.removeClip(c.id) }.disabled(!model.canRemoveClip) }
             }.font(.system(size: 12.5))
         }
     }
@@ -295,7 +298,8 @@ struct TimeInfo: View {
     var body: some View {
         GeometryReader { g in
             let w = g.size.width, x = model.ruler(w).x(model.reel.joined(model.time))
-            let left = x + HeadTime.reach > w - grip - own - 10
+            // 끌어 온 영상이 들어갈 자리의 이름표도 피한다.
+            let left = (model.gate.map { model.sign($0, w) + MovieModel.sign } ?? x + HeadTime.reach) > w - grip - own - 10
             HStack(spacing: 10) {
                 if left { TotalTime(model: model); CalmButton(model: model) } else { CalmButton(model: model); TotalTime(model: model) }
             }
