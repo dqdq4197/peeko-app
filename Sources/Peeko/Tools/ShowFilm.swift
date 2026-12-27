@@ -41,8 +41,18 @@ enum ShowFilm {
         }
         init(_ w: NSWindow, _ p: CGPoint) { window = w; at = p }
         var now: Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
+        /// 무대 위의 여러 창 가운데 손 밑에 있는 창을 누른다.
+        var many = false
+        private var held: NSWindow?
+        func under() -> NSWindow {
+            guard many else { return window }
+            if down, let held { return held }
+            let p = window.convertPoint(toScreen: CGPoint(x: at.x, y: window.frame.height - at.y))
+            return (NSApp.windows.filter { $0.className.contains("Popover") } + NSApp.orderedWindows).first { $0.isVisible && !$0.ignoresMouseEvents && $0.frame.contains(p) } ?? window
+        }
         func send(_ t: NSEvent.EventType) {
-            let p = CGPoint(x: at.x, y: window.frame.height - at.y)
+            let window = under(); if t == .leftMouseDown { held = window }
+            let p = many ? window.convertPoint(fromScreen: self.window.convertPoint(toScreen: CGPoint(x: at.x, y: self.window.frame.height - at.y))) : CGPoint(x: at.x, y: window.frame.height - at.y)
             if let e = NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { window.sendEvent(e) }
         }
         func go(_ p: CGPoint, _ seconds: Double, bend: Double = 18) async {
@@ -55,13 +65,14 @@ enum ShowFilm {
                 try? await Task.sleep(for: .milliseconds(7))
             }
         }
-        func press() { presses.append(.init(t: now, x: at.x, y: at.y, end: now + 0.1)); down = true; send(.leftMouseDown) }
-        func lift() { down = false; send(.leftMouseUp); if !presses.isEmpty { presses[presses.count - 1].end = now } }
+        func press() { presses.append(.init(t: now, x: at.x, y: at.y, end: now + 0.1)); send(.leftMouseDown); down = true }
+        func lift() { send(.leftMouseUp); down = false; if !presses.isEmpty { presses[presses.count - 1].end = now } }
         func click(_ p: CGPoint, _ seconds: Double) async { await go(p, seconds); await wait(0.12); press(); await wait(0.09); lift() }
         /// 시스템 스위치는 누르면 떼는 신호가 올 때까지 다른 일을 멈추므로, 떼는 신호를 먼저 줄에 넣어 둔다.
         func flip(_ p: CGPoint, _ seconds: Double) async {
             await go(p, seconds); await wait(0.12); presses.append(.init(t: now, x: at.x, y: at.y, end: now + 0.1))
-            if let up = NSEvent.mouseEvent(with: .leftMouseUp, location: CGPoint(x: at.x, y: window.frame.height - at.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime + 0.05, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0) { NSApp.postEvent(up, atStart: false) }
+            let hit = under(), p = many ? hit.convertPoint(fromScreen: window.convertPoint(toScreen: CGPoint(x: at.x, y: window.frame.height - at.y))) : CGPoint(x: at.x, y: window.frame.height - at.y)
+            if let up = NSEvent.mouseEvent(with: .leftMouseUp, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime + 0.05, windowNumber: hit.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0) { NSApp.postEvent(up, atStart: false) }
             send(.leftMouseDown)
         }
         func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
@@ -123,6 +134,7 @@ enum ShowFilm {
     static func run(_ name: String, dir: URL, frames: URL) async {
         let look = ProcessInfo.processInfo.arguments.contains("--look")
         switch name {
+        case "vault", "room", "name", "lost", "found", "send", "take": await ShowVault.run(name, dir, frames)
         case "tilt": await photo(dir, frames, tilt)
         case "tone": await photo(dir, frames, tone)
         case "fill": await shoot(dir, frames, fill)
@@ -325,7 +337,7 @@ enum ShowFilm {
         } catch { say("오류 \(error)") }
     }
     /// 앞에 나온 창이 아니면 창 단추가 회색이라, 앞에 나왔을 때의 색을 얹는다.
-    private static func lights(_ w: NSWindow) {
+    static func lights(_ w: NSWindow) {
         for (kind, rgb) in [(NSWindow.ButtonType.closeButton, (1.0, 0.373, 0.341)), (.miniaturizeButton, (0.996, 0.737, 0.18)), (.zoomButton, (0.157, 0.784, 0.251))] {
             guard let b = w.standardWindowButton(kind) else { continue }
             let d = min(b.bounds.width, b.bounds.height), v = NSView(frame: CGRect(x: (b.bounds.width - d) / 2, y: (b.bounds.height - d) / 2, width: d, height: d))
@@ -377,12 +389,17 @@ enum ShowFilm {
     }
 
     /// 열어 둔 창에서 손이 움직이는 동안 그 창만 찍고, Peeko로 배경과 포인터를 입힌다.
-    static func roll(_ w: NSWindow, _ dir: URL, color: Int, chrome: Bool = true, dress: ((inout Stage) -> Void)? = nil, _ say: (String) -> Void, play: @MainActor (Hand, CGFloat, CGFloat) async -> Void, after: @MainActor () async throws -> Void) async throws {
+    static func roll(_ w: NSWindow, _ dir: URL, color: Int, chrome: Bool = true, stage: CGRect? = nil, dress: ((inout Stage) -> Void)? = nil, _ say: (String) -> Void, play: @MainActor (Hand, CGFloat, CGFloat) async -> Void, after: @MainActor () async throws -> Void) async throws {
         let area = w.frame.size, W = area.width, H = area.height; say("창 \(area)")
         // 창만 찍는다. 뒤의 다른 창이나 바탕화면은 담기지 않는다.
         guard let target = try await Capture.content().windows.first(where: { $0.windowID == CGWindowID(w.windowNumber) }) else { say("찍을 창 없음"); return }
         let c = SCStreamConfiguration(); c.width = Int(W * 2); c.height = Int(H * 2); c.showsCursor = false; c.ignoreShadowsSingleWindow = true; c.minimumFrameInterval = CMTime(value: 1, timescale: 60); c.queueDepth = 8; c.pixelFormat = kCVPixelFormatType_32BGRA; c.colorSpaceName = CGColorSpace.sRGB
-        let raw = try RawStore.make(), cam = Camera(try MovieWriter(url: raw.screen, width: c.width, height: c.height, fps: 60, tracks: [])), stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: target), configuration: c, delegate: nil)
+        var filter = SCContentFilter(desktopIndependentWindow: target)
+        // 무대에 올린 창이 여럿이면 이 앱의 창만 골라 무대 자리를 찍는다.
+        if let stage { let f = try await ShowVault.filter(); filter = f.0; c.sourceRect = CGRect(x: stage.minX - f.1.minX, y: f.1.maxY - stage.maxY, width: stage.width, height: stage.height) }
+        // 찍는 중인 파일이 보관함에 있으면 화면 속 저장 공간이 그만큼 늘어 보인다. 다 찍은 뒤에 옮긴다.
+        let shoot = dir.appendingPathComponent("shoot.mov"); try? FileManager.default.removeItem(at: shoot)
+        let cam = Camera(try MovieWriter(url: shoot, width: c.width, height: c.height, fps: 60, tracks: [])), stream = SCStream(filter: filter, configuration: c, delegate: nil)
         if chrome { cam.lights = try await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 2).cropping(to: CGRect(x: 16, y: 16, width: 150, height: 60)) }
         try stream.addStreamOutput(cam, type: .screen, sampleHandlerQueue: DispatchQueue(label: "show-film")); try await stream.startCapture()
         for _ in 0..<60 where cam.first == nil { try await Task.sleep(for: .milliseconds(30)) }
@@ -395,6 +412,7 @@ enum ShowFilm {
         let t0 = cam.first!.seconds; say("ZERO \(t0)")
         try await after()
         w.close()
+        let raw = try RawStore.make(); try FileManager.default.moveItem(at: shoot, to: raw.screen)
 
         // 찍은 창에 배경과 포인터를 입힌다.
         var track = PointerTrack(width: W, height: H); track.shapes = DemoFilm.track().shapes
