@@ -180,6 +180,28 @@ enum Vault {
         return out
     }
     private static func drop(_ path: String) { lock.withLock { var b = book; b.waiting.removeAll { $0 == path }; book = b } }
+    /// 원래 것을 지우기 전에 두 파일을 처음부터 끝까지 읽어 견준다. 옮긴 것은 디스크에 다 쓰게 한 뒤에 읽는다.
+    static func same(_ a: URL, _ b: URL) -> Bool {
+        guard let x = try? FileHandle(forReadingFrom: a), let y = try? FileHandle(forUpdating: b) else { return false }
+        defer { try? x.close(); try? y.close() }
+        // 네트워크 폴더처럼 끝까지 쓰라는 말을 모르는 곳에는 보통 방법으로 시킨다.
+        guard fcntl(y.fileDescriptor, F_FULLFSYNC) == 0 || fsync(y.fileDescriptor) == 0 else { return false }
+        // 방금 쓴 것은 메모리에 남아 있어 그대로 읽으면 디스크를 보지 않는다. 남은 것을 버리게 하고 읽는다.
+        let size = Int((try? y.seekToEnd()) ?? 0)
+        if size > 0, let m = mmap(nil, size, PROT_READ, MAP_SHARED, y.fileDescriptor, 0), m != MAP_FAILED { msync(m, size, MS_INVALIDATE); munmap(m, size) }
+        guard (try? y.seek(toOffset: 0)) != nil else { return false }
+        _ = fcntl(x.fileDescriptor, F_NOCACHE, 1); _ = fcntl(y.fileDescriptor, F_NOCACHE, 1)
+        while true {
+            let more: Bool? = autoreleasepool {
+                do {
+                    let p = try x.read(upToCount: 4 << 20) ?? Data(), q = try y.read(upToCount: 4 << 20) ?? Data()
+                    return p == q ? !p.isEmpty : nil
+                } catch { return nil }
+            }
+            guard let more else { return false }
+            if !more { return true }
+        }
+    }
     private static func carry(_ from: URL, _ folder: URL) throws {
         let fm = FileManager.default, size = ((try fm.attributesOfItem(atPath: from.path))[.size] as? Int64) ?? 0, born = try from.resourceValues(forKeys: [.creationDateKey]).creationDate ?? Date()
         // 이름이 바뀌기 전에 편집 정보를 이어 둔다.
@@ -191,7 +213,7 @@ enum Vault {
             let temp = folder.appendingPathComponent(".\(UUID().uuidString).peeko-part")
             do {
                 try fm.copyItem(at: from, to: temp)
-                guard Ties.print(temp) == Ties.print(from) else { throw CaptureError("파일이 온전히 옮겨지지 않았습니다.") }
+                guard same(from, temp) else { throw CaptureError("파일이 온전히 옮겨지지 않았습니다.") }
                 try fm.moveItem(at: temp, to: to)
             } catch { try? fm.removeItem(at: temp); throw error }
             try fm.removeItem(at: from)
