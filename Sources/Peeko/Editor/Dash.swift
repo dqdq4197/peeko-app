@@ -22,6 +22,9 @@ enum Dash {
         }
         return out
     }
+    static func round(_ r: CGRect, corner c: CGFloat, width: CGFloat) -> CGPath {
+        round(CGPath(roundedRect: r, cornerWidth: c, cornerHeight: c, transform: nil), length: 2 * (r.width + r.height) - (8 - 2 * .pi) * c, width: width, phase: 0.5, by: 4)
+    }
     static func ellipse(_ r: CGRect, width: CGFloat) -> CGPath {
         let a = r.width / 2, b = r.height / 2, h = a + b > 0 ? (a - b) * (a - b) / ((a + b) * (a + b)) : 0
         let length = .pi * (a + b) * (1 + 3 * h / (10 + (4 - 3 * h).squareRoot()))

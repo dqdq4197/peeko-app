@@ -53,7 +53,7 @@ extension Mark {
         if isStroke { return near(penPath, strokeWidth) }
         if !bands.isEmpty { return bands.contains { $0.intersects(r) } }
         if hasTail { return badgePath.intersects(area) }
-        if tool == .ellipse { let e = CGPath(ellipseIn: rect, transform: nil); return near(e, width) || filled && e.intersects(area) }
-        return !isHollow || !rect.insetBy(dx: width, dy: width).contains(r)
+        if tool == .ellipse { let e = CGPath(ellipseIn: rect, transform: nil); return near(e, width) || (filled || sheer) && e.intersects(area) }
+        return !isHollow || sheer || !rect.insetBy(dx: width, dy: width).contains(r)
     }
 }

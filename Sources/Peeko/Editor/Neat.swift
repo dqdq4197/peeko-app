@@ -167,5 +167,5 @@ struct Neat {
 
 private extension Mark {
     /// 색과 굵기는 두고 도형으로 바꾼다.
-    mutating func become(_ t: Tool) { tool = t; style = 0; points = []; weights = []; filled = false; dash = false }
+    mutating func become(_ t: Tool) { tool = t; style = 0; points = []; weights = []; filled = false; sheer = false; dash = false }
 }

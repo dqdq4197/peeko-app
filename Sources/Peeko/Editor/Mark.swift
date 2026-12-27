@@ -11,6 +11,8 @@ struct Mark: Identifiable, Equatable {
     var text = ""
     var number = 0
     var filled = false
+    /// 테두리를 긋고 안쪽을 같은 색으로 비치게 칠한다.
+    var sheer = false
     /// 선과 테두리를 점선으로 긋는다.
     var dash = false
     /// 펜과 자유 형광펜은 지나간 점, 글자 줄 형광펜은 줄마다 왼쪽 아래와 오른쪽 위 점.
@@ -54,7 +56,14 @@ struct Mark: Identifiable, Equatable {
     var canFill: Bool { tool.canFill }
     /// 점선으로 그릴 수 있는 모양인지. 날렵한 화살표는 선이 아니라 한 덩어리다.
     var canDash: Bool { tool.canDash && !(tool == .arrow && style == 3) }
-    var isDashed: Bool { dash && canDash && !(canFill && filled) }
+    /// 둥근 모서리의 반지름. 굵기를 따라 커지되 작은 사각형이 알약이 되지 않게 짧은 변에 맞춘다.
+    var corner: CGFloat { tool == .rect && style == 1 ? min(min(rect.width, rect.height) * 0.28, width * 3.2) : 0 }
+    /// 사각형과 타원의 윤곽.
+    var outline: CGPath {
+        let c = corner
+        return tool == .ellipse ? CGPath(ellipseIn: rect, transform: nil) : c > 0 ? CGPath(roundedRect: rect, cornerWidth: c, cornerHeight: c, transform: nil) : CGPath(rect: rect, transform: nil)
+    }
+    var isDashed: Bool { dash && canDash && !(canFill && (filled || sheer)) }
     var isLine: Bool { tool == .line || tool == .arrow }
     var isCurved: Bool { tool == .arrow && style == 1 }
     /// 손으로 그은 선인지.

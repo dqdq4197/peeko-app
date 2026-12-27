@@ -159,7 +159,7 @@ extension Drawing: Codable {
 }
 
 extension Mark: Codable {
-    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points, weights, style, font, shadow, strength, bend, wrap, dash, insert, part, cropped, tail, rim, zoom, patch, patchRect, patchTilt, heft, turn, hot }
+    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points, weights, sheer, style, font, shadow, strength, bend, wrap, dash, insert, part, cropped, tail, rim, zoom, patch, patchRect, patchTilt, heft, turn, hot }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -176,6 +176,7 @@ extension Mark: Codable {
                   bend: try c.decodeIfPresent(CGPoint.self, forKey: .bend) ?? .zero, wrap: try c.decodeIfPresent(CGFloat.self, forKey: .wrap) ?? 0)
         insertID = try c.decodeIfPresent(String.self, forKey: .insert)
         dash = try c.decodeIfPresent(Bool.self, forKey: .dash) ?? false
+        sheer = try c.decodeIfPresent(Bool.self, forKey: .sheer) ?? false
         weights = try c.decodeIfPresent([CGFloat].self, forKey: .weights) ?? []
         rim = try c.decodeIfPresent(Bool.self, forKey: .rim) ?? false
         zoom = try c.decodeIfPresent(CGFloat.self, forKey: .zoom) ?? 2
@@ -198,6 +199,7 @@ extension Mark: Codable {
         try c.encode(strength, forKey: .strength); try c.encode(bend, forKey: .bend); try c.encode(wrap, forKey: .wrap); try c.encode(cropped, forKey: .cropped)
         if tail != .zero { try c.encode(tail, forKey: .tail) }
         if dash { try c.encode(dash, forKey: .dash) }
+        if sheer { try c.encode(sheer, forKey: .sheer) }
         if !weights.isEmpty { try c.encode(weights, forKey: .weights) }
         if rim { try c.encode(rim, forKey: .rim) }
         if isLens { try c.encode(zoom, forKey: .zoom) }

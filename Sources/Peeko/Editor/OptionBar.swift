@@ -160,18 +160,17 @@ struct OptionBar: View {
         HStack(spacing: line ? 3 : 6) {
             // 실제 굵기를 눈으로 가늠할 수 있게 점 크기로 보여 준다.
             if line { dash } else { Circle().fill(.white).frame(width: editor.thickness + 2, height: editor.thickness + 2).frame(width: 16, height: 20) }
-            Slider(value: $editor.thickness, in: 2...12).frame(width: line ? 56 : 66).controlSize(.small).tint(.white.opacity(0.8))
+            Slider(value: $editor.thickness, in: 2...12).frame(width: line ? 56 : editor.styledTool.canFill ? 44 : 66)   // 칸이 많은 사각형도 가장 작은 창에 들어가게
+               .controlSize(.small).tint(.white.opacity(0.8))
                 .accessibilityLabel(editor.styledTool == .counter ? "크기" : "굵기")
         }.help(editor.styledTool == .counter ? "크기  [  ]" : "굵기  [  ]")
     }
     private var fill: some View {
         HStack(spacing: 2) {
-            // 채운 모양에는 테두리가 없어서 셋 가운데 하나를 고른다.
-            Segments(count: 3, selected: editor.filled ? 2 : editor.dash ? 1 : 0, name: { ["테두리만", "점선 테두리", "안쪽 채우기"][$0] }, pick: { i in
-                // 두 값을 함께 바꿔도 실행 취소는 한 번이다.
-                if i < 2 { editor.dash = i == 1 }
-                editor.filled = i == 2
-            }) { Image(systemName: ["rectangle", "rectangle.dashed", "rectangle.fill"][$0]).font(.system(size: 13, weight: .medium)) }
+            // 채운 모양에는 점선이 없어서 넷 가운데 하나를 고른다.
+            Segments(count: 4, selected: editor.fillKind, cell: 28, name: { ["테두리만", "점선 테두리", "비치게 채우기", "꽉 채우기"][$0] }, pick: { editor.pickFill($0) }) { i in
+                FillIcon(kind: i, round: editor.styledTool == .ellipse)
+            }
         }
     }
     /// 굵기 앞에서 지금 선을 보여 주는 단추. 누르면 이은 선과 점선이 바뀐다.
@@ -226,8 +225,8 @@ private struct VariantPicker: View {
     let tool: Tool
     var body: some View {
         let all = tool.variants
-        Segments(count: all.count, selected: all.firstIndex { $0.value == editor.style }, name: { all[$0].name }, pick: { editor.style = all[$0].value }) { i in
-            if let symbol = all[i].symbol { Image(systemName: symbol).font(.system(size: 13, weight: .medium)) } else { MarkIcon(mark: Self.sample(tool, all[i].value)) }
+        Segments(count: all.count, selected: all.firstIndex { $0.value == editor.style }, cell: tool == .rect ? 28 : 32, name: { all[$0].name }, pick: { editor.style = all[$0].value }) { i in
+            if tool == .rect { CornerIcon(round: all[i].value == 1) } else if let symbol = all[i].symbol { Image(systemName: symbol).font(.system(size: 13, weight: .medium)) } else { MarkIcon(mark: Self.sample(tool, all[i].value)) }
         }
     }
     static func sample(_ tool: Tool, _ style: Int) -> Mark {
@@ -239,12 +238,38 @@ private struct VariantPicker: View {
             m.points = (0...20).map { let t = CGFloat($0) / 20; return CGPoint(x: 5 + 22 * t, y: 14 + 5.5 * sin(t * 2 * .pi)) }
             if style == 1 { m.width = 3.4; m.weights = (0...20).map { 0.45 + 1.05 * pow(sin(CGFloat($0) / 20 * .pi), 2) } }
             if style == 2 { m.width = 1.7 }
+        case .rect: m.start = CGPoint(x: 7.5, y: 7.5); m.end = CGPoint(x: 24.5, y: 20.5); if style == 1 { m.width = 2 }
         case .arrow: if style == 1 { m.bend = CGPoint(x: 0, y: 0.26) }
         case .text: m.text = "가"; m.width = style == 2 ? 2 : 2.5; m.start = style == 2 ? CGPoint(x: 10.5, y: 9.8) : CGPoint(x: 9, y: 8.8)
         case .counter: m.number = 1; m.width = 2.2; m.start = CGPoint(x: 16, y: 14)
         default: break
         }
         return m
+    }
+}
+
+/// 사각형의 한 모서리만 크게 보여 준다. 사각형을 통째로 그리면 채우기 그림과 비슷해 보인다.
+private struct CornerIcon: View {
+    let round: Bool
+    var body: some View {
+        let bend = Path { p in
+            p.move(to: CGPoint(x: 2, y: 15)); if round { p.addLine(to: CGPoint(x: 2, y: 12)); p.addArc(tangent1End: CGPoint(x: 2, y: 2), tangent2End: CGPoint(x: 12, y: 2), radius: 10) } else { p.addLine(to: CGPoint(x: 2, y: 2)) }
+            p.addLine(to: CGPoint(x: 15, y: 2))
+        }
+        bend.stroke(.white, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .miter)).frame(width: 16, height: 16)
+    }
+}
+/// 안쪽을 어떻게 칠하는지. 타원을 다룰 때는 동그랗다.
+private struct FillIcon: View {
+    let kind: Int, round: Bool
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: round ? 8 : 3.5, style: round ? .circular : .continuous)
+        ZStack {
+            if kind == 3 { shape.fill(.white) } else {
+                if kind == 2 { shape.fill(.white.opacity(0.5)) }
+                shape.strokeBorder(.white, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, dash: kind == 1 ? [2.4, 3.6] : [], dashPhase: 1.2))
+            }
+        }.frame(width: 16, height: 16)
     }
 }
 

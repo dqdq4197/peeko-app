@@ -210,8 +210,11 @@ final class Renderer {
             // 마커는 형광펜과 달리 어두운 화면 위에서도 보인다.
             if m.isMarker { ctx.setAlpha(0.42); ctx.setLineWidth(m.strokeWidth); ctx.setLineCap(.butt) }
             ctx.addPath(m.penPath); ctx.strokePath()
-        case .rect: if m.filled { ctx.fill(m.rect) } else if m.isDashed { ctx.addPath(Dash.rect(m.rect, width: m.width)); ctx.strokePath() } else { ctx.stroke(m.rect) }
-        case .ellipse: if m.filled { ctx.fillEllipse(in: m.rect) } else if m.isDashed { ctx.addPath(Dash.ellipse(m.rect, width: m.width)); ctx.strokePath() } else { ctx.strokeEllipse(in: m.rect) }
+        case .rect, .ellipse:
+            if m.filled { ctx.addPath(m.outline); ctx.fillPath(); break }
+            if m.sheer { ctx.saveGState(); ctx.setAlpha(0.22); ctx.addPath(m.outline); ctx.fillPath(); ctx.restoreGState() }
+            ctx.addPath(!m.isDashed ? m.outline : m.tool == .ellipse ? Dash.ellipse(m.rect, width: m.width) : m.corner > 0 ? Dash.round(m.rect, corner: m.corner, width: m.width) : Dash.rect(m.rect, width: m.width))
+            ctx.strokePath()
         case .highlight:
             ctx.setBlendMode(.multiply); ctx.setAlpha(0.45)
             if m.isStroke { ctx.setLineWidth(m.strokeWidth); ctx.addPath(m.penPath); ctx.strokePath() } else if m.bands.isEmpty { ctx.fill(m.rect) } else {
