@@ -39,7 +39,7 @@ enum MusicTest {
         try film.addMutableTrack(withMediaType: .audio, preferredTrackID: 2)!.insertTimeRange(all, of: try await AVURLAsset(url: voice).loadTracks(withMediaType: .audio)[0], at: .zero)
         try? FileManager.default.removeItem(at: url)
         let e = AVAssetExportSession(asset: film, presetName: AVAssetExportPresetPassthrough)!; e.outputURL = url; e.outputFileType = .mov; await e.export()
-        if let x = e.error { throw x }
+        if let x = e.error { throw x }; try ReelTest.own(url)
         return url
     }
 
@@ -100,6 +100,8 @@ enum MusicTest {
     private static func mixing(_ dir: URL, _ check: (String, Bool, String) -> Void) async throws {
         let url = try await film(dir), song = dir.appendingPathComponent("잔잔한 오후.m4a"), ding = dir.appendingPathComponent("딩동.wav"), out = dir.appendingPathComponent("music-out.mov")
         try tone(song, 1000, 12, channels: 2, aac: true) { _ in 0.5 }; try tone(ding, 2000, 0.4) { _ in 0.5 }
+        let twin = try await film(dir, "music-twin.mov")
+        check("점검용 영상은 저마다 다른 파일", Ties.print(twin) != Ties.print(url), "")
         guard let m = await MovieModel.load(url) else { check("음악 점검용 영상", false, ""); return }
         for _ in 0..<SelfTest.patient(200) where !m.listened { await nap(20) }
         check("말하는 동안을 찾음", m.voice == 0 && m.speech.count == 1 && abs(m.speech[0].start - 3) < 0.15 && abs(m.speech[0].end - 5) < 0.15, "\(m.speech)")

@@ -39,6 +39,12 @@ enum ReelTest {
         e.outputURL = url; e.outputFileType = .mov
         await e.export()
         if let error = e.error { throw error }
+        try own(url)
+    }
+    /// 같은 초에 만든 점검용 영상은 내용까지 똑같아서, 앱이 같은 파일로 알아보고 앞 점검의 편집을 이어받는다. 재생에 쓰이지 않는 칸을 덧붙여 서로 다른 파일로 만든다.
+    static func own(_ url: URL) throws {
+        let h = try FileHandle(forWritingTo: url); defer { try? h.close() }
+        try h.seekToEnd(); try h.write(contentsOf: withUnsafeBytes(of: UInt32(44).bigEndian) { Data($0) } + Data("free".utf8) + Data(UUID().uuidString.utf8))
     }
     private static func grays(_ url: URL, _ at: [Double]) async throws -> [Int] {
         let g = AVAssetImageGenerator(asset: AVURLAsset(url: url)); g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero

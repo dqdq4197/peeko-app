@@ -25,7 +25,7 @@ enum ZoomTest {
             CVPixelBufferUnlockBaseAddress(b!, [])
             try await writer.add(b!, at: CMTime(value: CMTimeValue(i), timescale: 1))
         }
-        try await writer.finish(at: CMTime(value: 8, timescale: 1))
+        try await writer.finish(at: CMTime(value: 8, timescale: 1)); try ReelTest.own(url)
     }
     private static func corner(_ p: [UInt8]) -> String { let r = p[0] > 140, g = p[1] > 120, b = p[2] > 140; return r && g ? "노랑" : r ? "빨강" : g ? "초록" : b ? "파랑" : "?" }
 
