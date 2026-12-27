@@ -18,13 +18,17 @@ enum AgentTest {
         put("쿠폰 적용", 110, 400, 26); put("변경", 980, 560, 24); put("변경", 980, 480, 24); put("결제하기", 930, 130, 26, true)
         return c.makeImage()!
     }
-    /// 이름 바로 아래에 때가 적힌 목록.
+    /// 이름 바로 아래에 때가 적힌 목록. 왼쪽에는 아이콘, 오른쪽에는 차례가 있어 말풍선을 놓을 곳이 마땅치 않다.
     static func tightPage() -> CGImage {
         let c = CGContext(data: nil, width: 1200, height: 800, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         c.setFillColor(CGColor(gray: 1, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 1200, height: 800))
         for (s, y, size) in [("여객선 도착", 550, 28), ("오전 9:30", 510, 23), ("언덕 숙소", 400, 28), ("오전 10:50", 360, 23), ("들꽃 공원", 250, 28), ("오후 12:20", 210, 23)] as [(String, CGFloat, CGFloat)] {
             c.textPosition = CGPoint(x: 170, y: y)
             CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: size, weight: .medium), .foregroundColor: NSColor(white: 0.15, alpha: 1)])), c)
+        }
+        for y in [505, 355, 205] as [CGFloat] {
+            c.setFillColor(CGColor(srgbRed: 0.55, green: 0.36, blue: 0.96, alpha: 1)); c.addPath(CGPath(roundedRect: CGRect(x: 52, y: y, width: 92, height: 92), cornerWidth: 22, cornerHeight: 22, transform: nil)); c.fillPath()
+            c.setFillColor(CGColor(gray: 0.9, alpha: 1)); c.fillEllipse(in: CGRect(x: 576, y: y + 20, width: 52, height: 52))
         }
         return c.makeImage()!
     }
@@ -61,7 +65,7 @@ enum AgentTest {
         // 바로 아래에 다른 글이 붙어 있으면, 말풍선의 꼬리도 그 글을 지나지 않는 쪽에 놓는다.
         let tight = Editor(image: tightPage(), scale: 2), td = AgentDesk(editor: tight), tr = await td.annotate([["kind": "number", "target": "언덕 숙소"], ["kind": "text", "target": "언덕 숙소", "text": "누르면 지도에서 보여요"]], pace: 0); save(tr, "tail")
         let under = await td.words().first { $0.words.map(\.0).joined().contains("10:50") }?.box, tm = tight.drawing.marks.last
-        let crossed = under.flatMap { u in tm.map { m in (0...40).contains { let t = CGFloat($0) / 40; return u.insetBy(dx: -3, dy: -3).contains(CGPoint(x: m.tip.x + (min(m.textBox.maxX, max(m.textBox.minX, m.tip.x)) - m.tip.x) * t, y: m.tip.y + (min(m.textBox.maxY, max(m.textBox.minY, m.tip.y)) - m.tip.y) * t)) } } }
+        let crossed = under.flatMap { u in tm.map { m in (0...40).contains { let t = CGFloat($0) / 40; return u.insetBy(dx: -10, dy: -3).contains(CGPoint(x: m.tip.x + (min(m.textBox.maxX, max(m.textBox.minX, m.tip.x)) - m.tip.x) * t, y: m.tip.y + (min(m.textBox.maxY, max(m.textBox.minY, m.tip.y)) - m.tip.y) * t)) } } }
         check("말풍선 꼬리가 다른 글을 가리지 않음", !tr.failed && crossed == false && tm.map { m in !m.textBox.intersects(under!) } == true, "\(String(describing: tm?.textBox)) \(String(describing: under))")
 
         // 고치기와 지우기

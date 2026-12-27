@@ -220,9 +220,12 @@ struct AgentDesk {
                 m.point(to: CGPoint(x: min(r.maxX, max(r.minX, c.x)), y: min(r.maxY, max(r.minY, c.y)))); return m
             }
             if let at { return [bubble(at)] }
-            let spots = [(0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, 1), (1, -1), (-1, -1)].map { x, y in
-                CGPoint(x: r.midX + CGFloat(x) * (y == 0 ? r.width / 2 + b.width / 2 + gap : b.width * 0.42), y: r.midY + CGFloat(y) * (r.height / 2 + b.height / 2 + gap))
+            let up = r.height / 2 + b.height / 2 + gap
+            var spots = [(0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, 1), (1, -1), (-1, -1)].map { x, y in
+                CGPoint(x: r.midX + CGFloat(x) * (y == 0 ? r.width / 2 + b.width / 2 + gap : b.width * 0.42), y: r.midY + CGFloat(y) * up)
             }
+            // 위아래에 글이 붙어 있으면 옆으로 비켜난 곳에서 비스듬히 가리킨다.
+            for x in [r.maxX + b.width / 2 + gap / 2, r.minX - b.width / 2 - gap / 2] { spots += [CGPoint(x: x, y: r.midY + up), CGPoint(x: x, y: r.midY - up)] }
             /// 몸통이 덮는 것과 꼬리가 지나는 것. 꼬리는 몸통 쪽이 넓으므로 양쪽 가장자리도 본다.
             let own = try need()
             func cost(_ m: Mark) -> CGFloat {
