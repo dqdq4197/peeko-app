@@ -212,8 +212,13 @@ final class Recital {
         timer?.invalidate(); model.deck.stop(); model.take?.phase = .ending; model.take?.length = length
         let ear = ear, sink = sink, keep = model.keeps, from = start, base = base, anchor = t.anchor
         run = Task { [self] in
-            // 늦게 도착하는 소리까지 받는다.
-            for _ in 0..<20 where sink.state.last < stop { try? await Task.sleep(for: .milliseconds(25)) }
+            // 늦게 도착하는 소리까지 받는다. 바쁜 Mac에서는 한참 밀리기도 하므로, 들어오는 동안은 기다리고 1초 넘게 끊기면 거기까지만 쓴다.
+            var last = sink.state.last, idle = 0
+            while last < stop, idle < 40 {
+                try? await Task.sleep(for: .milliseconds(25))
+                let now = sink.state.last
+                idle = now > last ? 0 : idle + 1; last = now
+            }
             ear.stop(); sink.close()
             do {
                 let made = try await Task.detached(priority: .userInitiated) { () -> (String, Song, String, Song) in
