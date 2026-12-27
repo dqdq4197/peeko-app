@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 final class AnnotateWindow: NSObject, NSWindowDelegate {
     private static var open: Set<AnnotateWindow> = []
+    static let narrowest: CGFloat = 1040
     /// 연 파일. 붙여넣은 것처럼 파일이 없으면 없다.
     private var source: URL?
     /// 저장하지 않은 편집이 있는지.
@@ -61,7 +62,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         sharer = Sharer(exporter: editor.exporter)
         let e = editor, name = (title as NSString).deletingPathExtension
         let visible = NSScreen.main!.visibleFrame
-        let w = min(visible.width * 0.85, max(1040, CGFloat(image.width) / scale + 60))
+        let w = min(visible.width * 0.85, max(Self.narrowest, CGFloat(image.width) / scale + 60))
         let h = min(visible.height * 0.85, max(520, CGFloat(image.height) / scale + 160))
         window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: w, height: h),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -75,7 +76,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         window.title = title
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.contentMinSize = CGSize(width: 1040, height: 440)
+        window.contentMinSize = CGSize(width: Self.narrowest, height: 440)
         bar.attach(window, content: EditorView(
             editor: editor, canvas: canvas,
             copy: { [weak self] in self?.copy() }, save: { [weak self] in self?.save() },

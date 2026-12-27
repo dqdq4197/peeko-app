@@ -254,6 +254,7 @@ enum EditorTest {
 
         await SelfTest.reading(second)
         await reuse(dir: dir, check: check)
+        await narrow(dir: dir, check: check)
         await styles(editor, canvas, host, dir: dir, event: { event($0, $1, $2, clicks: $3) }, drag: { drag($0, $1, $2) }, check: check)
         editor.drawing = kept; editor.selected = nil; editor.chosenNumber = nil
 
@@ -292,6 +293,25 @@ enum EditorTest {
         check("자르기", crop.size == CGSize(width: 540, height: 480) && editor.tool == .select, "\(crop)")
         snapshot(host, dir.appendingPathComponent("editor-crop.png"))
         window.close()
+    }
+
+    /// 창을 가장 좁게 줄여도, 그보다 작은 화면에서도 위 막대의 단추가 잘리거나 겹치지 않는다.
+    static func narrow(dir: URL, check: (String, Bool, String) -> Void) async {
+        check("넓으면 도구가 한가운데", BarRow.middle(1400, 66, 567, 180, 10) == (1400 - 567) / 2, "")
+        check("좁으면 도구가 비켜서고 겹치지 않음", BarRow.middle(900, 66, 567, 180, 10) == 900 - 180 - 10 - 567 && BarRow.middle(833, 66, 567, 180, 10) == 76, "")
+        let paper = Renderer.bitmap(600, 400)!; paper.setFillColor(CGColor(gray: 0.96, alpha: 1)); paper.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+        // 여기서는 창 단추의 자리가 없어, 실제 창보다 그만큼(78) 좁게 본다.
+        for (name, width) in [("wide", 1300.0), ("least", Double(AnnotateWindow.narrowest) - 78), ("small", 862.0)] {
+            let e = Editor(image: paper.makeImage()!, scale: 1), c = CanvasView(editor: e), size = CGSize(width: width, height: 560)
+            let w = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false); w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: .aqua)
+            let host = NSHostingView(rootView: EditorView(editor: e, canvas: c, copy: {}, save: {}, pin: {}, saveProject: {})); w.contentView = host; w.setContentSize(size)
+            host.layoutSubtreeIfNeeded(); await Moment.pass(250); let to = dir.appendingPathComponent("bar-\(name).png"); snapshot(host, to)
+            // 파란 저장 단추가 오른쪽 끝에 제 폭으로 있는지 본다. 글자가 말줄임되면 폭이 줄어든다.
+            var blue: [Int] = []
+            if let i = (try? Data(contentsOf: to)).flatMap(NSBitmapImageRep.init(data:))?.cgImage { let k = CGFloat(i.width) / width, y = i.height - 1 - Int((TitleBar.height / 2 + 1) * k); for x in Int((width - 120) * k)..<i.width { let p = pixel(i, x, y); if p[2] > 180, p[0] < 110 { blue.append(Int(CGFloat(x) / k)) } } }
+            let a = blue.first ?? 0, b = blue.last ?? 0
+            check("저장 단추가 온전함 (\(name))", abs(Double(b) - (width - 13)) <= 2 && b - a >= 66, "\(a)~\(b) / \(width)"); w.close()
+        }
     }
 
     /// 도구마다의 모양.

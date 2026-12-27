@@ -69,11 +69,11 @@ struct EditorView: View {
     private static let groups: [[Tool]] = [[.select], [.arrow, .line, .pen, .rect, .ellipse], [.text, .counter, .highlight], [.pixelate, .spotlight]]
 
     private var toolbar: some View {
-        HStack(spacing: 10) {
+        BarRow(gap: 10) {
             HStack(spacing: 2) {
                 button(.undo, "arrow.uturn.backward") { editor.undo() }.keyboardShortcut("z").disabled(!editor.canUndo)
                 button(.redo, "arrow.uturn.forward") { editor.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!editor.canRedo)
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            }
             HStack(spacing: 6) {
                 ForEach(Self.groups, id: \.self) { group in cluster {
                     ForEach(group, id: \.self, content: toolButton)
@@ -96,7 +96,7 @@ struct EditorView: View {
                 button(.copy, "doc.on.doc", action: copy).keyboardShortcut("c")
                 HStack(spacing: 0) {
                     Button(action: save) {
-                        Text("저장").font(.system(size: 12.5, weight: .semibold)).padding(.leading, 13).padding(.trailing, 9).frame(height: 28).contentShape(Rectangle())
+                        Text("저장").font(.system(size: 12.5, weight: .semibold)).fixedSize().padding(.leading, 13).padding(.trailing, 9).frame(height: 28).contentShape(Rectangle())
                     }
                     .buttonStyle(BarButtonStyle(fill: 0) { hover(.save, $0) }).keyboardShortcut("s")
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("editor")) } action: { frames[.save] = $0 }
@@ -113,7 +113,7 @@ struct EditorView: View {
                     }
                 }
                 .foregroundStyle(.white).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).padding(.leading, 6)
-            }.frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
         .padding(.leading, bar.leading).padding(.trailing, 12).frame(height: TitleBar.height)
         .background(WindowDragArea())
@@ -201,6 +201,23 @@ struct EditorView: View {
         .background(Color(white: 0.13).opacity(0.97), in: shape)
         .overlay(shape.strokeBorder(.white.opacity(0.14)))
         .shadow(color: .black.opacity(0.25), radius: 5, y: 2)
+    }
+}
+
+/// 왼쪽 끝, 가운데, 오른쪽 끝에 놓는 한 줄. 좁아서 한가운데 둘 수 없으면 가운데 것이 비켜서고, 셋 모두 제 폭을 지킨다.
+/// 양쪽에 같은 폭을 주면 한쪽은 자리가 남는데도 다른 쪽의 글자가 잘린다.
+struct BarRow: SwiftUI.Layout {
+    let gap: CGFloat
+    /// 가운데 것의 왼쪽 끝.
+    static func middle(_ width: CGFloat, _ l: CGFloat, _ m: CGFloat, _ r: CGFloat, _ gap: CGFloat) -> CGFloat { max(l + gap, min((width - m) / 2, width - r - gap - m)) }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let all = subviews.map { $0.sizeThatFits(.unspecified) }, least = all.reduce(0) { $0 + $1.width } + gap * CGFloat(max(0, all.count - 1))
+        return CGSize(width: max(least, proposal.replacingUnspecifiedDimensions(by: CGSize(width: least, height: 0)).width), height: all.map(\.height).max() ?? 0)
+    }
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let w = subviews.map { $0.sizeThatFits(.unspecified).width }, x = [0, Self.middle(b.width, w[0], w[1], w[2], gap), b.width - w[2]]
+        for i in 0..<3 { subviews[i].place(at: CGPoint(x: b.minX + x[i], y: b.midY), anchor: .leading, proposal: .unspecified) }
     }
 }
 
