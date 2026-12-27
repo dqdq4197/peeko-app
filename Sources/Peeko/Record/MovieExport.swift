@@ -52,16 +52,21 @@ enum MovieExport {
         var notes: NoteFilm?
         /// 화면이 멈춰 있어도 새로 그려야 하는지 가린다.
         struct Moment: Equatable { var view: CGRect, scene: PointerShow.Scene?, beat: Int?, note: NoteFilm.Mark? }
-        func moment(_ t: Double) -> Moment { Moment(view: view(t), scene: pointer?.scene(t), beat: face?.beat(t, view: view(t)), note: notes?.mark(t)) }
+        func moment(_ t: Double) -> Moment { Moment(view: view(t), scene: pointer?.scene(t), beat: face?.beat(t, view: (pan?.area ?? .unit).part(view(t))), note: notes?.mark(t)) }
         func mark(_ t: Double) -> (image: CGImage, frame: CGRect)? {
             pointer?.draw(t, view: view(t), card: painter.card, space: ZoomPainter.film)
         }
-        func person(_ t: Double) -> CIImage? { face?.layer(t, view: view(t), card: painter.card) }
+        /// 얼굴은 줌이 다가간 만큼만 작아진다. 화면을 잘랐다고 작아지지는 않는다.
+        func person(_ t: Double) -> CIImage? { face?.layer(t, view: (pan?.area ?? .unit).part(view(t)), card: painter.card) }
         func view(_ t: Double) -> CGRect { zooms.view(t, pan) }
         /// 원본에서 자를 화소 자리. 전부 보여 줄 때는 nil.
         func crop(_ t: Double) -> CGRect? {
             let v = view(t), all = CGRect(origin: .zero, size: natural).applying(transform)
-            if plate { return CGRect(x: v.minX * all.width, y: v.minY * all.height, width: v.width * all.width, height: v.height * all.height) }
+            if plate {
+                // 화소에 딱 맞는 자리면 그대로 둔다. 셈에서 생긴 아주 작은 차이로 다시 키우면 글자가 흐려진다.
+                func px(_ v: CGFloat) -> CGFloat { abs(v - v.rounded()) < 1e-6 ? v.rounded() : v }
+                return CGRect(x: px(v.minX * all.width), y: px(v.minY * all.height), width: px(v.width * all.width), height: px(v.height * all.height))
+            }
             guard v != .unit || pointer != nil || face != nil || notes?.mark(t) != nil else { return nil }
             return CGRect(x: all.minX + v.minX * all.width, y: all.minY + v.minY * all.height, width: v.width * all.width, height: v.height * all.height).applying(transform.inverted())
         }

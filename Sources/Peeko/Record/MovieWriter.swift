@@ -184,7 +184,7 @@ enum GIF {
                     c.interpolationQuality = .high
                     c.saveGState(); c.clip(to: plate.card)
                     c.draw(image, in: CGRect(x: plate.card.minX - v.minX * w, y: plate.card.minY - (1 - v.maxY) * h, width: w, height: h))
-                    pointer?.paint(t, view: v, card: plate.card, c); person?.paint(t, view: v, card: plate.card, c); notes?.paint(t, view: v, at: plate.card, c)
+                    pointer?.paint(t, view: v, card: plate.card, c); person?.paint(t, view: (pan?.area ?? .unit).part(v), card: plate.card, c); notes?.paint(t, view: v, at: plate.card, c)
                     c.restoreGState()
                     c.draw(plate.image, in: CGRect(origin: .zero, size: plate.size))
                     guard let made = c.makeImage() else { throw CaptureError("배경을 만들지 못했습니다.") }

@@ -5,7 +5,7 @@ import SwiftUI
 /// 영상 뒤에 까는 배경. 놓는 셈은 이미지 편집기와 같은 것을 쓴다.
 extension MovieModel: BackdropHost {
     var moves: Bool { true }
-    var canvasDrawing: Drawing { var d = Drawing(); d.stage = dressed; return d }
+    var canvasDrawing: Drawing { var d = Drawing(); d.stage = dressed; d.crop = crop == nil ? nil : cropBox; return d }
     /// 영상이 놓이는 자리(영상 화소, 왼쪽 아래 기준).
     var layout: Layout { renderer.layout(canvasDrawing) }
 
@@ -23,18 +23,18 @@ extension MovieModel: BackdropHost {
     /// 멈춰 있을 때 배경의 색만 비춰 본다. 영상의 자리나 크기가 달라지는 것은 화면이 크게 움직여 보여 주지 않는다.
     func glance(_ s: Stage?) {
         guard let s = s.map(fitted), !playing, progress == nil, stage.backdrop != nil, s.backdrop != nil, !s.sameFill(stage) else { glances.over(nil); return }
-        var d = Drawing(); d.stage = s
+        var d = canvasDrawing; d.stage = s
         glances.over(renderer.layout(d) == layout ? .stage(s) : nil)
     }
     /// 화면에 보일 배경. 저장할 때는 늘 dressed를 쓴다.
     var worn: Stage { if case .stage(let s) = glances.value, stage.backdrop != nil { return s }; return dressed }
     func toggleBackdrop() { toggle(.backdrop) }
     /// 내보낼 화면 크기.
-    func frame(_ q: MovieExport.Quality) -> CGSize { dressed.backdrop == nil ? q.size(size) : q.size(MovieExport.limit(layout.out.size, source: size)) }
-    func plate(_ q: MovieExport.Quality? = nil) -> Plate? { renderer.plate(dressed, size: frame(q ?? quality), space: ZoomPainter.film) }
+    func frame(_ q: MovieExport.Quality) -> CGSize { dressed.backdrop == nil ? q.size(frameSize) : q.size(MovieExport.limit(layout.out.size, source: frameSize)) }
+    func plate(_ q: MovieExport.Quality? = nil) -> Plate? { renderer.plate(dressed, size: frame(q ?? quality), space: ZoomPainter.film, crop: canvasDrawing.crop) }
     func gifPlate() -> Plate? {
         let out = layout.out.size, k = min(1, 960 / out.width, 1280 / out.height)
-        return renderer.plate(dressed, size: CGSize(width: (out.width * k).rounded(), height: (out.height * k).rounded()), space: CGColorSpace(name: CGColorSpace.sRGB)!)
+        return renderer.plate(dressed, size: CGSize(width: (out.width * k).rounded(), height: (out.height * k).rounded()), space: CGColorSpace(name: CGColorSpace.sRGB)!, crop: canvasDrawing.crop)
     }
 
     /// 배경 색을 뽑고 작은 그림을 만들 때 쓰는 한 장면. 크기는 영상과 같다.
@@ -56,7 +56,7 @@ extension MovieModel: BackdropHost {
 @MainActor
 final class BackdropLayers {
     let back = CALayer(), shade = CALayer()
-    private var drawn: Stage?, aspect: CGFloat = 0
+    private var drawn: Stage?, aspect: CGFloat = 0, cut: CGRect?
     init() { back.masksToBounds = true; shade.shadowOffset = .zero; shade.shadowColor = .black; shade.shadowOpacity = 0 }
 
     /// out은 배경까지의 자리, card는 그 안에서 영상의 자리. k는 영상 화소 하나가 차지하는 길이.
@@ -70,18 +70,19 @@ final class BackdropLayers {
         shade.shadowOpacity = Float(l.shadow)
     }
     /// 배경이 바뀌었을 때만 다시 그린다. 다른 배경으로는 겹치며 바뀐다.
-    func fill(_ stage: Stage, _ r: Renderer, aspect a: CGFloat, still: Bool) {
+    func fill(_ stage: Stage, _ r: Renderer, crop: CGRect? = nil, aspect a: CGFloat, still: Bool) {
         guard stage.backdrop != nil else { return }
-        let same = drawn?.sameFill(stage) == true
+        let same = drawn?.sameFill(stage) == true && cut == crop
+        var d = Drawing(); d.crop = crop
         // 사진은 자리에 맞춰 잘리고, 색은 가로세로 비율이 바뀌면 다시 그려야 기울기가 맞는다.
-        let photo = stage.backdrop == Stage.picked || stage.backdrop == Stage.selfBlur ? r.picture(stage, of: Drawing()) : nil
+        let photo = stage.backdrop == Stage.picked || stage.backdrop == Stage.selfBlur ? r.picture(stage, of: d) : nil
         guard !same || photo == nil && abs(a - aspect) > 0.004 else { return }
         if !same, drawn != nil, !still { let t = CATransition(); t.type = .fade; t.duration = 0.22; back.add(t, forKey: "fade") }
-        drawn = stage; aspect = a
+        drawn = stage; aspect = a; cut = crop
         if let photo { back.contentsGravity = .resizeAspectFill; back.contents = photo; return }
         let w = a > 1 ? 640 : max(8, Int(640 * a)), h = a > 1 ? max(8, Int(640 / a)) : 640
         guard let c = Renderer.bitmap(w, h) else { return }
-        r.fill(stage, of: Drawing(), in: CGRect(x: 0, y: 0, width: w, height: h), c)
+        r.fill(stage, of: d, in: CGRect(x: 0, y: 0, width: w, height: h), c)
         back.contentsGravity = .resize; back.contents = c.makeImage()
     }
     func clear() { drawn = nil; back.contents = nil }
@@ -103,6 +104,7 @@ struct SideButton: View {
     }
     private var used: Bool {
         switch side {
+        case .crop: model.crop != nil
         case .backdrop: model.dressed.backdrop != nil
         case .pointer: model.look != nil
         case .face: model.face != model.faceBase

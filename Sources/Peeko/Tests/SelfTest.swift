@@ -258,6 +258,7 @@ enum SelfTest {
             ("ties", { await TiesTest.run(image: base, dir: dir, check: check) }),
             ("size", { await SizeTest.run(dir: dir, check: check) }),
             ("pace", { await PaceTest.run(dir: dir, check: check) }),
+            ("trim", { await CropTest.run(dir: dir, check: check) }),
             ("textlook", { await TextLookTest.run(dir: dir, check: check) }),
             ("shape", { await ShapeTest.run(dir: dir, check: check) }),
             ("pen", { await PenTest.run(dir: dir, check: check) }),

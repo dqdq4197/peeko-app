@@ -26,7 +26,7 @@ struct Own<Content: View>: View {
 struct Placed {
     /// 고칠 때마다 는다.
     var reel = 0, zooms = 0, notes = 0, captions = 0, says = 0
-    struct ZoomKey: Equatable { var reel: Int, zooms: Int, on: Bool, slot: CGSize, smooth: Double }
+    struct ZoomKey: Equatable { var reel: Int, zooms: Int, on: Bool, slot: CGSize, smooth: Double, crop: CGRect? }
     struct NoteKey: Equatable { var reel: Int, notes: Int }
     struct BoxKey: Equatable { var zoom: ZoomKey, note: NoteKey, card: CGSize, pan: MovieModel.PanKey? }
     var shown: (key: ZoomKey, all: [Zoom])?, laid: (key: NoteKey, all: [Zoom])?

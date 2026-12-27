@@ -96,8 +96,8 @@ extension MovieModel {
     /// 그 칸의 그림. 아직 없으면 더 성긴 그림을 대신 쓴다.
     func thumb(_ i: Int, of n: Int) -> CGImage? {
         var i = i, n = n
-        while n > 12 { if let c = closeups[n]?[i] { return c }; i /= 2; n /= 2 }
-        return i < thumbs.count ? thumbs[i] : nil
+        while n > 12 { if let c = closeups[n]?[i] { return cropped(c) }; i /= 2; n /= 2 }
+        return i < thumbs.count ? cropped(thumbs[i]) : nil
     }
     /// 보이는 곳의 그림을 읽는다. 이어서 늘리거나 미는 동안에는 마지막 자리만 읽는다.
     func sharpen(_ width: CGFloat) {

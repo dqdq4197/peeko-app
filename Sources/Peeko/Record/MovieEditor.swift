@@ -37,7 +37,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
 
     private init(_ model: MovieModel) {
         self.model = model
-        let first = Self.opening(model.size, in: NSScreen.main!.visibleFrame.size, kept: Self.kept)
+        let first = Self.opening(model.frameSize, in: NSScreen.main!.visibleFrame.size, kept: Self.kept)
         window = NSWindow(contentRect: CGRect(origin: .zero, size: first),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
@@ -56,7 +56,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
             if let pen = window.firstResponder as? NotePen { return pen.take(e) ? nil : e }
             if let pen = window.firstResponder as? LinePen { return pen.take(e) ? nil : e }
             if let model, MainActor.assumeIsolated({ model.take != nil }) { return MainActor.assumeIsolated { model.takeKey(Self.latin(e)) } ? nil : e }
-            return MainActor.assumeIsolated { (model?.arrow(e) == true || model?.noteKey(e) == true || model?.eraseKey(e) == true) } ? nil : Self.latin(e)
+            return MainActor.assumeIsolated { (model?.arrow(e) == true || model?.noteKey(e) == true || model?.eraseKey(e) == true || model?.cropKey(e) == true) } ? nil : Self.latin(e)
         }
     }
     /// 영상 말고 창이 쓰는 높이: 위 막대, 시간 줄, 맨 아래 줄.
@@ -81,7 +81,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
     private var keys: Any?
     /// 한글 입력 상태에서도 단축키가 듣도록, 글자 대신 누른 자리로 바꿔 준다.
     nonisolated static func latin(_ e: NSEvent) -> NSEvent {
-        guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty, let c = [UInt16(11): "b", 1: "s", 4: "h", 9: "v", 35: "p", 46: "m", 3: "f", 6: "z", 8: "c", 0: "a", 17: "t"][e.keyCode], e.characters?.first?.isASCII == false else { return e }
+        guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty, let c = [UInt16(11): "b", 1: "s", 4: "h", 9: "v", 35: "p", 46: "m", 3: "f", 6: "z", 8: "c", 0: "a", 17: "t", 7: "x"][e.keyCode], e.characters?.first?.isASCII == false else { return e }
         return NSEvent.keyEvent(with: .keyDown, location: e.locationInWindow, modifierFlags: e.modifierFlags, timestamp: e.timestamp, windowNumber: e.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: e.isARepeat, keyCode: e.keyCode) ?? e
     }
     func windowWillClose(_ notification: Notification) {
@@ -246,6 +246,12 @@ final class MovieModel: Observable {
     @Watched var before: MovieNote.Work?
     /// 영상 뒤의 배경과 놓는 방식.
     @Watched var stage = Stage()
+    /// 남긴 곳(원본 화면의 0~1, 왼쪽 위 기준). 자르지 않았으면 nil.
+    @Watched var crop: CGRect?
+    /// 자르기 패널에서 고른 비율.
+    @Watched var cropRatio = 0
+    /// 비율을 바꿀 때 바탕으로 삼는 틀. 비율을 여러 번 바꿔도 점점 작아지지 않는다.
+    var cropSeed: CGRect?
     /// 채울 때 보여 줄 곳.
     @Watched var panWork = PanWork()
     var panned: (key: PanKey, pan: Pan)?
@@ -258,7 +264,7 @@ final class MovieModel: Observable {
         didSet {
             guard side != oldValue else { return }
             glances.end()
-            switch side { case .zoom: unfold(.zoom); case .note: unfold(captionTab ? .caption : .note); case .face: unfold(.face); default: break }
+            switch side { case .crop: readCrop(); case .zoom: unfold(.zoom); case .note: unfold(captionTab ? .caption : .note); case .face: unfold(.face); default: break }
         }
     }
     /// 다루는 줄. 줄이 많으면 이 줄만 제 높이로 보인다.
@@ -339,7 +345,7 @@ final class MovieModel: Observable {
         let heard = Loudness.checked(note?.sound, count: sounds.count)
         levels = heard; loud = heard.map { $0 == 0 ? 1 : $0 }
         clicks = MovieNote.clicks(url)
-        if let w = note { zoomOn = w.on; zooms = w.zooms; stage = w.stage ?? Stage(); panWork = w.pan ?? PanWork(); if raw != nil { look = w.pointer } }
+        if let w = note { zoomOn = w.on; zooms = w.zooms; stage = w.stage ?? Stage(); crop = w.crop; panWork = w.pan ?? PanWork(); if raw != nil { look = w.pointer } }
         deck = Deck(AVPlayerItem(asset: asset))
         face = note?.face ?? faceBase; notes = note?.notes ?? []; captions = note?.captions ?? []; captionLook = note?.captionLook ?? Self.lastCaption
         tunes = note?.tunes ?? []; if let v = tunes.first?.level, v > 0 { loudTune = v }
@@ -475,7 +481,7 @@ final class MovieModel: Observable {
     // MARK: 내보내기
 
     var changed: Bool { changed(quality, rate(quality)) }
-    func changed(_ q: MovieExport.Quality, _ rate: Int) -> Bool { !reel.isWhole || q != .original || rate < sourceRate || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !says.isEmpty || !activeZooms.isEmpty || dressed.backdrop != nil || !notes.isEmpty || !burned.isEmpty || remakes }
+    func changed(_ q: MovieExport.Quality, _ rate: Int) -> Bool { !reel.isWhole || q != .original || rate < sourceRate || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !says.isEmpty || !activeZooms.isEmpty || dressed.backdrop != nil || crop != nil || !notes.isEmpty || !burned.isEmpty || remakes }
 
     private func start(_ job: @escaping @MainActor () async throws -> Void) {
         guard progress == nil else { return }
@@ -514,7 +520,7 @@ final class MovieModel: Observable {
     /// 완성한 동영상이나 이어서 편집할 파일을 보낸다. 만드는 동안에는 창 위에 막대가 보인다.
     private(set) lazy var sharer: Sharer = {
         let s = Sharer(long: { [weak self] in await self?.deliver { [weak self] in guard let self else { throw CancellationError() }; return try await self.export() } })
-        s.shot = { [weak self] in self?.renderer.base }
+        s.shot = { [weak self] in self.flatMap { m in m.crop == nil ? m.renderer.base : m.cropped(m.renderer.base) } }
         s.editable = { [weak self] in
             guard let self else { return nil }
             let to = Sharer.place(self.title, Project.ext)
@@ -535,8 +541,8 @@ final class MovieModel: Observable {
 
     /// 고친 대로 만드는 법. 저장할 때와 크기를 어림할 때가 같은 것을 쓴다.
     func recipe(_ q: MovieExport.Quality, rate r: Int? = nil, spots: [Trim] = []) -> @Sendable (URL, @escaping @Sendable (Double) -> Void) async throws -> Void {
-        // 돌려서 보여 주는 동영상은 바로 세워 놓고 글을 얹는다.
-        let turned = !(notes.isEmpty && burned.isEmpty) && !tracks[0].preferredTransform.isIdentity ? Plate.clear(frame(q)) : nil, plate = plate(q) ?? turned
+        // 돌려서 보여 주는 동영상은 바로 세워 놓고 글을 얹는다. 자를 때도 배경 없는 판에 남긴 곳만 놓는다.
+        let turned = crop != nil || !(notes.isEmpty && burned.isEmpty) && !tracks[0].preferredTransform.isIdentity ? Plate.clear(frame(q)) : nil, plate = plate(q) ?? turned
         let pace = Pace.plan(q, rate: r ?? rate(q), source: sourceRate)
         let source = url, trim = trim, muted = muted, levels = levels, zooms = joinedZooms, pan = pan, plan = reel.plan, pointer = pointerFilm, face = faceFilm, music = backing
         let notes = noteFilm(card: plate?.card.size ?? frame(q), space: ZoomPainter.film)
@@ -545,8 +551,9 @@ final class MovieModel: Observable {
         }
     }
     func gifRecipe(_ fps: Int? = nil, only: [Int]? = nil) -> @Sendable (URL) async throws -> Void {
-        let source = url, range = trim, zooms = joinedZooms, pan = pan, plan = reel.plan, plate = gifPlate(), pointer = pointerFilm, face = faceFilm, k = min(1, 960 / size.width)
-        let notes = noteFilm(card: plate?.card.size ?? CGSize(width: (size.width * k).rounded(), height: (size.height * k).rounded()), space: CGColorSpace(name: CGColorSpace.sRGB)!)
+        let source = url, range = trim, zooms = joinedZooms, pan = pan, plan = reel.plan, pointer = pointerFilm, face = faceFilm, whole = frameSize, k = min(1, 960 / whole.width), small = CGSize(width: (whole.width * k).rounded(), height: (whole.height * k).rounded())
+        let plate = gifPlate() ?? (crop == nil ? nil : Plate.clear(small))
+        let notes = noteFilm(card: plate?.card.size ?? small, space: CGColorSpace(name: CGColorSpace.sRGB)!)
         let fps = Double(fps ?? gifRate)
         return { to in try await GIF.convert(source, to: to, fps: fps, only: only, trim: range, zooms: zooms, pan: pan, plan: plan, plate: plate, pointer: pointer, face: face, notes: notes) }
     }
@@ -658,6 +665,8 @@ struct MovieEditorView: View {
                     // 다른 패널로 바꿀 때는 자리는 그대로 두고 내용만 겹치며 바뀐다.
                     ZStack(alignment: .top) {
                         switch side {
+                        case .crop:
+                            CropPanel(model: model, close: { model.toggle(.crop) }, needs: { if model.side == .crop { room?.fit(content: $0 + 47) } }).transition(.opacity)
                         case .backdrop:
                             BackdropPanel(editor: model, presets: model.presets, close: { model.toggle(.backdrop) }, needs: { if model.side == .backdrop { room?.fit(content: $0 + 47) } }).transition(.opacity)
                         case .pointer:
@@ -693,7 +702,7 @@ struct MovieEditorView: View {
         .onDrop(of: [.fileURL], delegate: MusicDrop(model: model))
     }
     /// 배경을 다룰 때는 이미지 편집기처럼 회색 작업대에 올린다. 검은 자리는 어두운 배경과 섞여 어디까지 저장되는지 알기 어렵다.
-    private var desk: Bool { model.showsBackdrop || model.dressed.backdrop != nil }
+    private var desk: Bool { model.showsBackdrop || model.cropping || model.dressed.backdrop != nil }
     /// 이미지 편집 창과 같은 자리에 내보내기만 둔다. 고치는 일은 오른쪽 줄과 아래에 있다.
     private var toolbar: some View {
         HStack(spacing: 4) {

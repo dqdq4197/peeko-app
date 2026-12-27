@@ -49,8 +49,12 @@ extension MovieModel {
     func views(joined n: Note) -> [CGRect] { [0.12, 0.5, 0.9].map { view(n.start + n.length * $0) } }
     /// 원본의 때 a부터 b 사이에 가리킬 만한 곳. 클릭한 곳, 포인터가 있던 곳, 화면 가운데 차례로 찾는다.
     func target(_ a: Double, _ b: Double) -> (x: Double, y: Double, click: Bool) {
-        if let c = clicks.filter({ $0.t >= a - 0.7 && $0.t <= b && !reel.isCut($0.t) }).min(by: { abs($0.t - a) < abs($1.t - a) }) { return (c.x, c.y, true) }
-        if let s = show, let p = s.place((a + min(b, a + 1)) / 2), s.track.width > 0, s.track.height > 0 { return (min(1, max(0, p.x / s.track.width)), min(1, max(0, p.y / s.track.height)), false) }
+        if let c = clicks.filter({ $0.t >= a - 0.7 && $0.t <= b && !reel.isCut($0.t) && area.holds($0) }).min(by: { abs($0.t - a) < abs($1.t - a) }) { return (c.x, c.y, true) }
+        if let s = show, let p = s.place((a + min(b, a + 1)) / 2), s.track.width > 0, s.track.height > 0 {
+            let x = min(1, max(0, p.x / s.track.width)), y = min(1, max(0, p.y / s.track.height))
+            // 잘라 낸 곳에 있던 포인터는 가리키지 않는다.
+            if area.holds(ClickSpot(t: a, x: x, y: y)) { return (x, y, false) }
+        }
         let v = view(reel.joined(a)); return (v.midX, v.midY, false)
     }
     /// 말풍선인데 가리킬 곳이 없으면 정해 준다.
@@ -70,7 +74,7 @@ extension MovieModel {
     /// 번호를 붙일 클릭마다의 자리(이은 때). 누르기 조금 전에 나타나 다음 번호 앞까지 보인다.
     var stepGaps: [(click: ClickSpot, start: Double, end: Double)] {
         var spots: [(c: ClickSpot, u: Double)] = []
-        for c in clicks.sorted(by: { $0.t < $1.t }) where !reel.isCut(c.t) {
+        for c in clicks.sorted(by: { $0.t < $1.t }) where !reel.isCut(c.t) && area.holds(c) {
             let u = reel.joined(c.t)
             // 두 번 누른 것은 하나로 센다.
             if let l = spots.last, u - l.u < Note.shortest + 0.1 { continue }

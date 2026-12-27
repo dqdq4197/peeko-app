@@ -281,9 +281,9 @@ extension Renderer {
     }
 
     /// 화면이 놓일 자리를 뚫어 둔 배경. 움직이는 화면 위에 덮으면 둥근 모서리와 그림자까지 한 번에 된다.
-    func plate(_ stage: Stage, size: CGSize, space: CGColorSpace) -> Plate? {
+    func plate(_ stage: Stage, size: CGSize, space: CGColorSpace, crop: CGRect? = nil) -> Plate? {
         guard stage.backdrop != nil else { return nil }
-        var d = Drawing(); d.stage = stage
+        var d = Drawing(); d.stage = stage; d.crop = crop
         let l = layout(d), near = min(size.width / l.out.width, size.height / l.out.height)
         // 짝수로 맞추느라 한두 화소 줄었을 뿐이면 화면은 원래 크기 그대로 둔다. 다시 줄이면 글자가 흐려진다.
         let k = near > 0.998 && near < 1 ? 1 : near, w = min(size.width, (l.card.width * k).rounded()), h = min(size.height, (l.card.height * k).rounded())

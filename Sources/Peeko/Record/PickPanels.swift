@@ -31,9 +31,9 @@ extension MovieModel {
     /// 고른 줌이 지금 보여 주는 자리의 가운데를 옮긴다(0~1, 왼쪽 위 기준).
     func aim(to p: CGPoint) {
         guard let i = zooms.firstIndex(where: { $0.id == picked }) else { return }
-        let z = paced(zooms[i]), n = z.stop(at: time), w = 0.5 * slot.width / z.scale, h = 0.5 * slot.height / z.scale
+        let z = paced(zooms[i]), n = z.stop(at: time), w = 0.5 * slot.width / z.scale, h = 0.5 * slot.height / z.scale, a = area
         settleStops(i, z)
-        zooms[i].stops[n].x = min(1 - w, max(w, p.x)); zooms[i].stops[n].y = min(1 - h, max(h, p.y))
+        zooms[i].stops[n].x = min(a.maxX - w, max(a.minX + w, p.x)); zooms[i].stops[n].y = min(a.maxY - h, max(a.minY + h, p.y))
     }
 }
 
@@ -191,13 +191,13 @@ struct AimPad: View {
     @LocalState private var over = false
     @Still private var still
     var body: some View {
-        let aspect = model.size.width / max(1, model.size.height), n = model.paced(zoom).stop(at: model.time), many = zoom.stops.count > 1
+        let aspect = model.frameSize.width / max(1, model.frameSize.height), area = model.area, n = model.paced(zoom).stop(at: model.time), many = zoom.stops.count > 1
         VStack(alignment: .leading, spacing: 6) {
             GeometryReader { g in
                 let w = min(g.size.width, g.size.height * aspect), h = w / aspect, r = box(zoom.stops[n], w, h)
                 ZStack(alignment: .topLeading) {
                     Color(white: 0.3)
-                    if let shot { Image(decorative: shot, scale: 1).resizable().interpolation(.high).frame(width: w, height: h) }
+                    if let shot { Image(decorative: shot, scale: 1).resizable().interpolation(.high).frame(width: w / area.width, height: h / area.height).offset(x: -area.minX / area.width * w, y: -area.minY / area.height * h) }
                     // 보이지 않을 곳은 어둡게 덮는다.
                     Path { p in p.addRect(CGRect(x: 0, y: 0, width: w, height: h)); p.addRoundedRect(in: r, cornerSize: CGSize(width: 4, height: 4)) }.fill(.black.opacity(0.5), style: FillStyle(eoFill: true))
                     ForEach(zoom.stops.indices.filter { $0 != n }, id: \.self) { i in
@@ -207,7 +207,7 @@ struct AimPad: View {
                     RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor, lineWidth: grip != nil || over ? 3 : 2).background(RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.8), lineWidth: 1).padding(-1))
                         .frame(width: r.width, height: r.height).offset(x: r.minX, y: r.minY)
                 }
-                .frame(width: w, height: h).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous)).contentShape(Rectangle())
+                .frame(width: w, height: h, alignment: .topLeading).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous)).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { v in
                     if grip == nil {
                         model.stopPlaying(); model.beginEdit(); model.aimed = true
@@ -215,7 +215,7 @@ struct AimPad: View {
                         grip = r.contains(v.startLocation) ? CGSize(width: r.midX - v.startLocation.x, height: r.midY - v.startLocation.y) : .zero
                         NSCursor.closedHand.set()
                     }
-                    model.aim(to: CGPoint(x: (v.location.x + grip!.width) / w, y: (v.location.y + grip!.height) / h))
+                    model.aim(to: CGPoint(x: area.minX + (v.location.x + grip!.width) / w * area.width, y: area.minY + (v.location.y + grip!.height) / h * area.height))
                 }.onEnded { _ in grip = nil; model.endEdit(); NSCursor.openHand.set() })
                 .onContinuousHover { p in
                     if case .active = p { over = true; if grip == nil { NSCursor.openHand.set() } } else { over = false; NSCursor.arrow.set() }
@@ -228,8 +228,9 @@ struct AimPad: View {
         .accessibilityElement(children: .ignore).accessibilityLabel("보여 줄 곳").accessibilityValue("가로 \(Int(zoom.stops[n].x * 100))%, 세로 \(Int(zoom.stops[n].y * 100))%")
     }
     private func box(_ s: Zoom.Stop, _ w: CGFloat, _ h: CGFloat) -> CGRect {
-        let b = model.slot, p = b.width / zoom.scale, q = b.height / zoom.scale, x = min(1 - p / 2, max(p / 2, s.x)), y = min(1 - q / 2, max(q / 2, s.y))
-        return CGRect(x: (x - p / 2) * w, y: (y - q / 2) * h, width: p * w, height: q * h)
+        let b = model.slot, a = model.area, p = b.width / zoom.scale, q = b.height / zoom.scale, x = min(a.maxX - p / 2, max(a.minX + p / 2, s.x)), y = min(a.maxY - q / 2, max(a.minY + q / 2, s.y))
+        let r = a.part(CGRect(x: x - p / 2, y: y - q / 2, width: p, height: q))
+        return CGRect(x: r.minX * w, y: r.minY * h, width: r.width * w, height: r.height * h)
     }
     /// 그 줌이 보여 주는 장면. 칸을 끄는 동안에는 잠깐 기다렸다가 읽는다.
     private func load(_ n: Int) async {

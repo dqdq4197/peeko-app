@@ -109,7 +109,13 @@ struct Zoom: Codable, Equatable, Identifiable {
     }
 }
 
-extension CGRect { static let unit = CGRect(x: 0, y: 0, width: 1, height: 1) }
+extension CGRect {
+    static let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+    /// 남긴 곳 안에서 누른 것인지.
+    func holds(_ c: ClickSpot) -> Bool { self == .unit || c.x >= minX && c.x <= maxX && c.y >= minY && c.y <= maxY }
+    /// v가 이 안에서 차지하는 자리(0~1).
+    func part(_ v: CGRect) -> CGRect { self == .unit ? v : CGRect(x: (v.minX - minX) / width, y: (v.minY - minY) / height, width: v.width / width, height: v.height / height) }
+}
 
 extension [Zoom] {
     func view(_ t: Double) -> CGRect { first { t >= $0.start && t <= $0.end }?.view(t) ?? .unit }
@@ -125,7 +131,7 @@ extension [Zoom] {
 
 /// 동영상의 편집 정보. 이름을 바꾸거나 복사해도 따라가고, 동영상 파일은 건드리지 않는다.
 enum MovieNote {
-    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook?, sound: [Double]?, tunes: [Tune]?, effects: [Effect]?, effectLevel: Double?, face: FaceWork?, pan: PanWork?, notes: [Note]?, captions: [Caption]?, captionLook: CaptionLook?, says: [Say]?, sayLevel: Double?, raw: Bool? }
+    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook?, sound: [Double]?, tunes: [Tune]?, effects: [Effect]?, effectLevel: Double?, face: FaceWork?, pan: PanWork?, notes: [Note]?, captions: [Caption]?, captionLook: CaptionLook?, says: [Say]?, sayLevel: Double?, raw: Bool?, crop: CGRect? }
 
     static func clicks(_ url: URL) -> [ClickSpot] { read(url, \.clicks) ?? [] }
     static func setClicks(_ v: [ClickSpot], _ url: URL) { if !v.isEmpty { write(url, \.clicks, v) } }
@@ -139,6 +145,7 @@ enum MovieNote {
         w.pointer = w.pointer?.checked()
         w.face = w.face?.checked(duration)
         w.pan = w.pan?.checked(duration)
+        w.crop = w.crop.flatMap(MovieModel.checked)
         w.notes = w.notes.map { Note.checked($0, duration) }
         w.captions = w.captions?.compactMap { $0.checked(duration) }; w.captionLook = w.captionLook?.checked
         w.tunes = w.tunes?.compactMap { $0.checked() }

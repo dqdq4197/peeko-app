@@ -22,16 +22,19 @@ struct PanWork: Codable, Equatable {
 struct Pan: Equatable {
     /// 영상에서 한 번에 보이는 만큼(0~1). 하나는 늘 1이다.
     var base: CGSize, path: Zoom
+    /// 화면을 잘랐으면 남긴 곳. 이 밖은 보이지 않는다.
+    var area = CGRect.unit
 
     func view(_ t: Double) -> CGRect {
+        guard base != area.size else { return area }
         let c = path.center(t)
-        func at(_ c: Double, _ w: Double) -> Double { min(1 - w, max(0, c - w / 2)) }
-        return CGRect(x: at(c.x, base.width), y: at(c.y, base.height), width: base.width, height: base.height)
+        func at(_ c: Double, _ w: Double, _ lo: Double, _ hi: Double) -> Double { min(hi - w, max(lo, c - w / 2)) }
+        return CGRect(x: at(c.x, base.width, area.minX, area.maxX), y: at(c.y, base.height, area.minY, area.maxY), width: base.width, height: base.height)
     }
 
     /// 누르기 직전에 도착하고, 이미 잘 보이는 곳을 누르면 움직이지 않는다.
-    static func path(_ clicks: [ClickSpot], _ work: PanWork, base: CGSize, duration: Double) -> Zoom {
-        let middle = Zoom.Stop(t: 0, x: 0.5, y: 0.5)
+    static func path(_ clicks: [ClickSpot], _ work: PanWork, base: CGSize, area: CGRect = .unit, duration: Double) -> Zoom {
+        let middle = Zoom.Stop(t: 0, x: area.midX, y: area.midY)
         var stops: [Zoom.Stop]
         if !work.follow { var s = work.spot ?? middle; s.t = 0; stops = [s] } else {
             let clicks = clicks.sorted { $0.t < $1.t }
@@ -43,15 +46,15 @@ struct Pan: Equatable {
                 guard let last = stops.last else { continue }
                 // 끌어 놓은 곳이 그 클릭의 자리를 대신한다.
                 if !own, hands.contains(where: { abs($0.stop.t - s.t) < 0.01 }) { continue }
-                if own || !seen(s, last, base) { stops.append(s) }
+                if own || !seen(s, last, base, area) { stops.append(s) }
             }
         }
         return Zoom(start: 0, end: duration, scale: 1 / min(base.width, base.height), stops: stops)
     }
     /// last를 가운데 두었을 때 s가 여유 있게 보이는지. base는 보이는 넓이.
-    static func seen(_ s: Zoom.Stop, _ last: Zoom.Stop, _ base: CGSize) -> Bool {
-        func near(_ v: Double, _ c: Double, _ w: Double) -> Bool { abs(v - min(1 - w / 2, max(w / 2, c))) <= 0.32 * w || w > 0.999 }
-        return near(s.x, last.x, base.width) && near(s.y, last.y, base.height)
+    static func seen(_ s: Zoom.Stop, _ last: Zoom.Stop, _ base: CGSize, _ area: CGRect = .unit) -> Bool {
+        func near(_ v: Double, _ c: Double, _ w: Double, _ lo: Double, _ hi: Double) -> Bool { abs(v - min(hi - w / 2, max(lo + w / 2, c))) <= 0.32 * w || w > (hi - lo) * 0.999 }
+        return near(s.x, last.x, base.width, area.minX, area.maxX) && near(s.y, last.y, base.height, area.minY, area.maxY)
     }
     /// 누르지 않은 녹화에서 따라갈 곳: 포인터가 한자리에 머문 때.
     static func rests(_ spots: [(t: Double, x: Double, y: Double)], duration: Double) -> [ClickSpot] {
@@ -70,24 +73,24 @@ struct Pan: Equatable {
 
 extension Zoom {
     /// 바탕이 되는 자리 b에서 다가간 자리. 넓이가 줄어드는 만큼 자리도 옮겨 한 점을 향해 다가가는 것처럼 보인다.
-    func view(_ t: Double, from b: CGRect) -> CGRect {
+    func view(_ t: Double, from b: CGRect, in area: CGRect = .unit) -> CGRect {
         guard b != .unit else { return view(t) }
         let k = nearness(t)
         guard k > 0, scale > 1 else { return b }
         let s = pow(scale, k), q = (1 - 1 / s) / (1 - 1 / scale), c = center(t)
-        func at(_ from: Double, _ size: Double, _ c: Double) -> Double { let w = size / scale; return from + (min(1 - w, max(0, c - w / 2)) - from) * q }
-        return CGRect(x: at(b.minX, b.width, c.x), y: at(b.minY, b.height, c.y), width: b.width / s, height: b.height / s)
+        func at(_ from: Double, _ size: Double, _ c: Double, _ lo: Double, _ hi: Double) -> Double { let w = size / scale; return from + (min(hi - w, max(lo, c - w / 2)) - from) * q }
+        return CGRect(x: at(b.minX, b.width, c.x, area.minX, area.maxX), y: at(b.minY, b.height, c.y, area.minY, area.maxY), width: b.width / s, height: b.height / s)
     }
     /// 틀이 좁아 이 줌으로는 보이지 않게 되는 클릭이 있으면 그곳도 들른다. 직접 맞춘 자리는 건드리지 않는다.
-    func widened(_ clicks: [ClickSpot], _ base: CGSize) -> Zoom {
+    func widened(_ clicks: [ClickSpot], _ base: CGSize, _ area: CGRect = .unit) -> Zoom {
         guard base != CGSize(width: 1, height: 1) else { return self }
         var z = self
         let part = CGSize(width: base.width / scale, height: base.height / scale)
-        for c in clicks where c.t > start && c.t < end {
+        for c in clicks where c.t > start && c.t < end && area.holds(c) {
             let t = c.t - Self.lead, i = z.stops.lastIndex { $0.t <= c.t } ?? 0, last = z.stops[i]
             guard clicks.contains(where: { $0.x == last.x && $0.y == last.y }), t > last.t || i > 0 else { continue }
             let s = Stop(t: max(t, last.t + 0.01), x: c.x, y: c.y)
-            if !Pan.seen(s, last, part) { z.stops.insert(s, at: i + 1) }
+            if !Pan.seen(s, last, part, area) { z.stops.insert(s, at: i + 1) }
         }
         return z
     }
@@ -97,7 +100,7 @@ extension [Zoom] {
     func view(_ t: Double, _ pan: Pan?) -> CGRect {
         guard let pan else { return view(t) }
         let b = pan.view(t)
-        return first { t >= $0.start && t <= $0.end }?.view(t, from: b) ?? b
+        return first { t >= $0.start && t <= $0.end }?.view(t, from: b, in: pan.area) ?? b
     }
 }
 
@@ -111,23 +114,25 @@ extension MovieModel {
     }
     var filling: Bool { stage.ratio != nil && stage.fills == true }
     /// 채울 때 한 번에 보이는 만큼. 채우지 않으면 전부.
-    var slot: CGSize { filling ? { CGSize(width: min(1, $0.width / size.width), height: min(1, $0.height / size.height)) }(layout.card.size) : CGSize(width: 1, height: 1) }
+    var slot: CGSize { filling ? { CGSize(width: min(area.width, $0.width / size.width), height: min(area.height, $0.height / size.height)) }(layout.card.size) : area.size }
     /// 따라갈 곳들. 지운 구간의 클릭은 따라가지 않는다.
     private var marks: [ClickSpot] {
         let c = clicks.isEmpty ? rests : clicks
-        return c.filter { !reel.isCut($0.t) }
+        return c.filter { !reel.isCut($0.t) && area.holds($0) }
     }
-    /// 틀이 지나가는 길(이은 때). 채우지 않으면 nil. 화면마다 쓰므로 바뀔 때만 다시 구한다.
+    /// 틀이 지나가는 길(이은 때). 채우거나 자르지 않으면 nil. 화면마다 쓰므로 바뀔 때만 다시 구한다.
     var pan: Pan? {
-        guard filling else { return nil }
-        let key = panKey!
+        guard let key = panKey else { return nil }
         if let p = panned, p.key == key { return p.pan }
-        let b = slot, path = pace(Pan.path(marks, panWork, base: b, duration: duration)), p = Pan(base: b, path: reel.joined(path))
+        let b = slot, a = area
+        // 자르기만 했으면 남긴 곳에 가만히 있는다.
+        guard filling else { let p = Pan(base: b, path: Zoom(start: 0, end: reel.total, scale: 1, stops: [.init(t: 0, x: a.midX, y: a.midY)]), area: a); panned = (key, p); return p }
+        let path = pace(Pan.path(marks, panWork, base: b, area: a, duration: duration)), p = Pan(base: b, path: reel.joined(path), area: a)
         panned = (key, p)
         return p
     }
-    var panKey: PanKey? { filling ? PanKey(stage: stage, work: panWork, clips: reel.clips, smooth: raw == nil ? 0 : shownLook.smooth) : nil }
-    struct PanKey: Equatable { var stage: Stage, work: PanWork, clips: [Clip], smooth: Double }
+    var panKey: PanKey? { filling || crop != nil ? PanKey(stage: stage, work: panWork, clips: reel.clips, smooth: raw == nil ? 0 : shownLook.smooth, crop: crop) : nil }
+    struct PanKey: Equatable { var stage: Stage, work: PanWork, clips: [Clip], smooth: Double, crop: CGRect? }
     func view(_ u: Double) -> CGRect { joinedZooms.view(u, pan) }
 
     /// 채우기를 켜고 끈다.
@@ -142,7 +147,7 @@ extension MovieModel {
 
     /// 영상을 끌어 틀에 담을 곳을 바꿀 수 있는지. 줌이 다가가 있을 때는 줌을 고른다.
     var canPan: Bool {
-        guard filling, !playing, progress == nil, !canAim else { return false }
+        guard filling, !playing, progress == nil, !cropping, !canAim else { return false }
         let u = reel.joined(time)
         return !joinedZooms.contains { u > $0.start && u < $0.end }
     }
@@ -150,11 +155,11 @@ extension MovieModel {
     func slidePan(_ dx: Double, _ dy: Double) {
         guard let pan else { return }
         let v = pan.view(reel.joined(time)), b = pan.base
-        func moved(_ c: Double, _ d: Double, _ w: Double) -> Double { min(1 - w / 2, max(w / 2, c - d * w)) }
-        let x = moved(v.midX, dx, b.width), y = moved(v.midY, dy, b.height)
+        func moved(_ c: Double, _ d: Double, _ w: Double, _ lo: Double, _ hi: Double) -> Double { min(hi - w / 2, max(lo + w / 2, c - d * w)) }
+        let a = area, x = moved(v.midX, dx, b.width, a.minX, a.maxX), y = moved(v.midY, dy, b.height, a.minY, a.maxY)
         guard panWork.follow else { panWork.spot = .init(t: 0, x: x, y: y); return }
         // 막 옮겨 온 자리이면 그 자리를 고치고, 한참 뒤이면 지금부터 새 자리로 옮긴다.
-        let path = Pan.path(marks, panWork, base: b, duration: duration), now = path.stops[path.stop(at: time)].t
+        let path = Pan.path(marks, panWork, base: b, area: a, duration: duration), now = path.stops[path.stop(at: time)].t
         let near = path.stops.first { $0.t > time && $0.t - time < 0.8 }?.t, t = near ?? (time - now < 0.8 ? now : time)
         if let i = panWork.hands.firstIndex(where: { abs($0.t - t) < 0.01 }) { panWork.hands[i].x = x; panWork.hands[i].y = y } else {
             panWork.hands = (panWork.hands + [.init(t: t, x: x, y: y)]).sorted { $0.t < $1.t }
@@ -177,7 +182,7 @@ struct FillPicker: View {
         }
     }
     private func card(_ fill: Bool) -> some View {
-        let on = model.filling == fill, name = fill ? "채우기" : "맞추기", r = model.stage.ratio ?? 1, h: CGFloat = 22, w = min(34, h * r), a = model.size.width / max(1, model.size.height)
+        let on = model.filling == fill, name = fill ? "채우기" : "맞추기", r = model.stage.ratio ?? 1, h: CGFloat = 22, w = min(34, h * r), a = model.frameSize.width / max(1, model.frameSize.height)
         let box = w < h * r ? CGSize(width: w, height: w / r) : CGSize(width: w, height: h), tall = min(box.height - 5, (box.width - 5) / a)
         return Button { model.setFill(fill) } label: {
             HStack(spacing: 8) {
@@ -203,8 +208,8 @@ final class GhostLayer {
     private var job: Task<Void, Never>?, key: Double?, item: AVPlayerItem?
     init() { layer.opacity = 0; layer.contentsGravity = .resize }
     /// 옮기는 동안에는 마지막 그림을 두고, 자리가 정해지면 새 장면을 읽는다.
-    func update(_ on: Bool, item now: AVPlayerItem?, at t: Double, frame: CGRect, still: Bool) {
-        CATransaction.begin(); CATransaction.setDisableActions(true); layer.frame = frame; CATransaction.commit()
+    func update(_ on: Bool, item now: AVPlayerItem?, at t: Double, frame: CGRect, area: CGRect = .unit, still: Bool) {
+        CATransaction.begin(); CATransaction.setDisableActions(true); layer.frame = frame; layer.contentsRect = CGRect(x: area.minX, y: 1 - area.maxY, width: area.width, height: area.height); CATransaction.commit()
         guard on, let now else { hide(still); return }
         if key != t || item !== now {
             key = t; item = now; job?.cancel()

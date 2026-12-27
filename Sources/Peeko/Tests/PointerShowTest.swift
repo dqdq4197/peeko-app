@@ -49,7 +49,7 @@ enum PointerShowTest {
         t.look = PointerLook(PointerStyle(mode: .click, shape: .ring, tint: .blue, size: .small))
         return t
     }
-    private static func made(_ url: URL, _ t: PointerTrack) async throws {
+    static func made(_ url: URL, _ t: PointerTrack) async throws {
         try? FileManager.default.removeItem(at: url)
         try await ZoomTest.movie(url)
         let raw = try RawStore.make(); try await gray(raw.screen); try RawStore.seal(raw, t, to: url)
@@ -152,7 +152,7 @@ enum PointerShowTest {
         check("단추 사이의 틈도 가까운 단추로 침", all.indices.allSatisfy { i in [-19, 0, 19].allSatisfy { SideRail.side(at: SideRail.middle(i) + $0, in: all) == all[i] } } && SideRail.side(at: 1, in: all) == nil && SideRail.side(at: 600, in: all) == nil, "")
         func inks() -> CGFloat { // 이름표 자리의 어두운 화소
             let b = host.bitmapImageRepForCachingDisplay(in: host.bounds)!; host.cacheDisplay(in: host.bounds, to: b); let k = CGFloat(b.pixelsWide) / 1000
-            return b.colorAt(x: Int((1000 - SideRail.width - 9) * k), y: Int((TitleBar.height + 1 + SideRail.middle(1)) * k))?.usingColorSpace(.sRGB)?.redComponent ?? 0
+            return b.colorAt(x: Int((1000 - SideRail.width - 9) * k), y: Int((TitleBar.height + 1 + SideRail.middle(all.firstIndex(of: .pointer)!)) * k))?.usingColorSpace(.sRGB)?.redComponent ?? 0
         }
         let bare = inks()
         var p = SideRail.Pointing(), seen: [MovieModel.Side?] = []
