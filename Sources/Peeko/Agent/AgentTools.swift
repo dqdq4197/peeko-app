@@ -62,7 +62,7 @@ enum AgentTools {
              "inputSchema": object(["window": text("창의 id, 또는 앱 이름이나 창 제목의 일부. 비우면 주 화면 전체"), "sound": ["type": "boolean", "description": "true면 컴퓨터에서 나는 소리도 담는다"],
                                     "limit": ["type": "number", "minimum": 1, "maximum": Agent.longest, "description": "이만큼 지나면 저절로 끝낸다(초). 비우면 \(Int(Agent.usual))"]])],
             ["name": "record_stop", "description": "record_start로 시작한 녹화를 끝내고 동영상 편집기로 연다. watch와 같은 것을 돌려준다. 이어서 edit_video로 다듬는다.", "inputSchema": object([:])],
-            ["name": "watch", "description": "열린 동영상 편집기를 훑어본다. 장면들과 함께 남긴 구간, 누른 곳, 움직임이 없는 곳(quiet), 말소리가 있는 곳(speech), 확대, 글, 자막을 돌려준다. times에 하나만 적으면 그 장면을 크게 보여 주고 글자도 읽는다.",
+            ["name": "watch", "description": "열린 동영상 편집기를 훑어본다. 장면들과 함께 남긴 구간, 누른 곳, 움직임이 없는 곳(quiet), 말소리가 있는 곳(speech), 확대, 글, 자막을 돌려준다. crop이 있으면 사용자가 화면에서 그곳 [x, y, 너비, 높이]만 남긴 것이고, 그 밖은 완성본에 보이지 않는다. times에 하나만 적으면 그 장면을 크게 보여 주고 글자도 읽는다.",
              "inputSchema": object(["document": video, "times": ["type": "array", "items": ["type": "number"], "minItems": 1, "maxItems": 16, "description": "볼 때(원본의 초). 비우면 고르게 12장"], "result": ["type": "boolean", "description": "true면 편집이 끝난 모습을, 아니면 원본 장면을 보여 준다"]])],
             ["name": "edit_video", "description": "열린 동영상을 고치고, 바뀐 곳의 완성된 장면을 돌려준다. 적은 차례대로 하며 하나라도 잘못되면 아무것도 바꾸지 않는다.",
              "inputSchema": object(["document": video, "edits": ["type": "array", "minItems": 1, "maxItems": 60, "items": edit]], ["edits"])],

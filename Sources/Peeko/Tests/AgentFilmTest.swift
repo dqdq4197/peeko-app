@@ -12,7 +12,7 @@ enum AgentFilmTest {
         defer { RawStore.folder = was; MovieModel.defaults = defaults; MovieModel.scribe = nil }
         reel(check)
         let url = dir.appendingPathComponent("agent-film.mov")
-        do { try await DemoFilm.make(url); try await work(url, dir, check); try await words(dir, check) } catch { check("에이전트의 영상 편집", false, "\(error)") }
+        do { try await DemoFilm.make(url); try await work(url, dir, check); try await sliced(url, dir, check); try await words(dir, check) } catch { check("에이전트의 영상 편집", false, "\(error)") }
     }
     private static func reel(_ check: (String, Bool, String) -> Void) {
         var r = Reel(duration: 10); let cut = r.cut(2, 4), once = r.clips.map { [$0.start, $0.end] }
@@ -55,9 +55,7 @@ enum AgentFilmTest {
         let still = try await m.still(m.reel.joined(6)), file = dir.appendingPathComponent("agent-film-out.mov"); try await m.render(to: file)
         let g = AVAssetImageGenerator(asset: AVURLAsset(url: file)); g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
         let real = try await g.image(at: CMTime(seconds: m.reel.joined(6) - m.trim.start, preferredTimescale: 600)).image
-        func gray(_ i: CGImage) -> [UInt8] { var d = [UInt8](repeating: 0, count: 160 * 100); d.withUnsafeMutableBytes { let c = CGContext(data: $0.baseAddress, width: 160, height: 100, bitsPerComponent: 8, bytesPerRow: 160, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!; c.interpolationQuality = .medium; c.draw(i, in: CGRect(x: 0, y: 0, width: 160, height: 100)) }; return d }
-        let far = zip(gray(still), gray(real)).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) } / 16000
-        let raw = zip(gray(try await desk.frame(6)), gray(real)).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) } / 16000
+        let far = distance(still, real), raw = distance(try await desk.frame(6), real)
         check("보여 준 장면이 저장한 영상과 같음", far < 1 && raw > 10, "\(far), 원본과는 \(raw)")
         let from = Date(), done = await desk.watch([0.5, 6, 11], result: true), off = await desk.watch([0.5], result: true); save(done, "result")
         check("완성된 모습에는 잘라 낸 곳이 없음", !done.failed && done.image.flatMap { NSBitmapImageRep(data: $0) }.map { $0.pixelsHigh < 600 } == true && off.failed, String(format: "%.2f초", Date().timeIntervalSince(from)))
@@ -87,6 +85,33 @@ enum AgentFilmTest {
         defer { q.close() }
         let calm = FilmDesk(model: q), look = await calm.watch([2], result: false), spans = q.idle, h = await calm.edit([["do": "hurry_quiet"]])
         check("멈춘 곳을 찾아 빨리 감음", !look.failed && !h.failed && spans.count == 1 && spans[0].length > 4 && abs(8 - q.trim.length - MovieModel.saved(spans)) < 0.1, "\(spans) → \(q.trim.length)")
+    }
+    /// 화면을 자른 영상. 자리는 자르기 전의 화면에서 재고, 완성 장면에는 남긴 곳만 나온다.
+    private static func sliced(_ url: URL, _ dir: URL, _ check: (String, Bool, String) -> Void) async throws {
+        guard let m = await MovieModel.load(url) else { check("에이전트가 고칠 자른 영상", false, ""); return }
+        defer { m.close() }
+        let desk = FilmDesk(model: m), all = DemoFilm.clicks, c = all[3]
+        m.resetZooms(); m.edit { m.zooms = []; m.zoomOn = false; m.notes = [] }
+        // 마지막에 누른 단추가 든 오른쪽만 남긴다.
+        let left = (c.x * m.size.width - m.size.width * 0.3).rounded()
+        m.edit { m.putCrop(CGRect(x: left, y: 0, width: m.size.width - left, height: m.size.height)) }
+        let inside = all.filter(m.area.holds), seen = await desk.watch([11], result: false), box = seen.body["crop"] as? [Int] ?? []
+        check("자른 곳을 알려 줌", box.count == 4 && abs(Double(box[0]) - m.area.minX * desk.card.width) < 1.5 && box[1] == 0 && inside.count < all.count && (seen.body["clicks"] as? [Any])?.count == inside.count, "\(box) \(inside.count)/\(all.count)")
+        let out = await desk.edit([["do": "zoom", "from": 1, "to": 3, "at": [2, 2]]]), r = await desk.edit([["do": "note", "from": 9.5, "to": 12, "target": "내보내기", "text": "여기서 보내요"], ["do": "note", "from": 1, "to": 3, "text": "가운데", "at": [Int((m.area.midX * desk.card.width).rounded()), Int(desk.card.height / 2)]]])
+        try? r.image?.write(to: dir.appendingPathComponent("agent-film-crop.png"))
+        let tip = m.notes.first { $0.style == .call }?.tip, flat = m.notes.first { $0.style == .pill }
+        check("자른 영상에서도 가리킨 곳에 놓고 잘린 곳은 알림", out.failed && !r.failed && tip.map { abs($0.x - c.x) < 0.03 && abs($0.y - c.y) < 0.04 } == true && flat.map { abs($0.x - 0.5) < 0.01 && abs($0.y - 0.5) < 0.01 } == true, "\(out.body["error"] ?? "") \(r.body["error"] ?? "") \(tip.map { [$0.x, $0.y] } ?? []) \(flat.map { [$0.x, $0.y] } ?? [])")
+        let z = await desk.edit([["do": "zoom_clicks"]]), want = Zoom.auto(inside, duration: m.duration)
+        check("남긴 곳에서 누른 것만 확대", want.isEmpty ? z.failed : !z.failed && m.zooms.map(\.stops) == want.map(\.stops), "\(m.zooms.count) \(z.body["error"] ?? "")")
+        let still = try await m.still(m.reel.joined(11)), file = dir.appendingPathComponent("agent-film-crop.mov"); try await m.render(to: file)
+        let g = AVAssetImageGenerator(asset: AVURLAsset(url: file)); g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
+        let real = try await g.image(at: CMTime(seconds: m.reel.joined(11) - m.trim.start, preferredTimescale: 600)).image, far = distance(still, real)
+        check("자른 완성 장면이 저장한 영상과 같음", still.width == real.width && still.height == real.height && CGFloat(still.width) == m.frameSize.width && far < 1, "\(still.width)×\(still.height), \(m.frameSize), \(far)")
+    }
+    /// 두 그림의 밝기 차이(0~255)의 평균.
+    private static func distance(_ a: CGImage, _ b: CGImage) -> Double {
+        func gray(_ i: CGImage) -> [UInt8] { var d = [UInt8](repeating: 0, count: 160 * 100); d.withUnsafeMutableBytes { let c = CGContext(data: $0.baseAddress, width: 160, height: 100, bitsPerComponent: 8, bytesPerRow: 160, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!; c.interpolationQuality = .medium; c.draw(i, in: CGRect(x: 0, y: 0, width: 160, height: 100)) }; return d }
+        return zip(gray(a), gray(b)).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) } / 16000
     }
     /// 자막 만들고 고치기.
     private static func words(_ dir: URL, _ check: (String, Bool, String) -> Void) async throws {

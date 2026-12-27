@@ -31,7 +31,7 @@ struct FilmDesk {
         var o: [String: Any] = [
             "seconds": num(m.duration), "result_seconds": num(m.trim.length), "size": [Int(card.width), Int(card.height)], "playhead": num(m.time),
             "kept": r.clips.filter { $0.isHold || $0.end - $0.start > 0.01 }.map { c in with(span(c.start, c.end), c.isHold ? ["hold": num(c.length)] : ["rate": c.rate]) },
-            "clicks": m.clicks.prefix(200).map { ["t": num($0.t), "at": seen($0.x, $0.y)] as [String: Any] },
+            "clicks": m.clicks.filter(m.area.holds).prefix(200).map { ["t": num($0.t), "at": seen($0.x, $0.y)] as [String: Any] },
             "quiet": m.idle.map { span($0.start, $0.end) },
             "speech": m.speech.prefix(200).map { span($0.start, $0.end) },
             "zooms": m.activeZooms.map { z in with(span(z.start, z.end), ["id": Self.name(z), "scale": num(z.scale), "at": seen(z.stops[0].x, z.stops[0].y)]) },
@@ -40,6 +40,8 @@ struct FilmDesk {
             },
             "captions": m.shownCaptions.prefix(300).map { c in with(span(r.source(c.start), r.source(c.end, before: true)), ["id": Self.name(c), "text": c.text]) },
         ]
+        // 화면을 잘랐으면 남긴 곳을 알린다. 자리는 자르기 전의 화면에서 그대로 잰다.
+        if m.crop != nil { let a = m.area; o["crop"] = seen(a.minX, a.minY) + seen(a.width, a.height) }
         o["selected"] = [m.pickedZoom.map(Self.name), m.pickedWords.map(Self.name), m.pickedLine.map(Self.name)].compactMap { $0 }
         if !m.looked || !m.listened { o["note"] = "멈춘 곳과 말소리를 아직 찾는 중이라 quiet와 speech가 모자랄 수 있다" }
         return o
@@ -142,9 +144,13 @@ struct FilmDesk {
             guard let p = (v as? [NSNumber])?.map(\.doubleValue), p.count == n, p.allSatisfy(\.isFinite) else { throw Problem(text: "\(key)는 숫자 \(n)개다") }
             return p
         }
+        /// 화면을 자르고 남긴 곳인지.
+        func kept(_ p: CGPoint) -> Bool { model.crop == nil || model.area.insetBy(dx: -1e-6, dy: -1e-6).contains(p) }
         func inside(_ x: Double, _ y: Double) throws -> CGPoint {
             guard x >= 0, y >= 0, x <= card.width, y <= card.height else { throw Problem(text: "자리가 화면 밖이다. 화면은 \(Int(card.width))×\(Int(card.height))다") }
-            return CGPoint(x: x / card.width, y: y / card.height)
+            let p = CGPoint(x: x / card.width, y: y / card.height)
+            guard kept(p) else { throw Problem(text: "그곳은 화면 자르기로 잘려 완성본에 보이지 않는다. watch의 crop 안에서 고른다") }
+            return p
         }
         if let p = try pair("at", 2) { return try inside(p[0], p[1]) }
         if let p = try pair("box", 4) { return try inside(p[0] + p[2] / 2, p[1] + p[3] / 2) }
@@ -153,7 +159,9 @@ struct FilmDesk {
         for t in [(a + b) / 2, a + 0.05, b - 0.05].map({ ($0 * 20).rounded() / 20 }) {
             if memo[t] == nil { Self.onRead?(); let i = try await frame(t); memo[t] = (await lines(i), CGSize(width: i.width, height: i.height)) }
             let (l, s) = memo[t]!
-            do { let r = try AgentDesk.find(want, o["nth"] as? Int, in: l); return CGPoint(x: r.midX / s.width, y: 1 - r.midY / s.height) } catch { last = error }
+            // 잘려 나간 글자는 찾지 않는다. 남은 곳에 하나뿐이면 nth 없이도 그것이다.
+            let shown = l.filter { kept(CGPoint(x: $0.box.midX / s.width, y: 1 - $0.box.midY / s.height)) }
+            do { let r = try AgentDesk.find(want, o["nth"] as? Int, in: shown); return CGPoint(x: r.midX / s.width, y: 1 - r.midY / s.height) } catch { last = error }
         }
         throw last
     }
@@ -182,8 +190,8 @@ struct FilmDesk {
             d.zooms = (d.zooms + [z]).sorted { $0.start < $1.start }; d.on = true; d.made.append(Self.name(z)); d.shows.append((a + b) / 2)
         case "zoom_clicks":
             guard !d.on || d.zooms.isEmpty else { throw Problem(text: "이미 확대한 곳이 있다. 하나씩 zoom으로 넣거나 먼저 지운다") }
-            let all = Zoom.auto(model.clicks, duration: model.duration)
-            guard !all.isEmpty else { throw Problem(text: "이 녹화에는 누른 곳의 기록이 없다") }
+            let all = Zoom.auto(model.clicks.filter(model.area.holds), duration: model.duration)
+            guard !all.isEmpty else { throw Problem(text: model.clicks.isEmpty ? "이 녹화에는 누른 곳의 기록이 없다" : "남긴 화면 안에는 누른 곳이 없다") }
             d.zooms = all; d.on = true; d.made += all.map(Self.name); d.shows += all.map { ($0.start + $0.end) / 2 }
         case "note":
             let (a, b) = try span(o, least: Note.shortest), text = (o["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -195,7 +203,10 @@ struct FilmDesk {
             if style == .call {
                 guard let p else { throw Problem(text: "말풍선이 가리킬 곳을 target, box, at 가운데 하나로 정한다") }
                 var t = NoteTip(); t.x = p.x; t.y = p.y; n.tip = t; n.step = o["numbered"] as? Bool == true
-            } else if let p { n.x = p.x; n.y = p.y }
+            } else if let p {
+                // 가리키지 않는 글은 자르고 남은 화면에서의 자리로 적는다.
+                let a = model.area; n.x = (p.x - a.minX) / a.width; n.y = (p.y - a.minY) / a.height
+            }
             guard !n.blank else { throw Problem(text: "text가 비어 있다") }
             d.notes = (d.notes + [n]).sorted { $0.start < $1.start }; d.made.append(Self.name(n)); d.shows.append((a + b) / 2)
         case "caption":
@@ -217,14 +228,14 @@ struct FilmDesk {
     func edit(_ items: [[String: Any]]) async -> AgentReply {
         guard !items.isEmpty, items.count <= 60 else { return .fail("edits는 1개에서 60개까지다") }
         if let busy { return .fail(busy) }
-        let m = model, was = (m.reel, m.zooms, m.zoomOn, m.notes, m.captions)
+        let m = model, was = (m.reel, m.zooms, m.zoomOn, m.notes, m.captions), cut = m.crop
         var d = Draft(reel: was.0, zooms: was.1, on: was.2, notes: was.3), memo: [Double: ([Line], CGSize)] = [:]
         for (n, o) in items.enumerated() {
             do { try await apply(o, &d, &memo) } catch { return .fail("edits[\(n)]: \((error as? Problem)?.text ?? error.localizedDescription). 아무것도 바꾸지 않았다") }
         }
         // 글자를 읽는 동안 사용자가 고쳤으면 그 위에 덮어쓰지 않는다.
         if let busy { return .fail(busy) }
-        guard m.reel == was.0, m.zooms == was.1, m.zoomOn == was.2, m.notes == was.3, m.captions == was.4 else { return .fail("그사이 사용자가 영상을 고쳤다. watch로 다시 보고 시도한다") }
+        guard m.reel == was.0, m.zooms == was.1, m.zoomOn == was.2, m.notes == was.3, m.captions == was.4, m.crop == cut else { return .fail("그사이 사용자가 영상을 고쳤다. watch로 다시 보고 시도한다") }
         m.stopPlaying()
         m.edit {
             // 같은 자막의 뒤쪽 줄부터 바꿔야 앞줄의 낱말 번호가 밀리지 않는다.

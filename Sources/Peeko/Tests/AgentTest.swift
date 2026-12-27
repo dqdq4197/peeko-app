@@ -82,6 +82,18 @@ enum AgentTest {
         e.undo(); let cut = await slow
         check("넣는 동안 취소하면 멈춤", e.drawing.marks.isEmpty && cut.body["note"] != nil, "\(e.drawing.marks.count)")
 
+        // 사람이 넣은 펜과 새 글 모양도 보여 주고, 글자를 바꿔도 모양은 그대로 둔다.
+        e.drawing = Drawing()
+        var pen = Mark(tool: .pen, start: CGPoint(x: 200, y: 200), end: CGPoint(x: 400, y: 240), color: CGColor(srgbRed: 0.1, green: 0.3, blue: 0.9, alpha: 1), width: 6); pen.points = (0...20).map { CGPoint(x: 200 + $0 * 10, y: 200 + $0 * 2) }; pen.weights = pen.points.map { _ in 1 }; pen.style = 1
+        func words(_ style: Int, _ s: String, _ p: CGPoint, wrap: CGFloat = 0) -> Mark { var m = Mark(tool: .text, start: p, end: p, color: pen.color, width: 5); m.style = style; m.text = s; m.wrap = wrap; m.align = 1; m.font = 3; return m }
+        let hand = [pen] + [3, 4, 5].enumerated().map { words($1, $1 == 5 ? "⌘ S" : "손으로 쓴 글", CGPoint(x: 560, y: 680 - $0 * 90), wrap: $1 == 4 ? 200 : 0) }
+        e.drawing.marks = hand
+        let mixed = await desk.look(); save(mixed, "styles")
+        let kinds = (mixed.body["marks"] as? [[String: Any]] ?? []).compactMap { $0["kind"] as? String }, blank = AgentDesk(editor: Editor(image: page(), scale: 1)).picture()
+        let put = await desk.annotate([["kind": "number", "target": "쿠폰 적용"], ["id": AgentDesk.name(hand[2]), "text": "바꾼 글"]], pace: 0), new = e.drawing.marks; save(put, "styles-put")
+        check("펜과 새 글 모양을 보고 모양을 지키며 고침", kinds == ["pen", "text", "text", "text"] && mixed.image != blank && !put.failed && new.count == 5 && new[0] == hand[0] && new[2].text == "바꾼 글" && [new[2].style, new[2].font, new[2].align] == [4, 3, 1] && new[2].wrap == 200 && new[4].tool == .counter, "\(kinds) \(put.body["error"] ?? "")")
+        e.drawing = Drawing()
+
         // 가린 글은 돌려주지 않는다.
         let hid = await desk.hide(), after = await desk.look(); save(after, "hidden")
         check("개인정보를 덮고 내용은 돌려주지 않음", e.drawing.marks.count == 1 && !"\(hid.body) \(after.body)".contains("haneul"), "\(hid.body)")
