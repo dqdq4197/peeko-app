@@ -1,0 +1,118 @@
+@testable import PeekoCore
+import AppKit
+
+/// 에이전트가 편집기에 표시를 넣고 고치는 일과, 그 요청이 오가는 길.
+@MainActor
+enum AgentTest {
+    /// 주문 화면처럼 생긴 그림. 실제 화면은 쓰지 않는다.
+    static func page(_ w: Int = 1200, _ h: Int = 800) -> CGImage {
+        let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.setFillColor(CGColor(gray: 0.97, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        c.setFillColor(CGColor(gray: 1, alpha: 1)); c.addPath(CGPath(roundedRect: CGRect(x: 60, y: 60, width: w - 120, height: h - 170), cornerWidth: 18, cornerHeight: 18, transform: nil)); c.fillPath()
+        c.setFillColor(CGColor(srgbRed: 0.16, green: 0.42, blue: 0.9, alpha: 1)); c.addPath(CGPath(roundedRect: CGRect(x: 880, y: 110, width: 200, height: 60), cornerWidth: 12, cornerHeight: 12, transform: nil)); c.fillPath()
+        func put(_ s: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ white: Bool = false) {
+            let l = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: size, weight: .medium), .foregroundColor: white ? NSColor.white : NSColor(white: 0.15, alpha: 1)]))
+            c.textPosition = CGPoint(x: x, y: y); CTLineDraw(l, c)
+        }
+        put("주문 확인", 60, 720, 38); put("받는 사람", 110, 560, 26); put("김하늘", 380, 560, 26); put("이메일", 110, 480, 26); put("haneul@example.com", 380, 480, 26)
+        put("쿠폰 적용", 110, 400, 26); put("변경", 980, 560, 24); put("변경", 980, 480, 24); put("결제하기", 930, 130, 26, true)
+        return c.makeImage()!
+    }
+    /// 이름 바로 아래에 때가 적힌 목록. 왼쪽에는 아이콘, 오른쪽에는 차례가 있어 말풍선을 놓을 곳이 마땅치 않다.
+    static func tightPage() -> CGImage {
+        let c = CGContext(data: nil, width: 1200, height: 800, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.setFillColor(CGColor(gray: 1, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 1200, height: 800))
+        for (s, y, size) in [("여객선 도착", 550, 28), ("오전 9:30", 510, 23), ("언덕 숙소", 400, 28), ("오전 10:50", 360, 23), ("들꽃 공원", 250, 28), ("오후 12:20", 210, 23)] as [(String, CGFloat, CGFloat)] {
+            c.textPosition = CGPoint(x: 170, y: y)
+            CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: size, weight: .medium), .foregroundColor: NSColor(white: 0.15, alpha: 1)])), c)
+        }
+        for y in [505, 355, 205] as [CGFloat] {
+            c.setFillColor(CGColor(srgbRed: 0.55, green: 0.36, blue: 0.96, alpha: 1)); c.addPath(CGPath(roundedRect: CGRect(x: 52, y: y, width: 92, height: 92), cornerWidth: 22, cornerHeight: 22, transform: nil)); c.fillPath()
+            c.setFillColor(CGColor(gray: 0.9, alpha: 1)); c.fillEllipse(in: CGRect(x: 576, y: y + 20, width: 52, height: 52))
+        }
+        return c.makeImage()!
+    }
+    static func run(dir: URL, check: (String, Bool, String) -> Void) async {
+        await AgentFilmTest.run(dir: dir, check: check)
+        var mine = RecordOptions(); mine.microphone = ""; mine.camera = ""; mine.keys = .all; mine.gif = true; mine.systemAudio = true; mine.dim = true
+        let o = Agent.options(mine, sound: false)
+        check("에이전트의 녹화는 마이크, 카메라, 키 입력을 담지 않음", o.microphone == nil && o.camera == nil && o.keys == .off && !o.gif && !o.systemAudio && o.countdown == 3 && o.dim, "")
+        let f = [CGRect(x: 0, y: 0, width: 100, height: 100), CGRect(x: 95, y: 0, width: 100, height: 100), CGRect(x: 50, y: 50, width: 100, height: 100)]
+        check("녹화할 창을 가린 창을 알아챔", Agent.cover(0, f) == nil && Agent.cover(1, f) == nil && Agent.cover(2, f) == 0, "")
+        func w(_ o: String, _ x: Double) -> [String: Any] { [kCGWindowOwnerName as String: o, kCGWindowBounds as String: ["X": x, "Y": 100, "Width": 260, "Height": 300] as NSDictionary] }
+        let zone = CGRect(x: 0, y: 500, width: 600, height: 400)
+        check("녹화하는 곳에 뜬 macOS의 확인 창을 알아챔", Agent.asked(zone, [w("Safari", 100), w("UserNotificationCenter", 100), w("SecurityAgent", 900)], top: 1000) == ["UserNotificationCenter"], "")
+        let stop = await Agent.handle("record_stop", [:]), long = await Agent.handle("record_start", ["limit": 9999]); check("시작하지 않은 녹화는 멈출 수 없고 너무 길게도 못 함", stop.failed && long.failed && Recorder.current == nil, "\(stop.body) \(long.body)")
+        let e = Editor(image: page(), scale: 1), desk = AgentDesk(editor: e)
+        func save(_ r: AgentReply, _ n: String) { try? r.image?.write(to: dir.appendingPathComponent("agent-\(n).png")) }
+        func ids(_ r: AgentReply) -> [String] { (r.body["added"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String } }
+        let seen = await desk.look(), texts = seen.body["text"] as? [[String: Any]] ?? []
+        let pay = texts.first { ($0["text"] as? String)?.contains("결제하기") == true }?["box"] as? [Int] ?? []
+        check("화면 속 글자와 자리를 알려 줌", pay.count == 4 && abs(pay[0] - 930) < 12 && pay[1] > 630 && pay[1] < 672, "\(pay), \(texts.count)줄")
+
+        let r = await desk.annotate([["kind": "number", "target": "받는 사람"], ["kind": "number", "target": "쿠폰 적용"], ["kind": "arrow", "target": "결제하기", "text": "마지막으로 누르기"],
+                                     ["kind": "box", "target": "변경", "nth": 2], ["kind": "text", "target": "김하늘", "text": "이름을 확인하세요"]], pace: 0)
+        save(r, "marks")
+        let m = e.drawing.marks, button = CGRect(x: 880, y: 110, width: 200, height: 60), whole = CGRect(x: 0, y: 0, width: 1200, height: 800)
+        let arrow = m.first { $0.tool == .arrow }, box = m.first { $0.tool == .rect }, lines = await desk.words()
+        check("글자로 가리킨 곳에 놓음", !r.failed && m.count == 6 && m.filter { $0.tool == .counter }.map(\.number) == [1, 2] && arrow.map { button.insetBy(dx: -40, dy: -40).contains($0.end) } == true && box.map { abs($0.rect.midY - 489) < 14 && $0.rect.midX > 960 } == true, "\(m.count)개, \(r.body["error"] ?? "")")
+        let apart = m.filter { $0.tool == .text || $0.tool == .counter }.map { $0.tool == .text ? $0.textBox : $0.bounds }
+        check("그림 안에 놓고 글자를 가리지 않음", apart.allSatisfy { b in whole.contains(b) && !lines.contains { let i = $0.box.intersection(b); return !i.isNull && i.width * i.height > $0.box.width * $0.box.height * 0.1 } }, "\(apart.map(\.integral))")
+        check("말풍선 꼬리가 그 글자를 가리킴", m.contains { $0.tool == .text && $0.hasTail && CGRect(x: 370, y: 550, width: 110, height: 45).insetBy(dx: -10, dy: -10).contains($0.tip) }, "")
+        e.undo(); let undone = e.drawing.marks.isEmpty; e.redo()
+        check("한 번에 취소하고 되살림", undone && e.drawing.marks == m, "")
+
+        // 바로 아래에 다른 글이 붙어 있으면, 말풍선의 꼬리도 그 글을 지나지 않는 쪽에 놓는다.
+        let tight = Editor(image: tightPage(), scale: 2), td = AgentDesk(editor: tight), tr = await td.annotate([["kind": "number", "target": "언덕 숙소"], ["kind": "text", "target": "언덕 숙소", "text": "누르면 지도에서 보여요"]], pace: 0); save(tr, "tail")
+        let under = await td.words().first { $0.words.map(\.0).joined().contains("10:50") }?.box, tm = tight.drawing.marks.last
+        let crossed = under.flatMap { u in tm.map { m in (0...40).contains { let t = CGFloat($0) / 40; return u.insetBy(dx: -10, dy: -3).contains(CGPoint(x: m.tip.x + (min(m.textBox.maxX, max(m.textBox.minX, m.tip.x)) - m.tip.x) * t, y: m.tip.y + (min(m.textBox.maxY, max(m.textBox.minY, m.tip.y)) - m.tip.y) * t)) } } }
+        check("말풍선 꼬리가 다른 글을 가리지 않음", !tr.failed && crossed == false && tm.map { m in !m.textBox.intersects(under!) } == true, "\(String(describing: tm?.textBox)) \(String(describing: under))")
+
+        // 고치기와 지우기
+        let list = ids(r), first = list.first ?? "", was = e.drawing.marks[0].start
+        let fix = await desk.annotate([["id": first, "at": [600, 90], "color": "#2266EE"], ["id": list.last ?? "", "remove": true]], pace: 0), moved = e.drawing.marks[0]
+        check("id로 옮기고 색을 바꾸고 지움", !fix.failed && moved.start != was && abs(moved.start.x - 600) < 1 && abs(moved.start.y - 710) < 1 && (moved.color.components?[2] ?? 0) > 0.9 && e.drawing.marks.count == 5, "\(moved.start)")
+        let held = e.drawing, bad = await desk.annotate([["kind": "box", "target": "쿠폰"], ["kind": "box", "target": "변경"]], pace: 0), lost = await desk.annotate([["kind": "arrow", "target": "없는 글자"]], pace: 0)
+        let odd = await desk.annotate([["kind": "box", "box": [1, 2]]], pace: 0), far = await desk.annotate([["kind": "box", "box": [5000, 10, 20, 20]]], pace: 0)
+        check("잘못된 요청은 이유를 알리고 아무것도 바꾸지 않음", bad.failed && lost.failed && odd.failed && far.failed && e.drawing == held && "\(bad.body)".contains("2곳"), "\(bad.body["error"] ?? "")")
+
+        // 넣는 동안 사람이 취소하면 멈춘다.
+        e.drawing = Drawing(); async let slow = desk.annotate((0..<5).map { ["kind": "number", "at": [100 + $0 * 60, 700]] }, pace: 0.12)
+        for _ in 0..<400 where e.drawing.marks.isEmpty { await Moment.pass(20) }
+        e.undo(); let cut = await slow
+        check("넣는 동안 취소하면 멈춤", e.drawing.marks.isEmpty && cut.body["note"] != nil, "\(e.drawing.marks.count)")
+
+        // 가린 글은 돌려주지 않는다.
+        let hid = await desk.hide(), after = await desk.look(); save(after, "hidden")
+        check("개인정보를 덮고 내용은 돌려주지 않음", e.drawing.marks.count == 1 && !"\(hid.body) \(after.body)".contains("haneul"), "\(hid.body)")
+
+        // 큰 그림은 줄여 보내고 좌표도 그 그림에 맞는다. 자른 뒤에도 같다.
+        let big = Editor(image: page(4000, 800), scale: 2), d = AgentDesk(editor: big); big.drawing.crop = CGRect(x: 40, y: 40, width: 3600, height: 720)
+        let l = await d.look(), size = l.body["size"] as? [Int] ?? [], pic = l.image.flatMap { NSBitmapImageRep(data: $0) }
+        let there = CGRect(x: 880, y: 110, width: 200, height: 60), back = d.rect(d.seen(there).map(Double.init))
+        check("줄이고 자른 그림의 좌표", size == [1568, 314] && pic?.pixelsWide == 1568 && abs(back.midX - there.midX) < 4 && abs(back.midY - there.midY) < 4, "\(size), \(back)")
+
+        // 오가는 길: 실제 소켓으로 MCP 요청을 주고받는다.
+        let path = "/tmp/peeko-\(getpid()).sock"
+        guard let port = AgentPort(path: path, handle: { t, a in await MainActor.run { AgentReply(body: ["tool": t, "n": a["n"] ?? 0]) } }) else { check("에이전트 통로", false, "열지 못함"); return }
+        func ask(_ s: String) async -> [String: Any] { await Apart.run { AgentRelay.answer(s, path: path) }.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } ?? [:] }
+        let mode = (try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int) ?? 0
+        let hello = await ask(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#), tools = await ask(#"{"jsonrpc":"2.0","id":"a","method":"tools/list"}"#)
+        let call = await ask(#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"look","arguments":{"n":7}}}"#), none = await ask(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#), wrong = await ask(#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"rm"}}"#)
+        check("MCP로 묻고 답함", (hello["result"] as? [String: Any])?["protocolVersion"] as? String == "2025-06-18" && ((tools["result"] as? [String: Any])?["tools"] as? [Any])?.count == AgentTools.list.count && "\(call)".contains("look") && none.isEmpty && wrong["error"] != nil, "")
+        // 2026-07-28 규격: 인사 없이 요청마다 버전을 적는다.
+        func fresh(_ method: String, _ more: String = "", version: String = AgentRelay.latest) async -> [String: Any] {
+            await ask(#"{"jsonrpc":"2.0","id":9,"method":"\#(method)","params":{\#(more)"_meta":{"io.modelcontextprotocol/protocolVersion":"\#(version)","io.modelcontextprotocol/clientCapabilities":{}}}}"#)
+        }
+        func result(_ o: [String: Any]) -> [String: Any] { o["result"] as? [String: Any] ?? [:] }
+        func code(_ o: [String: Any]) -> Int { (o["error"] as? [String: Any])?["code"] as? Int ?? 0 }
+        let found = result(await fresh("server/discover")), menu = result(await fresh("tools/list")), did = result(await fresh("tools/call", #""name":"look","arguments":{"n":7},"#))
+        check("인사 없는 새 MCP로도 묻고 답함", found["supportedVersions"] as? [String] == [AgentRelay.latest] && (found["capabilities"] as? [String: Any])?["tools"] != nil && [found, menu, did].allSatisfy { $0["resultType"] as? String == "complete" && $0["_meta"] != nil }
+              && [found, menu].allSatisfy { $0["ttlMs"] is Int && $0["cacheScope"] as? String == "public" } && (menu["tools"] as? [Any])?.count == AgentTools.list.count && "\(did)".contains("look"), "")
+        let old = await fresh("tools/list", version: "1900-01-01"), bare = await ask(#"{"jsonrpc":"2.0","id":9,"method":"server/discover"}"#), gone = await fresh("ping"), newer = await ask(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2099-01-01"}}"#)
+        check("모르는 버전에는 아는 버전을 알려 줌", code(old) == -32022 && "\(old)".contains(AgentRelay.latest) && code(bare) == -32602 && code(gone) == -32601 && result(newer)["protocolVersion"] as? String == "2025-11-25" && result(hello)["resultType"] == nil, "\(code(old)) \(code(bare)) \(code(gone))")
+        check("나만 쓸 수 있고 둘이 함께 열리지 않음", mode == 0o600 && AgentPort(path: path, handle: { _, _ in .fail("") }) == nil, String(mode, radix: 8))
+        port.stop(); let off = await ask(#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"look"}}"#)
+        check("꺼져 있으면 켜는 방법을 알려 줌", (((off["result"] as? [String: Any])?["content"] as? [[String: Any]])?.first?["text"] as? String ?? "").contains("설정") && !FileManager.default.fileExists(atPath: path), "")
+    }
+}

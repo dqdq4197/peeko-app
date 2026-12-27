@@ -52,6 +52,9 @@ final class NoteStage: NSView, NSTextViewDelegate {
         return pen
     }
 
+    private var chosen: (want: NoteTip, views: [CGRect], card: CGSize, box: CGSize, tip: NoteTip)?, molded: (q: CGPoint, rect: CGRect, shape: NoteShape)?
+    /// 말풍선의 쪽을 새로 고른 횟수. 점검에서 본다.
+    private(set) var chose = 0
     /// 얹은 것이 달라졌으면 true.
     func update(at u: Double, view: CGRect = .unit, live: Bool, corner: CGFloat, still: Bool) {
         CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
@@ -78,8 +81,12 @@ final class NoteStage: NSView, NSTextViewDelegate {
         guard let art else { return }
         var r = art.frame(n.x, n.y)
         if n.style == .call {
-            let tip = art.settle(n.tip ?? NoteTip(), model.views(joined: n)), q = tip.point(view, card), s = art.seat(tip, q, sides: [tip.side])
-            r = s.rect; call = (tip, q, art.shape(r, s.side, q))
+            // 꼬리 모양을 여러 번 그려 보는 일이라, 놓일 곳이 그대로면 앞서 고른 것을 쓴다.
+            let want = n.tip ?? NoteTip(), views = model.views(joined: n)
+            if chosen.map({ $0.want != want || $0.views != views || $0.card != card || $0.box != art.box }) ?? true { chosen = (want, views, card, art.box, art.settle(want, views)); chose += 1; molded = nil }
+            let tip = chosen!.tip, q = tip.point(view, card)
+            if molded?.q != q { let s = art.seat(tip, q, sides: [tip.side]); molded = (q, s.rect, art.shape(s.rect, s.side, q)) }
+            r = molded!.rect; call = (tip, q, molded!.shape)
         } else { call = nil }
         let real = r, sunk = CGFloat(beat.drop) * NoteArt.unit(card) * 1.6
         r.origin.y += sunk

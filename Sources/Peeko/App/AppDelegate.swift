@@ -59,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Self.tools?(self, CommandLine.arguments, menu)
         #endif
         if !trying {
-            Look.atLaunch(); Updates.shared.start()
+            Look.atLaunch(); Updates.shared.start(); Agent.sync()
             WelcomeWindow.showIfNew(); Rescue.atLaunch(); AnnotateWindow.reopen()
             Task.detached(priority: .background) { Ties.tidy(); RawStore.tidy(); MusicStore.tidy(); RawSlim.resume(); FilmPack.tidy() }
             VaultKeeper.shared.start()

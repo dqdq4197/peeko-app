@@ -1,5 +1,5 @@
 enum Pref {
-    static let look = "look"
+    static let look = "look", agent = "agentAllowed"
     static let historySize = "historySize"
     static let permissionIdentity = "permissionIdentity", permissionPending = "permissionPending", permissionNoticed = "permissionNoticed"
     static let autoCopy = "autoCopy", systemAudio = "systemAudio", microphone = "microphone"

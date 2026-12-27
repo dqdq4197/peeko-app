@@ -45,15 +45,15 @@ enum SettingsWindow {
 }
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, keys, capture, record, card, file
+    case general, keys, auto, capture, record, card, file
     /// 왼쪽 메뉴의 묶음.
-    static let groups: [(title: String, panes: [SettingsPane])] = [("앱", [.general, .keys]), ("촬영", [.capture, .record]), ("결과물", [.card, .file])]
+    static let groups: [(title: String, panes: [SettingsPane])] = [("앱", [.general, .keys, .auto]), ("촬영", [.capture, .record]), ("결과물", [.card, .file])]
     var id: Self { self }
     var title: String {
-        switch self { case .general: "일반"; case .capture: "캡처"; case .file: "파일"; case .record: "녹화"; case .card: "카드"; case .keys: "단축키" }
+        switch self { case .general: "일반"; case .capture: "캡처"; case .file: "파일"; case .record: "녹화"; case .card: "카드"; case .keys: "단축키"; case .auto: "자동화" }
     }
     var symbol: String {
-        switch self { case .general: "gearshape"; case .capture: "camera.viewfinder"; case .file: "folder"; case .record: "record.circle"; case .card: "rectangle.stack"; case .keys: "command" }
+        switch self { case .general: "gearshape"; case .capture: "camera.viewfinder"; case .file: "folder"; case .record: "record.circle"; case .card: "rectangle.stack"; case .keys: "command"; case .auto: "sparkles" }
     }
 }
 
@@ -92,6 +92,7 @@ struct SettingsView: View {
                     case .record: RecordSettings()
                     case .card: CardSettings()
                     case .keys: ShortcutSettings(shortcuts: shortcuts)
+                    case .auto: AutoSettings()
                     }
                 }.contentMargins(.top, 4, for: .scrollContent)
             }
