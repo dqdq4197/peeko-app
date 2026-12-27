@@ -6,6 +6,7 @@ extension AppDelegate: NSMenuDelegate {
     func installMainMenu() {
         let main = NSMenu(), app = NSMenu(), file = NSMenu(title: "파일"), edit = NSMenu(title: "편집")
         app.addItem(withTitle: "Peeko 정보", action: #selector(openAbout), keyEquivalent: "").target = self
+        if Updates.ready { app.addItem(withTitle: "업데이트 확인…", action: #selector(checkUpdates), keyEquivalent: "").target = self }
         app.addItem(.separator())
         app.addItem(withTitle: "설정…", action: #selector(openSettings), keyEquivalent: ",").target = self
         app.addItem(withTitle: "Peeko 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -49,6 +50,7 @@ extension AppDelegate: NSMenuDelegate {
         menu.addItem(.separator())
         add(menu, "설정…", #selector(openSettings), key: ",", icon: "settings")
         add(menu, "Peeko 정보", #selector(openAbout), icon: "about")
+        if Updates.ready { add(menu, Updates.shared.found.map { "새 버전 \($0) 설치…" } ?? "업데이트 확인…", #selector(checkUpdates), icon: "update") }
         menu.addItem(withTitle: "Peeko 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
     }
 
@@ -85,6 +87,7 @@ extension AppDelegate: NSMenuDelegate {
         Moment.after(0.2) { run() }
     }
     @objc private func openAbout() { AboutWindow.show() }
+    @objc private func checkUpdates() { Updates.shared.check() }
     @objc private func openSettings() { SettingsWindow.show() }
     @objc private func openImage() {
         let panel = NSOpenPanel()

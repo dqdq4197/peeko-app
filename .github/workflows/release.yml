@@ -49,6 +49,7 @@ jobs:
           DEVID_P12: ${{ secrets.DEVID_P12 }}
           DEVID_PASSWORD: ${{ secrets.DEVID_PASSWORD }}
           NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
         run: |
           umask 077
           K="$RUNNER_TEMP/release.keychain-db"
@@ -64,15 +65,18 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k "$P" "$K" >/dev/null
           security list-keychains -d user -s "$K" "$HOME/Library/Keychains/login.keychain-db"
           printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          printf '%s' "$UPDATE_KEY" > "$RUNNER_TEMP/update.key"
       - name: 빌드, 서명, 공증
         env:
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
-        run: NOTARY_KEY="$RUNNER_TEMP/notary.p8" Release/release.sh
+        run: NOTARY_KEY="$RUNNER_TEMP/notary.p8" UPDATE_KEY="$RUNNER_TEMP/update.key" Release/release.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
-          path: build/release/Peeko-*.zip
+          path: |
+            build/release/Peeko-*.zip
+            build/release/appcast.xml
           if-no-files-found: error
           retention-days: 14
       # 앱이 꺼졌다는 기록을 받으면 함수 이름을 찾는 데 쓴다.
@@ -85,7 +89,7 @@ jobs:
         if: always()
         run: |
           security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
-          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/devid.p12"
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/devid.p12" "$RUNNER_TEMP/update.key"
 
   # 비밀 값이 없는 다른 Mac에서, 사용자가 받을 바로 그 파일을 점검한다.
   test:

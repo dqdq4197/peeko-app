@@ -37,7 +37,7 @@ enum AboutWindow {
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
         w.isMovableByWindowBackground = true
-        let host = NSHostingView(rootView: AboutView(info: AboutInfo()))
+        let host = NSHostingView(rootView: AboutView(info: AboutInfo(), update: Updates.ready ? { Updates.shared.check() } : nil))
         host.safeAreaRegions = []
         w.contentView = host
         w.setContentSize(host.fittingSize)
@@ -48,6 +48,8 @@ enum AboutWindow {
 
 struct AboutView: View {
     let info: AboutInfo
+    /// 앱 안에서 업데이트할 수 있으면 그 일.
+    var update: (() -> Void)?
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
     var copy: (String) -> Void = { NSPasteboard.general.clearContents(); NSPasteboard.general.setString($0, forType: .string) }
     @LocalState private var copied: String?
@@ -73,8 +75,8 @@ struct AboutView: View {
             }
             .padding(.horizontal, 14).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 11, style: .continuous)).padding(.top, 20)
             VStack(spacing: 6) {
-                action("arrow.up.forward.square", "새 버전 확인", "GitHub에서 최신 버전을 봅니다") { open(AboutInfo.tags) }
-                if info.brewed { copier("terminal", "업데이트 명령 복사", AboutInfo.upgrade) }
+                if let update { action("arrow.down.circle", "업데이트 확인", "새 버전이 있으면 여기서 바로 설치합니다", run: update) } else { action("arrow.up.forward.square", "새 버전 확인", "GitHub에서 최신 버전을 봅니다") { open(AboutInfo.tags) } }
+                if info.brewed, update == nil { copier("terminal", "업데이트 명령 복사", AboutInfo.upgrade) }
                 copier("doc.on.doc", "정보 복사", info.report)
             }.padding(.top, 12)
             HStack(spacing: 4) {

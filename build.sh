@@ -16,6 +16,8 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>io.github.dqdq4197.peeko</string>
 <key>CFBundleName</key><string>Peeko</string>
+<key>CFBundleDevelopmentRegion</key><string>ko</string>
+<key>CFBundleLocalizations</key><array><string>ko</string></array>
 <key>CFBundleExecutable</key><string>Peeko</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
@@ -52,5 +54,6 @@ P
 IDS=$(security find-identity -v -p codesigning)
 SIGN_ID="${SIGN_ID:-$(awk '/"Developer ID Application/{print $2; exit}' <<< "$IDS")}"
 SIGN_ID="${SIGN_ID:-$(awk '/"Apple Development/{print $2; exit}' <<< "$IDS")}"
+Release/embed.sh "$APP" "$BIN" "${SIGN_ID:--}" --timestamp=none
 codesign --force --timestamp=none --sign "${SIGN_ID:--}" "$APP"
 echo "완료: $PWD/$APP"

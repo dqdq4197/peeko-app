@@ -112,6 +112,29 @@ enum PaletteTest {
         check("복사할 정보", info.report.hasPrefix("Peeko 1.2.3 (9), Homebrew\nmacOS 26.4.1, ") && !info.report.contains("/"), info.report.replacingOccurrences(of: "\n", with: " / "))
         let live = AboutInfo()
         check("앱 버전 읽기", live.version.split(separator: ".").count == 3 && Int(live.build) != nil, "\(live.version) (\(live.build))")
+        // 업데이트: 하던 일이 끝날 때까지 다시 켜기를 미루고, 끝나면 한 번만 한다.
+        var work: String? = "녹화가", went = 0
+        let u = Updates.shared, wait1 = u.hold(every: 0.02, busy: { work }) { went += 1 }
+        await wait(120); let early = went
+        work = nil; await wait(200)
+        let free = u.hold(every: 0.02, busy: { nil }) { went += 1 }
+        check("하던 일이 끝나야 새 버전으로 다시 켬", wait1 && early == 0 && went == 1 && !free, "\(early), \(went)")
+        if let icon = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: nil) {
+            let dot = MenuIcon.dotted(icon)
+            check("새 버전 점이 아이콘 크기를 바꾸지 않음", dot.size == icon.size && dot.isTemplate, "\(dot.size)")
+        }
+        // 바뀐 내용: 제목과 설명을 나누고, 글머리표와 별표는 보이지 않는다.
+        let news = UpdateNote.text("\n### 새로워진 것\n\n- **폴더를 고릅니다.** 설정의 `파일`에서 고릅니다.\n- 설명만 있는 줄\n\n### 고친 것\n\n- **글자가 잘리지 않습니다.**\n")
+        func font(_ s: String) -> NSFont? { news.attribute(.font, at: (news.string as NSString).range(of: s).location, effectiveRange: nil) as? NSFont }
+        check("업데이트 창의 바뀐 내용", news.string == "새로워진 것\n폴더를 고릅니다\n설정의 파일에서 고릅니다.\n설명만 있는 줄\n고친 것\n글자가 잘리지 않습니다", news.string.replacingOccurrences(of: "\n", with: " / "))
+        check("제목이 설명보다 큼", (font("폴더를")?.pointSize ?? 0) > (font("설정의")?.pointSize ?? 99) && font("파일")?.isFixedPitch == true && UpdateNote.text("").length == 0, "\(font("폴더를")?.pointSize ?? 0), \(font("설정의")?.pointSize ?? 0)")
+        let sheet = NSTextView(frame: CGRect(x: 0, y: 0, width: 400, height: 260)); sheet.textContainerInset = NSSize(width: 4, height: 8); sheet.textStorage?.setAttributedString(news)
+        let nw = window(sheet); nw.setContentSize(CGSize(width: 400, height: 260)); await wait(100)
+        await shots(nw, "update-note", dir); nw.close()
+        let a = window(NSHostingView(rootView: AboutView(info: info, update: {}, open: { _ in }, copy: { _ in }))); await wait(150)
+        await shots(a, "about-update", dir); a.close()
+        let g = window(NSHostingView(rootView: GeneralSettings(updating: true).frame(width: 520, height: 620))); await wait(200)
+        await shots(g, "general-update", dir); g.close()
         for brewed in [true, false] {
             if !brewed { info.path = "/Applications/Peeko.app"; info.cask = false; info.allowed = false }
             let a = window(NSHostingView(rootView: AboutView(info: info, open: { _ in }, copy: { _ in })))

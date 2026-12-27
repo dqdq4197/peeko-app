@@ -6,6 +6,8 @@ struct GeneralSettings: View {
     @AppStorage(Pref.urlAllowed) private var urlAllowed = false
     @AppStorage(Pref.look) private var look = Look.system.rawValue
     @StateObject private var login = LoginItem()
+    @ObservedObject private var updates = Updates.shared
+    var updating = Updates.ready
 
     var body: some View {
         Form {
@@ -23,10 +25,20 @@ struct GeneralSettings: View {
             Section {
                 LabeledContent("모양") { LookPicker(choice: $look) }
             } footer: {
-                Text("편집기, 설정, 캡처 기록 같은 Peeko의 창에 적용됩니다. 화면 위에 뜨는 캡처 카드는 늘 Mac의 모양을 따릅니다.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Peeko의 창에 적용됩니다. 화면 위의 캡처 카드는 늘 Mac의 모양을 따릅니다.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
-            Section("자동화") {
-                Toggle("다른 앱이 peeko:// 주소로 캡처하도록 허용", isOn: $urlAllowed)
+            if updating {
+                Section {
+                    Toggle("새 버전을 자동으로 확인", isOn: Binding(get: { updates.automatic }, set: { updates.automatic = $0 }))
+                    LabeledContent(updates.found.map { "새 버전 \($0)이 있습니다" } ?? "업데이트") { Button(updates.found == nil ? "지금 확인" : "설치…") { updates.check() } }
+                } footer: {
+                    Text("하루 한 번 GitHub에서 새 버전만 찾고, 캡처나 Mac의 정보는 보내지 않습니다.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            Section {
+                Toggle("다른 앱에서 바로 캡처 시작", isOn: $urlAllowed)
+            } header: { Text("자동화") } footer: {
+                Text("단축어나 Raycast에서 peeko:// 주소로 찍고 녹화합니다. 끄면 먼저 묻습니다.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .formStyle(.grouped)
