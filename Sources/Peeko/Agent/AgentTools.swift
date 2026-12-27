@@ -55,7 +55,7 @@ enum AgentTools {
             ["name": "look", "description": "열린 편집기의 지금 모습을 본다. 그림, 넣은 표시, 사용자가 고른 표시, 화면 속 글자와 그 자리를 돌려준다.", "inputSchema": object(["document": document])],
             ["name": "annotate", "description": "열린 편집기에 표시를 넣거나 고치거나 지우고, 바뀐 그림을 돌려준다. 하나라도 잘못되면 아무것도 바꾸지 않는다.",
              "inputSchema": object(["document": document, "marks": ["type": "array", "minItems": 1, "maxItems": 40, "items": mark]], ["marks"])],
-            ["name": "hide_private", "description": "이메일, 전화번호, 카드 번호 같은 개인정보를 찾아 검게 덮는다. 놓칠 수 있으므로 돌려받은 그림을 확인한다.", "inputSchema": object(["document": document])],
+            ["name": "hide_private", "description": "이메일, 전화번호, 카드 번호 같은 개인정보를 찾아 검게 덮는다. 사람 이름과 집 주소는 찾지 않고 다른 것도 놓칠 수 있으므로, 돌려받은 그림을 보고 남은 것은 annotate의 cover로 가린다.", "inputSchema": object(["document": document])],
             ["name": "export", "description": "지금 모습을 이미지는 PNG로, 동영상은 새 동영상 파일로 저장하고 그 경로를 돌려준다. 있던 파일은 덮어쓰지 않는다.",
              "inputSchema": object(["document": document, "path": text("저장할 .png나 .mov의 전체 경로. 비우면 Peeko의 보관함")])],
             ["name": "record_start", "description": "창 하나나 화면 전체의 녹화를 시작한다. 셋을 센 뒤 시작하며, 시작한 다음에 돌아온다. 사용자는 화면에서 보고 언제든 멈추거나 취소할 수 있다. 마이크와 카메라, 키 입력은 담지 않는다. Peeko는 다른 앱을 조작하지 않으므로, 보여 줄 일은 다른 도구로 하거나 사용자에게 부탁한다.",
