@@ -151,12 +151,15 @@ final class MovieWriter {
 }
 
 enum GIF {
-    static func convert(_ movie: URL, to url: URL, fps: Double = 12, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = [], pan: Pan? = nil, plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, face: FaceFilm? = nil, notes: NoteFilm? = nil) async throws {
+    static let fps = 12.0
+    static func count(_ seconds: Double, fps: Double = fps) -> Int { max(1, Int(seconds * fps + 0.001)) }
+    /// only를 주면 그 차례의 장면만 담는다. 저장할 크기를 어림할 때 쓴다.
+    static func convert(_ movie: URL, to url: URL, fps: Double = GIF.fps, only: [Int]? = nil, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = [], pan: Pan? = nil, plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, face: FaceFilm? = nil, notes: NoteFilm? = nil) async throws {
         try await Task.detached(priority: .userInitiated) {
             let asset = try await Reel.asset(movie, plan, screen: pointer?.screen)
             let full = try await asset.load(.duration).seconds
             let from = trim?.start ?? 0, seconds = trim?.length ?? full
-            let count = max(1, Int(seconds * fps + 0.001))
+            let count = count(seconds, fps: fps)
             let gen = AVAssetImageGenerator(asset: asset)
             gen.appliesPreferredTrackTransform = true
             // 확대할 때는 원본 크기로 읽어야 흐려지지 않는다.
@@ -165,12 +168,12 @@ enum GIF {
             let person = try await face?.open(trim ?? Trim(duration: full))
             gen.requestedTimeToleranceBefore = .zero
             gen.requestedTimeToleranceAfter = .zero
-            guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, count, nil)
+            guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, only?.count ?? count, nil)
             else { throw CaptureError("GIF 파일을 만들 수 없습니다.") }
             CGImageDestinationSetProperties(dest,
                 [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
             let frame = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFUnclampedDelayTime: 1 / fps]] as CFDictionary
-            for i in 0..<count {
+            for i in only ?? Array(0..<count) {
                 try Task.checkCancellation()
                 let t = from + Double(i) / fps
                 var image = try await gen.image(at: CMTime(seconds: t, preferredTimescale: 600)).image

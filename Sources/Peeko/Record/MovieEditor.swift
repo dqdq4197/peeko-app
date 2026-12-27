@@ -112,6 +112,8 @@ final class MovieModel: Observable {
     let glances = Glance<Trial>()
     @Watched private(set) var thumbs: [CGImage] = []
     @Watched var quality = MovieExport.Quality.original
+    /// 저장하면 얼마나 될지 어림해 둔 것.
+    @Watched var guess = SizeGuess()
     /// 소리마다의 크기. 1이 녹음한 그대로다.
     @Watched var levels: [Double] { didSet { if levels != oldValue { for i in levels.indices where levels[i] > 0 { loud[i] = levels[i] }; hear() } } }
     /// 끄기 전의 크기.
@@ -465,7 +467,8 @@ final class MovieModel: Observable {
 
     // MARK: 내보내기
 
-    var changed: Bool { !reel.isWhole || quality != .original || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !says.isEmpty || !activeZooms.isEmpty || dressed.backdrop != nil || !notes.isEmpty || !burned.isEmpty || remakes }
+    var changed: Bool { changed(quality) }
+    func changed(_ q: MovieExport.Quality) -> Bool { !reel.isWhole || q != .original || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !says.isEmpty || !activeZooms.isEmpty || dressed.backdrop != nil || !notes.isEmpty || !burned.isEmpty || remakes }
 
     private func start(_ job: @escaping @MainActor () async throws -> Void) {
         guard progress == nil else { return }
@@ -523,10 +526,23 @@ final class MovieModel: Observable {
         start { [self] in try await pack(to); HUD.show("이어서 편집할 파일을 저장했습니다") }
     }
 
+    /// 고친 대로 만드는 법. 저장할 때와 크기를 어림할 때가 같은 것을 쓴다.
+    func recipe(_ q: MovieExport.Quality, spots: [Trim] = []) -> @Sendable (URL, @escaping @Sendable (Double) -> Void) async throws -> Void {
+        // 돌려서 보여 주는 동영상은 바로 세워 놓고 글을 얹는다.
+        let turned = !(notes.isEmpty && burned.isEmpty) && !tracks[0].preferredTransform.isIdentity ? Plate.clear(frame(q)) : nil, plate = plate(q) ?? turned
+        let source = url, trim = trim, muted = muted, levels = levels, zooms = joinedZooms, pan = pan, plan = reel.plan, pointer = pointerFilm, face = faceFilm, music = backing
+        let notes = noteFilm(card: plate?.card.size ?? frame(q), space: ZoomPainter.film)
+        return { to, tell in
+            try await MovieExport.run(source, to: to, trim: trim, spots: spots, quality: q, muted: muted, levels: levels, zooms: zooms, pan: pan, plan: plan, plate: plate, pointer: pointer, face: face, notes: notes, music: music, progress: tell)
+        }
+    }
+    func gifRecipe(only: [Int]? = nil) -> @Sendable (URL) async throws -> Void {
+        let source = url, range = trim, zooms = joinedZooms, pan = pan, plan = reel.plan, plate = gifPlate(), pointer = pointerFilm, face = faceFilm, k = min(1, 960 / size.width)
+        let notes = noteFilm(card: plate?.card.size ?? CGSize(width: (size.width * k).rounded(), height: (size.height * k).rounded()), space: CGColorSpace(name: CGColorSpace.sRGB)!)
+        return { to in try await GIF.convert(source, to: to, only: only, trim: range, zooms: zooms, pan: pan, plan: plan, plate: plate, pointer: pointer, face: face, notes: notes) }
+    }
     /// 고친 대로 새 동영상을 만든다.
     func render(to temp: URL, tell: (@Sendable (Double) -> Void)? = nil) async throws {
-        // 돌려서 보여 주는 동영상은 바로 세워 놓고 글을 얹는다.
-        let turned = !(notes.isEmpty && burned.isEmpty) && !tracks[0].preferredTransform.isIdentity ? Plate.clear(frame(quality)) : nil, plate = plate() ?? turned
         // 긴 영상은 수십 GB가 되기도 한다. 디스크가 가득 차 다른 앱까지 멈추기 전에 그만둔다.
         let room = Task { [weak self] in
             while !Task.isCancelled {
@@ -538,7 +554,7 @@ final class MovieModel: Observable {
         let busy = Busy("동영상 저장")
         defer { room.cancel(); busy.end() }
         do {
-            try await MovieExport.run(url, to: temp, trim: trim, quality: quality, muted: muted, levels: levels, zooms: joinedZooms, pan: pan, plan: reel.plan, plate: plate, pointer: pointerFilm, face: faceFilm, notes: noteFilm(card: plate?.card.size ?? frame(quality), space: ZoomPainter.film), music: backing) { [weak self] p in
+            try await recipe(quality)(temp) { [weak self] p in
                 tell?(p)
                 Task { @MainActor in if self?.progress != nil { self?.progress = p } }
             }
@@ -576,9 +592,7 @@ final class MovieModel: Observable {
         start { [self] in
             let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).gif")
             defer { try? FileManager.default.removeItem(at: temp) }
-            let source = url, range = trim, zooms = joinedZooms, pan = pan, plan = reel.plan, plate = gifPlate(), pointer = pointerFilm, face = faceFilm, k = min(1, 960 / size.width)
-            let notes = noteFilm(card: plate?.card.size ?? CGSize(width: (size.width * k).rounded(), height: (size.height * k).rounded()), space: CGColorSpace(name: CGColorSpace.sRGB)!)
-            let task = Task.detached { try await GIF.convert(source, to: temp, trim: range, zooms: zooms, pan: pan, plan: plan, plate: plate, pointer: pointer, face: face, notes: notes) }
+            let make = gifRecipe(), task = Task.detached { try await make(temp) }
             try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             let out = Library.newURL("gif")
             try FileManager.default.moveItem(at: temp, to: out)
@@ -674,14 +688,19 @@ struct MovieEditorView: View {
     private var toolbar: some View {
         HStack(spacing: 4) {
             Spacer(minLength: 0)
-            Picker("화질", selection: $model.quality) { ForEach(MovieExport.Quality.allCases) { Text(Self.label($0, model)).tag($0) } }
-                .labelsHidden().fixedSize().help("용량을 줄이려면 '작게'를 고르세요").padding(.trailing, 4)
+            // 앞뒤를 자르는 동안 숫자가 따라 바뀌어도 편집 창 전체를 다시 그리지 않는다.
+            Own {
+                Picker("화질", selection: $model.quality) { ForEach(MovieExport.Quality.allCases) { Text(Self.label($0, model, size: true)).tag($0) } }
+                    .labelsHidden().fixedSize().monospacedDigit().help("용량을 줄이려면 '작게'를 고르세요. 숫자는 저장했을 때의 예상 크기입니다")
+            }.padding(.trailing, 4).background { SizeWatch(model: model) }
             if let p = model.progress {
                 ProgressView(value: p > 0 ? p : nil).frame(width: 110).padding(.horizontal, 6)
                 Button("취소") { model.cancel() }.keyboardShortcut(.cancelAction)
             } else {
-                Button { model.gif() } label: { Text("GIF").font(.system(size: 12, weight: .semibold)).foregroundStyle(.primary.opacity(0.8)).frame(width: 38, height: 28).contentShape(Rectangle()) }
-                    .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("남길 구간을 GIF로 만들기")
+                Own {
+                    Button { model.gif() } label: { Text("GIF").font(.system(size: 12, weight: .semibold)).foregroundStyle(.primary.opacity(0.8)).frame(width: 38, height: 28).contentShape(Rectangle()) }
+                        .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help(model.size(.gif).map { "남길 구간을 GIF로 만들기 (\($0))" } ?? "남길 구간을 GIF로 만들기")
+                }
                 icon("square.and.arrow.up", on: sharing) { sharing = true }.help("공유").accessibilityLabel("공유")
                     .background { AnchorView(view: model.sharer.anchor) }
                     .popover(isPresented: $sharing, arrowEdge: .bottom) { FilmSharePanel(model: model, sharer: model.sharer) { sharing = false } }
@@ -699,9 +718,21 @@ struct MovieEditorView: View {
             Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(on ? Color.accentColor : .primary.opacity(0.8)).frame(width: 32, height: 28).contentShape(Rectangle())
         }.buttonStyle(BarButtonStyle(fill: on ? 0.09 : 0, tint: .primary))
     }
-    static func label(_ q: MovieExport.Quality, _ model: MovieModel) -> String {
-        let s = model.frame(q)
-        return "\(q.rawValue) (\(Int(s.width))×\(Int(s.height)))"
+    static func label(_ q: MovieExport.Quality, _ model: MovieModel, size: Bool = false) -> String {
+        let s = model.frame(q), n = size ? model.size(.movie(q)) : nil
+        return "\(q.rawValue) (\(Int(s.width))×\(Int(s.height)))" + (n.map { " · \($0)" } ?? "")
+    }
+}
+
+/// 편집을 잠깐 멈추면 저장할 크기를 다시 잰다. 고칠 때마다 달라지는 값을 여기서만 읽는다.
+private struct SizeWatch: View {
+    let model: MovieModel
+    var body: some View {
+        Color.clear.task(id: model.sizeKey) {
+            // 점검하는 동안에는 저절로 재지 않는다. 다른 점검의 시간이 흔들리지 않게 한다.
+            guard !Moment.held, (try? await Moment.wait(1.2)) != nil else { return }
+            await model.measure()
+        }
     }
 }
 
