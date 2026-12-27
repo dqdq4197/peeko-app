@@ -23,6 +23,7 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.24.0</string>
 <key>CFBundleVersion</key><string>30</string>
+<key>LSRequiresNativeExecution</key><true/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
@@ -48,6 +49,7 @@ cat > "$APP/Contents/Info.plist" <<'P'
 </dict></array>
 </dict></plist>
 P
+# LSRequiresNativeExecution: Apple Silicon에서 Rosetta로 열지 못하게 한다. Rosetta에서는 macOS의 소리 기능이 메모리를 돌려주다가 앱이 꺼질 수 있다(Release/rosetta.c). 인텔 Mac은 그대로다.
 # 인증서로 서명해 다시 빌드해도 화면 기록 권한이 유지되게 한다. 배포한 Peeko와 같은 Developer ID가 있으면 그것을 먼저 써서
 # 설치된 앱과 권한을 함께 쓴다. 서명이 다르면 macOS가 다른 앱으로 보아, 번갈아 켤 때마다 권한이 풀린다.
 # 다른 인증서는 SIGN_ID로 지정한다. 인증서가 없으면 임시 서명하며, 이때는 빌드마다 권한을 다시 켜야 한다.

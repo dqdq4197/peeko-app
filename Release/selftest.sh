@@ -13,8 +13,14 @@ PART="${PART:-$(seq -s ' ' "$PARTS")}"
 for n in $PART; do [[ "$n" =~ ^[1-9][0-9]*$ ]] && [ "$n" -le "$PARTS" ] || { echo "PART는 1에서 ${PARTS}까지입니다: $PART" >&2; exit 1; }; done
 [ -x "$APP" ] || { echo "앱이 없습니다: $1" >&2; exit 1; }
 mkdir -p "$OUT"; touch "$OUT/began"
+# 인텔용만 든 앱을 Apple Silicon에서 점검할 때는 Rosetta에만 있는 macOS의 결함을 피한다. 실제 인텔 Mac에는 없는 문제다.
+EVEN=""
+if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] && [ "$(lipo -archs "$APP")" = x86_64 ]; then
+    EVEN="$(cd "$OUT" && pwd)/rosetta.dylib"
+    clang -O2 -arch x86_64 -dynamiclib "$(dirname "$0")/rosetta.c" -o "$EVEN" || exit 1
+fi
 one() {
-    PEEKO_TEST=$1/$PARTS perl -e 'alarm shift; exec @ARGV' "$LIMIT" "$APP" --self-test "$OUT/$1" > "$OUT/$1.log" 2>&1 & local p=$!
+    PEEKO_TEST=$1/$PARTS EVEN="$EVEN" perl -e 'alarm shift; $ENV{DYLD_INSERT_LIBRARIES} = $ENV{EVEN} if $ENV{EVEN}; exec @ARGV' "$LIMIT" "$APP" --self-test "$OUT/$1" > "$OUT/$1.log" 2>&1 & local p=$!
     # 영영 멈추면 끊기 전에 무엇을 기다리는지 남긴다.
     ( trap 'kill $! 2>/dev/null; exit' TERM; sleep $((LIMIT - 60)) & wait $!; sample "$p" 3 -file "$OUT/$1.stuck" >/dev/null 2>&1 ) & local w=$!
     wait "$p"; echo $? > "$OUT/$1.code"; kill "$w" 2>/dev/null
