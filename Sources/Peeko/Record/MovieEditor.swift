@@ -710,7 +710,10 @@ struct MovieEditorView: View {
                     .padding(.bottom, StripFoot.height).overlay(alignment: .bottom) { StripFoot(model: model) }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { strip = $0; model.sharpen($0) }
                     .background { Own { Color.clear.onChange(of: model.time) { old, new in model.chase(old, new, strip) } } }
-                    JoinButton(model: model).disabled(model.progress != nil || model.take != nil)
+                    VStack(spacing: 8) {
+                        JoinButton(model: model)
+                        StretchButton(model: model).padding(.top, model.lanes.isEmpty ? 0 : TimeRule.room)
+                    }.disabled(model.progress != nil || model.take != nil)
                 }
             }.padding(.horizontal, 14).padding(.top, 14 + Perch.room - 8).background { MovieKeys(model: model) }
             .animation(still ? nil : .snappy(duration: 0.24), value: model.lanes).animation(still ? nil : .snappy(duration: 0.24), value: [model.openLane.map { "\($0)" } ?? "", model.roomy ? "+" : "-"])

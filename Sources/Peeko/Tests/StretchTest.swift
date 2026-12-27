@@ -113,16 +113,30 @@ enum StretchTest {
         m.seek(0); await nap(300); m.togglePlay(); await SelfTest.play(m, to: 2.5); let run = m.ruler(all), here = m.reel.joined(m.time), spot = run.x(here); m.togglePlay()
         check("재생하면 줄이 흐름", here > 1.9 && here < 5 && run.lead > 0.1 && spot < all * 0.79 && spot > all * 0.6, String(format: "%.2f초 %.0f/%.0f", here, spot, all))
 
-        // 아래의 전체 보기
-        let own = all - 24 - 16 - StretchBar.width - StretchBar.name - StretchBar.gap, t = StripMap.thumb(m.ruler(all), total: 10, own), far = StripMap.thumb(Ruler(width: 800, grip: 12, per: 0.001, lead: 599), total: 600, 776)
-        check("전체 보기의 보이는 곳", abs(t.w - own / 4) < 1 && far.w == 28 && far.x <= 748 && far.x > 740, "\(t) \(far)")
-        mouse(.leftMouseDown, 12 + own - 20, StripFoot.height / 2); await nap(30); mouse(.leftMouseUp, 12 + own - 20, StripFoot.height / 2); for _ in 0..<SelfTest.patient(50) where m.ruler(all).lead <= 6.5 { await nap(20) }; check("전체 보기를 누르면 그리로", m.ruler(all).lead > 6.5, "\(m.ruler(all).lead)")
+        // 보는 구간 막대
+        let own = all - 24, foot = StripFoot.height / 2, t = m.rail(own), far = RailSpan(width: 776, total: 600, least: 3, lead: 597, seen: 3)
+        check("막대가 보이는 곳과 맞음", abs(t.own - own / 4) < 1 && far.own == 34 && abs(far.x + 34 - 776) < 0.01 && abs(far.seen(far.own(40)) - 40) < 1e-9, "\(t) \(far.x)")
+        func holds(_ r: RailSpan) -> Bool {
+            for k in [0, 0.5, 1] { let p = r.place(r.lead + r.seen * k); if p < r.x - 0.01 || p > r.x + r.own + 0.01 { return false } }
+            return true
+        }
+        check("보이는 때는 막대 안에", holds(t) && holds(far) && t.place(0) == 0 && abs(t.place(10) - own) < 0.01 && far.place(300) < far.x, "")
+        mouse(.leftMouseDown, 12 + own - 20, foot); await nap(30); mouse(.leftMouseUp, 12 + own - 20, foot); for _ in 0..<SelfTest.patient(50) where m.ruler(all).lead <= 6.5 { await nap(20) }; check("막대 밖을 누르면 그리로", m.ruler(all).lead > 6.5 && abs(m.reach.scale - 4) < 0.01, "\(m.ruler(all).lead)")
         let far2 = m.ruler(all).lead; m.sought = false; m.chase(m.time - 0.2, m.time, all); let stayed = m.ruler(all).lead == far2
         m.sought = true; m.chase(m.time - 0.2, m.time, all); check("멈춘 뒤 늦게 온 때는 줄을 끌어오지 않음", stayed && m.ruler(all).shows(m.reel.joined(m.time)) && !m.sought, "\(far2) \(m.ruler(all).lead)"); m.reach.lead = far2
-        // 늘리는 막대: 가운데를 누르면 두 배씩 센 가운데, 왼쪽 끝이면 전체
-        let bar = all - 12 - StretchBar.side - StretchBar.track; m.seek(5); await nap(400)
-        mouse(.leftMouseDown, bar + StretchBar.track / 2, StripFoot.height / 2); await nap(40); let half = m.reach.scale; mouse(.leftMouseDragged, bar - 5, StripFoot.height / 2); await nap(40); let none = m.reach.stretched; mouse(.leftMouseUp, bar - 5, StripFoot.height / 2); await nap(100)
-        check("막대로 늘리고 줄이기", abs(half - m.furthest(all).squareRoot()) < 0.05 && !none && abs(StretchBar.scale(StretchBar.place(3, 8), 8) - 3) < 1e-9, "\(half)")
+        // 막대를 끌기: 가운데는 옮기고, 끝은 늘리고 줄인다
+        func drag(_ from: CGFloat, _ to: CGFloat, end: Bool = true) async { mouse(.leftMouseDown, 12 + from, foot); await nap(20); for i in 1...5 { mouse(.leftMouseDragged, 12 + from + (to - from) * CGFloat(i) / 5, foot); await nap(16) }; if end { mouse(.leftMouseUp, 12 + to, foot); await nap(60) } }
+        m.stretch(to: 4, at: 300, all); m.reach.lead = 3; await nap(100); let s0 = m.rail(own)
+        await drag(s0.x + s0.own / 2, s0.x + s0.own / 2 + 60); let s1 = m.rail(own); check("가운데를 끌면 옆으로만", abs(s1.x - s0.x - 60) < 1 && abs(s1.seen - s0.seen) < 1e-6, "\(s0.x) → \(s1.x)")
+        await drag(s1.x + s1.own - 3, s1.x + s1.own - 43); let s2 = m.rail(own); check("오른쪽 끝을 좁히면 더 크게", abs(s2.own - s1.own + 40) < 1 && abs(s2.x - s1.x) < 1 && m.reach.scale > 4.5, "\(s1.own) → \(s2.own), \(m.reach.scale)배"); snap("rail")
+        await drag(s2.x + 3, s2.x - 77); let s3 = m.rail(own); check("왼쪽 끝을 넓히면 더 넓게", abs(s3.own - s2.own - 80) < 1 && abs(s3.x + s3.own - s2.x - s2.own) < 1, "\(s2.own) → \(s3.own)")
+        await drag(s3.x + s3.own - 3, 0); check("끝까지 좁혀도 한계까지만", abs(m.reach.scale - m.furthest(all)) < 0.01, "\(m.reach.scale)")
+        m.look(from: 0, seen: 5); await nap(100); let s4 = m.rail(own); await drag(s4.own - 3, own + 30, end: false); let wide = m.reach.stretched
+        mouse(.leftMouseDragged, 12 + s4.own - 3, foot); await nap(40); let back = m.reach.scale; mouse(.leftMouseUp, 12 + s4.own - 3, foot); await nap(60); check("다 넓히면 전체, 놓기 전에는 되돌릴 수 있음", !wide && abs(back - 2) < 0.02, "\(wide) \(back)")
+        // + 아래의 단추
+        m.stretch(to: 1, at: 0, all); m.seek(5); await nap(400); let key = all + 10 + JoinButton.width / 2, keyY = film + 24 - 48 - 8 - TimeRule.room - 8 - FoldButton.height / 2
+        mouse(.leftMouseDown, key, keyY); await nap(30); mouse(.leftMouseUp, key, keyY); await nap(500); let one3 = m.reach.scale, seen5 = m.ruler(all).shows(5); mouse(.leftMouseDown, key, keyY); await nap(30); mouse(.leftMouseUp, key, keyY); await nap(500)
+        check("단추 하나로 늘리고 돌아옴", abs(one3 - 3) < 0.01 && seen5 && !m.reach.stretched, "\(one3)")
         m.stretch(to: 4, at: 300, all); await nap(100)
 
         await keys(m, w, check)
@@ -175,6 +189,7 @@ enum StretchTest {
         await nap(600); m.setZoom(true); for i in 0..<20 { m.edit { m.addZoom(at: Double(i) * 30 + 5) } }; m.dropPick(); m.open(nil); await nap(500)
         let all2 = m.stripWidth; m.stretch(to: 1e6, at: all2 / 2, all2); for _ in 0..<SelfTest.patient(60) where (m.closeups[m.cells]?.count ?? 0) < 6 { await nap(50) }
         check("10분 영상도 1초가 240pt까지, 그림도 나옴", abs(1 / m.ruler(all2).per - 240) < 1 && (m.closeups[m.cells]?.count ?? 0) >= 6, "\(m.reach.scale)배, \(m.closeups[m.cells]?.count ?? 0)장")
+        m.stretch(to: 1, at: 0, all2); m.stretchIn(); await nap(400); check("긴 영상은 단추 한 번에 30초쯤", abs(m.rail(all2 - 24).seen - 30) < 0.5, "\(m.rail(all2 - 24).seen)"); m.stretch(to: 1e6, at: all2 / 2, all2); await nap(100)
         var took: [Double] = []; for _ in 0..<60 { let t = CACurrentMediaTime(); m.slide(40, all2); host.layoutSubtreeIfNeeded(); host.displayIfNeeded(); CATransaction.flush(); took.append((CACurrentMediaTime() - t) * 1000); await nap(4) }
         took.sort(); check("밀 때 한 장면에 드는 시간", took[30] < SelfTest.slack(12), String(format: "가운데값 %.1fms, 느린 쪽 %.1fms", took[30], took[56])); await nap(700)
         EditorTest.snapshot(host, dir.appendingPathComponent("stretch-long.png"))

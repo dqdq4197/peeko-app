@@ -58,6 +58,13 @@ enum JoinTry {
         mouse(.leftMouseDown, from, low); for i in 1...20 { mouse(.leftMouseDragged, from + CGFloat(i) * 2.5, low); await nap(0.016) }
         await nap(0.3); await shot("rule-drag"); mouse(.leftMouseUp, from + 50, low); await nap(0.6)
         w.appearance = NSAppearance(named: .darkAqua); m.dropPick(); m.side = nil; m.aim(CGPoint(x: m.ruler(m.strip.width).x(12.5), y: 24)); await nap(0.9); await shot("rule-dark"); m.aim(nil)
+        // 늘리기 단추와 보는 구간 막대.
+        w.appearance = NSAppearance(named: .aqua); m.seek(14); await nap(0.6); await shot("rail-off"); m.stretchIn(); await nap(0.9); await shot("rail-on")
+        let foot = StripFoot.height / 2, q = m.rail(m.strip.width - MovieModel.grip * 2), edge = m.strip.minX + MovieModel.grip + q.x + q.own - 3
+        mouse(.leftMouseDown, edge, foot); for i in 1...20 { mouse(.leftMouseDragged, edge - CGFloat(i) * 3, foot); await nap(0.016) }
+        await nap(0.5); await shot("rail-drag"); mouse(.leftMouseUp, edge - 60, foot); await nap(0.4)
+        w.appearance = NSAppearance(named: .darkAqua); await nap(0.5); await shot("rail-dark")
+        m.stretchNone(); m.edit { m.zooms = [] }; m.setZoom(false); m.effects = []; m.dropPick(); m.side = nil; await nap(0.9); await shot("rail-bare")
         w.close(); m.close()
     }
 }

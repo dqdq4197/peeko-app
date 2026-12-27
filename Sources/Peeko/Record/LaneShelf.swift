@@ -226,7 +226,7 @@ struct FoldButton: View {
         .buttonStyle(Press()).onHover { over = $0 }.animation(.easeOut(duration: 0.12), value: over).animation(still ? nil : .snappy(duration: 0.24), value: open)
         .help(open ? "다루는 줄만 펼치고 나머지는 얇게 보기" : "모든 줄을 펼쳐 두기").accessibilityLabel(open ? "줄 접기" : "줄 모두 펼치기")
     }
-    private struct Press: ButtonStyle {
+    struct Press: ButtonStyle {
         func makeBody(configuration c: Configuration) -> some View { c.label.scaleEffect(c.isPressed ? 0.92 : 1).animation(.easeOut(duration: 0.1), value: c.isPressed) }
     }
 }

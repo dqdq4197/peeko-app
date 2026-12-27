@@ -26,12 +26,12 @@ struct Reach: Equatable {
 extension MovieModel {
     static let grip = MovieTimeline.grip
     /// 줄에 다 담을 길이. 장면을 멈춰 원본보다 길어지면 그만큼 촘촘해진다.
-    private var whole: Double { max(duration, reel.total) }
-    private func span(_ width: CGFloat) -> Double { Double(max(1, width - Self.grip * 2)) }
+    fileprivate var whole: Double { max(duration, reel.total) }
+    fileprivate func span(_ width: CGFloat) -> Double { Double(max(1, width - Self.grip * 2)) }
     /// 가장 많이 늘리면 1초가 240pt쯤 된다. 짧은 영상도 여덟 배까지는 늘어난다.
     func furthest(_ width: CGFloat) -> Double { max(8, whole * 240 / span(width)) }
     /// 볼 수 있는 가장 뒤의 시작. 지워서 짧아졌으면 빈 곳까지 밀리지 않는다.
-    private func lastLead(_ scale: Double) -> Double { max(0, reel.total - whole / scale) }
+    fileprivate func lastLead(_ scale: Double) -> Double { max(0, reel.total - whole / scale) }
     func ruler(_ width: CGFloat) -> Ruler {
         let s = max(1, reach.scale)
         return Ruler(width: width, grip: Self.grip, per: whole / s / span(width), lead: min(lastLead(s), max(0, reach.lead)))
@@ -232,108 +232,147 @@ extension MovieModel {
     func stretchNone() { Self.glide { stretch(to: 1, at: 0, stripWidth) } }
 }
 
-/// 시간 줄 맨 아래의 한 줄. 왼쪽은 지금 보이는 곳, 오른쪽은 늘리는 막대다.
+/// 시간 줄 아래의 자리. 늘렸을 때만 보는 구간 막대가 나온다. 자리는 늘 비워 두어 늘려도 위의 것이 움직이지 않는다.
 struct StripFoot: View {
     let model: MovieModel
-    static let height: CGFloat = 40
-    var body: some View {
-        HStack(spacing: 16) { StripMap(model: model); HStack(spacing: StretchBar.gap) { StretchName(model: model); StretchBar(model: model) } }
-            .padding(.horizontal, MovieModel.grip).frame(height: Self.height).disabled(model.progress != nil)
+    static let height: CGFloat = 30
+    var body: some View { StripRail(model: model).padding(.horizontal, MovieModel.grip).frame(height: Self.height).disabled(model.progress != nil) }
+}
+
+/// 보는 구간 막대의 자. 막대의 폭과 보이는 길이를 서로 바꾼다.
+struct RailSpan: Equatable {
+    /// 막대가 놓이는 폭, 영상 전체, 가장 많이 늘렸을 때 보이는 길이, 지금 보이는 처음과 길이.
+    let width: CGFloat, total: Double, least: Double, lead: Double, seen: Double
+    /// 아무리 늘려도 잡을 수 있는 폭. 짧은 영상에서는 실제 비율과 같다.
+    var low: CGFloat { min(width, max(34, width * CGFloat(least / max(0.001, total)))) }
+    /// 손을 따라오도록 폭과 길이는 늘 같은 비율로 바뀐다.
+    func own(_ seen: Double) -> CGFloat { low + (width - low) * CGFloat(min(1, max(0, (seen - least) / max(0.001, total - least)))) }
+    func seen(_ own: CGFloat) -> Double { least + (total - least) * Double(min(1, max(0, (own - low) / max(1, width - low)))) }
+    var own: CGFloat { own(seen) }
+    var x: CGFloat { (width - own) * CGFloat(min(1, max(0, lead / max(0.001, total - seen)))) }
+    /// 그때의 자리. 보이는 때는 늘 막대 안에, 보이지 않는 때는 막대 밖에 온다.
+    func place(_ u: Double) -> CGFloat {
+        let end = lead + seen
+        if u < lead { return x * CGFloat(max(0, u) / lead) }
+        if u <= end { return x + own * CGFloat((u - lead) / max(0.001, seen)) }
+        return x + own + (width - x - own) * CGFloat(min(1, (u - end) / max(0.001, total - end)))
+    }
+    enum Part { case left, body, right }
+    /// 잡은 곳. 끝은 막대 밖으로 조금 벗어나도 잡히고, 가운데는 늘 남는다.
+    func part(_ p: CGFloat) -> Part? {
+        let out: CGFloat = 6, edge = min(11, own * 0.3)
+        guard p >= x - out, p <= x + own + out else { return nil }
+        return p < x + edge ? .left : p > x + own - edge ? .right : .body
     }
 }
 
-/// 시간 줄을 늘리고 줄이는 막대. 왼쪽 끝이 전체 보기다.
-struct StretchBar: View {
-    let model: MovieModel
-    @LocalState private var held = false
-    @LocalState private var over = false
-    static let track: CGFloat = 104, knob: CGFloat = 15, side: CGFloat = 26, width = track + side * 2, name: CGFloat = 76, gap: CGFloat = 4
-    /// 두 배가 될 때마다 같은 폭을 움직인다.
-    static func place(_ scale: Double, _ most: Double) -> Double { min(1, max(0, log(max(1, scale)) / log(most))) }
-    static func scale(_ v: Double, _ most: Double) -> Double { pow(most, min(1, max(0, v))) }
-    var body: some View {
-        let w = model.stripWidth, most = model.furthest(w), v = Self.place(model.reach.scale, most), room = Self.track - Self.knob
-        HStack(spacing: 0) {
-            button("minus", "시간 줄 줄여 보기 (⌘−)", v > 0) { model.stretchLess() }
-            ZStack(alignment: .leading) {
-                Capsule().fill(.primary.opacity(0.14)).frame(height: 4)
-                Capsule().fill(Color.accentColor).frame(width: Self.knob / 2 + room * v, height: 4)
-                Circle().fill(.white).overlay(Circle().strokeBorder(.black.opacity(0.14), lineWidth: 0.5)).shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
-                    .frame(width: Self.knob, height: Self.knob).scaleEffect(held ? 1.18 : over ? 1.08 : 1).offset(x: room * v)
-            }
-            .frame(width: Self.track, height: StripFoot.height).contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { d in
-                held = true
-                model.stretch(by: Self.scale((Double(d.location.x) - Double(Self.knob) / 2) / Double(room), most) / model.reach.scale, w)
-            }.onEnded { _ in held = false })
-            .onHover { over = $0 }.animation(.easeOut(duration: 0.12), value: held).animation(.easeOut(duration: 0.12), value: over)
-            .help("시간 줄 늘려 보기 (⌘+ ⌘−, 전체는 ⌘0)\n시간 줄 위에서 ⌘를 누르고 휠을 굴리거나 두 손가락을 벌려도 됩니다")
-            button("plus", "시간 줄 늘려 보기 (⌘+)", v < 0.999) { model.stretchMore() }
-        }
-        .frame(width: Self.width)
-        .accessibilityElement(children: .ignore).accessibilityLabel("시간 줄 늘려 보기").accessibilityValue(model.reach.stretched ? ZoomLane.name(model.reach.scale) : "전체")
-        .accessibilityAdjustableAction { $0 == .increment ? model.stretchMore() : model.stretchLess() }
+extension MovieModel {
+    func rail(_ width: CGFloat) -> RailSpan {
+        let r = ruler(stripWidth), s = whole / furthest(stripWidth)
+        return RailSpan(width: max(1, width), total: max(0.001, reel.total), least: s, lead: r.lead, seen: r.per * span(stripWidth))
     }
-    private func button(_ symbol: String, _ help: String, _ on: Bool, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) { Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.primary.opacity(0.75)).frame(width: Self.side, height: Self.side).contentShape(Rectangle()) }
-            .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).disabled(!on).help(help)
+    /// 보이는 길이와 처음을 한꺼번에 정한다. 다 보이면 늘리지 않은 것과 같다.
+    func look(from lead: Double, seen: Double) {
+        let s = seen >= reel.total * 0.985 ? 1 : min(furthest(stripWidth), max(1, whole / max(0.001, seen)))
+        let to = Reach(scale: s, lead: min(lastLead(s), max(0, lead)))
+        if reach != to { reach = to; sharpen(stripWidth) }
     }
+    /// 단추 하나로 자세히 본다. 세 배로 늘리되, 긴 영상은 30초쯤만 보이게 한다.
+    func stretchIn() { Self.glide { stretch(by: max(3, whole / 30) / max(1, reach.scale), stripWidth) } }
 }
 
-/// 막대가 무엇을 늘리는지 알려 주는 이름. 늘린 뒤에는 한 번에 되돌리는 단추가 된다.
-struct StretchName: View {
+/// 늘렸을 때 나오는 보는 구간 막대. 가운데를 끌면 옮겨 가고, 양 끝을 당기면 더 크게, 더 넓게 보인다.
+struct StripRail: View {
     let model: MovieModel
+    @LocalState private var held: (part: RailSpan.Part, was: RailSpan, moved: Bool)?
+    @LocalState private var over: RailSpan.Part?
     @Still private var still
-    var body: some View {
-        ZStack(alignment: .trailing) {
-            if model.reach.stretched {
-                Button { model.stretchNone() } label: { Text("전체 보기").font(.system(size: 12, weight: .medium)).foregroundStyle(.primary.opacity(0.85)).padding(.horizontal, 9).frame(height: 24).contentShape(Rectangle()) }
-                    .buttonStyle(BarButtonStyle(fill: 0.09, tint: .primary)).help("시간 줄을 처음부터 끝까지 보기 (⌘0)").transition(.opacity)
-            } else {
-                Text("시간 줄 확대").font(.system(size: 12)).foregroundStyle(.secondary).padding(.trailing, 2).accessibilityHidden(true).transition(.opacity)
-            }
-        }
-        .fixedSize().frame(width: StretchBar.name, alignment: .trailing).animation(still ? nil : .easeOut(duration: 0.14), value: model.reach.stretched)
-    }
-}
-
-/// 늘렸을 때만 나오는 전체 보기. 밝은 부분이 지금 보이는 곳이고, 끌면 그리로 간다.
-struct StripMap: View {
-    let model: MovieModel
-    @LocalState private var from: Double?
-    @LocalState private var over = false
-    @Still private var still
-    /// 보이는 부분의 자리. 아무리 늘려도 잡을 수 있는 너비를 지킨다.
-    static func thumb(_ r: Ruler, total: Double, _ w: CGFloat) -> (x: CGFloat, w: CGFloat) {
-        let seen = r.per * Double(r.width - r.grip * 2), part = min(1, seen / max(0.001, total)), own = max(28, w * CGFloat(part)), room = max(0.001, total - seen)
-        return ((w - own) * CGFloat(min(1, max(0, r.lead / room))), own)
-    }
     var body: some View {
         GeometryReader { g in
-            let w = g.size.width, r = model.ruler(model.stripWidth), total = model.reel.total, t = Self.thumb(r, total: total, w), on = over || from != nil
-            if model.reach.stretched {
+            let r = model.rail(g.size.width), part = held?.part ?? over, sizing = part == .left || part == .right
+            // 끝까지 넓혀 전체가 되어도 놓을 때까지는 남아 있어야 되돌릴 수 있다.
+            if model.reach.stretched || held != nil {
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.primary.opacity(0.08)).frame(height: 4)
-                    Capsule().fill(.primary.opacity(on ? 0.5 : 0.3)).frame(width: t.w, height: on ? 7 : 5).offset(x: t.x)
-                    // 지금 재생 위치. 보이는 곳 밖에 있어도 어느 쪽인지 알 수 있다.
-                    Own { Capsule().fill(Color.accentColor).frame(width: 2.5, height: 9).offset(x: CGFloat(model.reel.joined(model.time) / max(0.001, total)) * w - 1.25) }
-                }
-                .frame(width: w, height: StripFoot.height).contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                    let room = max(0, total - r.per * Double(r.width - r.grip * 2)), give = Double(max(1, w - t.w))
-                    if from == nil {
-                        // 밝은 부분 밖을 누르면 그곳을 가운데로 데려온 뒤 이어서 끈다.
-                        if v.startLocation.x < t.x || v.startLocation.x > t.x + t.w { model.reach.lead = min(room, max(0, Double(v.startLocation.x - t.w / 2) / give * room)) }
-                        from = model.reach.lead
+                    Capsule().fill(.primary.opacity(0.08)).frame(height: 10)
+                    ForEach(model.joinedZooms) { z in
+                        let a = r.place(z.start), b = r.place(z.end)
+                        Capsule().fill(Color.zoom.opacity(0.45)).frame(width: max(3, b - a), height: 3).offset(x: a)
                     }
-                    model.reach.lead = min(room, max(0, from! + Double(v.translation.width) / give * room))
-                    model.sharpen(model.stripWidth)
-                }.onEnded { _ in from = nil })
-                .onHover { over = $0 }.animation(.easeOut(duration: 0.12), value: on)
-                .transition(.opacity).help("끌어서 옆으로 옮기기").accessibilityLabel("시간 줄에서 보이는 곳")
+                    Capsule().fill(sizing ? Color.accentColor.opacity(0.22) : .primary.opacity(part == .body ? 0.26 : 0.16))
+                        .overlay { Capsule().strokeBorder(sizing ? Color.accentColor : .primary.opacity(part == .body ? 0.6 : 0.42), lineWidth: 1.5) }
+                        .overlay { HStack { grip(part == .left, sizing); Spacer(minLength: 0); grip(part == .right, sizing) }.padding(.horizontal, 5) }
+                        .frame(width: r.own, height: 14).offset(x: r.x)
+                    // 지금 재생 위치. 보이는 곳 밖에 있어도 어느 쪽인지 알 수 있다.
+                    Own { Capsule().fill(.primary).frame(width: 2, height: 16).offset(x: r.place(model.reel.joined(model.time)) - 1) }
+                }
+                .frame(width: g.size.width, height: StripFoot.height).contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { drag($0, r) }.onEnded { v in held = nil; point(r.part(v.location.x)) })
+                .onContinuousHover { p in if held == nil { if case let .active(at) = p { point(r.part(at.x)) } else { point(nil) } } }
+                .onDisappear { if over != nil { point(nil) } }
+                .animation(.easeOut(duration: 0.12), value: part).transition(.opacity)
+                .help("가운데를 끌면 옆으로 옮기고, 양 끝을 당기면 더 크게 또는 더 넓게 봅니다")
+                .accessibilityElement(children: .ignore).accessibilityLabel("시간 줄에서 보이는 곳").accessibilityValue(ZoomLane.name(model.reach.scale))
+                .accessibilityAdjustableAction { $0 == .increment ? model.stretchMore() : model.stretchLess() }
             }
         }
         .frame(height: StripFoot.height).animation(still ? nil : .easeOut(duration: 0.16), value: model.reach.stretched)
+    }
+    private func grip(_ on: Bool, _ sizing: Bool) -> some View { Capsule().fill(sizing ? Color.accentColor : .primary.opacity(0.55)).frame(width: on ? 3 : 2.5, height: 7) }
+    private func point(_ p: RailSpan.Part?) {
+        over = p
+        switch p { case .left, .right: NSCursor.resizeLeftRight.set(); case .body: NSCursor.openHand.set(); case nil: NSCursor.arrow.set() }
+    }
+    private func drag(_ v: DragGesture.Value, _ now: RailSpan) {
+        if held == nil {
+            var was = now
+            let part = now.part(v.startLocation.x) ?? .body
+            // 막대 밖을 누르면 그곳을 가운데로 데려온 뒤 이어서 끈다.
+            if now.part(v.startLocation.x) == nil {
+                let room = max(0, now.total - now.seen), x = min(now.width - now.own, max(0, v.startLocation.x - now.own / 2))
+                was = RailSpan(width: now.width, total: now.total, least: now.least, lead: room * Double(x / max(1, now.width - now.own)), seen: now.seen)
+                MovieModel.glide { model.look(from: was.lead, seen: was.seen) }
+            }
+            held = (part, was, false)
+            if part == .body { NSCursor.closedHand.set() }
+        }
+        // 처음 자리로 되돌아온 것도 움직인 것이다.
+        if v.translation.width != 0 { held?.moved = true }
+        guard let held, held.moved else { return }
+        let w = held.was, d = v.translation.width
+        switch held.part {
+        case .body:
+            model.look(from: w.lead + Double(d / max(1, w.width - w.own)) * (w.total - w.seen), seen: w.seen)
+        case .left, .right:
+            // 반대쪽 끝은 제자리에 둔다.
+            let far = held.part == .right ? w.x : w.x + w.own
+            let own = held.part == .right ? min(w.width - far, max(w.low, w.own + d)) : min(far, max(w.low, w.own - d))
+            let x = held.part == .right ? far : far - own, seen = w.seen(own)
+            model.look(from: Double(x / max(1, w.width - own)) * (w.total - seen), seen: seen)
+        }
+    }
+}
+
+/// + 아래의 단추. 한 번 누르면 자세히, 다시 누르면 전체를 본다.
+struct StretchButton: View {
+    let model: MovieModel
+    /// 아래에 줄이 없으면 자리가 낮다.
+    static func height(_ low: Bool) -> CGFloat { low ? 30 : FoldButton.height }
+    @LocalState private var over = false
+    @Still private var still
+    var body: some View {
+        let on = model.reach.stretched, tint = on ? Color.accentColor : .primary, low = model.lanes.isEmpty
+        Button { on ? model.stretchNone() : model.stretchIn() } label: {
+            VStack(spacing: low ? 1 : 3) {
+                Image(systemName: on ? "arrow.right.and.line.vertical.and.arrow.left" : "arrow.left.and.line.vertical.and.arrow.right").font(.system(size: 11, weight: .bold)).frame(height: 10)
+                    .contentTransition(still ? .identity : .opacity)
+                Text(on ? "전체" : "늘리기").font(.system(size: 10, weight: .semibold)).fixedSize().contentTransition(still ? .identity : .opacity)
+            }
+            .foregroundStyle(tint.opacity(on ? 1 : over ? 0.95 : 0.68)).frame(width: PlayButton.width, height: Self.height(low))
+            .background(tint.opacity(on ? (over ? 0.2 : 0.13) : over ? 0.12 : 0.05), in: RoundedRectangle(cornerRadius: 8)).contentShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(FoldButton.Press()).onHover { over = $0 }.animation(.easeOut(duration: 0.12), value: over).animation(still ? nil : .snappy(duration: 0.24), value: on)
+        .help(on ? "시간 줄을 처음부터 끝까지 보기 (⌘0)" : "시간 줄을 늘려 자세히 보기 (⌘+)\n시간 줄 위에서 두 손가락을 벌리거나, ⌘를 누르고 휠을 굴려도 됩니다")
+        .accessibilityLabel(on ? "시간 줄 전체 보기" : "시간 줄 늘려 보기")
     }
 }
 
