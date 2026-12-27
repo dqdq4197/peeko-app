@@ -27,11 +27,11 @@ enum MovieExport {
             func even(_ v: CGFloat) -> CGFloat { max(2, (v * k / 2).rounded(.down) * 2) }
             return CGSize(width: even(s.width), height: even(s.height))
         }
-        func bitRate(_ s: CGSize, source: Double) -> Int {
+        func bitRate(_ s: CGSize, source: Double, weight: Double = 1) -> Int {
             let area = s.width * s.height
-            if self == .original { return Int(max(2_000_000, min(40_000_000, area * 6))) }
+            if self == .original { return Int(max(2_000_000, min(40_000_000, area * 6) * weight)) }
             // 이미 용량이 작은 영상이 오히려 커지지 않도록 원본 비트레이트보다 낮게 잡는다.
-            let wanted = area * 30 * (self == .small ? 0.07 : 0.05), cap = source > 0 ? source * (self == .small ? 0.6 : 0.35) : .infinity
+            let wanted = area * 30 * (self == .small ? 0.07 : 0.05) * weight, cap = source > 0 ? source * min(0.9, (self == .small ? 0.6 : 0.35) * weight) : .infinity
             return Int(max(150_000, min(wanted, cap)))
         }
     }
@@ -136,14 +136,14 @@ enum MovieExport {
     }
 
     /// spots를 주면 그곳들만 읽어 하나로 이어 만든다. 저장할 크기를 어림할 때 쓴다.
-    static func run(_ source: URL, to url: URL, trim: Trim, spots: [Trim] = [], quality: Quality, muted: Bool, levels: [Double] = [], zooms: [Zoom] = [], pan: Pan? = nil, plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, face: FaceFilm? = nil, notes: NoteFilm? = nil, music: Backing? = nil,
+    static func run(_ source: URL, to url: URL, trim: Trim, spots: [Trim] = [], quality: Quality, pace: Pace.Plan? = nil, muted: Bool, levels: [Double] = [], zooms: [Zoom] = [], pan: Pan? = nil, plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, face: FaceFilm? = nil, notes: NoteFilm? = nil, music: Backing? = nil,
                     progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         guard let original = try await AVURLAsset(url: source).loadTracks(withMediaType: .video).first else { throw CaptureError("동영상이 아닙니다.") }
         let (natural, transform, rate) = try await original.load(.naturalSize, .preferredTransform, .estimatedDataRate)
         let asset = try await Reel.asset(source, plan, screen: pointer?.screen, music: muted ? nil : music)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw CaptureError("동영상이 아닙니다.") }
         // 빨리 감으면 장면이 촘촘해진다. 눈에 보이지 않는 장면까지 담지 않는다.
-        let fps = plan.contains { $0.rate > 1 } ? min(60, quality.fps) : quality.fps
+        let slots = pace?.slots ?? quality.fps, fps = plan.contains { $0.rate > 1 } ? min(60, slots) : slots
         let spots = spots.isEmpty ? [trim] : spots
         @Sendable func when(_ t: Double) -> CMTime { CMTime(seconds: t, preferredTimescale: 600_000) }
         let start = when(spots[0].start), end = start + when(spots.reduce(0) { $0 + $1.length })
@@ -158,7 +158,7 @@ enum MovieExport {
                 AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
                 AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
             AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: quality.bitRate(size, source: Double(rate)),
+                AVVideoAverageBitRateKey: quality.bitRate(size, source: Double(rate), weight: pace?.weight ?? 1),
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel]]
         guard writer.canApply(outputSettings: made, forMediaType: .video) else { throw CaptureError("이 Mac에서는 \(Int(size.width))×\(Int(size.height)) 영상을 만들 수 없습니다. 크기를 줄여 보세요.") }
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: made)

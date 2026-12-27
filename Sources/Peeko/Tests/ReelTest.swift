@@ -231,7 +231,7 @@ enum ReelTest {
             check("양 끝도 함께 자르기", abs(l2 - 2.65) < 0.05 && s2 == [1, 2, 6, 7, 8], String(format: "%.2f초 \(s2)", l2))
             let gif = dir.appendingPathComponent("reel.gif"); try await GIF.convert(url, to: gif, trim: e.window, plan: e.plan)
             let n = CGImageSourceGetCount(CGImageSourceCreateWithURL(gif as CFURL, nil)!)
-            check("GIF에도 들어감", n == 31, "\(n)장")
+            check("GIF에도 들어감", n == 39, "\(n)장")
         } catch { check("조각 내보내기", false, "\(error)") }
         words(check: check)
         await window(url, dir: dir, check: check)

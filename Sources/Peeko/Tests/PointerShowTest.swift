@@ -114,7 +114,7 @@ enum PointerShowTest {
             check("멈춘 화면 위에서도 매끄럽게", n >= 55, "1초에 \(n)장")
             // GIF
             let gif = dir.appendingPathComponent("pointer.gif"); trim = Trim(duration: 8); trim.setStart(3); trim.setEnd(4)
-            try await GIF.convert(url, to: gif, trim: trim, pointer: m.pointerFilm)
+            try await GIF.convert(url, to: gif, fps: 12, trim: trim, pointer: m.pointerFilm)
             i = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(gif as CFURL, nil)!, 6, nil)!
             check("GIF에도 들어감", purple(i, 390, 246) && purple(i, 455, 310) && flat(i, 376, 240), "\(i.width)×\(i.height)")
             // 다시 열기, 되돌리기

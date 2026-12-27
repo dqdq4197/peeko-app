@@ -151,7 +151,9 @@ final class MovieWriter {
 }
 
 enum GIF {
-    static let fps = 12.0
+    static let fps = Double(Pace.usualGIF)
+    /// GIF의 시간은 1/100초 단위라 15장이면 한 장이 딱 떨어지지 않는다. 짧고 긴 것을 섞어 전체 빠르기를 지킨다.
+    static func delay(_ i: Int, _ fps: Double) -> Double { ((Double(i + 1) * 100 / fps).rounded() - (Double(i) * 100 / fps).rounded()) / 100 }
     static func count(_ seconds: Double, fps: Double = fps) -> Int { max(1, Int(seconds * fps + 0.001)) }
     /// only를 주면 그 차례의 장면만 담는다. 저장할 크기를 어림할 때 쓴다.
     static func convert(_ movie: URL, to url: URL, fps: Double = GIF.fps, only: [Int]? = nil, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = [], pan: Pan? = nil, plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, face: FaceFilm? = nil, notes: NoteFilm? = nil) async throws {
@@ -172,7 +174,6 @@ enum GIF {
             else { throw CaptureError("GIF 파일을 만들 수 없습니다.") }
             CGImageDestinationSetProperties(dest,
                 [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
-            let frame = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFUnclampedDelayTime: 1 / fps]] as CFDictionary
             for i in only ?? Array(0..<count) {
                 try Task.checkCancellation()
                 let t = from + Double(i) / fps
@@ -208,7 +209,7 @@ enum GIF {
                     guard let made = c.makeImage() else { throw CaptureError("글을 그리지 못했습니다.") }
                     image = made
                 }
-                CGImageDestinationAddImage(dest, image, frame)
+                CGImageDestinationAddImage(dest, image, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFUnclampedDelayTime: delay(i, fps)]] as CFDictionary)
             }
             guard CGImageDestinationFinalize(dest) else { throw CaptureError("GIF 저장에 실패했습니다.") }
         }.value

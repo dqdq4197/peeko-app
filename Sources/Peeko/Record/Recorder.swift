@@ -179,7 +179,7 @@ final class Recorder: ObservableObject {
         try await Task.sleep(for: .milliseconds(250))
         let content = try await Capture.content()
 
-        let scale = screen.backingScaleFactor, fps = 60
+        let scale = screen.backingScaleFactor, fps = Pace.fit(options.gif ? Pace.usual : options.rate, screen.maximumFramesPerSecond)
         let config = SCStreamConfiguration()
         config.sourceRect = Capture.sourceRect(rect, inScreenFrame: screen.frame)
         config.width = max(2, Int(rect.width * scale) / 2 * 2)
@@ -213,7 +213,7 @@ final class Recorder: ObservableObject {
         if #available(macOS 15, *), microphone {
             try stream.addStreamOutput(sink, type: .microphone, sampleHandlerQueue: sink.queue)
         }
-        if options.raw, !options.gif, roomy { startClean(sink, content: content, config: config, way: Self.cleanWay(config.width * config.height, engine: RawSlim.hasEngine, free: free)) }
+        if options.raw, !options.gif, roomy { startClean(sink, content: content, config: config, way: Self.cleanWay(config.width * config.height, engine: RawSlim.hasEngine, free: free, rate: fps)) }
         if hears, rung > CACurrentMediaTime() { try await Task.sleep(for: .seconds(rung - CACurrentMediaTime())) }
         Rescue.begin(url)
         do { try await stream.startCapture() } catch { Rescue.end(url); await endClean(sink); dropRaw(); throw error }
@@ -232,9 +232,11 @@ final class Recorder: ObservableObject {
 
     /// 두 벌을 함께 압축하면 넓은 화면에서는 압축 장치가 모자라 본 영상의 장면이 빠진다. 그때는 따로 있는 장치로 크게 받아 두었다가 나중에 줄인다.
     /// 그 장치가 없거나 저장 공간이 넉넉하지 않으면 원본의 장면 수를 줄인다.
-    nonisolated static func cleanWay(_ pixels: Int, engine: Bool, free: Int64) -> (fps: Int, kind: MovieWriter.Kind) {
-        if pixels <= 4_000_000 { return (60, .copy) }
-        return engine && free >= RawSlim.room ? (60, .wide) : (30, .copy)
+    nonisolated static func cleanWay(_ pixels: Int, engine: Bool, free: Int64, rate: Int = 60) -> (fps: Int, kind: MovieWriter.Kind) {
+        // 120장을 두 벌 만드는 것은 작은 영역에서만 한다.
+        let most = min(rate, pixels <= 2_000_000 ? 120 : 60)
+        if pixels <= 4_000_000 { return (most, .copy) }
+        return engine && free >= RawSlim.room ? (most, .wide) : (30, .copy)
     }
     /// 포인터와 그 강조만 뺀 같은 화면을 함께 찍고, 포인터의 움직임을 적기 시작한다. 할 수 없으면 조용히 그만둔다.
     private func startClean(_ sink: StreamSink, content: SCShareableContent, config main: SCStreamConfiguration, way: (fps: Int, kind: MovieWriter.Kind)) {
@@ -395,7 +397,7 @@ final class Recorder: ObservableObject {
         let out = custom?.deletingPathExtension().appendingPathExtension("gif") ?? Library.newURL("gif")
         if custom == nil { HUD.show("GIF로 만드는 중…") }
         do {
-            try await GIF.convert(url, to: out)
+            try await GIF.convert(url, to: out, fps: Double(Pace.loadGIF(.standard)))
             try? FileManager.default.removeItem(at: url)
             if custom == nil { QuickAccess.shared.show(out) }
         } catch {

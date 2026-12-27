@@ -119,7 +119,7 @@ enum ZoomTest {
             var trim = Trim(duration: 8); trim.setStart(2); trim.setEnd(3)
             try await MovieExport.run(url, to: made, trim: trim, quality: .tiny, muted: true, zooms: list)
             check("자르고 줄여도 같은 자리", try await colour(made, 0.4) == Array(repeating: "빨강", count: 4), "")
-            let gif = dir.appendingPathComponent("zoomed.gif"); try await GIF.convert(url, to: gif, trim: trim, zooms: list)
+            let gif = dir.appendingPathComponent("zoomed.gif"); try await GIF.convert(url, to: gif, fps: 12, trim: trim, zooms: list)
             let src = CGImageSourceCreateWithURL(gif as CFURL, nil)!, i = CGImageSourceCreateImageAtIndex(src, 6, nil)!
             check("GIF에도 들어감", CGImageSourceGetCount(src) == 12 && i.width == 640 && corner(EditorTest.pixel(i, 600, 380)) == "빨강", "\(i.width)×\(i.height)")
         } catch { check("줌 내보내기", false, "\(error)") }

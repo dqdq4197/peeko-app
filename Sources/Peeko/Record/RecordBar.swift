@@ -31,6 +31,10 @@ final class RecordBarModel: ObservableObject {
     @Published private(set) var cameras: [CameraDevice]
     @Published private(set) var refused = false
     private let findCameras: () -> [CameraDevice]
+    /// 1초에 담을 장수. 녹화할 화면이 보여 줄 수 있는 만큼만 고르게 한다.
+    var rates: [Int] { Pace.choices(hertz) }
+    var hertz = 60 { didSet { if hertz != oldValue { objectWillChange.send() } } }
+    var rate: Int { get { Pace.fit(Pace.load(defaults), hertz) } set { set(newValue, Pref.recordRate) } }
     @Published private(set) var width = 0
     @Published private(set) var height = 0
     @Published private(set) var isFull = false
@@ -348,6 +352,8 @@ struct RecordPopup: View {
             case .more:
                 title("카운트다운")
                 segments(["끔", "3초", "5초", "10초"], [0, 3, 5, 10].firstIndex(of: model.countdown) ?? -1) { model.countdown = [0, 3, 5, 10][$0] }
+                title("초당 장수").padding(.top, 4)
+                segments(model.rates.map { "\($0)장" }, model.rates.firstIndex(of: model.rate) ?? -1) { model.rate = model.rates[$0] }
                 Toggle(isOn: Binding(get: { model.dim }, set: { model.dim = $0 })) { Text("영역 밖 어둡게").frame(maxWidth: .infinity, alignment: .leading) }
                     .toggleStyle(.switch).controlSize(.mini).padding(.top, 2)
             }

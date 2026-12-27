@@ -9,6 +9,8 @@ struct RecordSettings: View {
     @AppStorage(Pref.recordCountdown) private var countdown = 3
     @AppStorage(Pref.recordKeys) private var keys = RecordOptions.Keys.off.rawValue
     @AppStorage(Pref.recordDim) private var dim = true
+    @AppStorage(Pref.recordRate) private var rate = Pace.usual
+    @AppStorage(Pref.gifRate) private var gifRate = Pace.usualGIF
     @AppStorage(Pref.recordRaw) private var raw = true
     @AppStorage(Pref.recordBar) private var bar = true
     @AppStorage(Pref.recordSound) private var sound = true
@@ -32,6 +34,11 @@ struct RecordSettings: View {
                     ForEach([3, 5, 10], id: \.self) { Text("\($0)초").tag($0) }
                 }
                 Toggle("녹화 영역 밖을 어둡게", isOn: $dim)
+            }
+            Section("초당 장수") {
+                let hertz = NSScreen.screens.map(\.maximumFramesPerSecond).max() ?? 60
+                Picker("동영상", selection: Binding(get: { Pace.fit(rate, hertz) }, set: { rate = $0 })) { ForEach(Pace.choices(hertz), id: \.self) { Text("\($0)장").tag($0) } }
+                Picker("GIF", selection: $gifRate) { ForEach(Pace.gifs, id: \.self) { Text("\($0)장").tag($0) } }
             }
             Section("소리") {
                 Toggle("컴퓨터 소리 포함", isOn: $systemAudio)

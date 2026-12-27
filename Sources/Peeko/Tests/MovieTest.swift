@@ -44,7 +44,7 @@ enum MovieTest {
             let gif = dir.appendingPathComponent("trimmed.gif")
             try await GIF.convert(movie, to: gif, trim: trim)
             let n = CGImageSourceCreateWithURL(gif as CFURL, nil).map(CGImageSourceGetCount) ?? 0
-            check("자른 구간 GIF", n == 18, "\(n)장")
+            check("자른 구간 GIF", n == 22, "\(n)장")
 
             let task = Task { try await MovieExport.run(movie, to: out, trim: Trim(duration: 4), quality: .small, muted: false) }
             task.cancel()

@@ -5,6 +5,8 @@ struct RecordOptions {
     enum Keys: String { case off, shortcuts, all }
     var countdown = 0, pointer = PointerStyle(mode: .off), keys = Keys.off, dim = false
     var systemAudio = false
+    /// 1초에 담을 장수. 화면이 따라오지 못하면 화면에 맞춘다.
+    var rate = Pace.usual
     /// 마이크 장치. 안 쓰면 nil, 시스템 기본은 "".
     var microphone: String?
     /// 내 모습을 찍을 카메라. 안 쓰면 nil, 있는 것 가운데 첫 번째는 "".
@@ -20,7 +22,7 @@ struct RecordOptions {
     static func load(_ d: UserDefaults) -> RecordOptions {
         RecordOptions(countdown: d.integer(forKey: Pref.recordCountdown), pointer: .load(d),
                       keys: Keys(rawValue: d.string(forKey: Pref.recordKeys) ?? "") ?? .off, dim: d.bool(forKey: Pref.recordDim),
-                      systemAudio: d.bool(forKey: Pref.systemAudio),
+                      systemAudio: d.bool(forKey: Pref.systemAudio), rate: Pace.load(d),
                       microphone: d.bool(forKey: Pref.microphone) ? d.string(forKey: Pref.microphoneID) ?? "" : nil,
                       camera: d.bool(forKey: Pref.camera) ? d.string(forKey: Pref.cameraID) ?? "" : nil,
                       raw: d.object(forKey: Pref.recordRaw) as? Bool ?? true, style: IslandStyle.load(d))

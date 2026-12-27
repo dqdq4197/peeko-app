@@ -52,7 +52,7 @@ enum SheetTest {
             let edge = EditorTest.pixel(z, 8, 8), inside = [(0.05, 0.05), (0.95, 0.95), (0.05, 0.95)].map { EditorTest.pixel(z, Int(c.minX + c.width * $0.0), Int(c.minY + c.height * $0.1)) }
             check("줌은 배경 안에서만 다가감", edge[0] < 12 && inside.allSatisfy { $0[0] > 180 && $0[1] < 90 }, "\(edge) \(inside)")
             let gif = dir.appendingPathComponent("sheet.gif"); m.stage = Stage(backdrop: 5, padding: 0.1)
-            try await GIF.convert(url, to: gif, trim: trim, zooms: zooms, plate: m.gifPlate())
+            try await GIF.convert(url, to: gif, fps: 12, trim: trim, zooms: zooms, plate: m.gifPlate())
             let i = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(gif as CFURL, nil)!, 6, nil)!, corner = EditorTest.pixel(i, 6, i.height - 6), mid = EditorTest.pixel(i, i.width / 2, i.height / 2)
             check("GIF에도 들어감", i.width == 768 && corner[2] > 200 && corner[0] < 170 && mid[0] > 180 && mid[1] < 90, "\(i.width)×\(i.height) \(corner) \(mid)")
             try? Library.writePNG(i, to: dir.appendingPathComponent("sheet-gif.png"), scale: 1)

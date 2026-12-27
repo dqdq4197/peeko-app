@@ -220,12 +220,14 @@ struct FilmSharePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             FilmPreview(image: model.renderer.base, seconds: model.trim.end - model.trim.start)
-            ShareChoice(sharer: sharer, finished: ("film", "누구나 볼 수 있는 동영상\(model.size(.movie(model.quality)).map { " · \($0)" } ?? "")"), work: "Peeko가 있는 Mac에서 이어서\(size > 0 ? " · \(DiskRoom.text(size))" : "")",
+            ShareChoice(sharer: sharer, finished: ("film", "누구나 볼 수 있는 동영상\(model.size(.movie(model.quality, model.rate(model.quality))).map { " · \($0)" } ?? "")"), work: "Peeko가 있는 Mac에서 이어서\(size > 0 ? " · \(DiskRoom.text(size))" : "")",
                         safe: "잘라 낸 장면과 소리는 들어가지 않습니다.", warning: "잘라 낸 장면과 소리의 원본도 들어갑니다.\n믿을 수 있는 사람에게만 보내세요.")
             ShareTiles(sharer: sharer, close: close)
             if sharer.what == .work { SaveWorkRow { close(); model.saveWork() } } else {
                 Menu {
                     Picker("화질", selection: $model.quality) { ForEach(MovieExport.Quality.allCases) { Text(MovieEditorView.label($0, model, size: true)).tag($0) } }.pickerStyle(.inline).labelsHidden()
+                    let all = Pace.choices(source: model.sourceRate)
+                    if all.count > 1 { Picker("초당 장수", selection: Binding(get: { model.rate(model.quality) }, set: { model.pace = $0 })) { ForEach(all, id: \.self) { Text($0 == all[0] ? "원본 \($0)장" : "\($0)장").tag($0) } }.pickerStyle(.inline) }
                 } label: {
                     HStack(spacing: 6) {
                         Text("화질"); Spacer(minLength: 0); Text(MovieEditorView.label(model.quality, model)).monospacedDigit().foregroundStyle(.secondary)

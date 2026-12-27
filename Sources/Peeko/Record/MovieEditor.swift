@@ -111,7 +111,13 @@ final class MovieModel: Observable {
     enum Trial: Equatable { case stage(Stage), caption(CaptionLook.Style) }
     let glances = Glance<Trial>()
     @Watched private(set) var thumbs: [CGImage] = []
-    @Watched var quality = MovieExport.Quality.original
+    @Watched var quality = MovieExport.Quality.original { didSet { if quality != oldValue { pace = nil } } }
+    /// 원본에 담긴 초당 장수와, 저장할 때 따로 고른 장수. 고르지 않으면 화질에 맞춘다.
+    private(set) var sourceRate = Pace.usual
+    @Watched var pace: Int?
+    @Watched var gifRate = Pace.loadGIF(MovieModel.defaults) { didSet { if gifRate != oldValue { Self.defaults?.set(gifRate, forKey: Pref.gifRate) } } }
+    /// GIF의 장수마다 크기를 견주고 있는지.
+    @Watched var weighing = false
     /// 저장하면 얼마나 될지 어림해 둔 것.
     @Watched var guess = SizeGuess()
     /// 소리마다의 크기. 1이 녹음한 그대로다.
@@ -318,6 +324,7 @@ final class MovieModel: Observable {
         for e in note?.effects ?? [] where songs[e.file] == nil { if let u = try? Effect.url(e.file) { songs[e.file] = try? await Song.load(u) }; if Chime.of(e.file) == nil { MusicStore.touch(e.file) } }
         if let e = note?.effects, e.contains(where: { songs[$0.file] == nil }) { note?.effects = e.filter { songs[$0.file] != nil }; HUD.show("넣었던 효과음 파일을 찾을 수 없습니다") }
         let m = MovieModel(url: url, asset: asset, duration: seconds, size: size, tracks: [track] + sounds, poster: poster, raw: raw, sounds: names(channels), voice: channels == [2, 1] ? 1 : channels == [1] ? 0 : nil, note: note, songs: songs)
+        m.sourceRate = await Pace.measure(track); m.gifRate = m.gifRates.last { $0 <= m.gifRate } ?? m.gifRates[0]
         if least.isFinite, least > 0 { m.beat = min(0.1, max(1 / 60, least)) }
         return m
     }
@@ -467,8 +474,8 @@ final class MovieModel: Observable {
 
     // MARK: 내보내기
 
-    var changed: Bool { changed(quality) }
-    func changed(_ q: MovieExport.Quality) -> Bool { !reel.isWhole || q != .original || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !says.isEmpty || !activeZooms.isEmpty || dressed.backdrop != nil || !notes.isEmpty || !burned.isEmpty || remakes }
+    var changed: Bool { changed(quality, rate(quality)) }
+    func changed(_ q: MovieExport.Quality, _ rate: Int) -> Bool { !reel.isWhole || q != .original || rate < sourceRate || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !says.isEmpty || !activeZooms.isEmpty || dressed.backdrop != nil || !notes.isEmpty || !burned.isEmpty || remakes }
 
     private func start(_ job: @escaping @MainActor () async throws -> Void) {
         guard progress == nil else { return }
@@ -527,19 +534,21 @@ final class MovieModel: Observable {
     }
 
     /// 고친 대로 만드는 법. 저장할 때와 크기를 어림할 때가 같은 것을 쓴다.
-    func recipe(_ q: MovieExport.Quality, spots: [Trim] = []) -> @Sendable (URL, @escaping @Sendable (Double) -> Void) async throws -> Void {
+    func recipe(_ q: MovieExport.Quality, rate r: Int? = nil, spots: [Trim] = []) -> @Sendable (URL, @escaping @Sendable (Double) -> Void) async throws -> Void {
         // 돌려서 보여 주는 동영상은 바로 세워 놓고 글을 얹는다.
         let turned = !(notes.isEmpty && burned.isEmpty) && !tracks[0].preferredTransform.isIdentity ? Plate.clear(frame(q)) : nil, plate = plate(q) ?? turned
+        let pace = Pace.plan(q, rate: r ?? rate(q), source: sourceRate)
         let source = url, trim = trim, muted = muted, levels = levels, zooms = joinedZooms, pan = pan, plan = reel.plan, pointer = pointerFilm, face = faceFilm, music = backing
         let notes = noteFilm(card: plate?.card.size ?? frame(q), space: ZoomPainter.film)
         return { to, tell in
-            try await MovieExport.run(source, to: to, trim: trim, spots: spots, quality: q, muted: muted, levels: levels, zooms: zooms, pan: pan, plan: plan, plate: plate, pointer: pointer, face: face, notes: notes, music: music, progress: tell)
+            try await MovieExport.run(source, to: to, trim: trim, spots: spots, quality: q, pace: pace, muted: muted, levels: levels, zooms: zooms, pan: pan, plan: plan, plate: plate, pointer: pointer, face: face, notes: notes, music: music, progress: tell)
         }
     }
-    func gifRecipe(only: [Int]? = nil) -> @Sendable (URL) async throws -> Void {
+    func gifRecipe(_ fps: Int? = nil, only: [Int]? = nil) -> @Sendable (URL) async throws -> Void {
         let source = url, range = trim, zooms = joinedZooms, pan = pan, plan = reel.plan, plate = gifPlate(), pointer = pointerFilm, face = faceFilm, k = min(1, 960 / size.width)
         let notes = noteFilm(card: plate?.card.size ?? CGSize(width: (size.width * k).rounded(), height: (size.height * k).rounded()), space: CGColorSpace(name: CGColorSpace.sRGB)!)
-        return { to in try await GIF.convert(source, to: to, only: only, trim: range, zooms: zooms, pan: pan, plan: plan, plate: plate, pointer: pointer, face: face, notes: notes) }
+        let fps = Double(fps ?? gifRate)
+        return { to in try await GIF.convert(source, to: to, fps: fps, only: only, trim: range, zooms: zooms, pan: pan, plan: plan, plate: plate, pointer: pointer, face: face, notes: notes) }
     }
     /// 고친 대로 새 동영상을 만든다.
     func render(to temp: URL, tell: (@Sendable (Double) -> Void)? = nil) async throws {
@@ -607,6 +616,7 @@ struct MovieEditorView: View {
     var room: PanelRoom?, tip: MovieModel.Side?
     @LocalState private var strip: CGFloat = 0
     @LocalState private var sharing = false
+    @LocalState private var choosing: Choosing?
     @Still private var still
 
     var body: some View {
@@ -690,16 +700,26 @@ struct MovieEditorView: View {
             Spacer(minLength: 0)
             // 앞뒤를 자르는 동안 숫자가 따라 바뀌어도 편집 창 전체를 다시 그리지 않는다.
             Own {
-                Picker("화질", selection: $model.quality) { ForEach(MovieExport.Quality.allCases) { Text(Self.label($0, model, size: true)).tag($0) } }
-                    .labelsHidden().fixedSize().monospacedDigit().help("용량을 줄이려면 '작게'를 고르세요. 숫자는 저장했을 때의 예상 크기입니다")
+                Button { choosing = .film } label: {
+                    HStack(spacing: 6) { Text("\(model.quality.rawValue) · \(model.rate(model.quality))장").font(.system(size: 12, weight: .medium)).monospacedDigit(); chevron(choosing == .film).foregroundStyle(.secondary) }
+                        .fixedSize().padding(.horizontal, 10).frame(height: 28).contentShape(Rectangle())
+                }
+                .buttonStyle(BarButtonStyle(fill: choosing == .film ? 0.1 : 0.05, tint: .primary))
+                .help("화질과 초당 장수" + (model.size(.movie(model.quality, model.rate(model.quality))).map { " (\($0))" } ?? "")).accessibilityLabel("화질과 초당 장수")
+                .popover(isPresented: open(.film), arrowEdge: .bottom) { SaveChoices(model: model, gif: false) }
             }.padding(.trailing, 4).background { SizeWatch(model: model) }
             if let p = model.progress {
                 ProgressView(value: p > 0 ? p : nil).frame(width: 110).padding(.horizontal, 6)
                 Button("취소") { model.cancel() }.keyboardShortcut(.cancelAction)
             } else {
                 Own {
-                    Button { model.gif() } label: { Text("GIF").font(.system(size: 12, weight: .semibold)).foregroundStyle(.primary.opacity(0.8)).frame(width: 38, height: 28).contentShape(Rectangle()) }
-                        .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help(model.size(.gif).map { "남길 구간을 GIF로 만들기 (\($0))" } ?? "남길 구간을 GIF로 만들기")
+                    HStack(spacing: 0) {
+                    Button { model.gif() } label: { Text("GIF").font(.system(size: 12, weight: .semibold)).foregroundStyle(.primary.opacity(0.8)).frame(width: 34, height: 28).contentShape(Rectangle()) }
+                        .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help(model.size(.gif(model.gifRate)).map { "남길 구간을 GIF로 만들기 (\($0))" } ?? "남길 구간을 GIF로 만들기")
+                    Button { choosing = .gif } label: { chevron(choosing == .gif).foregroundStyle(.secondary).frame(width: 18, height: 28).contentShape(Rectangle()) }
+                        .buttonStyle(BarButtonStyle(fill: choosing == .gif ? 0.1 : 0, tint: .primary)).help("GIF 초당 장수").accessibilityLabel("GIF 초당 장수")
+                        .popover(isPresented: open(.gif), arrowEdge: .bottom) { SaveChoices(model: model, gif: true) { choosing = nil; model.gif() } }
+                    }
                 }
                 icon("square.and.arrow.up", on: sharing) { sharing = true }.help("공유").accessibilityLabel("공유")
                     .background { AnchorView(view: model.sharer.anchor) }
@@ -713,14 +733,19 @@ struct MovieEditorView: View {
         .padding(.leading, bar.leading).padding(.trailing, 12).frame(height: TitleBar.height)
         .background(WindowDragArea())
     }
+    private enum Choosing { case film, gif }
+    private func open(_ c: Choosing) -> Binding<Bool> { Binding(get: { choosing == c }, set: { if !$0, choosing == c { choosing = nil } }) }
+    private func chevron(_ on: Bool) -> some View {
+        Image(systemName: "chevron.down").font(.system(size: 8, weight: .heavy)).rotationEffect(.degrees(on ? 180 : 0)).animation(still ? nil : .snappy(duration: 0.22), value: on)
+    }
     private func icon(_ symbol: String, on: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(on ? Color.accentColor : .primary.opacity(0.8)).frame(width: 32, height: 28).contentShape(Rectangle())
         }.buttonStyle(BarButtonStyle(fill: on ? 0.09 : 0, tint: .primary))
     }
     static func label(_ q: MovieExport.Quality, _ model: MovieModel, size: Bool = false) -> String {
-        let s = model.frame(q), n = size ? model.size(.movie(q)) : nil
-        return "\(q.rawValue) (\(Int(s.width))×\(Int(s.height)))" + (n.map { " · \($0)" } ?? "")
+        let s = model.frame(q), n = size ? model.size(.movie(q, model.rate(q))) : nil
+        return "\(q.rawValue) (\(Int(s.width))×\(Int(s.height)), \(model.rate(q))장)" + (n.map { " · \($0)" } ?? "")
     }
 }
 

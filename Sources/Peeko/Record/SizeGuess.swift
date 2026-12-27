@@ -5,7 +5,7 @@ import AVFoundation
 /// 길이와 화질만으로는 알 수 없다. 화면이 거의 멈춰 있는 녹화는 움직이는 것의 몇 분의 일이다. 그래서 고르게 고른 열두 곳을 실제로 만들어 본다.
 /// 압축기는 처음 몇 초를 아껴 쓰므로 한 곳씩 따로 만들면 크게 모자라게 나온다. 저장할 때와 똑같이 하나의 파일로 이어 만든다.
 struct SizeGuess: Equatable {
-    enum Kind: Hashable { case movie(MovieExport.Quality), gif }
+    enum Kind: Hashable { case movie(MovieExport.Quality, Int), gif(Int) }
     /// 1초에 드는 양. 앞뒤를 자르는 동안에는 길이만 곱해 바로 따라가고, 손을 멈추면 다시 잰다.
     var rates: [Kind: Double] = [:]
     /// 무엇을 보고 쟀는지. 그 뒤로 고치지 않았으면 다시 재지 않는다.
@@ -31,13 +31,19 @@ struct SizeGuess: Equatable {
 
 extension MovieModel {
     /// 편집을 멈추고 다른 일도 하지 않을 때만 잰다.
-    struct SizeKey: Equatable { let work: MovieNote.Work, free: Bool }
-    var sizeKey: SizeKey { SizeKey(work: now, free: progress == nil && !playing && take == nil) }
+    struct SizeKey: Equatable { let work: MovieNote.Work, free: Bool, wanted: [SizeGuess.Kind] }
+    var sizeKey: SizeKey { SizeKey(work: now, free: progress == nil && !playing && take == nil, wanted: wanted) }
+    /// 지금 보여 줄 크기들. 원본 화질이 가장 오래 걸리므로 고르지 않았으면 맨 끝에 잰다.
+    private var wanted: [SizeGuess.Kind] {
+        func film(_ q: MovieExport.Quality) -> SizeGuess.Kind { .movie(q, rate(q)) }
+        let rest = weighing ? gifRates.filter { $0 != gifRate }.map(SizeGuess.Kind.gif) : [], own = [film(quality)] + [.small, .tiny].filter { $0 != quality }.map(film), gif = [SizeGuess.Kind.gif(gifRate)]
+        return (weighing ? gif + rest + own : own + gif) + (quality == .original ? [] : [film(.original)])
+    }
 
     /// 저장할 크기. 고친 것이 없으면 원본을 그대로 쓰므로 정확히 안다. 만들 수 없는 크기면 없다.
     /// 자르고 나눈 것은 길이로 바로 따라가고, 그 밖의 것을 고쳤으면 다시 잴 때까지 옛 숫자를 보여 주지 않는다.
     func size(_ k: SizeGuess.Kind) -> String? {
-        if case .movie(let q) = k, !changed(q) { return DiskRoom.text(Int64(bytes)) }
+        if case .movie(let q, let r) = k, !changed(q, r) { return DiskRoom.text(Int64(bytes)) }
         guard var was = guess.seen[k] else { return "재는 중" }
         var work = now; was.clips = nil; work.clips = nil
         guard was == work else { return "재는 중" }
@@ -49,9 +55,8 @@ extension MovieModel {
         let key = sizeKey
         guard key.free, !closed else { return }
         do {
-            // 원본 화질이 가장 오래 걸리므로 고르지 않았으면 맨 끝에 잰다.
-            for k in [.movie(quality)] + [.small, .tiny].filter({ $0 != quality }).map(SizeGuess.Kind.movie) + [.gif] + (quality == .original ? [] : [.movie(.original)]) {
-                if case .movie(let q) = k, !changed(q) { continue }
+            for k in key.wanted {
+                if case .movie(let q, let r) = k, !changed(q, r) { continue }
                 guard guess.seen[k] != key.work else { continue }
                 do {
                     let n = try await sample(k)
@@ -78,15 +83,15 @@ extension MovieModel {
             return Double(n)
         }
         switch k {
-        case .movie(let q):
-            let spots = SizeGuess.spots(trim), run = recipe(q, spots: spots)
+        case .movie(let q, let r):
+            let spots = SizeGuess.spots(trim), run = recipe(q, rate: r, spots: spots)
             return try await bytes { try await run(temp) { _ in } } / spots.reduce(0) { $0 + $1.length }
-        case .gif:
+        case .gif(let fps):
             // GIF에는 앞 장면과 달라진 곳만 담긴다. 띄엄띄엄 고른 장면만 만든 것과 그 뒤를 조금씩 이어 만든 것을 견주면, 이어지는 한 장에 드는 양을 안다.
-            let all = GIF.count(trim.length), n = SizeGuess.frames, run = SizeGuess.run
-            guard all > n * (run + 1) * 3 / 2 else { let make = gifRecipe(); return try await bytes { try await make(temp) } / trim.length }
+            let all = GIF.count(trim.length, fps: Double(fps)), n = SizeGuess.frames, run = SizeGuess.run
+            guard all > n * (run + 1) * 3 / 2 else { let make = gifRecipe(fps); return try await bytes { try await make(temp) } / trim.length }
             let heads = (0..<n).map { all * (2 * $0 + 1) / (2 * n) - run / 2 }
-            let alone = gifRecipe(only: heads), along = gifRecipe(only: heads.flatMap { Array($0...($0 + run)) })
+            let alone = gifRecipe(fps, only: heads), along = gifRecipe(fps, only: heads.flatMap { Array($0...($0 + run)) })
             let a = try await bytes { try await alone(temp) }, b = try await bytes { try await along(temp) }
             return (a / Double(n) + max(0, b - a) / Double(n * run) * Double(all - 1)) / trim.length
         }

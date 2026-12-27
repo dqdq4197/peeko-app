@@ -129,7 +129,7 @@ enum FaceTest {
         try await save(0, 4); i = try await frame(out, 2); let p = m.plate()!.card, top = CGFloat(i.height) - p.maxY, s = m.faceShow!.pose(2, view: CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5), card: p.size)!.rect
         check("배경 안, 줌한 화면의 구석에 작게", red(at(i, p.minX + s.midX - 12, top + s.midY)) && green(at(i, p.minX + s.midX + 12, top + s.midY)) && s.width < 110, "\(s)")
         let gif = dir.appendingPathComponent("face.gif"); var t = Trim(duration: 8); t.setStart(3); t.setEnd(4); m.stage = Stage(); m.zoomOn = false
-        try await GIF.convert(url, to: gif, trim: t, pointer: m.pointerFilm, face: m.faceFilm); i = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(gif as CFURL, nil)!, 6, nil)!
+        try await GIF.convert(url, to: gif, fps: 12, trim: t, pointer: m.pointerFilm, face: m.faceFilm); i = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(gif as CFURL, nil)!, 6, nil)!
         check("GIF에도 들어감", red(at(i, 510, 302)) && green(at(i, 575, 302)) && flat(at(i, 300, 100)), "\(at(i, 510, 302))")
         m.changeFace { $0.shown = false }; try await save(0, 1); check("보이지 않게", flat(at(try await frame(out, 0.5), 510, 302)) && !m.showsSpans, "")
         await nap(850); m.changeFace { $0.shown = true; $0.size = 0.3 }

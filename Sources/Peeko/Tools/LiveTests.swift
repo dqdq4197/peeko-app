@@ -11,6 +11,9 @@ extension AppDelegate {
         if let i = args.firstIndex(of: "--cue-try"), i + 1 < args.count {
             Task { await CueTry.run(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
+        if let i = args.firstIndex(of: "--pace-try"), i + 1 < args.count {
+            Task { await PaceTry.run(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+        }
         if let i = args.firstIndex(of: "--record-load-test"), i + 1 < args.count {
             Task { await RecordTest.load(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }

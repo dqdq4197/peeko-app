@@ -149,7 +149,7 @@ enum CaptionTest {
         m.changeCaptions { $0.style = .spot }; try await save(); let d = look(try await shot(out, line.words[2].start + 0.2), r); check("짚는 색이 저장됨", d.pink > 100, "\(d)")
         let film = m.noteFilm(card: size, space: ZoomPainter.film)!, still = film.mark(line.words[3].start + 0.25) == film.mark(line.words[3].start + 0.35), moves = film.mark(line.words[2].start) != film.mark(line.words[2].start + 0.05)
         check("멈춰 있을 때는 다시 그리지 않음", still && moves && film.mark(line.end + 1) == nil, "")
-        try await GIF.convert(url, to: gif, trim: m.trim, notes: m.noteFilm(card: size, space: CGColorSpace(name: CGColorSpace.sRGB)!))
+        try await GIF.convert(url, to: gif, fps: 12, trim: m.trim, notes: m.noteFilm(card: size, space: CGColorSpace(name: CGColorSpace.sRGB)!))
         let frame = CGImageSourceCreateWithURL(gif as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, Int((line.words[2].start + 0.25) * 12), nil) }
         check("GIF에도 들어감", frame.map { look($0, r).pink > 60 } == true, "\(frame.map { look($0, r) } ?? (0, 0))")
         check("새기면 바뀐 영상으로 봄", m.changed, ""); m.changeCaptions { $0.burn = false }; check("새기지 않으면 원본 그대로", !m.changed && m.noteFilm(card: size, space: ZoomPainter.film) == nil && m.shownCaptions.count == 1, "")

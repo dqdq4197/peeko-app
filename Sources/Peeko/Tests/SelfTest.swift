@@ -189,7 +189,7 @@ enum SelfTest {
                 check("녹화 소리 트랙", audio == 1)
                 try await GIF.convert(mov, to: gif)
                 let n = CGImageSourceCreateWithURL(gif as CFURL, nil).map(CGImageSourceGetCount) ?? 0
-                check("GIF 프레임", (46...49).contains(n), "\(n)장")
+                check("GIF 프레임", (58...61).contains(n), "\(n)장")
             } catch { check("녹화/GIF", false, "\(error)") }
 
         }
@@ -257,6 +257,7 @@ enum SelfTest {
             ("vault", { await VaultTest.run(image: base, dir: dir, check: check) }),
             ("ties", { await TiesTest.run(image: base, dir: dir, check: check) }),
             ("size", { await SizeTest.run(dir: dir, check: check) }),
+            ("pace", { await PaceTest.run(dir: dir, check: check) }),
             ("textlook", { await TextLookTest.run(dir: dir, check: check) }),
             ("shape", { await ShapeTest.run(dir: dir, check: check) }),
             ("pen", { await PenTest.run(dir: dir, check: check) }),

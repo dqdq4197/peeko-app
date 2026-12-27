@@ -349,7 +349,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         Task {
             do {
                 let out = Library.newURL("gif")
-                try await GIF.convert(url, to: out)
+                try await GIF.convert(url, to: out, fps: Double(Pace.loadGIF(.standard)))
                 show(out)
                 close()
             } catch { HUD.show("GIF 변환 실패: \(error.localizedDescription)") }

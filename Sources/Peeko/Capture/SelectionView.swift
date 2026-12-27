@@ -511,7 +511,7 @@ final class SelectionView: NSView {
             hintBadge.center(CGPoint(x: bounds.midX, y: bounds.height - 80), in: bounds)
         }
 
-        if mode == .record { recording.show(hole, full: hole == bounds) }
+        if mode == .record { recording.hertz = window?.screen?.maximumFramesPerSecond ?? 60; recording.show(hole, full: hole == bounds) }
         if let bar {
             let hide = hole.isEmpty || busy
             if mode == .record, hide, recording.drawer != nil { recording.drawer = nil }
