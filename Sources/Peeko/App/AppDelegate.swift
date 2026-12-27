@@ -52,13 +52,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.menu = menu
         updateIcon()
         Recorder.onChange = { [weak self] in self?.updateIcon() }
+        Updates.shared.onFound = { [weak self] in self?.updateIcon() }
         Shortcuts.shared.load(commands.map { c in .init(id: c.url, title: c.title, standard: c.key.map { KeyCombo($0) }, run: c.run) })
         installMainMenu()
         #if TOOLS
         Self.tools?(self, CommandLine.arguments, menu)
         #endif
         if !trying {
-            Look.atLaunch()
+            Look.atLaunch(); Updates.shared.start()
             WelcomeWindow.showIfNew(); Rescue.atLaunch(); AnnotateWindow.reopen()
             Task.detached(priority: .background) { Ties.tidy(); RawStore.tidy(); MusicStore.tidy(); RawSlim.resume(); FilmPack.tidy() }
             VaultKeeper.shared.start()
@@ -69,7 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateIcon() {
         let name = Recorder.current == nil ? "camera.viewfinder" : "record.circle.fill"
-        statusItem.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "Peeko")
+        let icon = NSImage(systemSymbolName: name, accessibilityDescription: "Peeko")
+        statusItem.button?.image = Recorder.current == nil && Updates.shared.found != nil ? icon.map(MenuIcon.dotted) : icon
     }
 
     // MARK: peeko:// 명령

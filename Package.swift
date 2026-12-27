@@ -10,10 +10,12 @@ let flags: [SwiftSetting] = tools ? [.define("TOOLS")] : []
 let package = Package(
     name: "Peeko",
     platforms: [.macOS(.v14)],
+    dependencies: [.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.1")],
     targets: [
         // -enable-testing은 점검이 앱의 안쪽을 볼 수 있게 한다.
-        .target(name: "PeekoCore", path: "Sources/Peeko", exclude: ["Tests", "Tools"], swiftSettings: flags + [.unsafeFlags(["-enable-testing"])]),
+        .target(name: "PeekoCore", dependencies: [.product(name: "Sparkle", package: "Sparkle")], path: "Sources/Peeko", exclude: ["Tests", "Tools"], swiftSettings: flags + [.unsafeFlags(["-enable-testing"])]),
         .target(name: "PeekoChecks", dependencies: ["PeekoCore"], path: "Sources/Peeko", sources: tools ? ["Tests", "Tools"] : ["Tests"], swiftSettings: flags + [.unsafeFlags(["-Onone"])]),
-        .executableTarget(name: "Peeko", dependencies: ["PeekoCore", "PeekoChecks"], path: "Sources/Main", swiftSettings: flags),
+        .executableTarget(name: "Peeko", dependencies: ["PeekoCore", "PeekoChecks"], path: "Sources/Main", swiftSettings: flags,
+                          linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
     ]
 )

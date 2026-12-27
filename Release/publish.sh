@@ -23,6 +23,12 @@ if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
 else
     [ -s "$NOTES" ] || { echo "릴리즈 노트가 없습니다: $NOTES" >&2; exit 1; }
     MADE=$(sha "$ZIP")
+    # 앱 안 업데이트는 최신 릴리즈의 appcast.xml을 읽는다. 빠뜨리면 이미 설치한 앱이 새 버전을 찾지 못한다.
+    FILES=("$ZIP")
+    if [ -s Release/update.pub ]; then
+        [ -s build/release/appcast.xml ] || { echo "업데이트 목록이 없습니다: build/release/appcast.xml" >&2; exit 1; }
+        FILES+=(build/release/appcast.xml)
+    fi
     # 소개, 사용 설명서, 변경 내용을 먼저 올려 태그가 그 버전의 글을 가리키게 한다.
     get "$REPO" "$TMP/page"
     Release/page.sh "$TMP/page"
@@ -31,7 +37,7 @@ else
         git -C "$TMP/page" commit -q -m "Peeko $V"
         git -C "$TMP/page" push -q origin HEAD:main
     fi
-    gh release create "$TAG" "$ZIP" --repo "$REPO" --target main --title "Peeko $V" --notes-file "$NOTES"
+    gh release create "$TAG" "${FILES[@]}" --repo "$REPO" --target main --title "Peeko $V" --notes-file "$NOTES"
 fi
 
 # 사용자가 받을 주소에서 다시 받아 확인한 다음에만 brew에 알린다.

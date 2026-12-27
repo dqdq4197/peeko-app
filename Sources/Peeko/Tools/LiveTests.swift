@@ -4,6 +4,9 @@ import AppKit
 /// 실제 창을 띄워 보는 점검. `--scroll-test 폴더`처럼 실행할 때만 돈다.
 extension AppDelegate {
     func runLiveTests(_ args: [String], menu: NSMenu) {
+        if let i = args.firstIndex(of: "--update-test"), i + 1 < args.count {
+            Task { await UpdateTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+        }
         if let i = args.firstIndex(of: "--record-test"), i + 1 < args.count {
             Task { await RecordTest.run(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
