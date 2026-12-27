@@ -4,6 +4,8 @@ import SwiftUI
 @MainActor
 final class AnnotateWindow: NSObject, NSWindowDelegate {
     private static var open: Set<AnnotateWindow> = []
+    /// 연 파일. 붙여넣은 것처럼 파일이 없으면 없다.
+    private var source: URL?
     private let window: NSWindow
     private let editor: Editor
     private let canvas: CanvasView, sharer: Sharer
@@ -13,6 +15,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     private var draft: Draft!
     private lazy var original = Project.png(editor.renderer.base)
 
+    private static func add(_ w: AnnotateWindow, _ url: URL) { w.source = url; open.insert(w) }
     @discardableResult
     static func open(_ url: URL) -> Bool {
         if FilmPack.isFilm(url) { MovieEditor.unpack(url); return true }
@@ -21,7 +24,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         if let file = Project.opens(url) ? url : side {
             do {
                 let p = try Project.load(file)
-                open.insert(AnnotateWindow(image: p.image, scale: p.scale, title: url.lastPathComponent, drawing: p.drawing, fresh: p.untouched && !Library.isFramed(url)))
+                add(AnnotateWindow(image: p.image, scale: p.scale, title: url.lastPathComponent, drawing: p.drawing, fresh: p.untouched && !Library.isFramed(url)), url)
                 return true
             } catch where side == nil {
                 HUD.show("프로젝트를 열 수 없습니다: \((error as? CaptureError)?.localizedDescription ?? "Peeko 파일이 아니거나 손상되었습니다")")
@@ -29,7 +32,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
             } catch { HUD.show("편집 정보를 읽지 못해 이미지만 엽니다") }
         }
         guard let (image, scale) = Library.loadImage(url) else { HUD.show("이미지를 열 수 없습니다"); return false }
-        open.insert(AnnotateWindow(image: image, scale: scale, title: url.lastPathComponent, fresh: !Library.isFramed(url)))
+        add(AnnotateWindow(image: image, scale: scale, title: url.lastPathComponent, fresh: !Library.isFramed(url)), url)
         return true
     }
 
@@ -87,10 +90,13 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         window.makeFirstResponder(canvas)
     }
 
-    private func export() -> URL? {
+    /// 열려 있는 이미지들.
+    static var files: [URL] { open.compactMap(\.source) }
+    /// aside면 고른 폴더 대신 Peeko 안에 둔다.
+    private func export(aside: Bool = false) -> URL? {
         settle()
         guard let image = editor.renderer.export(editor.drawing) else { HUD.show("내보내기에 실패했습니다"); return nil }
-        let url = Library.newURL("png")
+        let url = aside ? Library.unique(Vault.inside.appendingPathComponent(Library.freshName).appendingPathExtension("png")) : Library.newURL("png")
         do { try Library.writePNG(image, to: url, scale: editor.scale) }
         catch { HUD.show(error.localizedDescription); return nil }
         saved = editor.drawing; draft.clear()
@@ -125,12 +131,14 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         HUD.show(n > 0 ? "이미지와 표시 \(n)개를 복사했습니다" : "복사했습니다")
     }
     private func save() {
-        guard let u = export() else { return }
-        let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+        // 보관함에는 고른 형식의 한 벌만 보이게 하고, 다시 고칠 때 쓸 PNG는 Peeko 안에 둔다.
+        let other = editor.exporter.summary != nil
+        guard let u = export(aside: Vault.isSet && other) else { return }
+        if Vault.isSet, !other { HUD.show("보관함에 저장했습니다"); return }
         do {
             guard let (data, note) = encoded(u) else { throw CaptureError("이미지를 만들지 못했습니다.") }
-            try data.write(to: Library.unique(desktop.appendingPathComponent(u.deletingPathExtension().lastPathComponent).appendingPathExtension(editor.exporter.options.format.ext)), options: .atomic)
-            HUD.show("데스크탑에 저장했습니다\(note)")
+            try data.write(to: Library.unique(Library.shelf.appendingPathComponent(u.deletingPathExtension().lastPathComponent).appendingPathExtension(editor.exporter.options.format.ext)), options: .atomic)
+            HUD.show("\(Library.shelfName)에 저장했습니다\(note)")
         } catch { HUD.show(error.localizedDescription) }
     }
     /// 고른 형식과 크기로 바꾼 파일 내용. 기본값이면 보관한 PNG를 그대로 쓴다.

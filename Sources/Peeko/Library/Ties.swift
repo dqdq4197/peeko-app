@@ -100,13 +100,15 @@ enum Ties {
     // MARK: 찾기
 
     private static func look(_ url: URL) -> (tie: Tie, copied: Bool, path: String)? {
-        guard let p = print(url) else { return nil }
         let path = url.real.path
+        // 클라우드에만 있는 파일은 읽으면 통째로 내려받게 되므로 자리로 찾는다.
+        if Vault.isAway(url) { scan(); return known.values.first { $0.card.path == path }.map { ($0, false, path) } }
+        guard let p = print(url) else { return nil }
         scan()
         let same = known.values.filter { $0.card.print == p }.sorted { $0.folder.path < $1.folder.path }
         if let t = same.first(where: { $0.card.path == path }) { return (t, false, path) }
         // 원래 자리에 같은 파일이 없으면 이 파일이 옮겨 온 것이다.
-        if var t = same.first(where: { print(URL(fileURLWithPath: $0.card.path)) != p }) {
+        if var t = same.first(where: { let u = URL(fileURLWithPath: $0.card.path); return !Vault.isAway(u) && print(u) != p }) {
             t.card.path = path; t.card.bookmark = mark(url); t.card.gone = nil
             try? save(t)
             return (t, false, path)
@@ -163,7 +165,7 @@ enum Ties {
     // MARK: 정리
 
     /// 옮긴 파일을 따라가고, 파일이 지워진 지 오래된 편집 정보를 지운다. 가리기 전의 원본이 끝없이 남지 않게 한다.
-    static func tidy(_ media: URL = Library.folder, now: Date = Date()) {
+    static func tidy(_ media: URL = Vault.inside, now: Date = Date()) {
         let fm = FileManager.default
         // 예전 방식의 편집 정보를 이름이 바뀌기 전에 이어 둔다.
         for f in (try? fm.contentsOfDirectory(at: media, includingPropertiesForKeys: nil)) ?? [] where ["png", "mov"].contains(f.pathExtension) { _ = find(f) }

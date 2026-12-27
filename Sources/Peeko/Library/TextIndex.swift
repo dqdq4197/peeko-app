@@ -25,11 +25,14 @@ final class TextIndex: ObservableObject {
     }
     static func beside(_ media: URL) -> TextIndex { TextIndex(file: media.deletingLastPathComponent().appendingPathComponent("text-index.plist")) }
 
+    /// Peeko 안의 것은 이름으로, 고른 폴더의 것은 자리까지 넣어 가린다. 두 곳에 같은 이름이 있을 수 있다.
+    private static func name(_ u: URL) -> String { Vault.isSet && u.deletingLastPathComponent().path == Vault.folder.path ? u.path : u.lastPathComponent }
+
     /// 지운 것은 잊고, 새로 생기거나 다시 저장한 것을 최근 것부터 읽는다.
     func sync(_ items: [HistoryItem], read: Bool = true) {
-        let now = Dictionary(items.map { ($0.url.lastPathComponent, $0.changed.timeIntervalSinceReferenceDate) }, uniquingKeysWith: { a, _ in a })
+        let now = Dictionary(items.map { (Self.name($0.url), $0.changed.timeIntervalSinceReferenceDate) }, uniquingKeysWith: { a, _ in a })
         for (name, e) in entries where now[name].map({ abs($0 - e.changed) > 0.001 }) ?? true { entries[name] = nil; keys[name] = nil; dirty = true }
-        queue = items.filter { $0.isImage && entries[$0.url.lastPathComponent] == nil }
+        queue = items.filter { $0.isImage && !Vault.isAway($0.url) && entries[Self.name($0.url)] == nil }
         left = queue.count; total = items.filter(\.isImage).count
         if queue.isEmpty { save() } else if read { start() }
     }
@@ -43,7 +46,7 @@ final class TextIndex: ObservableObject {
                 // 읽는 사이에 지웠거나 다시 저장했으면 버린다.
                 guard let i = self.queue.firstIndex(of: item) else { continue }
                 self.queue.remove(at: i)
-                let name = item.url.lastPathComponent
+                let name = Self.name(item.url)
                 self.entries[name] = Entry(changed: item.changed.timeIntervalSinceReferenceDate, lines: lines)
                 self.keys[name] = lines.map { TextQuery.key($0.text) }
                 self.left = self.queue.count; self.version += 1; self.dirty = true
@@ -64,12 +67,12 @@ final class TextIndex: ObservableObject {
     }
 
     func matches(_ item: HistoryItem, _ q: TextQuery) -> Bool {
-        let name = item.url.lastPathComponent
+        let name = Self.name(item.url)
         return q.found(in: (keys[name] ?? []) + [TextQuery.key(item.url.deletingPathExtension().lastPathComponent)])
     }
     /// 찾은 말이 들어 있는 줄의 자리.
     func boxes(_ url: URL, _ q: TextQuery) -> [CGRect] {
-        let name = url.lastPathComponent
+        let name = Self.name(url)
         guard let e = entries[name], let k = keys[name] else { return [] }
         return zip(e.lines, k).filter { q.touches($0.1) }.map(\.0.box)
     }

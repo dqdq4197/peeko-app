@@ -126,7 +126,7 @@ enum MusicStore {
     }
     static func touch(_ name: String) { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url(name).path) }
     /// 어느 영상에서도 쓰지 않는 곡을 지운다. 방금 뺀 것은 되돌릴 수 있게 하루가 지난 것만 본다.
-    static func tidy(_ media: URL = Library.folder, now: Date = Date()) {
+    static func tidy(_ media: URL = Vault.inside, now: Date = Date()) {
         let fm = FileManager.default
         guard let movies = try? fm.contentsOfDirectory(at: media, includingPropertiesForKeys: nil),
               let all = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
@@ -215,7 +215,7 @@ extension MovieModel {
         return Score(at: trim.start + p.from, length: max(0, p.to - p.from), seconds: s.seconds, fades: t.loops, speech: t.ducks ? talking : [])
     }
     /// 보관함 밖의 영상이면 넣은 소리를 정리하지 않는다.
-    var keeps: Bool { url.deletingLastPathComponent().standardizedFileURL != Library.folder.standardizedFileURL }
+    var keeps: Bool { !Vault.owns(url) }
     static func title(_ url: URL) -> String { url.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping }
 
     /// 끌어다 놓은 파일. 10초가 안 되면 효과음으로, 아니면 음악으로 넣는다.

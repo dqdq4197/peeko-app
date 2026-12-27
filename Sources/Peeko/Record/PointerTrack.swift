@@ -143,7 +143,7 @@ enum RawStore {
     static func drop(_ r: Raw) { try? FileManager.default.removeItem(at: r.folder) }
 
     /// 어느 동영상과도 이어지지 않은 원본을 지운다. 녹화 중이거나 방금 버린 것을 건드리지 않게 하루가 지난 것만 본다.
-    static func tidy(_ media: URL = Library.folder, now: Date = Date()) {
+    static func tidy(_ media: URL = Vault.inside, now: Date = Date()) {
         let fm = FileManager.default
         // 보관함을 읽지 못했으면 짝이 없는 것인지 알 수 없다.
         guard let movies = try? fm.contentsOfDirectory(at: media, includingPropertiesForKeys: nil),

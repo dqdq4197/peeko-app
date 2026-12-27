@@ -4,15 +4,16 @@ import AppKit
 /// 녹화 중에 앱이 꺼지거나 저장에 실패했을 때 그때까지의 영상을 되살린다.
 /// 녹화하는 동안 표시 파일을 두고, 정상으로 끝나면 지운다. 다음에 열었을 때 표시가 남아 있으면 끊긴 녹화다.
 enum Rescue {
-    struct Note: Codable { var file: String, pid: Int32 }
+    struct Note: Codable { var file: String, pid: Int32, path: String? }
     enum Outcome: Equatable { case none, busy, saved(URL, Double), lost(URL) }
 
     static func note(for movie: URL) -> URL {
         let folder = movie.deletingLastPathComponent()
-        return (folder.standardizedFileURL == Library.folder.standardizedFileURL ? folder.deletingLastPathComponent() : folder).appendingPathComponent("recording.json")
+        // 고른 폴더에 표시 파일이 보이지 않게 앱 폴더에 둔다.
+        return ([Vault.folder, Vault.inside].contains { $0.path == folder.real.path } ? Vault.home : folder).appendingPathComponent("recording.json")
     }
     static func begin(_ movie: URL) {
-        try? JSONEncoder().encode(Note(file: movie.lastPathComponent, pid: getpid())).write(to: note(for: movie), options: .atomic)
+        try? JSONEncoder().encode(Note(file: movie.lastPathComponent, pid: getpid(), path: movie.path)).write(to: note(for: movie), options: .atomic)
     }
     static func end(_ movie: URL) { try? FileManager.default.removeItem(at: note(for: movie)) }
 
@@ -21,9 +22,13 @@ enum Rescue {
         let mark = note(for: folder.appendingPathComponent("x.mov"))
         guard let data = try? Data(contentsOf: mark), let n = try? JSONDecoder().decode(Note.self, from: data) else { return .none }
         if alive(n.pid) { return .busy }
+        // 보관함 안의 파일만 다룬다. 그 디스크가 빠져 있으면 다시 연결될 때까지 표시를 남겨 둔다.
+        var movie = folder.appendingPathComponent((n.file as NSString).lastPathComponent)
+        if let p = n.path, mark.deletingLastPathComponent().path == Vault.home.path {
+            movie = URL(fileURLWithPath: p)
+            guard FileManager.default.fileExists(atPath: movie.deletingLastPathComponent().path) else { return .none }
+        }
         try? FileManager.default.removeItem(at: mark)
-        // 보관함 안의 파일만 다룬다.
-        let movie = folder.appendingPathComponent((n.file as NSString).lastPathComponent)
         guard FileManager.default.fileExists(atPath: movie.path) else { return .none }
         if let s = await repair(movie) { return .saved(movie, s) }
         return .lost(movie)

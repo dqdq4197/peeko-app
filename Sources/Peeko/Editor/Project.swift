@@ -24,7 +24,7 @@ struct Project: Codable {
     static let folder: URL = {
         Library.home.appendingPathComponent("projects", isDirectory: true)
     }()
-    static func sidecar(for url: URL, in media: URL = Library.folder, projects: URL = Project.folder) -> URL? {
+    static func sidecar(for url: URL, in media: URL = Vault.inside, projects: URL = Project.folder) -> URL? {
         guard url.pathExtension == "png", url.deletingLastPathComponent().standardizedFileURL.path == media.standardizedFileURL.path else { return nil }
         return projects.appendingPathComponent(url.deletingPathExtension().lastPathComponent).appendingPathExtension(ext)
     }

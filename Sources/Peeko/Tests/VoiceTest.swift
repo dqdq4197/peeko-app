@@ -143,6 +143,8 @@ enum VoiceTest {
     private static func tardy(_ dir: URL, _ check: (String, Bool, String) -> Void) async throws {
         guard let m = await MovieModel.load(try await MusicTest.film(dir, "tardy.mov")) else { check("점검용 영상", false, ""); return }
         defer { m.close() }
+        // 앞의 점검이 똑같은 영상을 만들었으면 그 편집을 이어받으므로 비우고 시작한다.
+        m.says = []
         MovieModel.ears = { FakeEar(late: 1.2, FakeEar.beep) }
         m.record(); for _ in 0..<SelfTest.patient(800) where m.take?.hot != true { await nap(10) }
         let end = FakeEar.now + 1.5; while FakeEar.now < end { await nap(20) }

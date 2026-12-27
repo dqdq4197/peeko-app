@@ -48,6 +48,8 @@ final class SingleWindow: NSObject, NSWindowDelegate {
         }
         AppWindows.present(window!)
     }
+    var isOpen: Bool { window != nil }
+    func remake() { let f = window?.frame; window?.close(); show(); if let f { window?.setFrame(f, display: true) } }
     func windowWillClose(_ n: Notification) {
         guard let w = window else { return }
         window = nil

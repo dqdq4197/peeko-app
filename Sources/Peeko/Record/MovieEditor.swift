@@ -561,8 +561,8 @@ final class MovieModel: Observable {
     func save() {
         start { [self] in
             let out = try await export()
-            _ = try Library.saveToDesktop(out)
-            HUD.show("데스크탑에 저장했습니다 (\(sizes(out)))")
+            _ = try Library.keep(out)
+            HUD.show("\(Library.shelfName)에 저장했습니다 (\(sizes(out)))")
         }
     }
     func copy() {
@@ -674,7 +674,7 @@ struct MovieEditorView: View {
     private var toolbar: some View {
         HStack(spacing: 4) {
             Spacer(minLength: 0)
-            Picker("화질", selection: $model.quality) { ForEach(MovieExport.Quality.allCases) { Text(label($0)).tag($0) } }
+            Picker("화질", selection: $model.quality) { ForEach(MovieExport.Quality.allCases) { Text(Self.label($0, model)).tag($0) } }
                 .labelsHidden().fixedSize().help("용량을 줄이려면 '작게'를 고르세요").padding(.trailing, 4)
             if let p = model.progress {
                 ProgressView(value: p > 0 ? p : nil).frame(width: 110).padding(.horizontal, 6)
@@ -699,7 +699,7 @@ struct MovieEditorView: View {
             Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(on ? Color.accentColor : .primary.opacity(0.8)).frame(width: 32, height: 28).contentShape(Rectangle())
         }.buttonStyle(BarButtonStyle(fill: on ? 0.09 : 0, tint: .primary))
     }
-    private func label(_ q: MovieExport.Quality) -> String {
+    static func label(_ q: MovieExport.Quality, _ model: MovieModel) -> String {
         let s = model.frame(q)
         return "\(q.rawValue) (\(Int(s.width))×\(Int(s.height)))"
     }

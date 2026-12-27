@@ -7,7 +7,10 @@ import SwiftUI
 @MainActor
 enum HistoryWindow {
     private static let single = SingleWindow { make(folder: Library.folder) }
-    static func show() { single.show() }
+    static func show() { shown = Library.folder; single.show() }
+    private static var shown: URL?
+    /// 보관함이 바뀌면 열려 있던 창도 새 보관함을 보여 준다.
+    static func follow() { if single.isOpen, shown != Library.folder { shown = Library.folder; single.remake() } }
 
     static func make(folder: URL, type: NSWindow.Type = NSWindow.self) -> NSWindow {
         let w = type.init(contentRect: CGRect(x: 0, y: 0, width: 900, height: 620),
@@ -49,8 +52,10 @@ final class HistoryModel: ObservableObject {
     @Published var kind = Kind.all
     @Published var query = TextQuery("")
     let text: TextIndex
-    private let folder: URL, limit: Int?
-    private var watcher: DispatchSourceFileSystemObject?
+    private let limit: Int?
+    private var watchers: [DispatchSourceFileSystemObject] = []
+    /// 고른 보관함을 볼 때는 Peeko 안에 남은 것도 함께 보여 준다.
+    private let places: [URL]
     private var pending: Task<Void, Never>?
     @Published private(set) var facts: [URL: HistoryFacts] = [:]
     private var known: [URL: Date] = [:]
@@ -59,9 +64,13 @@ final class HistoryModel: ObservableObject {
 
     /// limit을 주면 최근 것만 그만큼 읽는다.
     init(folder: URL, limit: Int? = nil) {
-        self.folder = folder; self.limit = limit
-        text = .beside(folder)
+        self.limit = limit
+        places = Vault.isSet && folder == Library.folder && folder != Vault.inside ? [folder, Vault.inside] : [folder]
+        text = .beside(places.last!)
         reload()
+        places.forEach(watch)
+    }
+    private func watch(_ folder: URL) {
         // 창이 열려 있는 동안 새로 찍거나 지운 것을 바로 반영한다.
         let fd = open(folder.path, O_EVTONLY)
         guard fd >= 0 else { return }
@@ -77,15 +86,15 @@ final class HistoryModel: ObservableObject {
         }
         w.setCancelHandler { Darwin.close(fd) }
         w.resume()
-        watcher = w
+        watchers.append(w)
     }
-    deinit { watcher?.cancel() }
+    deinit { watchers.forEach { $0.cancel() } }
 
     func reload() {
         let keys: Set<URLResourceKey> = [.creationDateKey, .fileSizeKey, .contentModificationDateKey]
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)) ?? []
+        let files = places.flatMap { d in Vault.ours(((try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)) ?? []).filter { Vault.kinds.contains($0.pathExtension) }, in: d) }
         var found: [HistoryItem] = []
-        for u in files where ["png", "mov", "gif"].contains(u.pathExtension) {
+        for u in files {
             let v = try? u.resourceValues(forKeys: keys)
             found.append(HistoryItem(url: u, date: v?.creationDate ?? .distantPast, bytes: v?.fileSize ?? 0, changed: v?.contentModificationDate ?? .distantPast))
         }
@@ -98,6 +107,8 @@ final class HistoryModel: ObservableObject {
     private func measure(_ list: [HistoryItem]) {
         var next = facts
         for i in list where known[i.url] != i.changed {
+            // 클라우드에만 있는 것은 읽지 않는다. 내려받으면 다시 본다.
+            if Vault.isAway(i.url) { continue }
             known[i.url] = i.changed
             if i.isMovie {
                 let url = i.url
@@ -170,6 +181,7 @@ enum Thumbnails {
 
     static func load(_ url: URL, version: Date = .distantPast, side: Int = small) async -> NSImage? {
         if let hit = ready(url, version: version, side: side) { return hit }
+        if Vault.isAway(url) { return nil }
         let image: CGImage?
         if url.pathExtension == "mov" {
             let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))

@@ -70,7 +70,7 @@ final class Recorder: ObservableObject {
     private let options: RecordOptions
     /// 점검할 때만 정한다. 정하면 카드를 띄우지 않는다.
     private let custom: URL?
-    private let url: URL
+    let url: URL
     private(set) var overlay: RecordOverlay?
     private var stream: SCStream?
     private var sink: StreamSink?

@@ -171,7 +171,7 @@ struct EditorView: View {
         case .share: ("공유", "")
         case .pin: ("화면에 고정", "")
         case .copy: ("복사", "⌘C")
-        case .save: ("데스크탑에 저장", "⌘S")
+        case .save: ("\(Library.shelfName)에 저장", "⌘S")
         }
     }
     @ViewBuilder private var tipView: some View {

@@ -123,8 +123,10 @@ struct SharePanel: View {
     var body: some View {
         let o = exporter.options
         VStack(alignment: .leading, spacing: 12) {
-            if sharer.what == .finished { ExportPreview(exporter: exporter).transition(.opacity) }
-            ShareChoice(sharer: sharer, finished: ("photo", "누구나 열 수 있는 \(o.format.name)"), work: "Peeko가 있는 Mac에서 그대로 이어서", warning: "모자이크로 가린 부분과 잘라 낸 부분의 원본도 들어갑니다. 믿을 수 있는 사람에게만 보내세요.")
+            // 무엇을 고르든 위의 것은 제자리에 있고 맨 아래 줄만 바뀐다. 누른 줄이 손 밑에서 움직이지 않게 한다.
+            ExportPreview(exporter: exporter, still: sharer.what == .work)
+            ShareChoice(sharer: sharer, finished: ("photo", "누구나 열 수 있는 \(o.format.name)"), work: "Peeko가 있는 Mac에서 이어서",
+                        safe: "가리거나 잘라 낸 부분의 원본은 들어가지 않습니다.", warning: "가리거나 잘라 낸 부분의 원본도 들어갑니다.\n믿을 수 있는 사람에게만 보내세요.")
             ShareTiles(sharer: sharer, close: close)
             if sharer.what == .work { SaveWorkRow(action: saveWork) } else { VStack(alignment: .leading, spacing: 12) {
                 Button { adjusting.toggle() } label: {
@@ -155,16 +157,15 @@ struct SharePanel: View {
 /// 완성본을 보낼지, 이어서 편집할 파일을 보낼지. 늘 완성본이 먼저 골라져 있어 원본이 실수로 나가지 않는다.
 struct ShareChoice: View {
     @ObservedObject var sharer: Sharer
-    let finished: (symbol: String, note: String), work: String, warning: String
+    let finished: (symbol: String, note: String), work: String, safe: String, warning: String
     @Still private var still
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             row(.finished, finished.symbol, "완성본", finished.note)
             row(.work, "square.and.pencil", "이어서 편집할 파일", work)
-            if sharer.what == .work {
-                Label { Text(warning).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
-                    .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4).transition(.opacity)
-            }
+            Group {
+                if sharer.what == .work { Label { Text(warning) } icon: { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange) } } else { Text(safe) }
+            }.font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2).frame(maxWidth: .infinity, minHeight: 28, maxHeight: 28, alignment: .topLeading).padding(.top, 4).id(sharer.what).transition(.opacity)
         }
         .animation(still ? nil : .snappy(duration: 0.22), value: sharer.what)
     }
@@ -211,21 +212,45 @@ struct SaveWorkRow: View {
 
 /// 동영상 편집기의 공유 팝업.
 struct FilmSharePanel: View {
-    let model: MovieModel
+    @Bindable var model: MovieModel
     @ObservedObject var sharer: Sharer
     let close: () -> Void
     @LocalState private var size: Int64 = 0
     @Still private var still
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ShareChoice(sharer: sharer, finished: ("film", "누구나 볼 수 있는 동영상"), work: "Peeko가 있는 Mac에서 이어서\(size > 0 ? " · \(DiskRoom.text(size))" : "")", warning: "잘라 낸 장면과 소리의 원본도 들어갑니다. 믿을 수 있는 사람에게만 보내세요.")
+            FilmPreview(image: model.renderer.base, seconds: model.trim.end - model.trim.start)
+            ShareChoice(sharer: sharer, finished: ("film", "누구나 볼 수 있는 동영상"), work: "Peeko가 있는 Mac에서 이어서\(size > 0 ? " · \(DiskRoom.text(size))" : "")",
+                        safe: "잘라 낸 장면과 소리는 들어가지 않습니다.", warning: "잘라 낸 장면과 소리의 원본도 들어갑니다.\n믿을 수 있는 사람에게만 보내세요.")
             ShareTiles(sharer: sharer, close: close)
-            if sharer.what == .work { SaveWorkRow { close(); model.saveWork() } }
+            if sharer.what == .work { SaveWorkRow { close(); model.saveWork() } } else {
+                Menu {
+                    Picker("화질", selection: $model.quality) { ForEach(MovieExport.Quality.allCases) { Text(MovieEditorView.label($0, model)).tag($0) } }.pickerStyle(.inline).labelsHidden()
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("화질"); Spacer(minLength: 0); Text(MovieEditorView.label(model.quality, model)).monospacedDigit().foregroundStyle(.secondary)
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .heavy)).foregroundStyle(.secondary)
+                    }.padding(.horizontal, 9).frame(height: 30).contentShape(Rectangle())
+                }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(BarButtonStyle(fill: 0.05, tint: .primary))
+            }
         }
         .font(.system(size: 12)).padding(14).frame(width: 288)
         .onDisappear { sharer.what = .finished }
         .animation(still ? nil : .snappy(duration: 0.22), value: sharer.what)
         .task { let u = model.url; size = await Task.detached { FilmPack.size(u) }.value }
+    }
+}
+
+/// 보낼 동영상의 첫 장면과 길이. 이미지의 미리보기와 같은 모양이다.
+private struct FilmPreview: View {
+    let image: CGImage, seconds: Double
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            RoundedRectangle(cornerRadius: 9).fill(.primary.opacity(0.05))
+            Image(decorative: image, scale: 2).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 4)).padding(8).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text(HistoryFacts(pixels: .zero, seconds: seconds).length ?? "").font(.system(size: 11, weight: .semibold)).monospacedDigit()
+                .foregroundStyle(.white).padding(.horizontal, 7).frame(height: 20).background(Color(white: 0.13).opacity(0.92), in: Capsule()).padding(7)
+        }.frame(height: 140)
     }
 }
 

@@ -133,6 +133,7 @@ enum FilmPack {
             try Ties.plant(movie, pack: head.id.uuidString, raw: raw?.folder.lastPathComponent) { t in
                 for (n, to) in [("work.json", t.work), ("clicks.json", t.clicks), ("picture.jpg", t.picture)] { if let f = has(n) { try fm.moveItem(at: f, to: to) } }
             }
+            Vault.claim(movie)
         } catch { if let raw { RawStore.drop(raw) }; try? fm.removeItem(at: movie); throw error }
         if let raw { RawSlim.shrink(raw) }
         return movie

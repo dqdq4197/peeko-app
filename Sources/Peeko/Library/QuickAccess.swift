@@ -155,7 +155,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         }
         let copy = { Library.copyToPasteboard(url); HUD.show("복사했습니다"); close() }
         let save = {
-            do { _ = try Library.saveToDesktop(url); HUD.show("데스크탑에 저장했습니다"); close() }
+            do { _ = try Library.keep(url); HUD.show("\(Library.shelfName)에 저장했습니다"); close() }
             catch { HUD.show(error.localizedDescription) }
         }
         let pin = { PinWindow.show(url); close() }
@@ -167,7 +167,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         if isImage { corner.append(.init(title: "화면에 고정", symbol: "pin.fill", run: pin)) }
         var bar = [CardView.Action(title: isImage || isMovie ? "편집" : "열기", symbol: isImage ? "pencil" : isMovie ? "scissors" : "play.fill", run: open),
                    .init(title: "복사", symbol: "doc.on.doc.fill", run: copy),
-                   .init(title: "데스크탑에 저장", symbol: "square.and.arrow.down.fill", run: save)]
+                   .init(title: "\(Library.shelfName)에 저장", symbol: "square.and.arrow.down.fill", run: save)]
         if isImage { bar.append(.init(title: "텍스트 복사", symbol: "text.viewfinder", run: read)) }
         if isMovie { bar.append(.init(title: "GIF로 변환", symbol: "photo.stack.fill", run: gif)) }
 
@@ -198,7 +198,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
             menu.addItem(BlockItem("Finder에서 보기") { NSWorkspace.shared.activateFileViewerSelecting([url]) })
             menu.addItem(.separator())
             menu.addItem(BlockItem("카드 잠시 숨기기") { self?.stash() })
-            menu.addItem(BlockItem("모두 데스크탑에 저장") { self?.saveAll() })
+            menu.addItem(BlockItem("모두 \(Library.shelfName)에 저장") { self?.saveAll() })
             menu.addItem(BlockItem("모두 닫기") { self?.closeAll() })
             return menu
         }
@@ -273,8 +273,8 @@ final class QuickAccess: NSObject, NSWindowDelegate {
     private func closeAll() { items.map(\.card).forEach { close($0) } }
     private func saveAll() {
         var saved = 0
-        for item in items { if (try? Library.saveToDesktop(item.card.url)) != nil { saved += 1; close(item.card) } }
-        HUD.show(items.isEmpty ? "데스크탑에 \(saved)개 저장했습니다" : "\(items.count)개는 저장하지 못했습니다")
+        for item in items { if (try? Library.keep(item.card.url)) != nil { saved += 1; close(item.card) } }
+        HUD.show(items.isEmpty ? "\(Library.shelfName)에 \(saved)개 저장했습니다" : "\(items.count)개는 저장하지 못했습니다")
     }
 
     /// 카드를 아래로 내려 두고 작은 탭만 남긴다.
@@ -325,7 +325,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         }
         for card in expired {
             if UserDefaults.standard.bool(forKey: Pref.cardSaves) {
-                do { _ = try Library.saveToDesktop(card.url) } catch {
+                do { _ = try Library.keep(card.url) } catch {
                     HUD.show("자동 저장 실패: \(error.localizedDescription)")
                     continue   // 저장하지 못한 카드는 남겨 둔다.
                 }

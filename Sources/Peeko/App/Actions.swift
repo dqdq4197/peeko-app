@@ -37,7 +37,7 @@ enum Actions {
             switch self {
             case .edit: "편집할 영역을 드래그하거나 창을 클릭하세요"
             case .pin: "화면에 고정할 영역을 드래그하거나 창을 클릭하세요"
-            case .save: "데스크탑에 저장할 영역을 드래그하거나 창을 클릭하세요"
+            case .save: "\(Library.shelfName)에 저장할 영역을 드래그하거나 창을 클릭하세요"
             }
         }
     }
@@ -66,8 +66,8 @@ enum Actions {
         case .edit: AnnotateWindow.open(url)
         case .pin: PinWindow.show(url, over: rect); HUD.show("화면에 고정했습니다. 더블클릭하면 닫힙니다")
         case .save:
-            do { let copy = try Library.saveToDesktop(url); HUD.show("데스크탑에 저장했습니다"); return [url, copy] }
-            catch { QuickAccess.shared.show(url); throw CaptureError("데스크탑에 저장하지 못해 카드로 남겼습니다.") }
+            do { let copy = try Library.keep(url); HUD.show("\(Library.shelfName)에 저장했습니다"); return copy == url ? [url] : [url, copy] }
+            catch { QuickAccess.shared.show(url); throw CaptureError("\(Library.shelfName)에 저장하지 못해 카드로 남겼습니다.") }
         }
         return [url]
     }

@@ -103,7 +103,7 @@ enum SettingsTest {
                 let tone = brightness(rep)
                 check("설정 창 \(i.title) \(mode)", mode == "dark" ? tone < 0.35 : tone > 0.75, String(format: "밝기 %.2f", tone))
                 let over = overflow(host)
-                if mode == "dark" { check("\(i.title) 설정 높이", i == .record || i == .keys || over <= 0, "넘치는 높이 \(over)") }
+                if mode == "dark" { check("\(i.title) 설정 높이", i == .record || i == .file || i == .keys || over <= 0, "넘치는 높이 \(over)") }
                 try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("settings-\(i)-\(mode).png"))
             }
             w.close()

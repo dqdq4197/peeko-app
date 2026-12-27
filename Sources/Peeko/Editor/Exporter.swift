@@ -128,7 +128,7 @@ struct ExportPanel: View {
                 Button(action: saveAs) { Text("다른 곳에…").frame(maxWidth: .infinity).frame(height: 30).contentShape(Rectangle()) }
                     .buttonStyle(BarButtonStyle(fill: 0.08, tint: .primary))
                 Button(action: save) {
-                    Text("데스크탑에 저장").fontWeight(.semibold).foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 30)
+                    Text("\(Library.shelfName)에 저장").fontWeight(.semibold).foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 30)
                         .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
                 }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary))
             }
@@ -189,21 +189,23 @@ struct ExportControls: View {
 /// 만들어질 파일의 모습과 용량. 다른 앱으로 끌어다 놓을 수도 있다.
 struct ExportPreview: View {
     @ObservedObject var exporter: Exporter
-    @Still private var still
+    /// 다른 것을 보내려고 보여 주기만 할 때. 크기와 끌기는 이 그림의 것이라 숨긴다.
+    var still = false
+    @Still private var calm
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             RoundedRectangle(cornerRadius: 9).fill(.primary.opacity(0.05))
             if let r = exporter.result {
                 Image(decorative: r.preview, scale: 2).resizable().scaledToFit().padding(8).frame(maxWidth: .infinity, maxHeight: .infinity)
                     .opacity(exporter.working ? 0.55 : 1)
-                Text(Exporter.bytes(r.data.count)).font(.system(size: 11, weight: .semibold)).monospacedDigit().contentTransition(.numericText())
+                if !still { Text(Exporter.bytes(r.data.count)).font(.system(size: 11, weight: .semibold)).monospacedDigit().contentTransition(.numericText())
                     .foregroundStyle(.white).padding(.horizontal, 7).frame(height: 20).background(Color(white: 0.13).opacity(0.92), in: Capsule()).padding(7)
-                    .accessibilityLabel("예상 크기 \(Exporter.bytes(r.data.count))")
+                    .accessibilityLabel("예상 크기 \(Exporter.bytes(r.data.count))").transition(.opacity) }
             } else { ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .frame(height: 140)
         .contentShape(Rectangle()).onDrag { exporter.dragItem() }
-        .help("다른 앱으로 끌어다 놓을 수 있습니다")
-        .animation(still ? nil : .easeOut(duration: 0.15), value: exporter.working)
+        .help("다른 앱으로 끌어다 놓을 수 있습니다").allowsHitTesting(!still)
+        .animation(calm ? nil : .easeOut(duration: 0.15), value: exporter.working)
     }
 }
