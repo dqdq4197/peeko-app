@@ -7,6 +7,8 @@ struct VaultSections: View {
     @LocalState private var looking = false
     /// Finder에서 폴더를 끌고 와 있는지.
     @LocalState private var dropping = false
+    /// 폴더 위에 포인터가 있는지.
+    @LocalState private var over = false
     @Still private var still
 
     var body: some View {
@@ -15,25 +17,27 @@ struct VaultSections: View {
         PageGroup("보관함", note: !set ? "폴더를 고르거나 끌어다 놓으면, 찍은 것이 저장하지 않아도 그 폴더에 바로 생깁니다"
                   : here == nil ? "그동안에도 캡처와 녹화는 계속할 수 있습니다" : "찍은 것이 바로 생깁니다. 폴더에 있던 다른 파일은 건드리지 않습니다") {
             PageRow { HStack(spacing: 12) {
-                Image(systemName: dropping ? "arrow.down" : lost ? "externaldrive.badge.questionmark" : "folder.fill").font(.system(size: 17)).contentTransition(still ? .identity : .symbolEffect(.replace))
-                    .foregroundStyle(lost && !dropping ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.accentColor))
-                    .frame(width: 40, height: 40).background(dropping ? AnyShapeStyle(Color.accentColor.opacity(0.15)) : AnyShapeStyle(.primary.opacity(0.06)), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(dropping ? "이 폴더에 두기" : set ? Self.name(Vault.chosen) : "기본 폴더").font(.system(size: 14, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                    Text(dropping ? "놓으면 새 캡처가 여기에 생깁니다" : !set ? "이 Mac의 Peeko 전용 폴더입니다" : lost ? "폴더를 찾을 수 없습니다" : Self.path(here!)).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
-                }
+                // 폴더를 누르면 Finder에서 열린다. 오른쪽에는 바꾸는 단추만 둔다.
+                Button { if let u = set ? here : Vault.inside { NSWorkspace.shared.open(u) } } label: { HStack(spacing: 12) {
+                    Image(systemName: dropping ? "arrow.down" : lost ? "externaldrive.badge.questionmark" : "folder.fill").font(.system(size: 17)).contentTransition(still ? .identity : .symbolEffect(.replace))
+                        .foregroundStyle(lost && !dropping ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.accentColor))
+                        .frame(width: 40, height: 40).background(dropping ? AnyShapeStyle(Color.accentColor.opacity(0.15)) : AnyShapeStyle(.primary.opacity(0.06)), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            Text(dropping ? "이 폴더에 두기" : set ? Self.name(Vault.chosen) : "기본 폴더").font(.system(size: 14, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                            if !lost, !dropping { Image(systemName: "arrow.right.circle.fill").font(.system(size: 12)).foregroundStyle(over ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary)) }
+                        }
+                        Text(dropping ? "놓으면 새 캡처가 여기에 생깁니다" : !set ? "이 Mac의 Peeko 전용 폴더입니다" : lost ? "폴더를 찾을 수 없습니다" : Self.path(here!)).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                    }
+                }.contentShape(Rectangle()) }
+                .buttonStyle(.plain).allowsHitTesting(!lost).onHover { over = $0 }.help(lost ? "" : "Finder에서 보기").accessibilityHint(lost ? "" : "Finder에서 봅니다")
                 Spacer(minLength: 8)
                 if set {
                     Menu("바꾸기") {
                         Button("다른 폴더 고르기…") { keeper.pick() }
                         Button("기본 폴더로 되돌리기") { keeper.change(to: nil) }
-                        Divider()
-                        Button("Finder에서 보기") { if let here { NSWorkspace.shared.open(here) } }.disabled(lost)
                     }.fixedSize().disabled(keeper.moving != nil)
-                } else {
-                    Button("Finder에서 보기") { NSWorkspace.shared.open(Vault.inside) }
-                    Button("폴더 고르기…") { keeper.pick() }.disabled(keeper.moving != nil)
-                }
+                } else { Button("바꾸기…") { keeper.pick() }.disabled(keeper.moving != nil) }
             }.contentShape(Rectangle())
             .dropDestination(for: URL.self) { urls, _ in
                 guard keeper.moving == nil, let u = urls.first(where: \.hasDirectoryPath) else { return false }
