@@ -49,7 +49,7 @@ enum SelfTest {
         "voice": 38, "glance": 28, "scroll": 25, "sheet": 23, "reel": 23, "stretch": 22, "deck": 19, "show": 19, "lanes": 19, "tone": 16, "face": 15, "note": 14,
         "size": 12, "editor": 12, "shelf": 12, "music": 10, "fill": 10, "tilt": 10, "call": 9, "turn": 9, "effect": 9, "rewrite": 8, "zoom": 8, "welcome": 8, "settings": 8,
         "privacy": 7, "selection": 7, "stage": 7, "combine": 7, "history": 7, "pointer": 7, "camera": 6, "bar": 6, "palette": 6, "pin": 4, "boxTail": 4, "lens": 4,
-        "movie": 3, "rescue": 3, "group": 3, "permission": 3, "caption": 3, "align": 2, "snap": 2, "tail": 2,
+        "movie": 3, "rescue": 3, "cue": 2, "group": 3, "permission": 3, "caption": 3, "align": 2, "snap": 2, "tail": 2,
     ]
     /// 오래 걸리는 것부터 그때 가장 짧은 묶음에 넣는다. 같은 목록이면 언제나 같게 나뉘어 빠지거나 겹치는 것이 없다.
     static func share(_ names: [String], _ n: Int, of m: Int) -> [String] {
@@ -64,7 +64,8 @@ enum SelfTest {
     static func run() async -> Bool {
         // 중간에 멈춰도 어디까지 했는지 남게 한다.
         setvbuf(stdout, nil, _IONBF, 0)
-        await MainActor.run { MovieModel.defaults = nil }
+        // 어느 점검부터 돌려도 앱이 준비되어 있게 한다.
+        await MainActor.run { _ = NSApplication.shared; MovieModel.defaults = nil; Cue.silent = true }
         var failures = 0
         func check(_ name: String, _ ok: Bool, _ detail: String = "") {
             print("\(ok ? "PASS" : "FAIL")  \(name)  \(detail)")
@@ -256,6 +257,7 @@ enum SelfTest {
             ("vault", { await VaultTest.run(image: base, dir: dir, check: check) }),
             ("ties", { await TiesTest.run(image: base, dir: dir, check: check) }),
             ("size", { await SizeTest.run(dir: dir, check: check) }),
+            ("cue", { await CueTest.run(dir: dir, check: check) }),
             ("shelf", { await ShelfTest.run(image: base, dir: dir, check: check) }),
         ]
         // PEEKO_TEST=이름이면 그것만, 2/4면 넷으로 나눈 것 가운데 둘째만 돌린다. 비우면 모두 돌린다.

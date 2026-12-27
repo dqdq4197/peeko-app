@@ -11,14 +11,20 @@ struct RecordSettings: View {
     @AppStorage(Pref.recordDim) private var dim = true
     @AppStorage(Pref.recordRaw) private var raw = true
     @AppStorage(Pref.recordBar) private var bar = true
+    @AppStorage(Pref.recordSound) private var sound = true
     @LocalState private var allowed = KeyAccess.allowed
     @LocalState private var style = IslandStyle.load(.standard)
 
     var body: some View {
         Form {
-            Section("녹화 상태와 알림") {
+            Section {
                 IslandStylePicker(style: Binding(get: { style }, set: { style = $0; UserDefaults.standard.set($0.rawValue, forKey: Pref.islandStyle) }))
+                Toggle("시작과 끝을 소리로 알리기", isOn: $sound)
+            } header: { Text("녹화 상태와 알림") } footer: {
+                Text("일시정지할 때와 이어서 녹화할 때도 작게 납니다. 이 소리는 영상에 들어가지 않습니다.")
+                    .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
+            .onChange(of: sound) { if sound { Cue.start.play() } }
             Section("시작") {
                 Toggle("영역을 고른 뒤 설정 막대 보이기", isOn: $bar)
                 Picker("카운트다운", selection: $countdown) {

@@ -88,6 +88,10 @@ final class Recorder: ObservableObject {
     private var before = 0.0, since: Double?
     private var activity: NSObjectProtocol?
     private var warned = false, nextLook = 5
+    /// 마이크도 함께 녹음하는지. 그러면 안내 소리가 잦아든 뒤에 녹화를 잇는다.
+    private var hears = false, waking: Task<Void, Never>?
+    /// 멈추고 이을 수 있는지. 녹화가 시작된 뒤부터 끝내기 전까지다.
+    private var live = false
     private var watch: [Any] = [], pressed: CGPoint?
 
     private init(rect: CGRect, screen: NSScreen, options: RecordOptions, custom: URL?) {
@@ -95,7 +99,16 @@ final class Recorder: ObservableObject {
         url = custom ?? Library.newURL("mov")
     }
 
+    /// 점검에서 화면을 찍지 않고 멈춤과 이어짐만 본다. 실제 녹화는 화면 기록 권한이 있어야 한다.
+    static func rehearse(_ url: URL, hears: Bool) throws -> Recorder {
+        let r = Recorder(rect: .zero, screen: NSScreen.screens[0], options: RecordOptions(), custom: url)
+        r.sink = StreamSink(writer: try MovieWriter(url: url, width: 64, height: 64, fps: 60, tracks: [])); r.hears = hears; r.live = true
+        return r
+    }
+
     #if TOOLS
+    /// 마이크 없이도 마이크를 쓸 때의 차례를 본다.
+    static var hearsAnyway = false
     /// 소개 영상에 조작 막대만 보인다. 실제로 녹화하지는 않는다.
     static func shown(_ rect: CGRect, on screen: NSScreen) -> Recorder { Recorder(rect: rect, screen: screen, options: RecordOptions(), custom: nil) }
     #endif
@@ -157,6 +170,11 @@ final class Recorder: ObservableObject {
             overlay = RecordOverlay(rect: rect, scale: screen.backingScaleFactor, pointer: options.pointer, keys: keys)
         }
         if let cam = FaceCam.current, cam.recording, !(await cam.wait()) { FaceCam.end(); HUD.show("카메라가 켜지지 않아 내 모습 없이 녹화합니다") }
+        hears = microphone
+        #if TOOLS
+        if Self.hearsAnyway { hears = true }
+        #endif
+        let rung = CACurrentMediaTime() + Cue.recording(.start)
         // 패널이 화면에 올라온 뒤 목록을 받아야 우리 앱을 녹화에서 뺄 수 있다.
         try await Task.sleep(for: .milliseconds(250))
         let content = try await Capture.content()
@@ -196,11 +214,12 @@ final class Recorder: ObservableObject {
             try stream.addStreamOutput(sink, type: .microphone, sampleHandlerQueue: sink.queue)
         }
         if options.raw, !options.gif, roomy { startClean(sink, content: content, config: config, way: Self.cleanWay(config.width * config.height, engine: RawSlim.hasEngine, free: free)) }
+        if hears, rung > CACurrentMediaTime() { try await Task.sleep(for: .seconds(rung - CACurrentMediaTime())) }
         Rescue.begin(url)
         do { try await stream.startCapture() } catch { Rescue.end(url); await endClean(sink); dropRaw(); throw error }
         self.stream = stream
         self.sink = sink
-        ready = true
+        ready = true; live = true
         watchClicks()
         marks?.set(.active)   // 실제로 녹화가 시작된 순간
         since = CACurrentMediaTime()
@@ -334,6 +353,19 @@ final class Recorder: ObservableObject {
         Task { try? await stream.updateConfiguration(config) }
     }
     func togglePause() {
+        guard live else { return }
+        // 이어서 녹화하기를 기다리는 동안 다시 누르면 그대로 멈춰 있는다.
+        if let w = waking { w.cancel(); waking = nil; return }
+        guard paused else { turn(); Cue.recording(.pause); return }
+        let quiet = Cue.recording(.resume)
+        guard hears, quiet > 0 else { turn(); return }
+        waking = Task {
+            do { try await Moment.wait(quiet) } catch { return }
+            waking = nil
+            if live { turn() }
+        }
+    }
+    private func turn() {
         guard let sink else { return }
         if let s = since { before += CACurrentMediaTime() - s; since = nil } else { since = CACurrentMediaTime() }
         paused.toggle()
@@ -376,7 +408,7 @@ final class Recorder: ObservableObject {
     func discard(restart: Bool) async {
         guard stream != nil else { return }
         let origin = controls?.frame.origin
-        try? await finish()
+        try? await finish(quietly: restart)
         dropRaw()
         if custom != nil { try? FileManager.default.removeItem(at: url) }
         else if FileManager.default.fileExists(atPath: url.path) {
@@ -390,14 +422,17 @@ final class Recorder: ObservableObject {
         }
         else { HUD.show("녹화를 휴지통으로 옮겼습니다") }
     }
-    private func finish() async throws {
+    /// quietly면 끝나는 소리를 내지 않는다. 곧바로 다시 녹화할 때다.
+    private func finish(quietly: Bool = false) async throws {
         guard let stream, let sink else { return }
-        self.stream = nil
+        self.stream = nil; live = false
+        waking?.cancel(); waking = nil
         let end = CMClockGetTime(CMClockGetHostTimeClock())
         let look = FaceCam.current?.look
         close()
         async let other: Void = endClean(sink)
         try? await stream.stopCapture()
+        if !quietly { Cue.recording(.stop) }
         await other
         // 큐에 남은 샘플을 모두 처리한 뒤 마무리한다.
         await withCheckedContinuation { c in sink.queue.async { c.resume() } }

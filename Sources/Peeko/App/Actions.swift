@@ -3,6 +3,7 @@ import AppKit
 @MainActor
 enum Actions {
     static func deliver(_ image: CGImage, scale: CGFloat, copyOnly: Bool = false, framed: Bool = false, app: String? = nil, pointer: PointerSnap? = nil) {
+        Cue.captured()
         let (image, scale) = CaptureSize.fit(image, scale: scale)
         if copyOnly {
             let flat = pointer?.mark(CGSize(width: image.width, height: image.height)).flatMap { Library.stamped(image, $0) } ?? image
@@ -19,6 +20,7 @@ enum Actions {
 
     /// 긴 그림은 저장이 오래 걸리므로 뒤에서 쓰고 카드만 앞에서 띄운다.
     static func deliverLong(_ image: CGImage, scale: CGFloat) async {
+        Cue.captured()
         let url = Library.newURL("png"), single = CaptureSize.single
         do {
             try await Task.detached(priority: .userInitiated) {
@@ -58,6 +60,7 @@ enum Actions {
         }
     }
     private static func finish(_ image: CGImage, scale: CGFloat, _ next: Next, from rect: CGRect?, framed: Bool = false, app: String? = nil, pointer: PointerSnap? = nil) throws -> [URL] {
+        Cue.captured()
         // 고정한 이미지는 화면에 다시 보여 주는 것이라 줄이면 흐려진다.
         let (image, scale) = CaptureSize.fit(image, scale: scale, single: next != .pin && CaptureSize.single)
         let url = Library.newURL("png", app: app)
