@@ -287,7 +287,7 @@ final class VaultKeeper: ObservableObject {
     private func warn() {
         guard Vault.isSet, Vault.spot() == nil else { warned = false; return }
         guard !warned, !Vault.waiting.isEmpty else { return }
-        warned = true; HUD.show("보관함 폴더를 찾을 수 없어 Peeko 안에 두었습니다")
+        warned = true; HUD.show("보관함 폴더를 찾을 수 없어 기본 폴더에 두었습니다")
     }
     /// 쓰고 있는 파일은 옮기거나 버리지 않는다.
     static func busy(_ u: URL) -> Bool {

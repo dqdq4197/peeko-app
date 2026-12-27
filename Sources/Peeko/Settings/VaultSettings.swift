@@ -19,18 +19,21 @@ struct VaultSections: View {
                     .foregroundStyle(lost && !dropping ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.accentColor))
                     .frame(width: 40, height: 40).background(dropping ? AnyShapeStyle(Color.accentColor.opacity(0.15)) : AnyShapeStyle(.primary.opacity(0.06)), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(dropping ? "이 폴더에 두기" : set ? Self.name(Vault.chosen) : "Peeko 안").font(.system(size: 14, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                    Text(dropping ? "놓으면 새 캡처가 여기에 생깁니다" : !set ? "캡처 기록에서 볼 수 있습니다" : lost ? "폴더를 찾을 수 없습니다" : Self.path(here!)).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                    Text(dropping ? "이 폴더에 두기" : set ? Self.name(Vault.chosen) : "기본 폴더").font(.system(size: 14, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                    Text(dropping ? "놓으면 새 캡처가 여기에 생깁니다" : !set ? "이 Mac의 Peeko 전용 폴더입니다" : lost ? "폴더를 찾을 수 없습니다" : Self.path(here!)).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                 }
                 Spacer(minLength: 8)
                 if set {
                     Menu("바꾸기") {
                         Button("다른 폴더 고르기…") { keeper.pick() }
-                        Button("Peeko 안에 두기") { keeper.change(to: nil) }
+                        Button("기본 폴더로 되돌리기") { keeper.change(to: nil) }
                         Divider()
                         Button("Finder에서 보기") { if let here { NSWorkspace.shared.open(here) } }.disabled(lost)
                     }.fixedSize().disabled(keeper.moving != nil)
-                } else { Button("폴더 고르기…") { keeper.pick() }.disabled(keeper.moving != nil) }
+                } else {
+                    Button("Finder에서 보기") { NSWorkspace.shared.open(Vault.inside) }
+                    Button("폴더 고르기…") { keeper.pick() }.disabled(keeper.moving != nil)
+                }
             }.contentShape(Rectangle())
             .dropDestination(for: URL.self) { urls, _ in
                 guard keeper.moving == nil, let u = urls.first(where: \.hasDirectoryPath) else { return false }
@@ -65,7 +68,7 @@ struct VaultSections: View {
         .onAppear { keeper.measure() }
     }
     private func notice(_ n: Int, lost: Bool) -> String {
-        if lost { return "새 캡처 \(n)개를 Peeko 안에 두었습니다. \(Vault.chosen?.hasPrefix("/Volumes/") == true ? "디스크를 다시 연결하면" : "폴더를 다시 찾으면") 옮깁니다." }
+        if lost { return "새 캡처 \(n)개를 기본 폴더에 두었습니다. \(Vault.chosen?.hasPrefix("/Volumes/") == true ? "디스크를 다시 연결하면" : "폴더를 다시 찾으면") 옮깁니다." }
         return keeper.trouble.map { "\(n)개를 옮기지 못했습니다. \($0)" } ?? "쓰고 있는 \(n)개는 다 쓴 뒤에 옮깁니다."
     }
     /// 켜자마자 많은 것이 사라져 놀라지 않도록 먼저 알려 준다.

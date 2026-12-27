@@ -114,11 +114,12 @@ enum WelcomeWindow {
 }
 
 struct WelcomeView: View {
-    static let size = CGSize(width: 480, height: 590)
+    static let size = CGSize(width: 480, height: 640)
     @ObservedObject var model: WelcomeModel
     @ObservedObject var setup: KeySetup
     let close: () -> Void
     @StateObject private var login = LoginItem()
+    @ObservedObject private var keeper = VaultKeeper.shared
     @LocalState private var rivals: [String] = []
     /// 수락하면 체크가 위에서부터 하나씩 붙는다.
     @LocalState private var ticked = 0
@@ -288,6 +289,16 @@ struct WelcomeView: View {
                 Toggle(isOn: Binding(get: { login.enabled }, set: { login.set($0) })) { Text("로그인할 때 Peeko 열기").font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading) }
                     .toggleStyle(.switch).controlSize(.small)
                 if let n = login.note { Text(n).note() }
+                Divider().padding(.vertical, 4)
+                let _ = keeper.version
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("찍은 것을 두는 곳").font(.system(size: 13))
+                        Text(Vault.isSet ? VaultSections.name(Vault.chosen) : "기본 폴더에 두고, 캡처 기록에서 보여 줍니다").note().lineLimit(1).truncationMode(.middle)
+                    }
+                    Spacer(minLength: 8)
+                    Button("바꾸기…") { keeper.pick() }.disabled(keeper.moving != nil)
+                }
             }
             if !model.allowed { Text("화면 기록 권한은 처음 캡처할 때 다시 안내합니다.").note() }
         } buttons: {

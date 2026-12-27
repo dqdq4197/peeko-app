@@ -77,7 +77,7 @@ enum WelcomeTest {
 
         for (i, name) in [(0, "hello"), (1, "permission"), (2, "shot"), (3, "keys")] { await shots(k, d, step: i, name, dir) }
         k.accept()
-        await shots(k, d, step: 3, "accepted", dir); await shots(k, d, step: 4, "done", dir)
+        await shots(k, d, step: 3, "accepted", dir); await shots(k, d, step: 4, "done", dir); await shots(k, d, step: 4, "done-locked", dir)
         // 찍는 동안 비켰다가 같은 자리로 돌아온다.
         let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 200, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
@@ -120,7 +120,7 @@ enum WelcomeTest {
     private static func shots(_ k: KeySetup, _ d: UserDefaults, step: Int, _ name: String, _ dir: URL) async {
         for dark in [false, true] {
             d.set(step, forKey: Pref.welcomeStep)
-            let m = WelcomeModel(setup: k, defaults: d, permission: { step >= 2 }, request: {}, capture: { true })
+            let m = WelcomeModel(setup: k, defaults: d, permission: { step >= 2 && name != "done-locked" }, request: {}, capture: { true })
             if name == "keys" || name == "accepted" { d.set(2, forKey: Pref.welcomeStep); m.go(.shot); await m.take() }
             let host = NSHostingView(rootView: WelcomeView(model: m, setup: k, close: {}))
             let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: WelcomeView.size.width, height: WelcomeView.size.height), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
