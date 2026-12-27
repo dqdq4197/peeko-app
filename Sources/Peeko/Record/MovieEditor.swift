@@ -763,6 +763,13 @@ struct MovieEditorView: View {
     /// 이미지 편집 창과 같은 자리에 내보내기만 둔다. 고치는 일은 오른쪽 줄과 아래에 있다.
     private var toolbar: some View {
         HStack(spacing: 4) {
+            // 이미지 편집 창과 같은 자리. 단축키는 MovieKeys가 받는다.
+            Own {
+                HStack(spacing: 2) {
+                    icon("arrow.uturn.backward") { model.undo() }.disabled(!model.canUndo).help("실행 취소 (⌘Z)").accessibilityLabel("실행 취소")
+                    icon("arrow.uturn.forward") { model.redo() }.disabled(!model.canRedo).help("다시 실행 (⇧⌘Z)").accessibilityLabel("다시 실행")
+                }.disabled(model.progress != nil)
+            }
             Spacer(minLength: 0)
             // 앞뒤를 자르는 동안 숫자가 따라 바뀌어도 편집 창 전체를 다시 그리지 않는다.
             Own {

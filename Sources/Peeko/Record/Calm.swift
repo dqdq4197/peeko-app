@@ -148,6 +148,7 @@ extension MovieModel {
 /// 멈춘 곳을 찾았을 때만 나오는 제안. 가리키면 어디인지 시간 줄에 보여 준다.
 struct CalmButton: View {
     let model: MovieModel
+    var short = false
     @Still private var still
     var body: some View {
         let c = model.idle, on = !c.isEmpty && model.progress == nil && !model.playing
@@ -158,7 +159,7 @@ struct CalmButton: View {
                     HStack(spacing: 5) {
                         Image(systemName: "forward.fill").font(.system(size: 9.5)).foregroundStyle(Color.clip)
                         Text("멈춘 곳 빨리 감기").font(.system(size: 11.5, weight: .medium))
-                        Text("−\(gain)").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary)
+                        if !short { Text("−\(gain)").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary) }
                     }.fixedSize().padding(.horizontal, 9).frame(height: 24).contentShape(Rectangle())
                 }
                 .buttonStyle(BarButtonStyle(fill: 0.06, tint: .primary)).onHover { model.pointsCalm = $0 }.onDisappear { model.pointsCalm = false }

@@ -2,7 +2,9 @@ import SwiftUI
 
 /// 창 오른쪽 끝에서 옆 패널을 여는 아이콘 줄. 패널을 닫아도 제자리에 남아 있다.
 struct SideRail: View {
-    static let width: CGFloat = 44, cell: CGFloat = 34, gap: CGFloat = 6, top: CGFloat = 8
+    static let width: CGFloat = 48, cell: CGFloat = 36, gap: CGFloat = 2, top: CGFloat = 6
+    /// 화면을 꾸미는 것과 시간 줄에 넣는 것을 나누는 선. 선이 차지하는 높이와, 선 위에 있는 단추의 수.
+    static let rule: CGFloat = 7, first = 3
     let model: MovieModel
     /// 점검에서 이름표를 띄워 볼 때 쓴다.
     var preview: MovieModel.Side?
@@ -16,18 +18,21 @@ struct SideRail: View {
         mutating func move(_ s: MovieModel.Side?) { guard s != over else { return }; over = s; if s != pressed { pressed = nil } }
         mutating func press(_ s: MovieModel.Side) { pressed = s }
     }
-    /// 줄 위쪽에서 y만큼 내려온 곳의 단추. 단추 사이의 틈도 가까운 단추로 쳐서 이름표가 깜빡이지 않는다.
+    /// 줄 위쪽에서 y만큼 내려온 곳의 단추. 단추 사이의 틈과 나누는 선도 가까운 단추로 쳐서 이름표가 깜빡이지 않는다.
     static func side(at y: CGFloat, in all: [MovieModel.Side]) -> MovieModel.Side? {
-        let n = ((y - top + gap / 2) / (cell + gap)).rounded(.down)
-        return n >= 0 && Int(n) < all.count ? all[Int(n)] : nil
+        guard y >= top - gap / 2, !all.isEmpty, y < middle(all.count - 1) + (cell + gap) / 2 else { return nil }
+        return all.indices.min { abs(middle($0) - y) < abs(middle($1) - y) }.map { all[$0] }
     }
     /// 단추 가운데의 높이.
-    static func middle(_ i: Int) -> CGFloat { top + CGFloat(i) * (cell + gap) + cell / 2 }
+    static func middle(_ i: Int) -> CGFloat { top + CGFloat(i) * (cell + gap) + cell / 2 + (i < first ? 0 : rule + gap) }
 
     var body: some View {
         let all = model.sides, tip = preview ?? (model.progress != nil || model.take != nil ? nil : pointing.tip)
         VStack(spacing: Self.gap) {
-            ForEach(all, id: \.self) { s in SideButton(model: model, side: s) { pointing.press(s) }.disabled(model.progress != nil) }
+            ForEach(Array(all.enumerated()), id: \.element) { i, s in
+                if i == Self.first { Capsule().fill(.primary.opacity(0.13)).frame(width: 22, height: 1).frame(height: Self.rule).accessibilityHidden(true) }
+                SideButton(model: model, side: s) { pointing.press(s) }.disabled(model.progress != nil)
+            }
             Spacer(minLength: 0)
         }
         .padding(.top, Self.top).frame(width: Self.width).frame(maxHeight: .infinity)
@@ -49,13 +54,13 @@ struct SideRail: View {
     }
 }
 
-/// 아이콘 옆에 뜨는 이름과 단축키.
+/// 아이콘 옆에 뜨는 설명과 단축키. 이름은 아이콘 아래에 늘 있다.
 private struct RailTip: View {
     let model: MovieModel
     let side: MovieModel.Side
     var body: some View {
         HStack(spacing: 7) {
-            Text(side.title)
+            Text(side.hint)
             // 글의 단축키는 패널을 여는 대신 바로 글을 넣는다.
             if side == .note { Text("넣기").opacity(0.75).padding(.leading, 5) }
             key(String(side.key).uppercased())

@@ -300,15 +300,19 @@ struct TimeInfo: View {
             let w = g.size.width, x = model.ruler(w).x(model.reel.joined(model.time))
             // 끌어 온 영상이 들어갈 자리의 이름표도 피한다.
             let left = (model.gate.map { model.sign($0, w) + MovieModel.sign } ?? x + HeadTime.reach) > w - grip - own - 10
+            // 좁은 창에서 재생선이 가운데쯤이면 양쪽 다 모자란다. 그때는 제안을 짧게 줄인다.
+            let tight = Self.tight(left, x, own, grip) && !model.idle.isEmpty
             HStack(spacing: 10) {
-                if left { TotalTime(model: model); CalmButton(model: model) } else { CalmButton(model: model); TotalTime(model: model) }
+                if left { TotalTime(model: model); CalmButton(model: model, short: tight) } else { CalmButton(model: model); TotalTime(model: model) }
             }
-            .fixedSize().frame(height: HeadTime.height).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { own = $0 }
+            .fixedSize().frame(height: HeadTime.height).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if !tight { own = $0 } }
             .id(left).transition(.opacity)
             .frame(maxWidth: .infinity, alignment: left ? .leading : .trailing).padding(.horizontal, grip)
             .animation(still ? nil : .easeOut(duration: 0.16), value: left)
         }.frame(height: HeadTime.height).offset(y: -Perch.room)
     }
+    /// 왼쪽으로 비켜났는데도 때와 겹치는지. own은 줄이지 않았을 때의 폭이다.
+    static func tight(_ left: Bool, _ x: CGFloat, _ own: CGFloat, _ grip: CGFloat) -> Bool { left && x - HeadTime.reach < grip + own + 10 }
 }
 
 extension Color {

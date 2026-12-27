@@ -297,6 +297,7 @@ enum ReelTest {
         let fine = [0, 7.4, 7.46, 59.97, 60, 754.25].map { MovieModel.clock($0, fine: true) }, rough = [0, 7.99, 59.97, 60].map { MovieModel.clock($0, fine: false) }
         check("재생 위치 글", fine == ["0:00.0", "0:07.4", "0:07.4", "0:59.9", "1:00.0", "12:34.2"] && rough == ["0:00", "0:07", "0:59", "1:00"], "\(fine) \(rough)")
         let whole = [20, 13.4, 0.5, 65].map(MovieModel.whole); check("전체 길이 글", whole == ["20초", "13.4초", "0.5초", "1:05"], "\(whole)")
+        check("좁은 줄의 가운데에서만 제안을 줄임", TimeInfo.tight(true, 250, 230, 12) && !TimeInfo.tight(true, 400, 230, 12) && !TimeInfo.tight(false, 100, 230, 12), "")
         let left = [0, 300, 595].map { Perch.left($0, 90, 600) }; check("때가 줄 밖으로 나가지 않음", left == [0, 255, 510], "\(left)")
     }
 

@@ -18,9 +18,9 @@ enum JoinTry {
             try? fm.setAttributes([.creationDate: Date().addingTimeInterval([-86_400 * 1.2, -20, -320][min(i, 2)])], ofItemAtPath: to.path); try? ReelTest.own(to); return to
         }
         guard let m = await MovieModel.load(all[0]) else { print("FAIL  열지 못함"); return }
-        let host = FirstMouseHost(rootView: MovieEditorView(model: m).ignoresSafeArea()), f = NSScreen.main!.visibleFrame
-        let w = NSWindow(contentRect: CGRect(x: f.minX + 40, y: f.minY + 40, width: min(1100, f.width - 80), height: min(740, f.height - 80)), styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView, .resizable], backing: .buffered, defer: false)
-        w.isReleasedWhenClosed = false; w.titlebarAppearsTransparent = true; w.titleVisibility = .hidden; w.contentView = host; w.appearance = NSAppearance(named: .aqua); w.orderFrontRegardless()
+        let bar = TitleBar(), f = NSScreen.main!.visibleFrame
+        let w = NSWindow(contentRect: CGRect(x: f.minX + 40, y: f.minY + 40, width: min(1100, f.width - 80), height: min(740, f.height - 80)), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false; bar.attach(w, content: MovieEditorView(model: m, bar: bar)); defer { bar.detach() }; let host = w.contentView!; w.appearance = NSAppearance(named: .aqua); w.orderFrontRegardless()
         func nap(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
         func shot(_ n: String) async {
             guard let c = try? await SCShareableContent.current, let d = c.displays.first(where: { $0.displayID == CGMainDisplayID() }) else { print("FAIL  창을 찍지 못함"); return }
@@ -65,6 +65,8 @@ enum JoinTry {
         await nap(0.5); await shot("rail-drag"); mouse(.leftMouseUp, edge - 60, foot); await nap(0.4)
         w.appearance = NSAppearance(named: .darkAqua); await nap(0.5); await shot("rail-dark")
         m.stretchNone(); m.edit { m.zooms = [] }; m.setZoom(false); m.effects = []; m.dropPick(); m.side = nil; await nap(0.9); await shot("rail-bare")
+        w.appearance = NSAppearance(named: .aqua); m.setZoom(true); m.dropPick(); m.side = nil; await nap(0.8); await shot("side-off"); m.toggle(.backdrop); await nap(1); await shot("side-on")
+        m.toggle(.backdrop); await nap(0.6); w.setContentSize(CGSize(width: 720, height: 380)); await nap(1); await shot("side-small")
         w.close(); m.close()
     }
 }

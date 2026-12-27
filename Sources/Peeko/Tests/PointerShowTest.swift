@@ -149,7 +149,21 @@ enum PointerShowTest {
         func spot(_ i: Int) -> CGPoint { CGPoint(x: x, y: 780 - TitleBar.height - 1 - SideRail.middle(i)) }
         var opened: [MovieModel.Side?] = []; for i in all.indices { await click(spot(i)); opened.append(m.side) }
         await click(spot(all.count - 1)); check("아이콘 줄에서 차례로 열고 다시 누르면 닫힘", opened == all && m.side == nil && !m.changed, "\(opened)")
-        check("단추 사이의 틈도 가까운 단추로 침", all.indices.allSatisfy { i in [-19, 0, 19].allSatisfy { SideRail.side(at: SideRail.middle(i) + $0, in: all) == all[i] } } && SideRail.side(at: 1, in: all) == nil && SideRail.side(at: 600, in: all) == nil, "")
+        check("단추 사이의 틈도 가까운 단추로 침", all.indices.allSatisfy { i in [-18.5, 0, 18.5].allSatisfy { SideRail.side(at: SideRail.middle(i) + $0, in: all) == all[i] } } && SideRail.side(at: 1, in: all) == nil && SideRail.side(at: 600, in: all) == nil, "")
+        // 이름까지 넣어도 가장 낮은 창에 여덟 개가 다 들어간다.
+        check("가장 낮은 창에도 도구가 다 들어감", SideRail.middle(7) + SideRail.cell / 2 <= 380 - TitleBar.height - 1, "\(SideRail.middle(7) + SideRail.cell / 2)")
+        // 쓰고 있는 도구는 점만, 연 도구만 파랑.
+        func blues(_ s: MovieModel.Side) -> Int {
+            let b = host.bitmapImageRepForCachingDisplay(in: host.bounds)!; host.cacheDisplay(in: host.bounds, to: b); let k = CGFloat(b.pixelsWide) / 1000, mid = TitleBar.height + 1 + SideRail.middle(all.firstIndex(of: s)!); var n = 0
+            for y in stride(from: mid - 16, to: mid + 16, by: 1) { for px in stride(from: x - 18, to: x + 18, by: 1) { if let c = b.colorAt(x: Int(px * k), y: Int(y * k))?.usingColorSpace(.sRGB), c.blueComponent > c.redComponent + 0.25 { n += 1 } } }
+            return n
+        }
+        m.setZoom(true); m.open(nil); m.dropPick(); await nap(400); let calm = blues(.zoom); snap("used"); m.toggle(.zoom); await nap(400); let lit = blues(.zoom); snap("used-open")
+        check("쓰고 있는 도구는 파랗지 않고, 연 도구만 파람", m.zoomOn && calm == 0 && lit > 20, "\(calm) \(lit)"); m.toggle(.zoom); await nap(300)
+        // 왼쪽 위의 되돌리기와 다시 하기
+        let turn = CGPoint(x: 12 + 16, y: 780 - TitleBar.height / 2), count = m.done.count
+        await click(turn); let back = !m.zoomOn && m.done.count == count - 1; await click(CGPoint(x: turn.x + 34, y: turn.y)); check("왼쪽 위 단추로 되돌리고 다시 하기", back && m.zoomOn && m.done.count == count, "\(back) \(m.done.count)/\(count)")
+        m.undo(); m.open(nil); m.dropPick(); await nap(300)
         func inks() -> CGFloat { // 이름표 자리의 어두운 화소
             let b = host.bitmapImageRepForCachingDisplay(in: host.bounds)!; host.cacheDisplay(in: host.bounds, to: b); let k = CGFloat(b.pixelsWide) / 1000
             return b.colorAt(x: Int((1000 - SideRail.width - 9) * k), y: Int((TitleBar.height + 1 + SideRail.middle(all.firstIndex(of: .pointer)!)) * k))?.usingColorSpace(.sRGB)?.redComponent ?? 0
