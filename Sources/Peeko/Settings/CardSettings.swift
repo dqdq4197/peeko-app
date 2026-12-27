@@ -28,7 +28,8 @@ struct CardSettings: View {
                     Text("안 함").tag(0.0)
                     ForEach([5.0, 10, 30, 60], id: \.self) { Text("\(Int($0))초 뒤").tag($0) }
                 }
-                Toggle("닫기 전에 데스크탑에 저장", isOn: $saves).disabled(seconds == 0)
+                // 보관함 폴더를 골랐으면 이미 거기에 있다.
+                if !Vault.isSet { Toggle("닫기 전에 데스크탑에 저장", isOn: $saves).disabled(seconds == 0) }
             } footer: { note("카드에 마우스를 올리거나 카드를 숨겨 두면 시간이 멈춥니다. 닫힌 카드는 캡처 기록에 남고, '마지막 카드 다시 보기'로 꺼낼 수 있습니다.") }
         }
         .formStyle(.grouped)

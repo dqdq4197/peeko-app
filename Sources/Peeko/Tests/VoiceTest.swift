@@ -7,7 +7,9 @@ import SwiftUI
 final class FakeEar: Ear, @unchecked Sendable {
     let sound: @Sendable (Double) -> Float
     private let queue = DispatchQueue(label: "fake.ear"); private var timer: DispatchSourceTimer?, sent = 0.0
-    init(_ sound: @escaping @Sendable (Double) -> Float) { self.sound = sound }
+    /// 바쁜 Mac처럼 소리를 이만큼 늦게 준다.
+    let late: Double
+    init(late: Double = 0, _ sound: @escaping @Sendable (Double) -> Float) { self.sound = sound; self.late = late }
     static var now: Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
     /// 1초마다 0.1초씩 울린다.
     static func beep(_ t: Double) -> Float { t - t.rounded(.down) < 0.1 ? Float(0.4 * sin(t.truncatingRemainder(dividingBy: 1) * 2 * .pi * 1000)) : Float(0.0004 * sin(t * 777)) }
@@ -16,7 +18,7 @@ final class FakeEar: Ear, @unchecked Sendable {
             sent = Self.now; let t = DispatchSource.makeTimerSource(queue: queue); timer = t
             t.schedule(deadline: .now() + 0.02, repeating: 0.02)
             t.setEventHandler { [self] in
-                let n = Int((Self.now - sent) * Polish.rate); guard n > 0 else { return }
+                let n = Int((Self.now - late - sent) * Polish.rate); guard n > 0 else { return }
                 let from = sent; heard((0..<n).map { self.sound(from + Double($0) / Polish.rate) }, from); sent = from + Double(n) / Polish.rate
             }
             t.resume()
@@ -36,6 +38,7 @@ enum VoiceTest {
         holds(check); says(check); hangul(check)
         do { try await polish(dir, check) } catch { check("목소리 다듬기", false, "\(error)") }
         do { try await made(dir, check) } catch { check("멈춘 장면 저장", false, "\(error)") }
+        do { try await tardy(dir, check) } catch { check("늦게 오는 소리", false, "\(error)") }
         do { try await takes(dir, check) } catch { check("목소리 녹음", false, "\(error)") }
     }
 
@@ -135,6 +138,19 @@ enum VoiceTest {
         m.setStart(5); a = try await save(); let head = try await size(2000, 0.1, 0.4); check("앞을 자르면 그만큼 말도 잘림", head < 0.01 || near(m.voiceShots.first?.at ?? 0, m.trim.start), "\(m.voiceShots)"); m.undo()
         m.pickedSay = m.says[0].id; m.removePick(); check("⌫로 빼고 취소", m.says.isEmpty, ""); m.undo(); check("취소하면 돌아옴", m.says.count == 1, "")
         m.keep(); check("쓰는 목소리 파일은 정리하지 않음", MovieNote.songs(url).contains(file), "")
+    }
+
+    private static func tardy(_ dir: URL, _ check: (String, Bool, String) -> Void) async throws {
+        guard let m = await MovieModel.load(try await MusicTest.film(dir, "tardy.mov")) else { check("점검용 영상", false, ""); return }
+        defer { m.close() }
+        // 앞의 점검이 똑같은 영상을 만들었으면 그 편집을 이어받으므로 비우고 시작한다.
+        m.says = []
+        MovieModel.ears = { FakeEar(late: 1.2, FakeEar.beep) }
+        m.record(); for _ in 0..<SelfTest.patient(800) where m.take?.hot != true { await nap(10) }
+        let end = FakeEar.now + 1.5; while FakeEar.now < end { await nap(20) }
+        m.togglePlay(); let said = m.take?.length ?? 0
+        for _ in 0..<SelfTest.patient(300) where m.take != nil { await nap(20) }
+        check("소리가 늦게 와도 말끝이 잘리지 않음", said > 1.4 && near(m.says.first?.length ?? 0, said, 0.05), "\(m.says.first?.length ?? 0) / \(said)")
     }
 
     private static func takes(_ dir: URL, _ check: (String, Bool, String) -> Void) async throws {

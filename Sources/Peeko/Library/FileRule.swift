@@ -70,6 +70,7 @@ struct FileSettings: View {
 
     var body: some View {
         Form {
+            VaultSections()
             Section {
                 TimelineView(.periodic(from: .now, by: 1)) { t in
                     HStack(spacing: 12) {

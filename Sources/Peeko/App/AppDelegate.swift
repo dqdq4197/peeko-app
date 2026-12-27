@@ -10,7 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Command(title: "영역 캡처", url: "capture-area", key: kVK_ANSI_4, run: { Actions.area() }),
         Command(title: "영역 캡처하고 편집", url: "capture-area-edit", key: kVK_ANSI_E, next: "편집", run: { Actions.area(then: .edit) }),
         Command(title: "영역 캡처하고 화면에 고정", url: "capture-area-pin", key: kVK_ANSI_P, next: "화면에 고정", run: { Actions.area(then: .pin) }),
-        Command(title: "영역 캡처하고 데스크탑에 저장", url: "capture-area-save", key: kVK_ANSI_S, next: "데스크탑에 저장", run: { Actions.area(then: .save) }),
+        Command(title: "영역 캡처하고 바로 저장", url: "capture-area-save", key: kVK_ANSI_S, next: "바로 저장", run: { Actions.area(then: .save) }),
         Command(title: "영역 조절해서 캡처", url: "capture-adjust", key: kVK_ANSI_1, run: Actions.adjust),
         Command(title: "이전 영역 다시 캡처", url: "capture-previous-area", key: kVK_ANSI_8, run: Actions.previousArea),
         Command(title: "창 캡처", url: "capture-window", key: kVK_ANSI_7, run: Actions.window),
@@ -60,8 +60,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         if !trying {
             Look.atLaunch(); Updates.shared.start(); Agent.sync()
-            WelcomeWindow.showIfNew(); Rescue.atLaunch()
-            Task.detached(priority: .background) { RawStore.tidy(); MusicStore.tidy(); RawSlim.resume() }
+            WelcomeWindow.showIfNew(); Rescue.atLaunch(); AnnotateWindow.reopen()
+            Task.detached(priority: .background) { Ties.tidy(); RawStore.tidy(); MusicStore.tidy(); RawSlim.resume(); FilmPack.tidy() }
+            VaultKeeper.shared.start()
             // 시작 안내에는 권한 단계가 따로 있다.
             if UserDefaults.standard.bool(forKey: Pref.welcomed) { PermissionWindow.atLaunch() }
         }
@@ -93,7 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationWillTerminate(_ note: Notification) { MovieNote.flush() }
+    func applicationWillTerminate(_ note: Notification) { MovieNote.flush(); AnnotateWindow.keepAll() }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         WelcomeWindow.quitting = true
         guard let r = Recorder.current else { return .terminateNow }

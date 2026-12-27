@@ -90,7 +90,7 @@ struct EditorView: View {
                 button(.share, "square.and.arrow.up", on: sharing) { hovered = nil; openExport(); sharing = true }
                     .background { if let sharer { AnchorView(view: sharer.anchor) } }
                     .popup($sharing, .bottom, editor) {
-                        if let sharer { SharePanel(exporter: editor.exporter, sharer: sharer) { sharing = false }.onDisappear { sharer.cancel(); finish() } }
+                        if let sharer { SharePanel(exporter: editor.exporter, sharer: sharer, saveWork: { sharing = false; saveProject() }) { sharing = false }.onDisappear { sharer.cancel(); finish() } }
                     }
                 button(.pin, "pin", action: pin)
                 button(.copy, "doc.on.doc", action: copy).keyboardShortcut("c")
@@ -171,7 +171,7 @@ struct EditorView: View {
         case .share: ("공유", "")
         case .pin: ("화면에 고정", "")
         case .copy: ("복사", "⌘C")
-        case .save: ("데스크탑에 저장", "⌘S")
+        case .save: ("\(Library.shelfName)에 저장", "⌘S")
         }
     }
     @ViewBuilder private var tipView: some View {

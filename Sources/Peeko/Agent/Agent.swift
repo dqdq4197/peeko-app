@@ -27,6 +27,8 @@ enum Agent {
                 let u = URL(fileURLWithPath: p)
                 guard FileManager.default.fileExists(atPath: p) else { return .fail("파일이 없다: \(p)") }
                 if MovieEditor.canOpen(u) { return try await film(u) }
+                // 이어서 편집할 동영상 파일은 보관함에 꺼내 연다.
+                if FilmPack.isFilm(u) { return try await film(try await Task.detached { try FilmPack.open(u) }.value) }
                 return try await show(u)
             case "look": let w = try pick(args); w.settle(); return await named(w, w.desk.look())
             case "annotate": let w = try pick(args); w.settle(); return await named(w, w.desk.annotate(args["marks"] as? [[String: Any]] ?? [], pace: Motion.still ? 0 : 0.14))

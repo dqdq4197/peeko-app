@@ -12,20 +12,23 @@ extension URL {
     }
 }
 
-/// 캡처 보관함. 모든 결과물은 Application Support/Peeko/media에 먼저 저장된다.
+/// 캡처 보관함. 모든 결과물은 고른 폴더나 Application Support/Peeko/media에 먼저 저장된다.
 enum Library {
-    static let folder: URL = {
-        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Peeko/media", isDirectory: true)
+    /// 앱이 쓰는 폴더. 편집 정보와 원본이 여기에 있다.
+    static let home: URL = {
+        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Peeko", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url.real
     }()
+    /// 새로 찍은 것을 두는 곳. 설정에서 고른 폴더이거나 Peeko 안이다.
+    static var folder: URL { Vault.folder }
 
     /// 설정에서 정한 이름으로 새 파일 자리를 만든다. app을 주지 않으면 지금 쓰고 있는 앱으로 본다.
+    static var freshName: String { let rule = FileRule.load(); return rule.name(app: FileRule.frontApp, number: rule.stamp == .number ? FileRule.take() : 0) }
     static func newURL(_ ext: String, app: String? = nil) -> URL {
         let rule = FileRule.load(), name = rule.name(app: app ?? FileRule.frontApp, number: rule.stamp == .number ? FileRule.take() : 0)
         // 지운 이미지와 이름이 같아도 그 편집 정보가 새 이미지에 붙지 않게 한다.
-        return unique(folder.appendingPathComponent("\(name).\(ext)")) { u in Project.sidecar(for: u).map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
+        return Vault.claim(unique(folder.appendingPathComponent("\(name).\(ext)")) { u in Project.sidecar(for: u).map { FileManager.default.fileExists(atPath: $0.path) } ?? false })
     }
 
     static func unique(_ url: URL, taken: (URL) -> Bool = { _ in false }) -> URL {
@@ -74,11 +77,8 @@ enum Library {
     }
 
     static func recent(_ limit: Int = 15) -> [URL] {
-        let keys: [URLResourceKey] = [.creationDateKey]
-        let files = (try? FileManager.default.contentsOfDirectory(
-            at: folder, includingPropertiesForKeys: keys, options: .skipsHiddenFiles)) ?? []
-        func date(_ u: URL) -> Date { (try? u.resourceValues(forKeys: Set(keys)).creationDate) ?? .distantPast }
-        return Array(files.map { ($0, date($0)) }.sorted { $0.1 > $1.1 }.prefix(limit).map(\.0))
+        func date(_ u: URL) -> Date { (try? u.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast }
+        return Array(Vault.items().map { ($0, date($0)) }.sorted { $0.1 > $1.1 }.prefix(limit).map(\.0))
     }
 
     static func copyToPasteboard(_ url: URL) {
@@ -101,9 +101,14 @@ enum Library {
         NSPasteboard.general.writeObjects(urls as [NSURL])
     }
 
-    static func saveToDesktop(_ url: URL) throws -> URL {
-        let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
-        let target = unique(desktop.appendingPathComponent(url.lastPathComponent))
+    /// '저장'을 누르면 두는 곳. 폴더를 골랐으면 그 폴더이고, 아니면 데스크탑이다.
+    static var shelfName: String { Vault.isSet ? "보관함" : "데스크탑" }
+    static var shelf: URL { Vault.isSet ? folder : FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0] }
+    /// 보관함을 고른 뒤에는 찍은 것이 이미 거기에 있으므로 한 벌 더 만들지 않는다.
+    static func keep(_ url: URL) throws -> URL {
+        if Vault.isSet, Vault.owns(url) { return url }
+        let target = unique(shelf.appendingPathComponent(url.lastPathComponent))
+        if Vault.isSet { Vault.claim(target) }
         try FileManager.default.copyItem(at: url, to: target)
         return target
     }

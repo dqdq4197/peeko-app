@@ -226,9 +226,9 @@ extension MovieModel {
         }
     }
     func saveSRT(to folder: URL? = nil) {
-        let folder = folder ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+        let folder = folder ?? Library.shelf
         let out = Library.unique(folder.appendingPathComponent(url.deletingPathExtension().lastPathComponent + ".srt"))
-        do { try Caption.srt(shownCaptions, trim).write(to: out, atomically: true, encoding: .utf8); HUD.show("자막 파일을 데스크탑에 저장했습니다") } catch { HUD.show("자막 파일을 저장하지 못했습니다: \(error.localizedDescription)") }
+        do { try Caption.srt(shownCaptions, trim).write(to: out, atomically: true, encoding: .utf8); HUD.show("자막 파일을 \(Library.shelfName)에 저장했습니다") } catch { HUD.show("자막 파일을 저장하지 못했습니다: \(error.localizedDescription)") }
     }
 }
 

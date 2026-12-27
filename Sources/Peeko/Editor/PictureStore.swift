@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// 배경으로 쓰는 사진. 줄인 사본을 내용으로 정한 이름으로 보관해 같은 사진은 한 번만 저장한다.
 enum PictureStore {
-    static var folder: URL = Library.folder.deletingLastPathComponent().appendingPathComponent("backdrops", isDirectory: true)
+    static var folder: URL = Library.home.appendingPathComponent("backdrops", isDirectory: true)
     private static let lock = NSLock()
     private static var loaded: [String: CGImage] = [:]
     /// 프로젝트 파일에 들어 있던 사진. 보관함에는 넣지 않는다.

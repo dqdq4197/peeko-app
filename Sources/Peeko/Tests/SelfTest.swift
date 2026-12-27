@@ -76,6 +76,8 @@ enum SelfTest {
             : URL(fileURLWithPath: args.last!)
         try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
         let dir = place.real
+        // 편집 정보도 사용자의 것과 섞이지 않게 점검 폴더에 둔다.
+        Ties.folder = dir.appendingPathComponent("notes-\(getpid())", isDirectory: true); Draft.folder = dir.appendingPathComponent("drafts-\(getpid())", isDirectory: true)
 
         // 앱의 시계를 손으로 넘기고, '동작 줄이기'도 이 Mac의 설정과 상관없이 정한다. 켠 것은 PEEKO_STILL로 따로 돌린다.
         await Moment.hold(); Motion.forced = ProcessInfo.processInfo.environment["PEEKO_STILL"] != nil
@@ -251,6 +253,9 @@ enum SelfTest {
             ("ocr", { await OCRTest.run(dir: dir, check: check) }),
             ("pin", { await PinTest.run(image: base, dir: dir, check: check) }),
             ("history", { await HistoryTest.run(image: base, dir: dir, check: check) }),
+            ("pack", { await PackTest.run(image: base, dir: dir, check: check) }),
+            ("vault", { await VaultTest.run(image: base, dir: dir, check: check) }),
+            ("ties", { await TiesTest.run(image: base, dir: dir, check: check) }),
             ("shelf", { await ShelfTest.run(image: base, dir: dir, check: check) }),
         ]
         // PEEKO_TEST=이름이면 그것만, 2/4면 넷으로 나눈 것 가운데 둘째만 돌린다. 비우면 모두 돌린다.

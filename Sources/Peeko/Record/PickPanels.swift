@@ -48,6 +48,7 @@ struct MovieKeys: View {
             key("z", .command) { model.undo() }.disabled(!model.canUndo)
             key("z", [.command, .shift]) { model.redo() }.disabled(!model.canRedo)
             key("s") { model.split() }.disabled(!model.splits)
+            key("s", [.command, .shift]) { model.saveWork() }.disabled(!free)
             key("t") { model.insertNote() }.disabled(!free)
             key("h") { model.freeze() }.disabled(!free)
             // 손잡이를 당기는 것과 같은 일이라 단추로는 두지 않는다.

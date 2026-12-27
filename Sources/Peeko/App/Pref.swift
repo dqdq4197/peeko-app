@@ -10,6 +10,7 @@ enum Pref {
     static let camera = "camera", cameraID = "cameraID", cameraMirror = "cameraMirror", cameraLook = "cameraLook", cameraMoved = "cameraMoved"
     static let microphoneID = "microphoneID", recordBar = "recordBar", lastRecordArea = "lastRecordArea"
     static let lastAreas = "lastAreas", lastRecordAreas = "lastRecordAreas"
+    static let tidyDays = "tidyDays"
     static let namePrefix = "namePrefix", nameApp = "nameApp", nameStamp = "nameStamp", nameNumber = "nameNumber", singleScale = "singleScale"
     static let windowStyle = "windowStyle", windowPadding = "windowPadding", islandStyle = "islandStyle", welcomed = "welcomed", welcomeStep = "welcomeStep"
 }

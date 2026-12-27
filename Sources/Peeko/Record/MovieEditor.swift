@@ -35,6 +35,15 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         }
     }
 
+    /// 이어서 편집할 파일을 보관함에 꺼내 연다.
+    static func unpack(_ url: URL) {
+        if ((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 300_000_000 { HUD.show("편집할 동영상을 꺼내고 있습니다") }
+        Task {
+            do { open(try await Task.detached(priority: .userInitiated) { try FilmPack.open(url) }.value) }
+            catch { HUD.show("열 수 없습니다: \((error as? CaptureError)?.localizedDescription ?? error.localizedDescription)") }
+        }
+    }
+
     private init(_ model: MovieModel) {
         self.model = model
         let first = Self.opening(model.size, in: NSScreen.main!.visibleFrame.size, kept: Self.kept)
@@ -46,6 +55,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         window.delegate = self
         window.contentMinSize = CGSize(width: Self.narrowest, height: 380)
         bar.attach(window, content: MovieEditorView(model: model, bar: bar, room: room))
+        model.sharer.window = window; model.sharer.frame = { [weak window] in window.map { $0.convertToScreen($0.contentView?.frame ?? .zero) } ?? .zero }
         room.window = window; room.wider = PanelSize.width
         window.center()
         AppWindows.present(window)
@@ -479,6 +489,49 @@ final class MovieModel: Observable {
     }
     func cancel() { work?.cancel() }
 
+    /// 다 만들 때까지 기다린다. 그만두거나 실패하면 없다.
+    private func deliver(_ job: @escaping @MainActor () async throws -> URL) async -> URL? {
+        guard progress == nil else { return nil }
+        var out: URL?
+        start { out = try await job() }
+        await work?.value
+        return out
+    }
+    private func pack(_ to: URL) async throws {
+        keep()
+        let movie = url, busy = Busy("이어서 편집할 파일 만들기"); defer { busy.end() }
+        let job = Task.detached(priority: .userInitiated) { [weak self] in
+            var last = 0.0
+            try FilmPack.write(movie, to: to) { p in
+                guard p - last > 0.01 else { return }
+                last = p; Task { @MainActor in if self?.progress != nil { self?.progress = p } }
+            }
+        }
+        try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+    }
+    private var title: String { url.deletingPathExtension().lastPathComponent }
+    /// 완성한 동영상이나 이어서 편집할 파일을 보낸다. 만드는 동안에는 창 위에 막대가 보인다.
+    private(set) lazy var sharer: Sharer = {
+        let s = Sharer(long: { [weak self] in await self?.deliver { [weak self] in guard let self else { throw CancellationError() }; return try await self.export() } })
+        s.shot = { [weak self] in self?.renderer.base }
+        s.editable = { [weak self] in
+            guard let self else { return nil }
+            let to = Sharer.place(self.title, Project.ext)
+            return await self.deliver { [weak self] in try await self?.pack(to); return to }
+        }
+        return s
+    }()
+    /// 이어서 편집할 파일로 저장한다.
+    func saveWork() {
+        guard progress == nil, take == nil else { return }
+        finishWriting()
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [Project.type]; panel.nameFieldStringValue = title + "." + Project.ext
+        panel.message = "잘라 낸 장면과 소리의 원본도 들어갑니다. 다른 사람에게는 완성본을 보내세요."
+        guard panel.runModal() == .OK, let to = panel.url else { return }
+        start { [self] in try await pack(to); HUD.show("이어서 편집할 파일을 저장했습니다") }
+    }
+
     /// 고친 대로 새 동영상을 만든다.
     private func bake(_ temp: URL, _ span: Trim, _ q: MovieExport.Quality, silent: Bool = false, tell: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
         // 돌려서 보여 주는 동영상은 바로 세워 놓고 글을 얹는다.
@@ -540,8 +593,8 @@ final class MovieModel: Observable {
     func save() {
         start { [self] in
             let out = try await export()
-            _ = try Library.saveToDesktop(out)
-            HUD.show("데스크탑에 저장했습니다 (\(sizes(out)))")
+            _ = try Library.keep(out)
+            HUD.show("\(Library.shelfName)에 저장했습니다 (\(sizes(out)))")
         }
     }
     func copy() {
@@ -571,6 +624,7 @@ struct MovieEditorView: View {
     @ObservedObject var bar = TitleBar()
     var room: PanelRoom?, tip: MovieModel.Side?
     @LocalState private var strip: CGFloat = 0
+    @LocalState private var sharing = false
     @Still private var still
 
     var body: some View {
@@ -652,7 +706,7 @@ struct MovieEditorView: View {
     private var toolbar: some View {
         HStack(spacing: 4) {
             Spacer(minLength: 0)
-            Picker("화질", selection: $model.quality) { ForEach(MovieExport.Quality.allCases) { Text(label($0)).tag($0) } }
+            Picker("화질", selection: $model.quality) { ForEach(MovieExport.Quality.allCases) { Text(Self.label($0, model)).tag($0) } }
                 .labelsHidden().fixedSize().help("용량을 줄이려면 '작게'를 고르세요").padding(.trailing, 4)
             if let p = model.progress {
                 ProgressView(value: p > 0 ? p : nil).frame(width: 110).padding(.horizontal, 6)
@@ -660,6 +714,9 @@ struct MovieEditorView: View {
             } else {
                 Button { model.gif() } label: { Text("GIF").font(.system(size: 12, weight: .semibold)).foregroundStyle(.primary.opacity(0.8)).frame(width: 38, height: 28).contentShape(Rectangle()) }
                     .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("남길 구간을 GIF로 만들기")
+                icon("square.and.arrow.up", on: sharing) { sharing = true }.help("공유").accessibilityLabel("공유")
+                    .background { AnchorView(view: model.sharer.anchor) }
+                    .popover(isPresented: $sharing, arrowEdge: .bottom) { FilmSharePanel(model: model, sharer: model.sharer) { sharing = false } }
                 icon("doc.on.doc") { model.copy() }.keyboardShortcut("c").help("복사 (⌘C)").accessibilityLabel("복사")
                 Button { model.save() } label: { Text("저장").font(.system(size: 12.5, weight: .semibold)).padding(.horizontal, 14).frame(height: 28).contentShape(Rectangle()) }
                     .buttonStyle(BarButtonStyle(fill: 0)).keyboardShortcut("s").help("저장 (⌘S)")
@@ -674,7 +731,7 @@ struct MovieEditorView: View {
             Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(on ? Color.accentColor : .primary.opacity(0.8)).frame(width: 32, height: 28).contentShape(Rectangle())
         }.buttonStyle(BarButtonStyle(fill: on ? 0.09 : 0, tint: .primary))
     }
-    private func label(_ q: MovieExport.Quality) -> String {
+    static func label(_ q: MovieExport.Quality, _ model: MovieModel) -> String {
         let s = model.frame(q)
         return "\(q.rawValue) (\(Int(s.width))×\(Int(s.height)))"
     }

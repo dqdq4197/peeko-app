@@ -20,13 +20,11 @@ struct Project: Codable {
     static let types = [ext, Handover.oldExtension].compactMap { UTType(filenameExtension: $0) }
     static func opens(_ url: URL) -> Bool { [ext, Handover.oldExtension].contains(url.pathExtension) }
 
-    /// 편집해서 보관함에 저장한 PNG마다 짝이 되는 파일을 둔다. 캡처 기록이나 카드에서 다시 열면 이어서 편집한다.
+    /// 0.22까지 편집 정보를 두던 곳. PNG의 이름으로 짝을 찾았다. 지금은 `Ties`가 이어받는다.
     static let folder: URL = {
-        let url = Library.folder.deletingLastPathComponent().appendingPathComponent("projects", isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
+        Library.home.appendingPathComponent("projects", isDirectory: true)
     }()
-    static func sidecar(for url: URL, in media: URL = Library.folder, projects: URL = Project.folder) -> URL? {
+    static func sidecar(for url: URL, in media: URL = Vault.inside, projects: URL = Project.folder) -> URL? {
         guard url.pathExtension == "png", url.deletingLastPathComponent().standardizedFileURL.path == media.standardizedFileURL.path else { return nil }
         return projects.appendingPathComponent(url.deletingPathExtension().lastPathComponent).appendingPathExtension(ext)
     }
@@ -51,10 +49,11 @@ struct Project: Codable {
         if drawing.tilt != 0 || drawing.marks.contains(where: { ($0.patch?.tilt ?? 0) != 0 }) { p.version = 4 }   // 기울기를 모르면 표시가 어긋난다.
         try e.encode(p).write(to: url, options: .atomic)
     }
-    static func load(_ url: URL) throws -> (image: CGImage, scale: CGFloat, drawing: Drawing, untouched: Bool) {
+    /// base를 주면 원본 그림을 거기서 읽는다.
+    static func load(_ url: URL, base: Data? = nil) throws -> (image: CGImage, scale: CGFloat, drawing: Drawing, untouched: Bool) {
         let p = try PropertyListDecoder().decode(Project.self, from: Data(contentsOf: url))
         guard (1...4).contains(p.version) else { throw CaptureError("더 새로운 Peeko에서 만든 파일입니다.") }
-        guard let src = CGImageSourceCreateWithData(p.png as CFData, nil), let image = CGImageSourceCreateImageAtIndex(src, 0, nil),
+        guard let src = CGImageSourceCreateWithData((base ?? p.png) as CFData, nil), let image = CGImageSourceCreateImageAtIndex(src, 0, nil),
               p.scale.isFinite, var drawing = p.drawing.attached(p.inserts ?? [:]).checked(in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         else { throw CaptureError("파일이 손상되었습니다.") }
         if drawing.backdrop == Stage.picked, let name = drawing.stage.picture {
