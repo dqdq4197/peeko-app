@@ -223,7 +223,14 @@ struct AgentDesk {
             let spots = [(0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, 1), (1, -1), (-1, -1)].map { x, y in
                 CGPoint(x: r.midX + CGFloat(x) * (y == 0 ? r.width / 2 + b.width / 2 + gap : b.width * 0.42), y: r.midY + CGFloat(y) * (r.height / 2 + b.height / 2 + gap))
             }
-            return [spots.map(bubble).min { ground.cost($0.textBox) < ground.cost($1.textBox) }!]
+            /// 몸통이 덮는 것과 꼬리가 지나는 것. 꼬리는 몸통 쪽이 넓으므로 양쪽 가장자리도 본다.
+            let own = try need()
+            func cost(_ m: Mark) -> CGFloat {
+                let b = m.textBox, wide = min(b.width, b.height) * 0.3, root = CGPoint(x: min(b.maxX, max(b.minX, m.tip.x)), y: min(b.maxY, max(b.minY, m.tip.y)))
+                let side = abs(root.y - m.tip.y) >= abs(root.x - m.tip.x)
+                return ground.cost(b) + [-wide, 0, wide].map { ground.cost(CGPoint(x: root.x + (side ? $0 : 0), y: root.y + (side ? 0 : $0)), m.tip, but: own) }.max()!
+            }
+            return [spots.map(bubble).min { cost($0) < cost($1) }!]
         default: throw Problem(text: "kind는 \(AgentTools.kinds.joined(separator: ", ")) 가운데 하나다")
         }
     }
