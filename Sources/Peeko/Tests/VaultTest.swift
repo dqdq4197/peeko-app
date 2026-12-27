@@ -116,7 +116,7 @@ enum VaultTest {
         let mine = work.appendingPathComponent("Peeko 캡처", isDirectory: true); try? FileManager.default.createDirectory(at: mine, withIntermediateDirectories: true)
         func snap(_ name: String) async {
             for dark in [false, true] {
-                let h = NSHostingView(rootView: Form { VaultSections() }.formStyle(.grouped).background(Color(nsColor: .windowBackgroundColor)))
+                let h = NSHostingView(rootView: Page { VaultSections() }.background(Color(nsColor: .windowBackgroundColor)))
                 let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 540, height: 430), styleMask: [.titled], backing: .buffered, defer: false)
                 w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); w.contentView = h; w.orderFrontRegardless(); await Moment.pass(500)
                 EditorTest.snapshot(h, dir.appendingPathComponent("vault-\(name)-\(dark ? "dark" : "light").png")); w.close()

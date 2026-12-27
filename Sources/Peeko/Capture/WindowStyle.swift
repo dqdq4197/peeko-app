@@ -78,7 +78,7 @@ struct WindowStylePicker: View {
     private var style: WindowStyle { WindowStyle(rawValue: raw) ?? .plain }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        PageRow { VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 ForEach(WindowStyle.allCases, id: \.self) { s in
                     PictureChoice(title: s.title, note: s.note, on: s == style) { withAnimation(still ? nil : .snappy(duration: 0.25)) { raw = s.rawValue } } picture: {
@@ -88,9 +88,9 @@ struct WindowStylePicker: View {
             }
             Text(style.note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 16, alignment: .topLeading).id(style).transition(.opacity)
-        }.padding(.vertical, 4)
+        } }
         if style == .wallpaper {
-            LabeledContent("여백") {
+            PageLine("여백") {
                 HStack(spacing: 10) {
                     Slider(value: $padding, in: WindowStyle.paddings).frame(width: 190).accessibilityLabel("여백")
                     Text("\(Int(padding))pt").monospacedDigit().foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)

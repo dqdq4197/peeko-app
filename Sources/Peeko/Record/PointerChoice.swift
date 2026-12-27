@@ -165,8 +165,8 @@ struct PointerSettings: View {
         withAnimation(still ? nil : .snappy(duration: 0.25)) { style = s }
     }
     var body: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 12) {
+        PageGroup("포인터", note: "미리보기에 마우스를 올리고 눌러 보세요. 모양 칸은 올리기만 해도 움직입니다. 오른쪽 클릭은 물결이 두 번 퍼집니다") {
+            PageRow { VStack(alignment: .leading, spacing: 12) {
                 PointerStage(style: style, still: still).frame(height: 120).frame(maxWidth: .infinity)
                     .background { LinearGradient(stops: [.init(color: Color(white: 0.97), location: 0.5), .init(color: Color(white: 0.17), location: 0.5)], startPoint: .leading, endPoint: .trailing) }
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -178,18 +178,16 @@ struct PointerSettings: View {
                         }
                     }.transition(.opacity)
                 }
-            }.padding(.vertical, 4)
-            Picker("포인터 강조", selection: Binding(get: { style.mode }, set: { m in set { $0.mode = m } })) {
+            } }
+            PageLine("강조") { Picker("포인터 강조", selection: Binding(get: { style.mode }, set: { m in set { $0.mode = m } })) {
                 ForEach(PointerStyle.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
-            }.pickerStyle(.segmented)
+            }.pickerStyle(.segmented) }
             if style.mode != .off {
-                LabeledContent("색") { PointerTints(selected: style.tint, ring: .accentColor) { t in set { $0.tint = t } } }
-                Picker("크기", selection: Binding(get: { style.size }, set: { z in set { $0.size = z } })) {
+                PageLine("색") { PointerTints(selected: style.tint, ring: .accentColor) { t in set { $0.tint = t } } }
+                PageLine("크기") { Picker("포인터 크기", selection: Binding(get: { style.size }, set: { z in set { $0.size = z } })) {
                     ForEach(PointerStyle.Size.allCases, id: \.self) { Text($0.title).tag($0) }
-                }.pickerStyle(.segmented)
+                }.pickerStyle(.segmented) }
             }
-        } header: { Text("포인터") } footer: {
-            Text("미리보기에 마우스를 올리고 눌러 보세요. 모양 칸은 올리기만 해도 움직입니다. 오른쪽 클릭은 물결이 두 번 퍼집니다.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
         }
         // 녹화 막대에서 바꾼 것도 바로 따라온다.
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in

@@ -8,42 +8,43 @@ struct ShortcutSettings: View {
     private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        Form {
-            Section {
-                LabeledContent {
+        Page {
+            PageGroup("기본 스크린샷 도구") {
+                PageLine("macOS 단축키로 쓰기", note: setup.state == .on ? "⇧⌘3, ⇧⌘4, ⇧⌘5를 Peeko가 씁니다" : setup.state == .manual ? "자동으로 끄지 못했습니다. 키보드 단축키… > 스크린샷에서 직접 끄면 이어집니다"
+                         : "macOS의 ⇧⌘3, ⇧⌘4, ⇧⌘5를 끄고 Peeko에 지정합니다. 앱을 지우기 전에는 원래대로 돌려 두세요") {
                     switch setup.state {
-                    case .off: Button("macOS 단축키로 쓰기") { recorder.stop(); setup.accept() }
+                    case .off: Button("바꾸기") { recorder.stop(); setup.accept() }
                     case .manual: Button("키보드 설정 열기", action: KeySetup.openKeyboardSettings); Button("취소") { setup.restore() }
                     case .on: Button("원래대로") { recorder.stop(); setup.restore() }
                     }
-                } label: {
-                    Text("기본 스크린샷 도구")
-                    Text(setup.state == .on ? "⇧⌘3, ⇧⌘4, ⇧⌘5를 Peeko가 씁니다." : setup.state == .manual ? "자동으로 끄지 못했습니다. 키보드 단축키… > 스크린샷에서 직접 끄면 이어집니다."
-                         : "macOS의 ⇧⌘3, ⇧⌘4, ⇧⌘5를 끄고 Peeko에 지정합니다. 앱을 지우기 전에는 원래대로 돌려 두세요.")
                 }
                 if !setup.rivals().isEmpty {
-                    Label("\(setup.rivals().joined(separator: ", "))도 켜져 있습니다. 같은 단축키를 쓰면 함께 실행될 수 있습니다.", systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.secondary)
+                    PageRow { Label("\(setup.rivals().joined(separator: ", "))도 켜져 있습니다. 같은 단축키를 쓰면 함께 실행될 수 있습니다.", systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.secondary) }
                 }
-            } footer: {
-                Text("바꿀 단축키를 클릭하고 새 키를 누르세요. Esc는 취소, Delete는 없애기입니다.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
+            PageNote("바꿀 단축키를 클릭하고 새 키를 누르세요. Esc는 취소, Delete는 없애기입니다.")
             ForEach(Shortcuts.Group.allCases, id: \.self) { g in
                 let list = shortcuts.entries.filter { Shortcuts.group($0.id) == g }
-                if !list.isEmpty { Section(g.rawValue) { ForEach(list, id: \.id, content: line) } }
+                if !list.isEmpty { PageGroup(g.rawValue) { ForEach(list, id: \.id, content: line) } }
             }
-            Section {
-                LabeledContent("모든 단축키") { Button("기본값으로 되돌리기") { recorder.stop(); if setup.state != .off { setup.restore() }; shortcuts.reset() } }
+            PageGroup("되돌리기") {
+                PageLine("모든 단축키") { Button("기본값으로 되돌리기") { recorder.stop(); if setup.state != .off { setup.restore() }; shortcuts.reset() } }
             }
         }
-        .formStyle(.grouped)
         .onDisappear { recorder.stop() }
         .onReceive(clock) { _ in setup.check() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in recorder.stop() }
     }
     private func line(_ e: Shortcuts.Entry) -> some View {
         let waiting = recorder.target == e.id
-        return LabeledContent {
+        return PageRow(gap: 6) {
             HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(e.title).font(.system(size: 13))
+                    // 목록이 길어도 놓치지 않게 바꾸고 있는 줄에 알린다.
+                    if waiting, let m = recorder.message { Text(m).font(.callout).foregroundStyle(.red) }
+                }
+                Spacer(minLength: 8)
                 if shortcuts.blocked.contains(e.id) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help("다른 앱이 쓰고 있어 동작하지 않습니다")
                         .accessibilityLabel("다른 앱이 쓰고 있음")
@@ -57,10 +58,6 @@ struct ShortcutSettings: View {
                     .buttonStyle(.plain).foregroundStyle(.secondary).opacity(shortcuts.combos[e.id] == nil ? 0 : 1)
                     .disabled(shortcuts.combos[e.id] == nil).help("단축키 없애기").accessibilityLabel("\(e.title) 단축키 없애기")
             }
-        } label: {
-            Text(e.title)
-            // 목록이 길어도 놓치지 않게 바꾸고 있는 줄에 알린다.
-            if waiting, let m = recorder.message { Text(m).foregroundStyle(.red) }
         }
     }
 }

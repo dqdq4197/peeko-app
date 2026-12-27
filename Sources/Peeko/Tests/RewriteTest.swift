@@ -215,6 +215,17 @@ enum RewriteTest {
         if let i = e.renderer.export(all) { try? Library.writePNG(i, to: dir.appendingPathComponent("rewrite-after.png"), scale: 1) }
         w.orderOut(nil)
 
+        // 앞의 번호와 글머리표는 아이콘으로 여기지 않는다.
+        do {
+            let heads = ["1", "2.", "10", "A", "가", "•"], c = Renderer.bitmap(700, 480)!; c.setFillColor(rgb(1, 1, 1)); c.fill(CGRect(x: 0, y: 0, width: 700, height: 480)); c.setFillColor(rgb(0.1, 0.1, 0.1))
+            for (i, h) in heads.enumerated() { for (t, x) in [(h, 60), ("Settings 화면", 110)] as [(String, CGFloat)] {
+                let line = CTLineCreateWithAttributedString(NSAttributedString(string: t, attributes: [.font: Mark.font(0, 28, NSFont.Weight.regular.rawValue), Mark.inkFromContext: true]))
+                c.textPosition = CGPoint(x: x, y: 420 - CGFloat(i) * 70); CTLineDraw(line, c)
+            } }
+            let kept = await TextLines.find(in: c.makeImage()!).texts.flatMap { $0 }.filter { heads.contains($0) }
+            check("번호와 글머리표는 글로 남음", kept.count >= (SelfTest.virtual ? 4 : 5), "\(kept)")
+        }
+
         // 색이 칠해진 배지와 좁은 단추 안의 글. 조각은 그대로 두고 글자만 지운다.
         func badges(_ words: Bool) -> CGImage {
             let c = Renderer.bitmap(900, 200)!; c.setFillColor(rgb(0.96, 0.96, 0.97)); c.fill(CGRect(x: 0, y: 0, width: 900, height: 200))
@@ -239,11 +250,17 @@ enum RewriteTest {
             check("배지와 단추 안의 글만 지움", found == (missed ? [] : ["8"]) + ["24", "보내기", "Sign in"] && most <= 2, "\(found) 가장 큰 차이 \(most)")
         }
     }
-    /// 실제 앱 화면처럼 작고 촘촘한 글. 모두 바꿔도 화면이 크게 달라지지 않아야 한다. SettingsTest가 남긴 설정 창 그림을 쓴다.
+    /// 실제 앱 화면처럼 작고 촘촘한 글. 모두 바꿔도 화면이 크게 달라지지 않아야 한다. 색이 있는 아이콘이나 단색 아이콘이 글 옆에 붙은 메뉴를 견본으로 그려서 쓴다.
     static func screens(dir: URL, check: (String, Bool, String) -> Void) async {
         func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
-        for name in ["light", "dark"] {
-            guard let image = (NSImage(contentsOf: dir.appendingPathComponent("settings-card-\(name).png"))?.representations.first as? NSBitmapImageRep)?.cgImage else { check("설정 창 그림 있음: \(name)", false, ""); continue }
+        for name in ["light", "dark", "light-mono", "dark-mono"] {
+            let host = NSHostingView(rootView: MenuSample(mono: name.hasSuffix("mono"))), w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 720, height: 600), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: name.hasPrefix("dark") ? .darkAqua : .aqua); host.sizingOptions = []; w.contentView = host; w.orderFrontRegardless(); await Moment.pass(250)
+            defer { w.close() }
+            guard let rep = EditorTest.sharp(host) else { check("견본 그림 있음: \(name)", false, ""); continue }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("rewrite-\(name)-sample.png"))
+            guard let image = rep.cgImage else { check("견본 그림 있음: \(name)", false, ""); continue }
             let e = Editor(image: image, scale: 2)
             e.tool = .text
             for _ in 0..<SelfTest.patient(200) where e.textLines == nil { await Moment.pass(50) }
@@ -264,5 +281,26 @@ enum RewriteTest {
             check("아이콘을 글로 여기지 않음: \(name)", icons.count <= (SelfTest.virtual ? 1 : 0), "\(icons)")
             check("실제 화면의 글도 고칠 수 있음: \(name)", tried > 8 && same.marks.count >= tried - 1, "\(same.marks.count)/\(tried)")
         }
+    }
+}
+
+/// 아이콘과 작은 글이 나란한 메뉴. 다른 앱에 흔한 모양이다. mono면 글만 한 단색 아이콘이다.
+private struct MenuSample: View {
+    let mono: Bool
+    private let rows: [(String, String, Color)] = [("일반", "gearshape.fill", .gray), ("캡처", "camera.viewfinder", .indigo), ("파일", "doc.fill", .blue), ("녹화", "record.circle", .red), ("카드", "rectangle.stack.fill", .orange), ("단축키", "command", Color(red: 0.42, green: 0.45, blue: 0.55))]
+    var body: some View {
+        HStack(spacing: 0) {
+            List(selection: .constant("카드" as String?)) {
+                ForEach(rows, id: \.0) { r in
+                    HStack(spacing: 9) {
+                        if mono { Image(systemName: r.1.replacingOccurrences(of: ".fill", with: "")).font(.system(size: 14)).foregroundStyle(Color(nsColor: .secondaryLabelColor)).frame(width: 22, height: 22) }
+                        else { Image(systemName: r.1).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white).frame(width: 22, height: 22).background(r.2.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous)) }
+                        Text(r.0).font(.system(size: 13)).foregroundStyle(Color(nsColor: .labelColor))
+                    }.padding(.vertical, 3).tag(r.0)
+                }
+            }.listStyle(.sidebar).scrollContentBackground(.hidden).padding(.top, 42).frame(width: 180).background(Color(nsColor: .underPageBackgroundColor).opacity(0.3))
+            Divider()
+            CardSettings().padding(.top, 52)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(nsColor: .windowBackgroundColor)).ignoresSafeArea()
     }
 }

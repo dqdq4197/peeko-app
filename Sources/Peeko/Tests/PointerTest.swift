@@ -63,7 +63,7 @@ enum PointerTest {
         // '클릭할 때'의 썸네일: 멈춰 있을 때는 물결, 올리면 아무것도 없다가 누를 때만 물결
         for (n, mode) in [("click", PointerStyle.Mode.click), ("always", .always)] {
             var st = PointerStyle(mode: mode, shape: .disc, tint: .purple); st.save(d); st = PointerStyle.load(d)
-            let host = NSHostingView(rootView: Form { PointerSettings(defaults: d) }.formStyle(.grouped).frame(width: 520, height: 500))
+            let host = NSHostingView(rootView: Page { PointerSettings(defaults: d) }.frame(width: 520, height: 500))
             let q = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 520, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
             q.isReleasedWhenClosed = false; q.appearance = NSAppearance(named: .aqua); q.contentView = host; q.orderFrontRegardless(); await nap(400)
             func stages(_ v: NSView) -> [PointerStage.Stage] { (v as? PointerStage.Stage).map { [$0] } ?? v.subviews.flatMap(stages) }
@@ -88,7 +88,7 @@ enum PointerTest {
         // 설정 칸
         mine.save(d); d.set("pink", forKey: Pref.pointerTint)
         for name in ["light", "dark"] {
-            let host = NSHostingView(rootView: Form { PointerSettings(defaults: d) }.formStyle(.grouped).frame(width: 520, height: 500))
+            let host = NSHostingView(rootView: Page { PointerSettings(defaults: d) }.frame(width: 520, height: 500))
             let n = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 520, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
             n.isReleasedWhenClosed = false; n.appearance = NSAppearance(named: name == "dark" ? .darkAqua : .aqua)
             n.contentView = host; n.orderFrontRegardless(); await nap(400)

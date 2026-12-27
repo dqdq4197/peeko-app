@@ -45,16 +45,15 @@ enum SettingsWindow {
 }
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, capture, file, record, card, keys
+    case general, keys, capture, record, card, file
+    /// 왼쪽 메뉴의 묶음.
+    static let groups: [(title: String, panes: [SettingsPane])] = [("앱", [.general, .keys]), ("촬영", [.capture, .record]), ("결과물", [.card, .file])]
     var id: Self { self }
     var title: String {
         switch self { case .general: "일반"; case .capture: "캡처"; case .file: "파일"; case .record: "녹화"; case .card: "카드"; case .keys: "단축키" }
     }
     var symbol: String {
-        switch self { case .general: "gearshape.fill"; case .capture: "camera.viewfinder"; case .file: "doc.fill"; case .record: "record.circle"; case .card: "rectangle.stack.fill"; case .keys: "command" }
-    }
-    var tint: Color {
-        switch self { case .general: .gray; case .capture: .indigo; case .file: .blue; case .record: .red; case .card: .orange; case .keys: Color(red: 0.42, green: 0.45, blue: 0.55) }
+        switch self { case .general: "gearshape"; case .capture: "camera.viewfinder"; case .file: "folder"; case .record: "record.circle"; case .card: "rectangle.stack"; case .keys: "command" }
     }
 }
 
@@ -69,21 +68,22 @@ struct SettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             List(selection: Binding(get: { pane }, set: { if let p = $0 { pane = p } })) {
-                ForEach(SettingsPane.allCases) { p in
-                    HStack(spacing: 9) {
-                        Image(systemName: p.symbol).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.white).frame(width: 22, height: 22)
-                            .background(p.tint.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous)).accessibilityHidden(true)
-                        Text(p.title).font(.system(size: 13))
-                    }.padding(.vertical, 3).tag(p)
+                ForEach(SettingsPane.groups, id: \.title) { g in
+                    Section {
+                        ForEach(g.panes) { p in
+                            MenuRow(pane: p, on: p == pane).tag(p)
+                                .listRowBackground(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.primary.opacity(p == pane ? 0.1 : 0)).padding(.horizontal, 10))
+                        }
+                    } header: { Text(g.title).foregroundStyle(Color(nsColor: .secondaryLabelColor)) }
                 }
             }
-            .listStyle(.sidebar).scrollContentBackground(.hidden)
+            .listStyle(.sidebar).scrollContentBackground(.hidden).background(PlainPick())
             .padding(.top, Self.bar - 10).frame(width: Self.side)
             .background(SidebarBack())
             Divider()
             VStack(spacing: 0) {
-                Text(pane.title).font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 22).frame(height: Self.bar).accessibilityAddTraits(.isHeader)
+                Text(pane.title).font(.system(size: 17, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, Page<EmptyView>.side).frame(height: Self.bar).accessibilityAddTraits(.isHeader)
                 Group {
                     switch pane {
                     case .general: GeneralSettings()
@@ -101,6 +101,30 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
         .onChange(of: pane) { _, p in changed(p) }
+    }
+}
+
+/// 왼쪽 메뉴의 한 줄. macOS는 창이 뒤에 있으면 글자를 흐리게 하는데, 메뉴는 그때도 읽혀야 해서 색을 직접 정한다.
+private struct MenuRow: View {
+    let pane: SettingsPane, on: Bool
+    var body: some View {
+        let ink = Color(nsColor: .labelColor)
+        HStack(spacing: 9) {
+            Image(systemName: pane.symbol).font(.system(size: 14)).foregroundStyle(on ? ink : Color(nsColor: .secondaryLabelColor)).frame(width: 20, height: 20).accessibilityHidden(true)
+            Text(pane.title).font(.system(size: 13)).foregroundStyle(ink)
+        }.padding(.vertical, 2)
+    }
+}
+
+/// 목록이 고른 줄을 강조색으로 칠하지 않게 한다. 색은 켜진 것에만 쓰고, 고른 메뉴는 옅은 회색으로 직접 그린다.
+private struct PlainPick: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ v: NSView, context: Context) {
+        DispatchQueue.main.async {
+            func table(_ v: NSView) -> NSTableView? { (v as? NSTableView) ?? v.subviews.lazy.compactMap(table).first }
+            var up = v.superview
+            while let u = up { if let t = table(u) { t.selectionHighlightStyle = .none; return }; up = u.superview }
+        }
     }
 }
 

@@ -48,7 +48,7 @@ enum SettingsTest {
         check("기본값 복원", again.combos == ["a": KeyCombo(kVK_ANSI_4), "b": KeyCombo(kVK_ANSI_7)], "")
 
         // 모양: 고르면 창은 바뀌고, 화면 위의 카드는 Mac의 모양을 따른다.
-        let mac = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), other = mac == .darkAqua ? Look.light : .dark
+        let mac = NSApplication.shared.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), other = mac == .darkAqua ? Look.light : .dark
         let probe = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 60, height: 60), styleMask: [.titled], backing: .buffered, defer: false)
         probe.isReleasedWhenClosed = false; probe.orderFrontRegardless()
         other.apply(); let turned = probe.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), card = Look.desktop.bestMatch(from: [.aqua, .darkAqua])
@@ -87,6 +87,7 @@ enum SettingsTest {
         many.load([("capture-area", "영역 캡처", kVK_ANSI_4), ("capture-area-edit", "영역 캡처하고 편집", kVK_ANSI_E), ("capture-window", "창 캡처", kVK_ANSI_7), ("capture-fullscreen", "전체 화면 캡처", kVK_ANSI_3),
                    ("capture-text", "텍스트 복사(OCR)", kVK_ANSI_2), ("record-area", "영역 녹화", kVK_ANSI_5), ("toggle-pins", "고정 이미지 숨기기/보이기", kVK_ANSI_H)].map { .init(id: $0.0, title: $0.1, standard: KeyCombo($0.2)) {} })
         let room = CGSize(width: 1440, height: 800)
+        check("설정 메뉴의 묶음", SettingsPane.groups.flatMap(\.panes) == SettingsPane.allCases, "")
         let sizes = [nil, "{800, 700}", "{2000, 3000}", "{10, 10}", "엉뚱한 값"].map { SettingsWindow.size($0, room: room) }
         check("설정 창 크기 기억", sizes == [SettingsView.size, CGSize(width: 800, height: 700), CGSize(width: 900, height: 800), SettingsWindow.least, SettingsView.size], "\(sizes)")
         for (i, mode) in SettingsPane.allCases.flatMap({ [($0, "dark"), ($0, "light")] }) {
@@ -123,15 +124,19 @@ enum SettingsTest {
         guard let w = NSApp.windows.first(where: { $0.title == "Peeko 설정" }) else { return }
         func table(_ v: NSView) -> NSTableView? { (v as? NSTableView) ?? v.subviews.lazy.compactMap(table).first }
         guard let t = table(w.contentView!) else { return }
+        // 묶음 이름도 한 줄을 차지한다.
+        func row(_ p: SettingsPane) -> Int { var n = 0; for g in SettingsPane.groups { n += 1; for q in g.panes { if q == p { return n }; n += 1 } }; return n }
         check("창 크기", w.frame.size == SettingsView.size, "\(w.frame.size)")
         for (i, p) in SettingsPane.allCases.enumerated() {
-            let r = t.convert(t.rect(ofRow: i), to: nil)
+            let r = t.convert(t.rect(ofRow: row(p)), to: nil)
             for k in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 NSApp.postEvent(NSEvent.mouseEvent(with: k, location: CGPoint(x: r.midX, y: r.midY), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
             }
             await wait(450)
             check("메뉴 누르기: \(p.title)", SettingsWindow.last == p)
             if let shot = try? await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 2) { try? Library.writePNG(shot, to: dir.appendingPathComponent("\(i)-\(p.rawValue).png"), scale: 2) }
+            // 화면 기록 권한이 없어도 창이 앞에 있을 때의 모습을 남긴다.
+            EditorTest.snapshot(w.contentView!, dir.appendingPathComponent("front-\(p.rawValue)-\(w.isKeyWindow).png"))
         }
         let screen = w.screen ?? NSScreen.main!
         Capture.visibleWindows.insert(CGWindowID(w.windowNumber))
@@ -145,9 +150,9 @@ enum SettingsTest {
         check("↑ 키로 옮기기", SettingsWindow.last == .card, SettingsWindow.last.title)
         // 모양: 그림을 눌러 바꾸면 열린 창이 함께 바뀐다.
         let mine = UserDefaults.standard.string(forKey: Pref.look); UserDefaults.standard.removeObject(forKey: Pref.look)
-        t.selectRowIndexes([0], byExtendingSelection: false); await wait(400)
+        t.selectRowIndexes([row(.general)], byExtendingSelection: false); await wait(400)
         for l in [Look.dark, .light, .system] {
-            let at = CGPoint(x: w.frame.width - 289 + CGFloat(Look.allCases.firstIndex(of: l)!) * 106, y: w.frame.height - 231)
+            let at = CGPoint(x: w.frame.width - 287 + CGFloat(Look.allCases.firstIndex(of: l)!) * 106, y: w.frame.height - 238)
             for k in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { NSApp.postEvent(NSEvent.mouseEvent(with: k, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false) }
             await wait(120); if let i = try? await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 2) { try? Library.writePNG(i, to: dir.appendingPathComponent("look-\(l.rawValue)-mid.png"), scale: 2) }
             await wait(600); if let i = try? await Capture.image(ofWindow: CGWindowID(w.windowNumber), scale: 2) { try? Library.writePNG(i, to: dir.appendingPathComponent("look-\(l.rawValue).png"), scale: 2) }
@@ -156,7 +161,7 @@ enum SettingsTest {
         }
         Look.system.apply(fade: false)
         if let mine { UserDefaults.standard.set(mine, forKey: Pref.look) } else { UserDefaults.standard.removeObject(forKey: Pref.look) }
-        t.selectRowIndexes([4], byExtendingSelection: false); await wait(300)
+        t.selectRowIndexes([row(.card)], byExtendingSelection: false); await wait(300)
         w.close(); await wait(200)
         SettingsWindow.show(); await wait(500)
         check("다시 열면 보던 곳", SettingsWindow.last == .card)
@@ -166,10 +171,10 @@ enum SettingsTest {
         for (n, s) in [SettingsWindow.least, CGSize(width: SettingsWindow.widest, height: 760)].enumerated() {
             again.setContentSize(s); await wait(350)
             check("바꾼 크기 \(Int(s.width))", again.frame.size == s && again.contentView!.frame.size == s, "\(again.frame.size) \(again.contentView!.frame.size)")
-            for p in [0, 3, 5] {
+            for p in [SettingsPane.general, .record, .keys] {
                 guard let list = table(again.contentView!) else { break }
-                list.selectRowIndexes([p], byExtendingSelection: false); await wait(350)
-                if let shot = try? await Capture.image(ofWindow: CGWindowID(again.windowNumber), scale: 2) { try? Library.writePNG(shot, to: dir.appendingPathComponent("size-\(n)-\(p).png"), scale: 2) }
+                list.selectRowIndexes([row(p)], byExtendingSelection: false); await wait(350)
+                if let shot = try? await Capture.image(ofWindow: CGWindowID(again.windowNumber), scale: 2) { try? Library.writePNG(shot, to: dir.appendingPathComponent("size-\(n)-\(p.rawValue).png"), scale: 2) }
             }
         }
         again.close(); await wait(200)

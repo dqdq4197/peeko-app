@@ -8,40 +8,28 @@ struct GeneralSettings: View {
     @StateObject private var login = LoginItem()
     @ObservedObject private var updates = Updates.shared
     var updating = Updates.ready
+    private static let version = "Peeko \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")"
 
     var body: some View {
-        Form {
-            Section("시작") {
-                Toggle("로그인할 때 Peeko 열기", isOn: Binding(get: { login.enabled }, set: { login.set($0) }))
-                if let note = login.note {
-                    HStack {
-                        Text(note).font(.callout).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("시스템 설정 열기") { SMAppService.openSystemSettingsLoginItems() }
-                    }
-                }
-                LabeledContent("시작 안내") { Button("다시 보기", action: WelcomeWindow.show) }
+        Page {
+            PageGroup("시작") {
+                PageSwitch("로그인할 때 Peeko 열기", isOn: Binding(get: { login.enabled }, set: { login.set($0) }))
+                if let note = login.note { PageLine(note) { Button("시스템 설정 열기") { SMAppService.openSystemSettingsLoginItems() } } }
+                PageLine("시작 안내", note: "단축키와 권한을 처음부터 다시 봅니다") { Button("다시 보기", action: WelcomeWindow.show) }
             }
-            Section {
-                LabeledContent("모양") { LookPicker(choice: $look) }
-            } footer: {
-                Text("Peeko의 창에 적용됩니다. 화면 위의 캡처 카드는 늘 Mac의 모양을 따릅니다.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            PageGroup("모양") {
+                PageLine("테마", note: "Peeko의 창에 적용됩니다. 캡처 카드는 늘 Mac의 모양을 따릅니다") { LookPicker(choice: $look) }
             }
             if updating {
-                Section {
-                    Toggle("새 버전을 자동으로 확인", isOn: Binding(get: { updates.automatic }, set: { updates.automatic = $0 }))
-                    LabeledContent(updates.found.map { "새 버전 \($0)이 있습니다" } ?? "업데이트") { Button(updates.found == nil ? "지금 확인" : "설치…") { updates.check() } }
-                } footer: {
-                    Text("하루 한 번 GitHub에서 새 버전만 찾고, 캡처나 Mac의 정보는 보내지 않습니다.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                PageGroup("업데이트") {
+                    PageSwitch("새 버전을 자동으로 확인", note: "하루 한 번 GitHub에서 새 버전만 찾고, 캡처나 Mac의 정보는 보내지 않습니다", isOn: Binding(get: { updates.automatic }, set: { updates.automatic = $0 }))
+                    PageLine(updates.found.map { "새 버전 \($0)이 있습니다" } ?? "지금 버전", note: updates.found == nil ? Self.version : nil) { Button(updates.found == nil ? "지금 확인" : "설치…") { updates.check() } }
                 }
             }
-            Section {
-                Toggle("다른 앱에서 바로 캡처 시작", isOn: $urlAllowed)
-            } header: { Text("자동화") } footer: {
-                Text("단축어나 Raycast에서 peeko:// 주소로 찍고 녹화합니다. 끄면 먼저 묻습니다.").font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            PageGroup("자동화") {
+                PageSwitch("다른 앱에서 바로 캡처 시작", note: "단축어나 Raycast에서 peeko:// 주소로 찍고 녹화합니다. 끄면 먼저 묻습니다", isOn: $urlAllowed)
             }
         }
-        .formStyle(.grouped)
         .onChange(of: look) { (Look(rawValue: look) ?? .system).apply() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in login.refresh() }
     }

@@ -70,7 +70,7 @@ enum WindowStyleTest {
         let w = NSWindow(contentRect: CGRect(x: screen.frame.midX - 260, y: screen.frame.midY - 130, width: 520, height: 260), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         w.title = "창 캡처"
-        w.contentView = NSHostingView(rootView: Form { Section("창 캡처") { WindowStylePicker() } }.formStyle(.grouped))
+        w.contentView = NSHostingView(rootView: Page { PageGroup("창 캡처") { WindowStylePicker() } })
         w.orderFrontRegardless()
         await Moment.pass(700)
         for s in WindowStyle.allCases {
