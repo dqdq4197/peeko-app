@@ -23,9 +23,10 @@ struct TextLines {
                     return (CGRect(x: b.minX * w, y: b.minY * h, width: b.width * w, height: b.height * h), String(word))
                 }
                 guard !words.isEmpty else { return nil }
-                let boxes = fit(words.map(\.rect), in: image)
+                let boxes = fit(words.map(\.rect), in: image), texts = words.map(\.text)
+                if let rest = afterIcon(boxes, texts, in: image) { return (rest, Array(texts.dropFirst())) }
                 // 아이콘을 글자로 잘못 읽은 것은 글을 비워 고칠 수 없게 한다.
-                return (boxes, words.count == 1 && !plausible(words[0].text, boxes[0]) ? [""] : words.map(\.text))
+                return (boxes, words.count == 1 && !plausible(texts[0], boxes[0]) ? [""] : texts)
             }
             return TextLines(lines: read.map(\.words), texts: read.map(\.texts))
         }.value
@@ -90,6 +91,53 @@ struct TextLines {
         // 'l'이나 '1'처럼 가는 글자는 서체마다 너비가 크게 달라 가리지 않는다.
         guard g.width > g.height * 0.5 else { return true }
         return abs(log(box.width / box.height * g.height / g.width)) < 0.4
+    }
+
+    /// 줄 맨 앞의 한두 자가 옆에 놓인 아이콘을 잘못 읽은 것이면, 그것을 뺀 나머지 낱말의 상자를 준다. 글이면 nil.
+    /// 읽은 글자를 직접 그려 옆 글과의 키 비율과 폭을 견준다. 진짜 번호나 글머리표는 서체가 달라도 비율이 맞고, 아이콘은 대개 더 크거나 폭이 다르다.
+    static func afterIcon(_ words: [CGRect], _ texts: [String], in image: CGImage) -> [CGRect]? {
+        guard words.count > 1, texts.count == words.count, texts[0].count <= 2 else { return nil }
+        let rest = words[2...].reduce(words[1]) { $0.union($1) }, h = rest.height
+        // 낱말 사이의 보통 빈칸보다 멀리 떨어진 것만 본다.
+        guard h > 6, rest.minX - words[0].maxX > h * 0.4 else { return nil }
+        let area = words[0].union(rest).insetBy(dx: -h * 0.8, dy: -h * 0.5).integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let w = Int(area.width), rows = Int(area.height)
+        guard w > 8, rows > 8, let c = CGContext(data: nil, width: w, height: rows, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0) else { return nil }
+        c.draw(image, in: CGRect(x: -area.minX, y: -area.minY, width: CGFloat(image.width), height: CGFloat(image.height)))
+        guard let data = c.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        var counts = [Int](repeating: 0, count: 256)
+        for i in 0..<w * rows { counts[Int(data[i])] += 1 }
+        let paper = counts.indices.max { counts[$0] < counts[$1] }!
+        func inked(_ x: Int, _ y: Int) -> Bool { abs(Int(data[(rows - 1 - y) * w + x]) - paper) > 40 }
+        func blank(_ x: Int) -> Bool { !(0..<rows).contains { inked(x, $0) } }
+        /// a..<b에서 가운데부터 이어진, 칠해진 가로줄. 획 사이의 얇은 빈틈은 건너뛴다.
+        func rise(_ a: Int, _ b: Int) -> (low: Int, high: Int)? {
+            func full(_ y: Int) -> Bool { y >= 0 && y < rows && (a..<b).contains { inked($0, y) } }
+            let mid = Int(rest.midY - area.minY), skip = max(1, Int(h * 0.15))
+            guard a < b, let m = (0..<rows / 2).lazy.flatMap({ [mid - $0, mid + $0] }).first(where: full) else { return nil }
+            var low = m, high = m
+            while let n = (1...skip).first(where: { full(low - $0) }) { low -= n }
+            while let n = (1...skip).first(where: { full(high + $0) }) { high += n }
+            return (low, high + 1)
+        }
+        let from = Int(rest.minX - area.minX), to = min(w, Int(rest.maxX - area.minX))
+        var l = max(0, Int(words[0].minX - area.minX)), r = min(from, Int(words[0].maxX - area.minX))
+        while l < r, blank(l) { l += 1 }
+        while r > l, blank(r - 1) { r -= 1 }
+        // 상자에는 아이콘의 일부만 걸리기도 한다.
+        while l > 0, !blank(l - 1) { l -= 1 }
+        while r < from, !blank(r) { r += 1 }
+        guard r - l > 2, let head = rise(l, r), let body = rise(from, to), head.high - head.low > 1, body.high - body.low > 4 else { return nil }
+        func glyphs(_ s: String) -> CGRect {
+            CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: 100, weight: .medium)])), .useGlyphPathBounds)
+        }
+        let g = glyphs(texts[0]), o = glyphs(texts[1...].joined(separator: " "))
+        guard g.width > 1, g.height > 1, o.height > 1 else { return nil }
+        let share = CGFloat(head.high - head.low) / CGFloat(body.high - body.low)
+        let tall = log(share * o.height / g.height), wide = log(CGFloat(r - l) / CGFloat(head.high - head.low) * g.height / g.width)
+        // 점이나 줄 같은 글머리표는 서체마다 크기가 달라, 옆 글만큼 클 때만 아이콘으로 본다.
+        guard share > 0.8 && tall > 0.22 || texts[0].contains(where: { $0.isLetter || $0.isNumber }) && abs(wide) > 0.55 else { return nil }
+        return words.dropFirst().map { CGRect(x: $0.minX, y: area.minY + CGFloat(body.low), width: $0.width, height: CGFloat(body.high - body.low)) }
     }
 
     /// 배지나 단추처럼 색이 칠해진 조각을 글자로 쟀으면, 그 안에서 글자의 자리를 다시 찾는다.

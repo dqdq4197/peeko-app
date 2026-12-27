@@ -69,45 +69,44 @@ struct FileSettings: View {
     private var rule: FileRule { FileRule(prefix: prefix, app: app, stamp: .init(rawValue: stamp) ?? .date) }
 
     var body: some View {
-        Form {
+        Page {
             VaultSections()
-            Section {
-                TimelineView(.periodic(from: .now, by: 1)) { t in
+            PageGroup("파일 이름", note: "새로 찍거나 녹화하는 파일부터 적용됩니다. 이름이 겹치면 뒤에 (2)를 붙입니다") {
+                PageRow { TimelineView(.periodic(from: .now, by: 1)) { t in
                     HStack(spacing: 12) {
                         Image(systemName: "photo").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 40, height: 40)
                             .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                         Text(rule.name(app: "Safari", date: t.date, number: max(1, number)) + ".png")
                             .font(.system(size: 14, weight: .medium)).monospacedDigit().lineLimit(2).textSelection(.enabled)
                         Spacer(minLength: 0)
-                    }.padding(.vertical, 4).accessibilityElement(children: .combine).accessibilityLabel("이름 예시")
-                }
-                TextField("앞에 붙일 글자", text: $prefix, prompt: Text("없음"))
-                Toggle("찍은 앱 이름 넣기", isOn: $app)
-                Picker("구분", selection: $stamp) { ForEach(FileRule.Stamp.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) } }.pickerStyle(.segmented)
+                    }.accessibilityElement(children: .combine).accessibilityLabel("이름 예시")
+                } }
+                PageLine("앞에 붙일 글자") { TextField("앞에 붙일 글자", text: $prefix, prompt: Text("없음")).textFieldStyle(.roundedBorder).frame(width: 190) }
+                PageSwitch("찍은 앱 이름 넣기", isOn: $app)
+                PageLine("구분") { Picker("구분", selection: $stamp) { ForEach(FileRule.Stamp.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) } }.pickerStyle(.segmented) }
                 if rule.stamp == .number {
-                    LabeledContent("다음 번호") {
+                    PageLine("다음 번호") {
                         HStack(spacing: 10) {
                             Text(String(format: "%03d", max(1, number))).monospacedDigit().foregroundStyle(.secondary)
                             Button("1부터 다시") { number = 1 }.disabled(number <= 1)
                         }
                     }
                 }
-            } header: { Text("파일 이름") } footer: { note("새로 찍거나 녹화하는 파일부터 적용됩니다. 이름이 겹치면 뒤에 (2)를 붙입니다.") }
-            Section {
+            }
+            PageGroup("캡처 크기", note: "이미지에만 적용됩니다. 녹화와 찍어서 바로 고정하는 이미지는 원래 크기입니다") {
+                PageRow { VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
                     choice(false, "원래 크기", "레티나 화면의 선명함을 그대로 남깁니다.")
                     choice(true, "1배로 줄이기", "용량이 작아지고 다른 곳에 붙였을 때 화면에서 본 크기로 나옵니다.")
-                }.padding(.vertical, 4)
+                }
                 Text(single ? "화면에서 본 크기로 줄여 용량이 작아집니다. 원래 크기는 남지 않으니 나중에 되돌릴 수 없습니다." : "레티나 화면의 선명함을 그대로 남깁니다.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 32, alignment: .topLeading)
-            } header: { Text("캡처 크기") } footer: { note("이미지에만 적용됩니다. 녹화와 찍어서 바로 고정하는 이미지는 원래 크기입니다.") }
-        }.formStyle(.grouped)
+                } }
+            }
+        }
     }
     private func choice(_ value: Bool, _ title: String, _ hint: String) -> some View {
         PictureChoice(title: title, note: hint, on: single == value) { withAnimation(still ? nil : .snappy(duration: 0.25)) { single = value } } picture: { SizePicture(single: value) }
-    }
-    private func note(_ t: String) -> some View {
-        Text(t).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

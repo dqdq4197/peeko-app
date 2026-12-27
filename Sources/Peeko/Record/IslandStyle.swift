@@ -32,7 +32,7 @@ struct IslandStylePicker: View {
             HStack(spacing: 12) { ForEach(IslandStyle.allCases, id: \.self) { choice($0) } }
             Text(style.note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 32, alignment: .topLeading).id(style).transition(.opacity)
-        }.padding(.vertical, 4)
+        }
     }
     private func choice(_ s: IslandStyle) -> some View {
         PictureChoice(title: s.title, note: s.note, on: s == style) { withAnimation(still ? nil : .snappy(duration: 0.25)) { style = s } } picture: { IslandPicture(style: s) }

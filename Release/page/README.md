@@ -30,7 +30,11 @@ brew install --cask dqdq4197/tap/peeko
 
 Homebrew를 쓰지 않는다면 [최신 릴리즈](https://github.com/dqdq4197/peeko/releases/latest)에서 zip을 받아 압축을 풀고, Peeko를 응용 프로그램 폴더로 옮기세요. 처음 열면 화면 기록 권한을 안내합니다.
 
-업데이트는 이렇게 합니다.
+### 업데이트
+
+0.24.0부터는 앱 안에서 합니다. 새 버전이 나오면 메뉴 막대 아이콘에 점이 붙고, 메뉴에서 고르면 바뀐 내용을 보고 설치할 수 있습니다.
+
+0.23.0 이하에서는 한 번만 이렇게 올려 주세요. zip으로 받았다면 최신 zip을 받아 바꿔 넣으면 됩니다.
 
 ```bash
 brew update && brew upgrade --cask peeko
