@@ -71,9 +71,22 @@ extension MovieModel {
         } catch {}
     }
 
+    /// 재는 동안 쓰는 파일의 이름. 뒤에 누가 만들었는지(프로세스 번호)를 붙인다.
+    nonisolated static let scrap = "peeko-size-"
+    /// 재던 중에 앱이 꺼지면 파일이 남는다. 처음 잴 때 한 번, 주인이 사라진 것만 치운다.
+    private static let swept: Void = sweepScraps()
+    nonisolated static func sweepScraps() {
+        let folder = FileManager.default.temporaryDirectory
+        for n in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where n.hasPrefix(scrap) {
+            guard let owner = n.dropFirst(scrap.count).split(separator: "-").first.flatMap({ pid_t($0) }), owner > 0, kill(owner, 0) != 0, errno == ESRCH else { continue }
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(n))
+        }
+    }
+
     /// 몇 곳만 만들어 1초에 드는 양을 잰다.
     private func sample(_ k: SizeGuess.Kind) async throws -> Double {
-        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-size-\(UUID().uuidString)")
+        _ = Self.swept
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("\(Self.scrap)\(getpid())-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: temp) }
         if let n = DiskRoom.free(at: temp.deletingLastPathComponent()), DiskRoom.level(n) == .full { throw CaptureError("저장 공간이 모자랍니다.") }
         func bytes(_ job: @escaping @Sendable () async throws -> Void) async throws -> Double {

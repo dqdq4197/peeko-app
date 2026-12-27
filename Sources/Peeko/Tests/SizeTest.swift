@@ -37,7 +37,7 @@ enum SizeTest {
         if let error = e.error { throw error }
     }
     private static func bytes(_ url: URL) -> Double { Double((try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0) }
-    private static func scraps() -> Set<String> { Set(((try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? []).filter { $0.hasPrefix("peeko-size-") }) }
+    private static func scraps() -> Set<String> { Set(((try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? []).filter { $0.hasPrefix("\(MovieModel.scrap)\(getpid())-") }) }
 
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
         var t = Trim(duration: 60); t.setEnd(50); t.setStart(10); let s = SizeGuess.spots(t)
@@ -86,5 +86,11 @@ enum SizeTest {
         let done = m.guess; await m.measure()
         check("다시 재면 숫자가 돌아오고, 그대로면 또 재지 않음", m.size(.movie(.small, m.rate(.small)))?.hasPrefix("약 ") == true && m.guess == done, m.size(.movie(.small, m.rate(.small))) ?? "없음")
         check("재고 남은 파일이 없음", scraps().subtracting(before).isEmpty, "")
+        // 꺼진 앱이 남긴 것만 치우고, 지금 켜져 있는 다른 앱이 쓰는 것은 두어야 한다.
+        let gone = Process(); gone.executableURL = URL(fileURLWithPath: "/usr/bin/true"); try gone.run(); gone.waitUntilExit()
+        let files = [gone.processIdentifier, getppid()].map { FileManager.default.temporaryDirectory.appendingPathComponent("\(MovieModel.scrap)\($0)-\(UUID().uuidString)") }
+        for f in files { try Data([1]).write(to: f) }
+        MovieModel.sweepScraps(); let left = files.map { FileManager.default.fileExists(atPath: $0.path) }; try? FileManager.default.removeItem(at: files[1])
+        check("꺼진 앱이 남긴 파일만 치움", left == [false, true], "\(left)")
     }
 }
