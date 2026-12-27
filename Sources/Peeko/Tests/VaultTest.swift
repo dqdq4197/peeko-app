@@ -69,6 +69,15 @@ enum VaultTest {
         try Vault.choose(place, bringing: true); let r = await Vault.settle()
         let there = place.appendingPathComponent(old.lastPathComponent), same = (try? there.resourceValues(forKeys: [.creationDateKey]).creationDate).map { abs($0.timeIntervalSince(born)) < 1.1 } ?? false
         check("다른 디스크로 옮겨도 편집과 찍은 때가 그대로", r.done == 1 && !fm.fileExists(atPath: old.path) && noted(there) && same && Vault.owns(there), "\(r)")
+        // 지문은 네 곳만 보므로 그 사이에서 달라진 것을 모른다. 지우기 전에는 끝까지 본다.
+        let whole = dir.appendingPathComponent("whole-\(getpid()).bin"), bad = place.appendingPathComponent("bad.bin")
+        defer { try? fm.removeItem(at: whole) }
+        var bytes = Data((0..<6_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 >> 3) }); try bytes.write(to: whole); try bytes.write(to: bad)
+        let equal = Vault.same(whole, bad)
+        bytes[1_000_000] ^= 1; try bytes.write(to: bad)
+        let blind = Ties.print(whole) == Ties.print(bad), found = !Vault.same(whole, bad)
+        try bytes.prefix(5_000_000).write(to: bad); let short = !Vault.same(whole, bad); try fm.removeItem(at: bad)
+        check("옮긴 파일이 한 글자라도 다르면 지우지 않음", equal && blind && found && short, "\(equal) \(blind) \(found) \(short)")
         // 자리가 모자라면 원래 것을 그대로 둔다.
         let big = Vault.inside.appendingPathComponent("큰 녹화.mov"); try Data(count: 30_000_000).write(to: big)
         try Vault.choose(nil, bringing: false); try Vault.choose(place, bringing: true)
