@@ -95,6 +95,8 @@ extension Drawing {
         for i in d.marks.indices {
             // 모르는 모양은 기본으로 그린다.
             if !d.marks[i].tool.variants.contains(where: { $0.value == d.marks[i].style }) { d.marks[i].style = 0 }
+            if d.marks[i].weights.count != d.marks[i].points.count { d.marks[i].weights = [] }
+            d.marks[i].weights = d.marks[i].weights.map { $0.isFinite ? min(Nib.thick, max(0, $0)) : 1 }
             if !(0...2).contains(d.marks[i].font) { d.marks[i].font = 0 }
             d.marks[i].heft = d.marks[i].heft.flatMap { $0.isFinite ? min(1, max(-1, $0)) : nil }
             if let r = d.marks[i].patch?.rect, d.marks[i].tool != .text || !ok(r.minX, r.minY, r.width, r.height) || r.width < 1 || r.height < 1 { d.marks[i].patch = nil }
@@ -157,7 +159,7 @@ extension Drawing: Codable {
 }
 
 extension Mark: Codable {
-    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points, style, font, shadow, strength, bend, wrap, dash, insert, part, cropped, tail, rim, zoom, patch, patchRect, patchTilt, heft, turn, hot }
+    private enum Key: String, CodingKey { case tool, start, end, color, width, text, number, filled, points, weights, style, font, shadow, strength, bend, wrap, dash, insert, part, cropped, tail, rim, zoom, patch, patchRect, patchTilt, heft, turn, hot }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -174,6 +176,7 @@ extension Mark: Codable {
                   bend: try c.decodeIfPresent(CGPoint.self, forKey: .bend) ?? .zero, wrap: try c.decodeIfPresent(CGFloat.self, forKey: .wrap) ?? 0)
         insertID = try c.decodeIfPresent(String.self, forKey: .insert)
         dash = try c.decodeIfPresent(Bool.self, forKey: .dash) ?? false
+        weights = try c.decodeIfPresent([CGFloat].self, forKey: .weights) ?? []
         rim = try c.decodeIfPresent(Bool.self, forKey: .rim) ?? false
         zoom = try c.decodeIfPresent(CGFloat.self, forKey: .zoom) ?? 2
         tail = try c.decodeIfPresent(CGPoint.self, forKey: .tail) ?? .zero
@@ -195,6 +198,7 @@ extension Mark: Codable {
         try c.encode(strength, forKey: .strength); try c.encode(bend, forKey: .bend); try c.encode(wrap, forKey: .wrap); try c.encode(cropped, forKey: .cropped)
         if tail != .zero { try c.encode(tail, forKey: .tail) }
         if dash { try c.encode(dash, forKey: .dash) }
+        if !weights.isEmpty { try c.encode(weights, forKey: .weights) }
         if rim { try c.encode(rim, forKey: .rim) }
         if isLens { try c.encode(zoom, forKey: .zoom) }
         if tool == .pointer { try c.encode(hot, forKey: .hot) }

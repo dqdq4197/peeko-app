@@ -24,7 +24,7 @@ struct OptionBar: View {
         guard t != .select else { return nil }
         // 이미 칠한 형광펜은 상자와 줄이 서로 바뀔 수 없어 모양을 고르지 않는다.
         let picks = !t.variants.isEmpty && !(t == .highlight && !editor.picked.isEmpty)
-        return Shape(color: t.hasColor, width: editor.usesWidth && t != .text, fill: t.canFill, dash: editor.canDash, selected: !editor.picked.isEmpty, shadow: t.hasShadow,
+        return Shape(color: t.hasColor, width: editor.usesWidth && t != .text, fill: t.canFill, dash: editor.canDash, selected: !editor.picked.isEmpty, shadow: t.hasShadow && !(t == .pen && editor.style == 2),
                      dim: t == .spotlight && editor.style != Lens.style, strength: t == .pixelate && editor.style != 2, image: t == .image && !many, many: many, rim: t == .counter || t == .text && editor.style == 2, lens: t == .spotlight && editor.style == Lens.style, pointer: t == .pointer && !many, styles: picks ? t : nil)
     }
     private static let palette: [(String, Color)] = [
@@ -235,6 +235,10 @@ private struct VariantPicker: View {
         var m = Mark(tool: tool, start: CGPoint(x: 6, y: 6), end: CGPoint(x: 26, y: 22), color: white, width: style == 3 ? 1.9 : 2)
         m.style = style
         switch tool {
+        case .pen:
+            m.points = (0...20).map { let t = CGFloat($0) / 20; return CGPoint(x: 5 + 22 * t, y: 14 + 5.5 * sin(t * 2 * .pi)) }
+            if style == 1 { m.width = 3.4; m.weights = (0...20).map { 0.45 + 1.05 * pow(sin(CGFloat($0) / 20 * .pi), 2) } }
+            if style == 2 { m.width = 1.7 }
         case .arrow: if style == 1 { m.bend = CGPoint(x: 0, y: 0.26) }
         case .text: m.text = "가"; m.width = style == 2 ? 2 : 2.5; m.start = style == 2 ? CGPoint(x: 10.5, y: 9.8) : CGPoint(x: 9, y: 8.8)
         case .counter: m.number = 1; m.width = 2.2; m.start = CGPoint(x: 16, y: 14)

@@ -172,7 +172,7 @@ final class Editor: ObservableObject {
         if tool == .pixelate { m.strength = strength }
         m.zoom = power
         if m.isCurved { m.bend = Mark.defaultBend }
-        if m.isStroke { m.points = [p] }
+        if m.isStroke { m.points = [p]; if tool == .pen { m.weights = [Nib.first] } }
         if tool == .counter { m.number = nextNumber }
         if Self.rims.contains(tool) { m.rim = rim }
         return m

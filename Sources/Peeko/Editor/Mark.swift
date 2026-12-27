@@ -15,6 +15,8 @@ struct Mark: Identifiable, Equatable {
     var dash = false
     /// 펜과 자유 형광펜은 지나간 점, 글자 줄 형광펜은 줄마다 왼쪽 아래와 오른쪽 위 점.
     var points: [CGPoint] = []
+    /// 붓펜으로 그을 때 점마다의 굵기. 고른 굵기에 대한 배율이고, 모양을 나중에 바꿔도 쓰도록 펜이면 늘 적는다.
+    var weights: [CGFloat] = []
     /// 도구마다의 모양. Tool.variants의 값.
     var style = 0
     /// 글꼴: 0 기본, 1 둥근, 2 고정폭.
@@ -57,7 +59,7 @@ struct Mark: Identifiable, Equatable {
     var isCurved: Bool { tool == .arrow && style == 1 }
     /// 손으로 그은 선인지.
     var isStroke: Bool { tool == .pen || tool == .highlight && style == 1 }
-    var strokeWidth: CGFloat { tool == .highlight ? width * 5 : width }
+    var strokeWidth: CGFloat { tool == .highlight ? width * 5 : isMarker ? width * 4 : isBrush ? width * Nib.thick : width }
     /// 글자 줄 형광펜의 줄마다의 상자.
     var bands: [CGRect] {
         guard tool == .highlight, style == 2 else { return [] }

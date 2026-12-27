@@ -13,6 +13,15 @@ struct CanvasHost: NSViewRepresentable {
 final class CanvasView: NSView, NSTextViewDelegate {
     let editor: Editor
     private var draft: Mark?
+    /// 붓펜의 빠르기를 잴 마지막 점의 때.
+    private var inked = 0.0
+    /// 긋다가 머문 자리와 그때 할 일.
+    private var pause: (at: CGPoint, work: DispatchWorkItem)?
+    /// 머물러서 반듯해진 모양과, 그은 그대로의 표시, 그때의 손 자리.
+    private var neat: (found: Neat, drawn: Mark, from: CGPoint, moved: Bool)?
+    /// 그은 선이 반듯한 모양으로 옮겨 가는 중. 손을 떼도 끝까지 간다.
+    private var morph: (drawn: Mark, found: Neat, time: Double)?
+    private var morphing: Frames?
     private var lastPoint: CGPoint?
     private(set) var field: TextEntry?
     private var textOrigin = CGPoint.zero
@@ -359,6 +368,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         defer { if turning { editor.renderer.live = live; editor.renderer.leaning = false } }
         if let melt { d.tone = melt.tone.mix(d.tone, 1 - melt.left) }
         if let draft { d.marks.append(draft) }
+        if let morph, let i = d.marks.firstIndex(where: { $0.id == morph.found.mark.id }), d.marks[i] == morph.found.mark { d.marks[i] = morphed(morph) }
         if field != nil {   // 쓰는 동안에도 꼬리와 테두리는 보인다. 상자와 글자는 입력 칸이 그 위에 덮어 그린다.
             var w = writing
             let shown = w.isBox && (w.hasTail || w.rim) && !w.text.isEmpty
@@ -701,6 +711,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         lastPoint = p
         pulled = false
         grabbed = nil; moving = nil; sizing = nil; pinned = nil
+        pause?.work.cancel(); pause = nil; neat = nil
         endGroup()
         if beginGroup(at: p, event) { needsDisplay = true; return }
         switch editor.tool {
@@ -766,6 +777,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
             // 고른 표시의 색과 굵기가 아니라 이 도구의 모양으로 그린다.
             editor.selected = nil
             draft = editor.newMark(p)
+            inked = event.timestamp
         }
         needsDisplay = true
     }
@@ -900,10 +912,19 @@ final class CanvasView: NSView, NSTextViewDelegate {
             editor.quiet = true
         } else if let d = draft {
             hovered = nil
+            if neat != nil { stretch(to: p, square: shift, snaps: snaps); needsDisplay = true; return }
             if d.tool == .highlight, d.style == 2, snaps, let bands = editor.textLines?.select(from: d.start, to: p) {
                 draft?.points = bands.flatMap { [$0.origin, CGPoint(x: $0.maxX, y: $0.maxY)] }
             } else if d.isStroke {
-                if let q = d.points.last, hypot(p.x - q.x, p.y - q.y) >= 2 { draft?.points.append(p) }
+                if let q = d.points.last, hypot(p.x - q.x, p.y - q.y) >= 2 {
+                    draft?.points.append(p)
+                    if let w = d.weights.last {
+                        let dt = event.timestamp > inked ? event.timestamp - inked : Moment.frame
+                        draft?.weights.append(Nib.next(w, speed: hypot(p.x - q.x, p.y - q.y) * transform.a / dt, pressure: event.subtype == .tabletPoint ? CGFloat(event.pressure) : nil, after: dt))
+                        inked = event.timestamp
+                    }
+                }
+                waitForRest(p)
             } else {
                 draft?.points = []
                 if shift { p = constrain(p, from: d.start, line: d.isLine) } else if snaps { (p, guides) = snap(without: nil).point(p) }
@@ -912,6 +933,63 @@ final class CanvasView: NSView, NSTextViewDelegate {
         }
         needsDisplay = true
     }
+    // MARK: 멈추면 반듯하게
+
+    /// 손을 떼지 않고 이만큼 머물면 알아본다.
+    static let restTime = 0.5
+    /// 손떨림보다 크게 움직이면 처음부터 다시 잰다.
+    private func waitForRest(_ p: CGPoint) {
+        if let r = pause, hypot(p.x - r.at.x, p.y - r.at.y) * transform.a < 3 { return }
+        pause?.work.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.straighten(p) }
+        pause = (p, w)
+        Moment.after(Self.restTime, w)
+    }
+    private func straighten(_ p: CGPoint) {
+        guard let d = draft, neat == nil, var found = Neat.find(d, unit: 1 / transform.a) else { return }
+        // 이어서 끌면 손에 가까운 모서리가 따라온다.
+        if found.mark.tool == .rect || found.mark.tool == .ellipse {
+            let r = found.mark.rect, right = p.x > r.midX, up = p.y > r.midY
+            found.mark.start = CGPoint(x: right ? r.minX : r.maxX, y: up ? r.minY : r.maxY)
+            found.mark.end = CGPoint(x: right ? r.maxX : r.minX, y: up ? r.maxY : r.minY)
+        }
+        neat = (found, d, p, false)
+        draft = found.mark
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        if !Motion.still, window?.isVisible == true {   // 보이지 않는 창은 움직이지 않는다.
+            morph = (d, found, 0)
+            morphing = Frames(self) { [weak self] step in
+                guard let self, self.morph != nil else { return }
+                self.morph!.time += min(0.05, step.long)
+                if self.morph!.time >= 0.2 { self.endMorph() }
+                self.needsDisplay = true
+            }
+        }
+        needsDisplay = true
+    }
+    private func endMorph() { morph = nil; morphing?.invalidate(); morphing = nil }
+    private func morphed(_ m: (drawn: Mark, found: Neat, time: Double)) -> Mark {
+        let u = 1 - CGFloat(min(1, m.time / 0.2)), t = 1 - u * u * u
+        var out = m.drawn
+        out.points = zip(out.points, m.found.places).map { Neat.mix($0, $1, t) }
+        out.weights = out.weights.map { $0 + (1 - $0) * t }
+        return out
+    }
+    /// 반듯해진 뒤 손을 떼지 않고 끌면 크기와 방향을 맞춘다.
+    private func stretch(to p: CGPoint, square: Bool, snaps: Bool) {
+        guard let n = neat else { return }
+        guard n.moved || hypot(p.x - n.from.x, p.y - n.from.y) * transform.a > 4 else { return }
+        let base = n.found.mark
+        // 닫힌 마커 자국은 점으로 된 선이라 늘리지 않는다.
+        guard !base.isStroke || base.points.count == 3 else { return }
+        neat!.moved = true; endMorph()
+        var m = base, end = CGPoint(x: base.end.x + p.x - n.from.x, y: base.end.y + p.y - n.from.y)
+        if square { end = constrain(end, from: base.start, line: base.isLine || base.isStroke) } else if snaps { (end, guides) = snap(without: nil).point(end) }
+        m.end = end
+        if m.isStroke { m.points = [m.start, Neat.mix(m.start, end, 0.5), end] }
+        draft = m
+    }
+
     private func dragCrop(_ g: (handle: AreaMath.Handle?, rect: CGRect, from: CGPoint), to raw: CGPoint, square: Bool, snaps: Bool) {
         let full = editor.paper, ratio = square ? 1 : editor.cropRatio
         if g.handle == .move {
@@ -961,8 +1039,15 @@ final class CanvasView: NSView, NSTextViewDelegate {
             grabbed = nil; moving = nil; sizing = nil; cloning = false; pinned = nil
         }
         lastPoint = nil
+        pause?.work.cancel(); pause = nil
         guard var m = draft else { return }
         draft = nil
+        if let n = neat {   // 실행 취소하면 먼저 그은 그대로로, 한 번 더 하면 긋기 전으로 돌아간다.
+            neat = nil
+            editor.checkpoint(); editor.drawing.marks.append(n.drawn)
+            editor.checkpoint(); editor.drawing.marks[editor.drawing.marks.count - 1] = m
+            return
+        }
         if let first = m.bands.first {   // 글자 줄은 칠한 자리 전체를 테두리로 삼는다.
             let all = m.bands.reduce(first) { $0.union($1) }
             m.start = all.origin

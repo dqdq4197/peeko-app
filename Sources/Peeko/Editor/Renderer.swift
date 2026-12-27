@@ -195,17 +195,21 @@ final class Renderer {
         defer { ctx.restoreGState() }
         ctx.setStrokeColor(m.color); ctx.setFillColor(m.color)
         ctx.setLineWidth(m.width); ctx.setLineCap(.round); ctx.setLineJoin(.round)
-        if m.shadow, m.tool.hasShadow {
+        if m.shadow, m.canShadow {
             // 그림자는 변환을 따르지 않으므로 배율을 직접 곱하고, 화면과 저장본이 같도록 방향을 두지 않는다. 겹친 부분이 따로 그림자를 만들지 않게 한 장으로 묶는다.
             let k = hypot(ctx.ctm.a, ctx.ctm.b)
             ctx.setShadow(offset: .zero, blur: m.width * 1.4 * k, color: CGColor(gray: 0, alpha: 0.5))
             ctx.beginTransparencyLayer(auxiliaryInfo: nil)
         }
-        defer { if m.shadow, m.tool.hasShadow { ctx.endTransparencyLayer() } }
+        defer { if m.shadow, m.canShadow { ctx.endTransparencyLayer() } }
         switch m.tool {
         case .line: ctx.addPath(m.strokes()); ctx.strokePath()
         case .arrow: arrow(m, in: ctx)
-        case .pen: ctx.addPath(m.penPath); ctx.strokePath()
+        case .pen where m.isBrush: ctx.addPath(m.brushPath); ctx.fillPath()
+        case .pen:
+            // 마커는 형광펜과 달리 어두운 화면 위에서도 보인다.
+            if m.isMarker { ctx.setAlpha(0.42); ctx.setLineWidth(m.strokeWidth); ctx.setLineCap(.butt) }
+            ctx.addPath(m.penPath); ctx.strokePath()
         case .rect: if m.filled { ctx.fill(m.rect) } else if m.isDashed { ctx.addPath(Dash.rect(m.rect, width: m.width)); ctx.strokePath() } else { ctx.stroke(m.rect) }
         case .ellipse: if m.filled { ctx.fillEllipse(in: m.rect) } else if m.isDashed { ctx.addPath(Dash.ellipse(m.rect, width: m.width)); ctx.strokePath() } else { ctx.strokeEllipse(in: m.rect) }
         case .highlight:
