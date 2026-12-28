@@ -173,7 +173,7 @@ final class FilmMixer {
     private var eye: FilmEye, odd: Double?, pending: (layer: Layer, bounds: CGRect?)?
     var popups = false
     private(set) var screen = CGSize.zero
-    private var ask: () -> CGRect? = { nil }
+    private var ask: () -> CGRect? = { nil }, display: CGDirectDisplayID?
     /// 새 장면을 받으면 안 되는 까닭들.
     var holds = Set<FilmHold>()
     /// 창의 장면을 받는지, 새로 그리는지, 얹는 것을 받는지.
@@ -191,10 +191,11 @@ final class FilmMixer {
         CVPixelBufferPoolCreate(nil, nil, [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey: Int(seat.canvas.width), kCVPixelBufferHeightKey: Int(seat.canvas.height),
                                            kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary, kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary, &pool)
     }
-    /// 찍는 화면이 바뀌었다. 옛 화면에서 찍은 얹는 것은 버린다.
-    func move(to s: FilmFeed.Stand) { screen = s.screen; ask = s.ask; extras = [:]; if let r = ask() { asked = r } }
+    /// 찍는 화면이나 창이 바뀌었다. 옛 화면에서 찍은 얹는 것은 버린다.
+    func move(to s: FilmFeed.Stand) { if s.display != display { extras = [:] }; display = s.display; screen = s.screen; ask = s.ask; if let r = ask() { asked = r } }
     /// 창의 새 장면. bounds는 장면에 함께 온 테두리다. 쓰지 않을 장면이면 false.
     func take(_ b: Layer, bounds: CGRect?, at time: Double) -> Bool {
+        guard !vacant(b, bounds) else { return false }
         guard takes, let r = find(bounds, at: time), r.width > 1, r.height > 1 else { pending = (b, bounds); return false }
         guard eye.see(r, at: time, in: CGRect(origin: .zero, size: screen)) == .live else {
             pending = (b, bounds)
@@ -205,6 +206,19 @@ final class FilmMixer {
         }
         base = b; window = r; pending = nil; took = time
         if calm == nil || FilmEye.same(eye.calm, r) { calm = (b, r) }
+        return true
+    }
+    /// 창이 사라진 뒤의 빈 장면인지. 그때는 테두리가 화면 전체로 온다. 마지막 장면을 지우지 않게 받지 않는다.
+    private func vacant(_ b: Layer, _ bounds: CGRect?) -> Bool {
+        guard let bounds, bounds.width >= screen.width - 1, bounds.height >= screen.height - 1 else { return false }
+        CVPixelBufferLockBaseAddress(b.buffer, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b.buffer, .readOnly) }
+        guard let p = CVPixelBufferGetBaseAddress(b.buffer) else { return false }
+        let w = CVPixelBufferGetWidth(b.buffer), h = CVPixelBufferGetHeight(b.buffer), row = CVPixelBufferGetBytesPerRow(b.buffer), r = asked.intersection(CGRect(origin: .zero, size: screen))
+        guard !r.isNull else { return false }
+        for i in 1..<8 { for j in 1..<8 {
+            let x = Int((r.minX + r.width * CGFloat(i) / 8) * b.density), y = Int((r.minY + r.height * CGFloat(j) / 8) * b.density)
+            if x < w, y < h, p.load(fromByteOffset: y * row + x * 4 + 3, as: UInt8.self) > 0 { return false }
+        } }
         return true
     }
     /// 미뤄 둔 장면을 다시 본다. 창이 멈추면 새 장면이 오지 않기 때문이다.
@@ -272,7 +286,8 @@ final class FilmMixer {
 @MainActor
 final class WindowWatch {
     enum State { case here, hidden, gone }
-    let target: FilmTarget
+    /// 지금 담는 창. 탭은 저마다 다른 창이라, 탭을 바꾸면 바뀐다.
+    private(set) var target: FilmTarget
     private(set) var state: State
     var seen: Bool { state == .here }
     /// Cocoa 좌표의 창 자리. 비켜서 있는 동안에는 비켜서기 전의 자리다.
@@ -283,10 +298,21 @@ final class WindowWatch {
     var onState: (State) -> Void = { _ in }
     /// 뺄 것이 달라졌다.
     var onCrowd: (FilmCrowd) -> Void = { _ in }
+    var onTurn: (FilmTarget) -> Void = { _ in }
     var onTick: () -> Void = {}
+    /// 창이 닫힌 때. 닫힌 줄은 조금 뒤에야 알므로, 그 사이의 멈춘 장면을 영상에서 뺀다.
+    private(set) var ended: Double?
     private var timer: Timer?, missing = 0, eye: FilmEye
-    /// 화면에서 사라진 때와, 닫힌 것이 아니라고 알게 됐는지.
-    private var left: Double?, kept = false, desk: NSObjectProtocol?
+    /// 화면에서 사라진 때.
+    private var left: Double?, desk: NSObjectProtocol?
+    /// 닫힌 것이 아니라 숨은 것이라고 알게 됐는지.
+    private(set) var kept = false
+    /// 창을 더는 찾을 수 없게 된 때.
+    private var lost: Double?
+    /// 담는 창과 똑같은 자리에 함께 보이던 같은 앱의 창과 본 횟수. 겹쳐 둔 다른 창이지 탭이 아니다.
+    private var beside: [CGWindowID: Int] = [:]
+    /// 막 탭이 바뀌었으면 그 전의 창과 바뀐 때. 새 창을 찍을 준비는 바로 하되, 데스크탑을 옮긴 것이 아닌지 잠시 본 뒤에 담는다.
+    private var turn: (from: FilmTarget, at: Double)?
     /// 다른 데스크탑으로 넘어간 때.
     var turned = -Double.infinity
     private let hides: () -> Bool
@@ -304,6 +330,7 @@ final class WindowWatch {
     static func cocoa(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - r.maxY, width: r.width, height: r.height) }
 
     func start() {
+        guard timer == nil else { return }
         let t = Timer(timeInterval: 1 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         RunLoop.main.add(t, forMode: .common); timer = t
         desk = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.turned = Moment.now } }
@@ -313,28 +340,61 @@ final class WindowWatch {
         if let desk { NSWorkspace.shared.notificationCenter.removeObserver(desk) }; desk = nil
     }
     /// 화면에서 사라진 창이 닫히지 않고 숨은 것인지. 닫은 창을 지우지 않고 들고 있는 앱이 있어 창이 남아 있는 것만으로는 알 수 없다.
-    private func hiding(since t: Double) -> Bool {
-        eye.last != .live || hides() || abs(turned - t) < 1.5
-            // 탭을 바꾸면 같은 자리에 같은 앱의 다른 창이 뜬다.
-            || lookAll().contains { $0.id != target.id && $0.pid == target.pid && $0.shown && $0.layer == 0 && FilmEye.same($0.frame, frame) && abs($0.frame.minX - frame.minX) <= 1.5 && abs(Self.cocoa($0.frame).minY - frame.minY) <= 1.5 }
+    private func hiding(since t: Double) -> Bool { eye.last != .live || hides() || abs(turned - t) < 1.5 }
+    /// 담는 창과 똑같은 자리에 보이는 같은 앱의 다른 창들.
+    private func stacked(_ all: [SeenWindow]) -> [SeenWindow] {
+        all.filter { $0.id != target.id && $0.pid == target.pid && $0.shown && $0.layer == 0 && FilmEye.same($0.frame, frame) && abs($0.frame.minX - frame.minX) <= 1.5 && abs(Self.cocoa($0.frame).minY - frame.minY) <= 1.5 }
     }
+    /// 탭을 바꾸거나 닫으면 보이던 창이 사라지고 같은 자리에 다른 창이 나타난다. 그 창으로 넘어갔으면 true.
+    private func turning(at t: Double) -> Bool {
+        guard let w = stacked(lookAll()).first(where: { beside[$0.id, default: 0] < 3 }) else { return false }
+        turn = (target, t)
+        go(to: FilmTarget(id: w.id, pid: w.pid, name: target.name), at: w.frame)
+        if state == .hidden { onState(state) } else { set(.hidden) }
+        return true
+    }
+    private func go(to t: FilmTarget, at r: CGRect?) {
+        target = t; left = nil; lost = nil; missing = 0; beside = [:]
+        if let r { frame = Self.cocoa(r); eye = FilmEye(frame) }
+        crowd = FilmCrowd.sort(lookAll(), target: t.id, first: first)
+        onTurn(t)
+    }
+    /// 넘어간 것이 맞는지 본다. 데스크탑을 옮긴 것이었으면 되돌아가고, 아직 기다려야 하면 true.
+    private func proving(at t: Double) -> Bool {
+        guard let was = turn else { return false }
+        if abs(turned - was.at) < 1.5 {
+            turn = nil; go(to: was.from, at: nil); left = was.at; kept = true; onState(state)
+            return true
+        }
+        if t - was.at >= 0.6 { turn = nil }
+        return t - was.at < 0.15
+    }
+    /// 다른 탭으로 넘어가는 중. 숨은 것과 달리 곧 이어진다.
+    var passing: Bool { turn != nil && state == .hidden }
+    private func end(at t: Double) { ended = t; set(.gone) }
 
     func tick(at given: Double? = nil) {
         let time = given ?? Moment.now
         guard state != .gone else { return }
         defer { onTick() }
+        if proving(at: time) { return }
         guard let w = look(target.id), w.pid == target.pid else {
             // 한 번 못 찾았다고 끝내지 않는다.
             missing += 1
-            if missing >= 3 { set(.gone) }
+            let from = lost ?? time
+            lost = from
+            if !kept, !hiding(since: from), turning(at: time) { return }
+            if missing >= 3 { end(at: (kept ? nil : left) ?? from) }
             return
         }
-        missing = 0
+        missing = 0; lost = nil
         guard w.shown else {
             let from = left ?? time
-            left = from; set(.hidden)
+            left = from
             if !kept { kept = hiding(since: from) }
-            if !kept, time - from >= 0.8 { set(.gone) }
+            if !kept, turning(at: time) { return }
+            set(.hidden)
+            if !kept, time - from >= 0.8 { end(at: from) }
             return
         }
         left = nil; kept = false
@@ -348,7 +408,8 @@ final class WindowWatch {
         }
         if r != frame { frame = r; onMove(r) }
         // 새로 뜬 창이 영상에 비치지 않게 매번 살핀다.
-        let c = FilmCrowd.sort(lookAll(), target: target.id, first: first)
+        let all = lookAll(), c = FilmCrowd.sort(all, target: target.id, first: first)
+        beside = stacked(all).reduce(into: [:]) { $0[$1.id] = beside[$1.id, default: 0] + 1 }
         if c != crowd { crowd = c; onCrowd(c) }
     }
     private func set(_ s: State) { if s != state { state = s; onState(s) } }

@@ -18,6 +18,14 @@ enum WindowTry {
         try? await Task.sleep(for: .milliseconds(Int(env["PEEKO_WARM"] ?? "") ?? 1000))
         guard let w = SeenWindow.all().filter({ $0.pid == p.processIdentifier && $0.layer == 0 && $0.shown }).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }),
               let t = FilmTarget.of(w.id), let s = NSScreen.main else { log.append("대상 창을 찾지 못함"); return }
+        // 에이전트가 시키는 길로도 찍어 본다.
+        if env["PEEKO_AGENT"] != nil {
+            let on = await Agent.handle("record_start", ["window": "\(w.id)", "sound": true]); log.append("시작 \(on.body)")
+            try? await Task.sleep(for: .seconds(Double(env["PEEKO_AGENT"]!) ?? 6))
+            let off = await Agent.handle("record_stop", [:]); log.append("끝 \(off.body["path"] ?? off.body) \(off.body["stopped"] ?? "") \(off.body["warning"] ?? "")")
+            if let p = off.body["path"] as? String { try? FileManager.default.removeItem(at: dir.appendingPathComponent("film.mov")); try? FileManager.default.copyItem(atPath: p, toPath: dir.appendingPathComponent("film.mov").path) }
+            return
+        }
         var o = RecordOptions(); o.countdown = 0; o.systemAudio = env["PEEKO_MUTE"] == nil; o.raw = true; o.pointer.mode = .always; o.dim = false; if env["PEEKO_SIGN"] != nil { o.style = .island }
         // 내 모습은 그린 장면으로 대신하고, 마이크는 이미 허용한 때만 켠다.
         if env["PEEKO_GUESTS"] != nil {

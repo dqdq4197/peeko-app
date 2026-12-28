@@ -14,7 +14,7 @@ final class WindowRig {
     }
     /// 지금 찍고 있는 것.
     struct Setup: Equatable {
-        var place: Place
+        var window: CGWindowID, place: Place
         /// 뺀 창과, 뺄지 남길지 정할 때 이미 알던 앱.
         var strangers: Set<CGWindowID>, known: Set<pid_t>
         /// 얹는 것을 찍는 화면.
@@ -22,20 +22,28 @@ final class WindowRig {
     }
     /// 지금 찍어야 하는 것.
     struct Need {
-        var place: Place, crowd: FilmCrowd, seen = true
+        var window: CGWindowID, place: Place, crowd: FilmCrowd, seen = true
         /// 켜졌지만 아직 살피지 않은 앱. 창을 띄우기 전에 미리 뺀다.
         var launched = Set<pid_t>()
 
         /// 새 스트림으로 바꿔야 하는지.
-        func outgrows(_ s: Setup) -> Bool { place != s.place || !crowd.strangers.isSubset(of: s.strangers) || !crowd.owners.isSubset(of: s.known) || !launched.isEmpty }
+        func outgrows(_ s: Setup) -> Bool { window != s.window || place != s.place || !crowd.strangers.isSubset(of: s.strangers) || !crowd.owners.isSubset(of: s.known) || !launched.isEmpty }
         func holds(_ s: Setup) -> Set<FilmHold> {
             var h = Set<FilmHold>()
             if !seen { h.insert(.hidden) }
             if place != s.place { h.insert(.moving) }
-            if !crowd.strangers.subtracting(s.strangers).isDisjoint(with: crowd.covers) || !crowd.guests.isSubset(of: s.known) { h.insert(.covered) }
+            if window != s.window || !crowd.strangers.subtracting(s.strangers).isDisjoint(with: crowd.covers) || !crowd.guests.isSubset(of: s.known) { h.insert(.covered) }
             if place != s.crown { h.insert(.crowning) }
             return h
         }
+    }
+    /// 새 장면을 담지 못하고 마지막 장면만 남아 있는 동안.
+    struct Still {
+        private var since: Double?
+        mutating func see(_ holds: Set<FilmHold>, at t: Double) { since = holds.isDisjoint(with: [.hidden, .moving, .covered]) ? nil : since ?? t }
+        /// 영상을 끝낼 때. 보이다가 닫혔으면 마지막 장면만 남은 동안을 빼고, 일부러 숨겨 두었다가 닫혔으면 닫힌 때(t)까지 담는다.
+        /// 오래 막혀 있었으면 그동안의 소리를 잃지 않게 빼지 않는다.
+        func end(_ t: Double, kept: Bool) -> Double { since.map { kept || t - $0 > 3 ? t : min(t, $0) } ?? t }
     }
     /// 녹화기가 정하는 것들.
     struct Gear {
@@ -57,9 +65,11 @@ final class WindowRig {
     /// 소리만 받는 스트림. 같은 앱의 창을 하나라도 빼면 macOS가 그 앱의 소리를 통째로 끊으므로 화면과 따로 받는다. 화면을 갈아타도 소리는 끊기지 않는다.
     private var voice: SCStream?
     var target: FilmTarget { watch.target }
-    var onMove: (CGRect) -> Void = { _ in }, onState: (WindowWatch.State) -> Void = { _ in }
+    var onMove: (CGRect) -> Void = { _ in }, onState: (WindowWatch.State) -> Void = { _ in }, onTurn: (FilmTarget) -> Void = { _ in }
     private let gear: Gear, queue: DispatchQueue
-    private var setup: Setup, launched = Set<pid_t>(), crowns: [(kind: FilmMixer.Extra, stream: SCStream)] = []
+    /// 창이 닫혔으면 영상을 끝낼 때. 닫힌 줄은 조금 뒤에야 알므로 그 사이를 뺀다.
+    var closed: Double? { watch.ended.map { still.end($0, kept: watch.kept) } }
+    private var still = Still(), setup: Setup, launched = Set<pid_t>(), crowns: [(kind: FilmMixer.Extra, stream: SCStream)] = []
     private var settling: Task<Void, Never>?, launch: NSObjectProtocol?, ended = false
 
     init(_ watch: WindowWatch, gear: Gear, on queue: DispatchQueue) throws {
@@ -67,7 +77,7 @@ final class WindowRig {
         self.watch = watch; self.gear = gear; self.queue = queue
         let place = Place.of(on, fps: Pace.fit(gear.rate, on.maximumFramesPerSecond))
         seat = FilmSeat(watch.frame.size, density: place.scale)
-        setup = Setup(place: place, strangers: [], known: [], crown: place)
+        setup = Setup(window: watch.target.id, place: place, strangers: [], known: [], crown: place)
     }
     var fps: Int { setup.place.fps }
 
@@ -89,13 +99,13 @@ final class WindowRig {
     func prepare(dark: Bool) async throws -> FilmFeed {
         let place = setup.place, crowd = watch.crowd, content = try await Capture.content(all: true)
         guard let display = content.displays.first(where: { $0.displayID == place.id }) else { throw CaptureError("창이 있는 화면을 찾을 수 없습니다.") }
-        let stand = stand(place)
+        let window = target.id, stand = stand(place, window)
         guard let at = stand.ask() else { throw CaptureError("녹화할 창이 닫혔습니다.") }
-        let stream = try window(on: display, place, crowd.strangers, content), mixer = FilmMixer(seat, at: at, dark: dark)
+        let stream = try film(target, on: display, place, crowd.strangers, content), mixer = FilmMixer(seat, at: at, dark: dark)
         mixer.move(to: stand); mixer.popups = crowd.popups; mixer.corner = gear.corner()
         let feed = FilmFeed(mixer, from: ObjectIdentifier(stream), on: queue)
         feed.step = 1 / Double(place.fps)
-        setup = Setup(place: place, strangers: crowd.strangers, known: crowd.owners.union(content.applications.map(\.processID)), crown: place)
+        setup = Setup(window: window, place: place, strangers: crowd.strangers, known: crowd.owners.union(content.applications.map(\.processID)), crown: place)
         // 얹을 것을 찍지 못해도 창은 녹화한다.
         for (kind, ids) in gear.extras() {
             guard let s = try? gear.stream(Capture.filter(ours: ids, on: display, content: content), bare(place, cursor: kind == .pointer), [.screen]) else { continue }
@@ -120,6 +130,7 @@ final class WindowRig {
     func follow() {
         watch.onMove = { [weak self] in self?.moved(to: $0) }
         watch.onState = { [weak self] s in self?.update(); self?.onState(s) }
+        watch.onTurn = { [weak self] in self?.onTurn($0) }
         watch.onCrowd = { [weak self] _ in self?.update() }
         watch.onTick = { [weak self] in
             guard let self, let feed else { return }
@@ -150,11 +161,11 @@ final class WindowRig {
 
     private var need: Need {
         let place = Self.home(of: watch.frame).map { Place.of($0, fps: Pace.fit(gear.rate, $0.maximumFramesPerSecond)) } ?? setup.place
-        return Need(place: place, crowd: watch.crowd, seen: watch.seen, launched: launched)
+        return Need(window: target.id, place: place, crowd: watch.crowd, seen: watch.seen, launched: launched)
     }
     private func moved(to r: CGRect) {
         onMove(r)
-        let ask = stand(setup.place).ask, corner = gear.corner()
+        let ask = stand(setup.place, setup.window).ask, corner = gear.corner()
         queue.async { [feed] in feed?.mixer.corner = corner; if let r = ask() { feed?.mixer.asked = r } }
         update()
     }
@@ -166,6 +177,7 @@ final class WindowRig {
     }
     private func push() {
         let n = need, holds = n.holds(setup), popups = n.crowd.popups
+        still.see(holds, at: Moment.now)
         queue.async { [feed] in feed?.holds = holds; feed?.mixer.popups = popups }
     }
     /// 맞을 때까지 되풀이한다. 안 되면 조금씩 더 쉬었다 다시 한다.
@@ -183,17 +195,22 @@ final class WindowRig {
     /// 찍는 도중에 뺄 것을 바꾸면 macOS가 반 초 넘게 화면을 멈춘다. 새로 하나 더 켜 두었다가 첫 장면이 오면 갈아탄다.
     private func change(to n: Need) async -> Bool {
         // 목록을 받는 사이에 뜬 앱을 이미 뺀 것으로 잘못 알지 않게, 먼저 본 것(n)만 뺀 것으로 친다.
-        guard let feed, let content = try? await Capture.content(all: true), let display = content.displays.first(where: { $0.displayID == n.place.id }),
-              let fresh = try? window(on: display, n.place, n.crowd.strangers, content) else { return false }
-        let id = ObjectIdentifier(fresh), moves = n.place != setup.place, stand = stand(n.place), queue = queue
+        let target = target
+        guard let feed, n.window == target.id, let content = try? await Capture.content(all: true), let display = content.displays.first(where: { $0.displayID == n.place.id }),
+              let fresh = try? film(target, on: display, n.place, n.crowd.strangers, content) else { return false }
+        let id = ObjectIdentifier(fresh), moves = n.place != setup.place || n.window != setup.window, stand = stand(n.place, n.window), queue = queue
         queue.async { feed.turn(to: id, stand: moves ? stand : nil) }
         do {
             try await fresh.startCapture()
-            for _ in 0..<100 where queue.sync(execute: { feed.next != nil }) { try await Task.sleep(for: .milliseconds(20)) }
+            for _ in 0..<100 where n.window == watch.target.id && queue.sync(execute: { feed.next != nil }) { try await Task.sleep(for: .milliseconds(20)) }
         } catch {}
-        guard queue.sync(execute: { feed.settle(id) }), !ended, let old = stream else { try? await fresh.stopCapture(); return ended }
+        guard queue.sync(execute: { feed.settle(id) }), !ended, let old = stream else {
+            // 그사이 탭이 바뀌었으면 실패가 아니다. 쉬지 않고 새 창으로 다시 맞춘다.
+            Task { try? await fresh.stopCapture() }
+            return ended || n.window != self.target.id
+        }
         stream = fresh
-        setup.place = n.place; setup.strangers = n.crowd.strangers; setup.known = n.crowd.owners.union(content.applications.map(\.processID))
+        setup.window = n.window; setup.place = n.place; setup.strangers = n.crowd.strangers; setup.known = n.crowd.owners.union(content.applications.map(\.processID))
         launched.subtract(n.launched)
         push()
         try? await old.stopCapture()
@@ -212,7 +229,7 @@ final class WindowRig {
     // MARK: 찍는 설정
 
     /// 창은 화면에서 나머지를 모두 뺀 채로 찍는다.
-    private func window(on display: SCDisplay, _ p: Place, _ strangers: Set<CGWindowID>, _ content: SCShareableContent) throws -> SCStream {
+    private func film(_ target: FilmTarget, on display: SCDisplay, _ p: Place, _ strangers: Set<CGWindowID>, _ content: SCShareableContent) throws -> SCStream {
         try gear.stream(Capture.filter(only: target, strangers: strangers, on: display, content: content), bare(p, cursor: false), [.screen])
     }
     /// 화면 전체를 비워 두고 찍는 설정.
@@ -224,7 +241,7 @@ final class WindowRig {
         c.ignoreShadowsDisplay = true; c.queueDepth = 6; c.showsCursor = cursor
         return c
     }
-    private func stand(_ p: Place) -> FilmFeed.Stand { .init(screen: p.size, ask: Self.asker(target.id, p.id)) }
+    private func stand(_ p: Place, _ window: CGWindowID) -> FilmFeed.Stand { .init(display: p.id, screen: p.size, ask: Self.asker(window, p.id)) }
     private nonisolated static func asker(_ id: CGWindowID, _ display: CGDirectDisplayID) -> () -> CGRect? {
         { SeenWindow.one(id).map { let o = CGDisplayBounds(display).origin; return $0.frame.offsetBy(dx: -o.x, dy: -o.y) } }
     }
