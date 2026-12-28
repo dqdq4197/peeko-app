@@ -40,7 +40,7 @@ enum DeckTest {
         let end = Date().addingTimeInterval(16)
         while Date() < end {
             steps += 1
-            let n = Int.random(in: 0..<14, using: &dice), u = Double.random(in: 0..<m.duration, using: &dice)
+            let n = Int.random(in: 0..<18, using: &dice), u = Double.random(in: 0..<m.duration, using: &dice)
             switch n {
             case 0...4: did.append("재생/멈춤"); m.togglePlay()
             case 5, 6: did.append(String(format: "옮기기 %.2f", u)); m.seek(u)
@@ -49,17 +49,20 @@ enum DeckTest {
             case 9: did.append("조각 빼기"); if m.reel.clips.count > 2 { m.removeClip(m.reel.clips[1].id) }
             case 10: did.append("효과음"); m.addEffect(.click, at: u)
             case 11: did.append("빠르게"); if let c = m.reel.clips.first { m.setRate(c.id, c.rate == 1 ? 2 : 1) }
+            case 14, 15: let way = n == 14 ? 1.0 : -1; did.append(way > 0 ? "앞으로" : "거꾸로"); m.shuttle(way)
+            case 16: did.append("되풀이"); m.pickClip(m.reel.clips.randomElement(using: &dice)?.id); m.replay()
+            case 17: did.append("놓기"); m.dropPick()
             case 12: did.append("취소"); if m.canUndo { m.undo() }
             default: did.append("다시"); if m.canRedo { m.redo() }
             }
-            hold(m.playing == d.wants, "단추와 뜻이 다름")
+            hold(m.playing == d.wants, "단추와 뜻이 다름"); hold(m.gait == d.pace && m.looping == (d.over != nil) && (d.wants || d.pace == 1 && d.over == nil), "빠르기나 되풀이가 다름")
             if Int.random(in: 0..<3, using: &dice) == 0 { continue }
             // 재생하는 동안 때가 고르게 간다.
-            var t = d.now, h = Deck.clock, load = d.loads, was = d.rolling
+            var t = d.now, h = Deck.clock, load = d.loads, was = d.rolling, pace = d.pace, loops = d.over != nil
             for _ in 0..<Int.random(in: 2..<30, using: &dice) {
                 await nap(6); let a = d.now, b = Deck.clock
-                if was, d.rolling, load == d.loads { hold(a - t < b - h + 0.03 && a >= t - 0.001, String(format: "재생 중 %.3f초 튐", (a - t) - (b - h))) }
-                t = a; h = b; load = d.loads; was = d.rolling
+                if was, d.rolling, load == d.loads, pace == d.pace, !loops { let p = pace < 0 ? -1.0 : 1, far = (a - t) * p, k = abs(pace); hold(far < (b - h) * k + 0.03 * k && far >= -0.001 * k, String(format: "재생 중 %.3f초 튐", (a - t) - (b - h))) }
+                t = a; h = b; load = d.loads; was = d.rolling; pace = d.pace; loops = d.over != nil
             }
             if Int.random(in: 0..<2, using: &dice) == 0 {
                 hold(await settle(), "준비가 끝나지 않음")

@@ -65,7 +65,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
             if let pen = window.firstResponder as? NotePen { return pen.take(e) ? nil : e }
             if let pen = window.firstResponder as? LinePen { return pen.take(e) ? nil : e }
             if let model, MainActor.assumeIsolated({ model.take != nil }) { return MainActor.assumeIsolated { model.takeKey(Self.latin(e)) } ? nil : e }
-            return MainActor.assumeIsolated { (model?.arrow(e) == true || model?.noteKey(e) == true || model?.eraseKey(e) == true || model?.cropKey(e) == true) } ? nil : Self.latin(e)
+            return MainActor.assumeIsolated { (model?.arrow(e) == true || model?.shuttleKey(e) == true || model?.noteKey(e) == true || model?.eraseKey(e) == true || model?.cropKey(e) == true) } ? nil : Self.latin(e)
         }
     }
     /// 영상 말고 창이 쓰는 높이: 위 막대, 시간 줄, 맨 아래 줄.
@@ -134,6 +134,9 @@ final class MovieModel: Observable {
     /// 재생 위치(원본의 때).
     @Watched private(set) var time = 0.0 { didSet { if time != oldValue { look() } } }
     @Watched private(set) var playing = false { didSet { if playing { glances.end() } } }
+    /// 재생하는 빠르기(음수는 거꾸로)와, 고른 것을 되풀이하고 있는지.
+    @Watched private(set) var gait = 1.0
+    @Watched private(set) var looping = false
     /// 누르기 전에 화면에만 비춰 보는 것. 화면이 매번 읽어 가므로 다른 곳은 다시 그리지 않는다.
     enum Trial: Equatable { case stage(Stage), caption(CaptionLook.Style) }
     let glances = Glance<Trial>()
@@ -373,6 +376,9 @@ final class MovieModel: Observable {
         says = note?.says ?? []; sayLevel = note?.sayLevel ?? 1; if sayLevel > 0 { loudSay = sayLevel }; polished = note?.raw != true
         deck.turned = { [weak self] on in guard let self else { return }; if self.playing != on { self.playing = on } }
         deck.moved = { [weak self] _ in self?.follow() }
+        deck.geared = { [weak self] in guard let self else { return }; if self.gait != self.deck.pace { self.gait = self.deck.pace }; if self.looping != (self.deck.over != nil) { self.looping = self.deck.over != nil } }
+        // 되풀이하는 동안 고른 것의 길이를 바꾸면 다음 바퀴부터 그 길이로 돈다.
+        deck.again = { [weak self] old in guard let self else { return old }; self.sought = true; return self.hasPick ? self.pickedStretch : old }
         refresh(); hear()
         if !deck.hasFace { seat() }
         if trim.start > 0 { seek(reel.clips[0].start) }
@@ -498,9 +504,7 @@ final class MovieModel: Observable {
         if take != nil { recital?.finish(); return }
         finishWriting()
         if playing { stopPlaying(); return }
-        let now = reel.joined(time)
-        if now < trim.start - 0.01 || now >= trim.end - 0.05 { seek(reel.clips[0].start) }
-        deck.play(until: trim.end)
+        rewind(); deck.play(from: trim.start, until: trim.end)
     }
     /// 원본의 때로 옮긴다.
     func seek(_ t: Double) {

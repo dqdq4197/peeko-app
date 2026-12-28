@@ -60,15 +60,15 @@ extension MovieModel {
         let r = ruler(width)
         if reach.stretched, !r.shows(u) { slide(r.x(u) - width / 2, width) }
     }
-    /// 재생하는 동안에는 재생선이 4분의 3을 넘지 않게 줄이 흐른다. 다른 곳을 보려고 밀어 두었으면 쫓아가지 않는다.
+    /// 재생하는 동안에는 재생선이 4분의 3을(거꾸로 가면 4분의 1을) 넘지 않게 줄이 흐른다. 다른 곳을 보려고 밀어 두었으면 쫓아가지 않는다.
     func chase(_ old: Double, _ new: Double, _ width: CGFloat) {
         let asked = sought; sought = false
         guard reach.stretched, !tow.held else { return }
         let r = ruler(width), u = reel.joined(new)
         if playing, !seeking {
             // 이미 4분의 3을 넘은 곳에서 재생하면 한 번에 당기지 않고, 흐르면서 조금씩 돌아온다.
-            let was = r.x(reel.joined(old)), edge = max(Self.grip + CGFloat(span(width)) * 0.75, was - 2)
-            if r.shows(reel.joined(old)), r.x(u) > edge { slide(r.x(u) - edge, width) }
+            let was = r.x(reel.joined(old)), room = CGFloat(span(width)), edge = gait < 0 ? min(Self.grip + room * 0.25, was + 2) : max(Self.grip + room * 0.75, was - 2)
+            if r.shows(reel.joined(old)), gait < 0 ? r.x(u) < edge : r.x(u) > edge { slide(r.x(u) - edge, width) }
         // 멈춘 뒤에 재생기가 때를 바로잡는 것은 옮긴 것으로 치지 않는다. Mac이 바쁘면 꽤 늦게, 크게 바뀌어 온다.
         } else if asked, !r.shows(u), abs(new - old) > 0.05 { withAnimation(Motion.still ? nil : .snappy(duration: 0.28)) { reveal(u, width) } }
     }
