@@ -119,6 +119,11 @@ enum WindowFilmTest {
         // 똑같은 자리에 겹쳐 둔 다른 창은 탭이 아니다.
         let (c, y, by) = desk(piled: true); c.all.removeAll { $0.id == 7 }; by(40)
         check("겹쳐 둔 다른 창은 따라가지 않음", y.target.id == 7 && y.state == .gone, "\(c.said)")
+        // 탭이 모두 닫힐 때 옆 탭이 잠깐 나왔다 사라져도, 그 밑에 겹쳐 둔 창으로 넘어가지 않는다.
+        for blink in 1...8 {
+            let (d, v, on) = desk(); d.all.append(SeenWindow(id: 6, pid: 9, frame: r)); on(10); show(d, 8, 7); on(blink); show(d, 99, 8); on(60)
+            if v.target.id != 8 || v.state != .gone { check("옆 탭이 바로 닫혀도 겹쳐 둔 창은 따라가지 않음", false, "\(blink) \(d.said)") } else if blink == 8 { check("옆 탭이 바로 닫혀도 겹쳐 둔 창은 따라가지 않음", true, "") }
+        }
         // 데스크탑을 옮겨 나타난 창도 탭이 아니다.
         let (e, z, to) = desk(); show(e, 8, 7); to(2); z.turned = e.t; to(60)
         check("다른 데스크탑의 창은 담지 않음", !e.said.contains("here") && z.target.id == 7 && z.state == .hidden && !z.passing, "\(e.said)")
@@ -153,6 +158,23 @@ enum WindowFilmTest {
             check("닫고도 들고 있는 창은 닫힌 때를 앎", v.state == .gone && v.ended.map { abs($0 - 0.1) < 0.001 } == true, "\(v.state) \(v.ended ?? -1)")
         }
         tabs(check)
+        // macOS는 창을 닫을 때 조금 줄이면서 사라지게 하고, 최소화할 때는 아주 작게 줄인다. 앱이 들고 있는 창이라 목록에는 남는다.
+        for (name, sizes, end) in [("닫기", [478, 476, 474, 472, 470, 470, 470], WindowWatch.State.gone), ("최소화", [474, 424, 343, 265, 184, 140, 100], .hidden)] as [(String, [CGFloat], WindowWatch.State)] {
+            var win: SeenWindow? = SeenWindow(id: 7, pid: 9, frame: CGRect(x: 600, y: 300, width: 480, height: 333)), n = 0.0
+            guard let v = WindowWatch(FilmTarget(id: 7, pid: 9, name: "여행 노트"), look: { _ in win }, all: { [win].compactMap { $0 } }, hides: { false }) else { continue }
+            func go(_ k: Int = 1) { for _ in 0..<k { n += 1 / 30; v.tick(at: n) } }
+            go(30)
+            for s in sizes { win!.frame = CGRect(x: 840 - s / 2, y: 466 - 333 * s / 960, width: s, height: 333 * s / 480); go() }
+            win!.shown = false; go(90)
+            check("줄어들며 사라지는 창: \(name)", v.state == end && (end == .hidden || v.ended.map { $0 < 1.27 } == true), "\(v.state) \(v.ended ?? -1)")
+        }
+        // 숨겨 두었다가 앱이 꺼지면 숨어 있던 동안도 담는다.
+        var tucked: SeenWindow? = SeenWindow(id: 7, pid: 9, frame: CGRect(x: 600, y: 300, width: 480, height: 333)), n = 0.0
+        if let v = WindowWatch(FilmTarget(id: 7, pid: 9, name: "여행 노트"), look: { _ in tucked }, all: { [] }, hides: { false }) {
+            func go(_ k: Int) { for _ in 0..<k { n += 1 / 30; v.tick(at: n) } }
+            go(30); for s in [424, 265, 100] as [CGFloat] { tucked!.frame = CGRect(x: 840 - s / 2, y: 900 - s * 0.7, width: s, height: s * 0.7); go(1) }; tucked!.shown = false; go(150); tucked = nil; go(5)
+            check("숨겨 두었다가 앱이 꺼지면 그때까지 담음", v.state == .gone && v.kept && v.ended.map { $0 > 6 } == true, "\(v.state) \(v.kept) \(v.ended ?? -1)")
+        }
         now = nil; tick(2); let early = said.last; tick(4)
         check("옮김, 새 창, 숨음, 닫힘을 차례로 알림", said == ["옮김 340", "뺄 창 1", "hidden", "here", "gone"] && early == "here", "\(said)")
     }

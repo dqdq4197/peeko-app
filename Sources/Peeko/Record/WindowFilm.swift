@@ -127,6 +127,8 @@ struct FilmEye {
         last = look(r, at: time, in: screen)
         return last
     }
+    /// 최소화하거나 옆으로 비켜서는 중인지. 닫히는 창도 줄어들며 사라지지만 2%쯤만 줄어든다. 비켜서는 창은 아주 작아진다.
+    var leaving: Bool { last == .stowed || last == .held && mark.map { $0.rect.width < settled.width * 0.8 || $0.rect.height < settled.height * 0.8 } == true }
     /// 새 장면 없이 가만히 있으면 지금 모습을 믿는다.
     mutating func rest() { if mark == nil, !stowed { calm = settled } }
     private mutating func look(_ r: CGRect, at time: Double, in screen: CGRect) -> View {
@@ -303,8 +305,8 @@ final class WindowWatch {
     /// 창이 닫힌 때. 닫힌 줄은 조금 뒤에야 알므로, 그 사이의 멈춘 장면을 영상에서 뺀다.
     private(set) var ended: Double?
     private var timer: Timer?, missing = 0, eye: FilmEye
-    /// 화면에서 사라진 때.
-    private var left: Double?, desk: NSObjectProtocol?
+    /// 화면에서 사라진 때와, 크기가 휘기 시작한 때. 줄어들며 닫히는 창은 줄기 시작한 때에 닫힌 것으로 본다.
+    private var left: Double?, bent: Double?, desk: NSObjectProtocol?
     /// 닫힌 것이 아니라 숨은 것이라고 알게 됐는지.
     private(set) var kept = false
     /// 창을 더는 찾을 수 없게 된 때.
@@ -340,7 +342,7 @@ final class WindowWatch {
         if let desk { NSWorkspace.shared.notificationCenter.removeObserver(desk) }; desk = nil
     }
     /// 화면에서 사라진 창이 닫히지 않고 숨은 것인지. 닫은 창을 지우지 않고 들고 있는 앱이 있어 창이 남아 있는 것만으로는 알 수 없다.
-    private func hiding(since t: Double) -> Bool { eye.last != .live || hides() || abs(turned - t) < 1.5 }
+    private func hiding(since t: Double) -> Bool { eye.leaving || hides() || abs(turned - t) < 1.5 }
     /// 담는 창과 똑같은 자리에 보이는 같은 앱의 다른 창들.
     private func stacked(_ all: [SeenWindow]) -> [SeenWindow] {
         all.filter { $0.id != target.id && $0.pid == target.pid && $0.shown && $0.layer == 0 && FilmEye.same($0.frame, frame) && abs($0.frame.minX - frame.minX) <= 1.5 && abs(Self.cocoa($0.frame).minY - frame.minY) <= 1.5 }
@@ -354,7 +356,9 @@ final class WindowWatch {
         return true
     }
     private func go(to t: FilmTarget, at r: CGRect?) {
-        target = t; left = nil; lost = nil; missing = 0; beside = [:]
+        target = t; left = nil; lost = nil; bent = nil; missing = 0
+        // 겹쳐 둔 창은 잊지 않는다. 옆 탭이 곧바로 닫혀도 그 창으로 넘어가면 안 된다.
+        beside[t.id] = nil
         if let r { frame = Self.cocoa(r); eye = FilmEye(frame) }
         crowd = FilmCrowd.sort(lookAll(), target: t.id, first: first)
         onTurn(t)
@@ -381,18 +385,19 @@ final class WindowWatch {
         guard let w = look(target.id), w.pid == target.pid else {
             // 한 번 못 찾았다고 끝내지 않는다.
             missing += 1
-            let from = lost ?? time
+            let from = lost ?? bent ?? time
             lost = from
-            if !kept, !hiding(since: from), turning(at: time) { return }
+            if !kept { kept = hiding(since: from) }
+            if !kept, turning(at: time) { return }
             if missing >= 3 { end(at: (kept ? nil : left) ?? from) }
             return
         }
         missing = 0; lost = nil
         guard w.shown else {
-            let from = left ?? time
+            let from = left ?? bent ?? time
             left = from
             if !kept { kept = hiding(since: from) }
-            if !kept, turning(at: time) { return }
+            if kept { bent = nil } else if turning(at: time) { return }
             set(.hidden)
             if !kept, time - from >= 0.8 { end(at: from) }
             return
@@ -401,10 +406,11 @@ final class WindowWatch {
         let r = Self.cocoa(w.frame)
         switch eye.see(r, at: time, in: WindowRig.home(of: r)?.frame ?? .infinite) {
         case .held:
+            bent = bent ?? time
             if frame != eye.settled { frame = eye.settled; onMove(frame) }
             return
-        case .stowed: set(.hidden); return
-        case .live: set(.here)
+        case .stowed: bent = nil; set(.hidden); return
+        case .live: bent = nil; set(.here)
         }
         if r != frame { frame = r; onMove(r) }
         // 새로 뜬 창이 영상에 비치지 않게 매번 살핀다.
@@ -430,10 +436,10 @@ extension Capture {
         if #available(macOS 14.2, *) { f.includeMenuBar = false }
         return f
     }
-    /// 그 앱의 소리만 듣는다. 나중에 켜진 앱의 소리도 섞이지 않게, 나머지를 빼지 않고 그 앱만 넣는다.
+    /// 다른 앱의 소리를 뺀다. 그 앱만 골라 넣으면 더 정확하지만, macOS가 그 앱의 창 단추를 화면 공유 표시로 바꿔 그려 영상에 늘 찍힌다.
+    /// 대신 목록에 나오지 않는, 창 없는 프로그램의 소리는 뺄 수 없다.
     static func filter(voice t: FilmTarget, on display: SCDisplay, content: SCShareableContent) -> SCContentFilter {
-        if let app = content.applications.first(where: { $0.processID == t.pid }) { return SCContentFilter(display: display, including: [app], exceptingWindows: []) }
-        return SCContentFilter(display: display, excludingApplications: content.applications.filter { $0.processID != t.pid && $0.bundleIdentifier != "" }, exceptingWindows: [])
+        SCContentFilter(display: display, excludingApplications: content.applications.filter { $0.processID != t.pid && $0.bundleIdentifier != "" }, exceptingWindows: [])
     }
     /// 우리가 얹는 창만 담은 화면.
     static func filter(ours ids: Set<CGWindowID>, on display: SCDisplay, content: SCShareableContent) -> SCContentFilter {

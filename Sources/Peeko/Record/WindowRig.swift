@@ -198,6 +198,11 @@ final class WindowRig {
         let target = target
         guard let feed, n.window == target.id, let content = try? await Capture.content(all: true), let display = content.displays.first(where: { $0.displayID == n.place.id }),
               let fresh = try? film(target, on: display, n.place, n.crowd.strangers, content) else { return false }
+        // 새로 켜진 앱의 소리도 뺀다. 반 초쯤 걸리므로 화면이 기다리지 않게 따로 한다.
+        if let voice, !Set(content.applications.map(\.processID)).isSubset(of: setup.known) {
+            let f = Capture.filter(voice: target, on: display, content: content)
+            Task { try? await voice.updateContentFilter(f) }
+        }
         let id = ObjectIdentifier(fresh), moves = n.place != setup.place || n.window != setup.window, stand = stand(n.place, n.window), queue = queue
         queue.async { feed.turn(to: id, stand: moves ? stand : nil) }
         do {
