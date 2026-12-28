@@ -25,7 +25,8 @@ struct SeenWindow: Equatable {
         self.init(id: id, pid: pid, layer: i[kCGWindowLayer as String] as? Int ?? 0, frame: r, shown: i[kCGWindowIsOnscreen as String] as? Bool ?? false,
                   titled: (i[kCGWindowName as String] as? String)?.isEmpty == false, owner: i[kCGWindowOwnerName as String] as? String ?? "")
     }
-    static func one(_ id: CGWindowID) -> SeenWindow? { list([.optionIncludingWindow], id).first { $0.id == id } }
+    /// 창 하나만 물으면 macOS는 화면에 보이는 창만 답한다. 최소화하거나 앱을 숨긴 창을 닫힌 것으로 알지 않게 전체에서 다시 찾는다.
+    static func one(_ id: CGWindowID) -> SeenWindow? { list([.optionIncludingWindow], id).first { $0.id == id } ?? all().first { $0.id == id } }
     static func all() -> [SeenWindow] { list([.optionAll], kCGNullWindowID) }
     private static func list(_ o: CGWindowListOption, _ id: CGWindowID) -> [SeenWindow] {
         (CGWindowListCopyWindowInfo(o, id) as? [[String: Any]] ?? []).compactMap(SeenWindow.init)
@@ -105,12 +106,17 @@ struct FilmSeat: Equatable {
 
 /// 창이 제 모습인지, Dock이나 스테이지 매니저 옆자리로 비켜서는 중인지 가린다.
 /// 스테이지 매니저가 옆에 작게 세워 둔 창도 macOS는 보이는 창이라고 알려 주므로 움직임으로 안다. 손으로 크기를 바꾸면 맞은편 변이 그대로지만, 비켜설 때는 네 변이 함께 움직이며 줄어든다.
+/// Dock으로 들어갈 때는 휘면서 먼저 커지므로, 한꺼번에 커지는 것도 멈출 때까지 기다린다.
 struct FilmEye {
     enum View { case live, held, stowed }
     /// 마지막으로 본 제 모습.
     private(set) var settled: CGRect
+    /// 크기가 변하지 않은 채로 마지막에 본 모습. 비켜서기 시작했다고 알아챘을 때는 이미 조금 휘어 있어 여기로 되돌린다.
+    private(set) var calm: CGRect
+    private(set) var last = View.live
     private var stowed = false, mark: (rect: CGRect, time: Double)?
-    init(_ r: CGRect) { settled = r }
+    private var sized: (rect: CGRect, since: Double)
+    init(_ r: CGRect) { settled = r; calm = r; sized = (r, -.infinity) }
 
     static func same(_ a: CGRect, _ b: CGRect) -> Bool { abs(a.width - b.width) <= 1.5 && abs(a.height - b.height) <= 1.5 }
     private static func anchored(_ a: CGRect, _ b: CGRect) -> Bool {
@@ -118,11 +124,21 @@ struct FilmEye {
     }
     /// 처음 보는 자리인지 살펴 제 모습이면 live. 비켜서는 중이면 held, 비켜서 있으면 stowed.
     mutating func see(_ r: CGRect, at time: Double, in screen: CGRect) -> View {
+        last = look(r, at: time, in: screen)
+        return last
+    }
+    /// 새 장면 없이 가만히 있으면 지금 모습을 믿는다.
+    mutating func rest() { if mark == nil, !stowed { calm = settled } }
+    private mutating func look(_ r: CGRect, at time: Double, in screen: CGRect) -> View {
         let small = r.width * r.height, full = settled.width * settled.height
-        if Self.same(r, settled) || (mark == nil && !stowed && (small >= full || Self.anchored(r, settled))) {
+        if Self.same(r, settled) || (mark == nil && !stowed && Self.anchored(r, settled)) {
+            // 휘는 도중에도 같은 크기가 잇달아 올 수 있어 잠시 그대로인 것만 믿는다.
+            if !Self.same(r, sized.rect) { sized = (r, time) }
+            if time - sized.since >= 0.1 { calm = r }
             settled = r; mark = nil; stowed = false
             return .live
         }
+        if mark == nil { settled = calm }
         if mark == nil || !Self.same(mark!.rect, r) { mark = (r, time) }
         let still = time - mark!.time
         let edge = min(r.minX - screen.minX, screen.maxX - r.maxX, r.minY - screen.minY, screen.maxY - r.maxY) < 60
@@ -130,7 +146,7 @@ struct FilmEye {
             if still >= 0.1 { stowed = true }
         } else if still >= 0.2 {
             // 다른 크기로 자리를 잡았다.
-            settled = r; mark = nil; stowed = false
+            settled = r; calm = r; sized = (r, -.infinity); mark = nil; stowed = false
             return .live
         }
         return stowed ? .stowed : .held
@@ -146,6 +162,8 @@ final class FilmMixer {
     private(set) var window = CGRect.zero
     /// 따로 물어본 창의 자리(화면 안 좌표)와, 딸린 창이 떠 있는지. 장면과 크기가 다르면 그 자리에서 다시 묻는다.
     var asked: CGRect
+    /// 창의 크기가 그대로이던 마지막 장면.
+    private var calm: (layer: Layer, window: CGRect)?, took = 0.0
     private var eye: FilmEye, odd: Double?, pending: (layer: Layer, bounds: CGRect?)?
     var popups = false, screen = CGSize.zero
     var ask: () -> CGRect? = { nil }
@@ -166,12 +184,25 @@ final class FilmMixer {
     }
     /// 창의 새 장면. bounds는 장면에 함께 온 테두리다. 쓰지 않을 장면이면 false.
     func take(_ b: Layer, bounds: CGRect?, at time: Double) -> Bool {
-        guard !frozen, !covered, let r = find(bounds, at: time), r.width > 1, r.height > 1, eye.see(r, at: time, in: CGRect(origin: .zero, size: screen)) == .live else { pending = (b, bounds); return false }
-        base = b; window = r; pending = nil
+        guard !frozen, !covered, let r = find(bounds, at: time), r.width > 1, r.height > 1 else { pending = (b, bounds); return false }
+        guard eye.see(r, at: time, in: CGRect(origin: .zero, size: screen)) == .live else {
+            pending = (b, bounds)
+            // 휘기 시작한 장면이 남지 않게 반듯하던 장면으로 되돌린다.
+            guard let c = calm, !FilmEye.same(c.window, window) else { return false }
+            base = c.layer; window = c.window
+            return true
+        }
+        base = b; window = r; pending = nil; took = time
+        if calm == nil || FilmEye.same(eye.calm, r) { calm = (b, r) }
         return true
     }
     /// 미뤄 둔 장면을 다시 본다. 창이 멈추면 새 장면이 오지 않기 때문이다.
-    func retry(at time: Double) -> Bool { pending.map { take($0.layer, bounds: $0.bounds, at: time) } ?? false }
+    func retry(at time: Double) -> Bool {
+        if let pending { return take(pending.layer, bounds: pending.bounds, at: time) }
+        // 창이 가만히 있으면 새 장면이 오지 않으므로 지금 것이 반듯한 장면이다.
+        if let base, !frozen, time - took > 0.1 { eye.rest(); calm = (base, window) }
+        return false
+    }
     private func find(_ bounds: CGRect?, at time: Double) -> CGRect? {
         guard let bounds else { return asked }
         var r = FilmSeat.find(bounds, asked: asked, popups: popups, screen: screen)
@@ -235,11 +266,17 @@ final class WindowWatch {
     var onCrowd: (FilmCrowd) -> Void = { _ in }
     var onTick: () -> Void = {}
     private var timer: Timer?, missing = 0, eye: FilmEye
+    /// 화면에서 사라진 때와, 닫힌 것이 아니라고 알게 됐는지.
+    private var left: Double?, kept = false, desk: NSObjectProtocol?
+    /// 다른 데스크탑으로 넘어간 때.
+    var turned = -Double.infinity
+    private let hides: () -> Bool
     /// 점검에서는 정해 둔 창을 보여 준다.
     private let look: (CGWindowID) -> SeenWindow?, lookAll: () -> [SeenWindow]
 
-    init?(_ t: FilmTarget, look: @escaping (CGWindowID) -> SeenWindow? = SeenWindow.one, all: @escaping () -> [SeenWindow] = SeenWindow.all) {
+    init?(_ t: FilmTarget, look: @escaping (CGWindowID) -> SeenWindow? = SeenWindow.one, all: @escaping () -> [SeenWindow] = SeenWindow.all, hides: (() -> Bool)? = nil) {
         guard let w = look(t.id) else { return nil }
+        self.hides = hides ?? { NSRunningApplication(processIdentifier: t.pid)?.isHidden == true }
         target = t; self.look = look; lookAll = all; frame = Self.cocoa(w.frame); state = w.shown ? .here : .hidden; eye = FilmEye(frame)
         let now = all()
         first = Set(now.filter { $0.pid == t.pid && $0.shown }.map(\.id))
@@ -250,8 +287,18 @@ final class WindowWatch {
     func start() {
         let t = Timer(timeInterval: 1 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         RunLoop.main.add(t, forMode: .common); timer = t
+        desk = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.turned = Moment.now } }
     }
-    func stop() { timer?.invalidate(); timer = nil }
+    func stop() {
+        timer?.invalidate(); timer = nil
+        if let desk { NSWorkspace.shared.notificationCenter.removeObserver(desk) }; desk = nil
+    }
+    /// 화면에서 사라진 창이 닫히지 않고 숨은 것인지. 닫은 창을 지우지 않고 들고 있는 앱이 있어 창이 남아 있는 것만으로는 알 수 없다.
+    private func hiding(since t: Double) -> Bool {
+        eye.last != .live || hides() || abs(turned - t) < 1.5
+            // 탭을 바꾸면 같은 자리에 같은 앱의 다른 창이 뜬다.
+            || lookAll().contains { $0.id != target.id && $0.pid == target.pid && $0.shown && $0.layer == 0 && FilmEye.same($0.frame, frame) && abs($0.frame.minX - frame.minX) <= 1.5 && abs(Self.cocoa($0.frame).minY - frame.minY) <= 1.5 }
+    }
 
     func tick(at given: Double? = nil) {
         let time = given ?? Moment.now
@@ -264,10 +311,19 @@ final class WindowWatch {
             return
         }
         missing = 0
-        guard w.shown else { set(.hidden); return }
+        guard w.shown else {
+            let from = left ?? time
+            left = from; set(.hidden)
+            if !kept { kept = hiding(since: from) }
+            if !kept, time - from >= 0.8 { set(.gone) }
+            return
+        }
+        left = nil; kept = false
         let r = Self.cocoa(w.frame)
         switch eye.see(r, at: time, in: Recorder.home(of: r)?.frame ?? .infinite) {
-        case .held: return
+        case .held:
+            if frame != eye.settled { frame = eye.settled; onMove(frame) }
+            return
         case .stowed: set(.hidden); return
         case .live: set(.here)
         }

@@ -1,5 +1,6 @@
 @testable import PeekoCore
 import AppKit
+import AVFoundation
 import CoreImage
 
 /// 창 하나만 녹화하기: 고르는 화면, 창을 따라가는 셈, 장면 만들기.
@@ -11,6 +12,7 @@ enum WindowFilmTest {
         crowd(check)
         watch(check)
         mix(dir, check)
+        seam(check)
         await pick(image, dir, check)
         await signs(dir, check)
     }
@@ -44,7 +46,7 @@ enum WindowFilmTest {
         let screen = CGRect(x: 0, y: 0, width: 1710, height: 1112), start = CGRect(x: 353, y: 486, width: 300, height: 260)
         var e = FilmEye(start), t = 0.0
         func see(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ dt: Double = 1 / 60) -> FilmEye.View { t += dt; return e.see(CGRect(x: x, y: y, width: w, height: h), at: t, in: screen) }
-        check("옮기기와 손으로 줄이기는 제 모습", see(500, 300, 300, 260) == .live && see(500, 300, 240, 200) == .live && see(560, 330, 180, 170) == .live && see(500, 300, 300, 260) == .live && see(353, 486, 300, 260) == .live, "")
+        check("옮기기와 손으로 줄이기는 제 모습", see(500, 300, 300, 260) == .live && see(500, 300, 240, 200) == .live && see(560, 330, 180, 170) == .live && see(500, 300, 240, 200) == .live && see(500, 300, 300, 260) == .live && see(353, 486, 300, 260) == .live, "")
         // 스테이지 매니저가 실제로 옆자리로 보낼 때의 자리들이다.
         let path: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [(343, 491, 297, 256), (237, 553, 225, 199), (135, 601, 146, 150), (70, 627, 106, 124), (39, 639, 88, 112), (25, 644, 81, 106), (17, 647, 77, 103), (16, 648, 77, 102)]
         let going = path.map { see($0.0, $0.1, $0.2, $0.3, 0.07) }
@@ -58,7 +60,13 @@ enum WindowFilmTest {
         var first: Double?
         for i in 0..<30 { if see(600, 400, 200, 180, 0.02) == .live, first == nil { first = Double(i) * 0.02 } }
         check("한꺼번에 줄어든 창은 멈춘 뒤에 담음", first.map { $0 > 0.15 && $0 < 0.3 } == true, "\(first ?? -1)")
-        check("한꺼번에 커진 창은 바로 담음", see(100, 100, 900, 700) == .live, "")
+        let grown = (0..<30).first { _ in see(100, 100, 900, 700, 0.02) == .live }
+        check("한꺼번에 커진 창도 멈춘 뒤에 담음", grown.map { $0 > 7 && $0 < 15 } == true, "\(grown ?? -1)")
+        // Dock으로 들어갈 때의 자리들이다. 휘면서 먼저 커진다.
+        var d = FilmEye(CGRect(x: 338, y: 487, width: 300, height: 260)), at = 0.0
+        let dock: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [(338, 487, 312, 260), (338, 487, 312, 260), (338, 487, 344, 260), (338, 497, 429, 261), (361, 557, 589, 261), (525, 664, 741, 261), (918, 798, 632, 261), (1191, 889, 397, 261), (1448, 1008, 141, 169), (1534, 1118, 55, 58), (1534, 1121, 55, 55), (1534, 1121, 55, 55), (1534, 1121, 55, 55), (1534, 1121, 55, 55)]
+        let into = dock.map { p in at += 0.05; return d.see(CGRect(x: p.0, y: p.1, width: p.2, height: p.3), at: at, in: screen) }
+        check("Dock으로 들어가는 동안은 담지 않음", into.dropFirst(3).allSatisfy { $0 != .live } && into.last == .stowed && d.settled == CGRect(x: 338, y: 487, width: 300, height: 260), "\(into) \(d.settled)")
     }
 
     // MARK: 뺄 것
@@ -82,13 +90,34 @@ enum WindowFilmTest {
 
     private static func watch(_ check: (String, Bool, String) -> Void) {
         var now: SeenWindow? = SeenWindow(id: 7, pid: 9, frame: CGRect(x: 300, y: 300, width: 500, height: 400)), others: [SeenWindow] = []
-        guard let w = WindowWatch(FilmTarget(id: 7, pid: 9, name: "여행 노트"), look: { _ in now }, all: { [now].compactMap { $0 } + others }) else { check("창 지켜보기", false, ""); return }
+        var hid = false
+        guard let w = WindowWatch(FilmTarget(id: 7, pid: 9, name: "여행 노트"), look: { _ in now }, all: { [now].compactMap { $0 } + others }, hides: { hid }) else { check("창 지켜보기", false, ""); return }
         var said: [String] = [], t = 0.0
         w.onMove = { said.append("옮김 \(Int($0.minX))") }; w.onState = { said.append("\($0)") }; w.onCrowd = { said.append("뺄 창 \($0.strangers.count)") }
         func tick(_ n: Int = 1) { for _ in 0..<n { t += 1 / 30; w.tick(at: t) } }
         tick(3); now?.frame.origin.x = 340; tick()
         others = [SeenWindow(id: 8, pid: 9, frame: CGRect(x: 0, y: 0, width: 900, height: 800))]; tick(3)
         now?.shown = false; tick(3); now?.shown = true; tick()
+        // 숨은 채 오래 있어도 닫힌 것이 아니다.
+        let seen = said.count
+        for how in 0..<4 {
+            let tab = SeenWindow(id: 9, pid: 9, frame: now!.frame), old = now!.frame
+            switch how {
+            case 0: hid = true
+            case 1: w.turned = t + 0.3
+            case 2: others.append(tab)
+            default: now!.frame = CGRect(x: 1500, y: 1060, width: 55, height: 55); tick(5)
+            }
+            now!.shown = false; tick(60); now!.shown = true; now!.frame = old; hid = false; others.removeAll { $0.id == 9 }; w.turned = -.infinity; tick(10)
+        }
+        let kept = said[seen...].filter { $0 == "hidden" || $0 == "here" || $0 == "gone" }
+        check("앱 숨기기, 다른 데스크탑, 탭, Dock은 닫힘이 아님", kept == Array(repeating: ["hidden", "here"], count: 4).flatMap { $0 }, "\(kept)")
+        said.removeSubrange(seen...)
+        if let v = WindowWatch(FilmTarget(id: 7, pid: 9, name: "여행 노트"), look: { _ in now }, all: { [now].compactMap { $0 } }, hides: { false }) {
+            for i in 0..<3 { v.tick(at: Double(i) / 30) }
+            now?.shown = false; for i in 3..<40 { v.tick(at: Double(i) / 30) }; now?.shown = true
+            check("닫고도 들고 있는 창은 닫힌 것으로 봄", v.state == .gone, "\(v.state)")
+        }
         now = nil; tick(2); let early = said.last; tick(4)
         check("옮김, 새 창, 숨음, 닫힘을 차례로 알림", said == ["옮김 340", "뺄 창 1", "hidden", "here", "gone"] && early == "here", "\(said)")
     }
@@ -133,10 +162,52 @@ enum WindowFilmTest {
         let small = CGRect(x: moved.minX, y: moved.minY, width: 100, height: 60); m.asked = small; m.over = nil
         let fit = m.take(.init(buffer: screen(small), density: 2), bounds: small, at: 0.4) ? m.mix(clean: false) : nil
         check("작아지면 남는 곳은 바탕", fit.map { color($0.main, 5, 5).allSatisfy { abs($0 - 241) < 3 } && color($0.main, 102, 62) == [255, 0, 0] && color($0.main, 298, 178) == [0, 0, 255] } == true, fit.map { "\(color($0.main, 5, 5)) \(color($0.main, 102, 62))" } ?? "")
+        _ = m.retry(at: 0.6)
         m.frozen = true
         check("숨은 동안은 받지 않음", !m.take(.init(buffer: screen(at), density: 2), bounds: at, at: 1), "")
         m.frozen = false; m.asked = at
-        check("돌아오면 미뤄 둔 장면을 담음", m.retry(at: 1.1) && m.window == at, "\(m.window)")
+        check("돌아와 자리를 잡으면 미뤄 둔 장면을 담음", !m.retry(at: 1.1) && m.window == small && m.retry(at: 1.35) && m.window == at, "\(m.window)")
+        // 휘기 시작한 장면이 하나 들어가도 반듯하던 장면으로 되돌린다.
+        _ = m.retry(at: 1.6)
+        let bent = CGRect(x: at.minX, y: at.minY, width: 230, height: 120), away = CGRect(x: at.minX + 20, y: at.minY + 40, width: 290, height: 120)
+        m.asked = bent; let slip = m.take(.init(buffer: screen(bent), density: 2), bounds: bent, at: 1.62) && m.window == bent
+        m.asked = away; let undo = m.take(.init(buffer: screen(away), density: 2), bounds: away, at: 1.64) && m.window == at
+        check("휘기 시작하면 반듯하던 장면으로 되돌림", slip && undo && !m.retry(at: 1.66) && m.window == at, "\(slip) \(undo) \(m.window)")
+    }
+
+    // MARK: 소리
+
+    /// 0, 1, 2…를 담은 두 채널 소리. from번째부터 n개.
+    private static func sound(_ from: Int, _ n: Int, mute: Bool = false) -> CMSampleBuffer? {
+        let f = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
+        guard let b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: AVAudioFrameCount(n)) else { return nil }
+        b.frameLength = AVAudioFrameCount(n)
+        for i in 0..<n { let v = mute ? 0 : Float(from + i); b.floatChannelData![0][i] = v; b.floatChannelData![1][i] = -v }
+        var t = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 48_000), presentationTimeStamp: CMTime(value: CMTimeValue(from), timescale: 48_000), decodeTimeStamp: .invalid), s: CMSampleBuffer?
+        CMSampleBufferCreate(allocator: nil, dataBuffer: nil, dataReady: false, makeDataReadyCallback: nil, refcon: nil, formatDescription: f.formatDescription, sampleCount: n, sampleTimingEntryCount: 1,
+                             sampleTimingArray: &t, sampleSizeEntryCount: 0, sampleSizeArray: nil, sampleBufferOut: &s)
+        guard let s, CMSampleBufferSetDataBufferFromAudioBufferList(s, blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: 0, bufferList: b.audioBufferList) == noErr else { return nil }
+        return s
+    }
+    private static func seam(_ check: (String, Bool, String) -> Void) {
+        final class Key {}
+        let a = Key(), b = Key(), old = ObjectIdentifier(a), new = ObjectIdentifier(b)
+        var s = SoundSeam(), left: [Float] = [], right: [Float] = [], next = CMTime.zero, even = true
+        func write(_ all: [CMSampleBuffer]) {
+            for x in all {
+                even = even && abs((x.presentationTimeStamp - next).seconds) < 0.0001; next = x.presentationTimeStamp + x.duration
+                try? x.withAudioBufferList { l, _ in for (i, c) in l.enumerated() { let v = Array(UnsafeBufferPointer(start: c.mData!.assumingMemoryBound(to: Float.self), count: x.numSamples)); if i == 0 { left += v } else { right += v } } }
+            }
+        }
+        // 새 스트림의 조각은 이전 것과 자리가 어긋나 있고, 먼저 도착하기도 하고, 처음은 무음이다.
+        s.warm = CMTime(value: 960, timescale: 48_000)
+        let steps: [(Int, Bool)] = [(0, false), (960, false), (2400, true), (3360, true), (1920, false), (2880, false), (4320, true)]
+        for (from, isNew) in steps { if let x = sound(from, 960, mute: from == 2400) { write(s.take(x, from: isNew ? new : old, current: from >= 1920 || isNew ? new : old)) } }
+        let whole = (0..<5280).map(Float.init)
+        check("갈아타도 소리가 빈틈없이 이어짐", left == whole && right == whole.map { -$0 } && even && s.voice == new, "\(left.count) \(even)")
+        var gap = SoundSeam(), got = 0
+        if let x = sound(0, 960), let y = sound(4800, 960) { got += gap.take(x, from: old, current: old).count; got += gap.take(y, from: new, current: new).count; got += gap.leave(for: new).count }
+        check("이어지지 않으면 이전 것을 끌 때 넘어감", got == 2 && gap.voice == new, "\(got)")
     }
 
     // MARK: 고르기

@@ -18,7 +18,7 @@ private final class StreamSink: NSObject, SCStreamOutput, SCStreamDelegate {
     var current: SCStream?, next: (stream: SCStream, take: () -> Void)?
     /// 다른 화면으로 옮기는 동안에는 얹는 것을 받지 않는다.
     var overAway = false
-    private var heard: [SCStreamOutputType: CMTime] = [:]
+    private var seams: [SCStreamOutputType: SoundSeam] = [:]
     private var mixed = -Double.infinity, cleaned = -Double.infinity, late: CMTime?, turn = 0
     /// 따로 찍는 내 모습. 본 영상의 처음에 맞춘다.
     var face: MovieWriter?
@@ -59,13 +59,17 @@ private final class StreamSink: NSObject, SCStreamOutput, SCStreamDelegate {
         default: hear(sample, type, .microphone, stream)
         }
     }
-    /// 스트림을 갈아탈 때 소리가 겹쳐 들어가지 않게 한다.
     private func hear(_ sample: CMSampleBuffer, _ type: SCStreamOutputType, _ track: MovieWriter.Track, _ stream: SCStream) {
-        if mixer != nil {
-            guard stream === current, heard[type].map({ sample.presentationTimeStamp >= $0 - CMTime(value: 1, timescale: 1000) }) ?? true else { return }
-            heard[type] = sample.presentationTimeStamp + sample.duration
-        }
-        writer.appendAudio(sample, track: track)
+        guard mixer != nil else { writer.appendAudio(sample, track: track); return }
+        guard let current else { return }
+        for s in seams[type, default: SoundSeam()].take(sample, from: ObjectIdentifier(stream), current: ObjectIdentifier(current)) { writer.appendAudio(s, track: track) }
+    }
+    /// 이전 스트림의 소리를 다 이어받았는지.
+    var joined: Bool { guard let current else { return true }; return seams.values.allSatisfy { $0.voice == nil || $0.voice == ObjectIdentifier(current) } }
+    /// 이전 스트림을 끄기 전에 남은 소리를 정리한다.
+    func leaveOld() {
+        guard let current else { return }
+        for k in Array(seams.keys) { for s in seams[k]!.leave(for: ObjectIdentifier(current)) { writer.appendAudio(s, track: k == .audio ? .system : .microphone) } }
     }
     /// 갈아타던 스트림에서 늦게 온 장면이 끝난 파일에 들어가지 않게 한다.
     func close() { current = nil; next = nil; mixer?.frozen = true }
@@ -427,6 +431,9 @@ final class Recorder: ObservableObject {
         sorted = crowd.strangers; known = crowd.owners.union(content.applications.map(\.processID)); watching = (on.displayID, c.fps)
         if moves { shifting = shownOn != on.displayID; freeze() }
         if shield(follow.crowd) { unsorted = true }
+        // 새 소리가 이전 소리의 끝에 닿을 때까지 둘 다 켜 둔다.
+        for _ in 0..<50 where !sink.queue.sync(execute: { sink.joined }) { guard (try? await Task.sleep(for: .milliseconds(20))) != nil else { break } }
+        sink.queue.sync { sink.leaveOld() }
         try? await old.stopCapture()
         guard moves else { return true }
         for s in overs { try? await s.updateConfiguration(bare(on, fps: c.fps, cursor: s === sink.overStream)) }
