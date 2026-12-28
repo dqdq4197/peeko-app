@@ -14,7 +14,7 @@ struct FaceFilm: Sendable {
 /// 얼굴 영상을 앞에서부터 차례로 읽어 화면 위에 얹는다. 한 번에 한 곳에서만 쓴다.
 final class FaceReader: @unchecked Sendable {
     let show: FaceShow
-    private let reader: AVAssetReader, output: AVAssetReaderTrackOutput, asset: AVAsset, upright: CGAffineTransform
+    private let tape: Tape, upright: CGAffineTransform
     private var now: CVPixelBuffer?, next: (t: Double, buffer: CVPixelBuffer)?
     private let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
     private var art: (pose: FaceShow.Pose, mask: CIImage, under: CIImage?, ring: CIImage?)?
@@ -25,34 +25,26 @@ final class FaceReader: @unchecked Sendable {
         guard let t = try await source.loadTracks(withMediaType: .video).first else { throw CaptureError("내 모습 영상을 읽을 수 없습니다.") }
         _ = try await t.load(.timeRange, .preferredTransform)
         let plan = f.plan.isEmpty ? [Clip(start: 0, end: f.seconds)] : f.plan
-        asset = try f.bits.map { b in try Reel.compose([Lane(.video, b.map { .init(track: t, start: $0.start, length: $0.length, at: $0.at) })], plan, size: .zero).film } ?? Reel.compose([t], plan)
+        let asset = try f.bits.map { b in try Reel.compose([Lane(.video, b.map { .init(track: t, start: $0.start, length: $0.length, at: $0.at) })], plan, size: .zero).film } ?? Reel.compose([t], plan)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw CaptureError("내 모습 영상을 읽을 수 없습니다.") }
         let p = try await track.load(.preferredTransform)
         upright = CGAffineTransform(a: p.a, b: -p.b, c: -p.c, d: p.d, tx: 0, ty: 0)
-        reader = try AVAssetReader(asset: asset)
         // 구간의 첫 장면이 그보다 조금 앞에서 시작했을 수 있다.
-        reader.timeRange = CMTimeRange(start: CMTime(seconds: max(0, trim.start - 0.2), preferredTimescale: 600_000), end: CMTime(seconds: trim.end, preferredTimescale: 600_000))
-        output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
-        output.alwaysCopiesSampleData = false
-        reader.add(output)
-        guard reader.startReading() else { throw reader.error ?? CaptureError("내 모습 영상을 읽을 수 없습니다.") }
-        read()
+        tape = try await Tape.pictures(asset, track, CMTimeRange(start: CMTime(seconds: max(0, trim.start - 0.2), preferredTimescale: 600_000), end: CMTime(seconds: trim.end, preferredTimescale: 600_000)))
+        try await read()
     }
-    private func read() {
+    private func read() async throws {
         next = nil
-        while let s = output.copyNextSampleBuffer() { if let b = s.imageBuffer { next = (s.presentationTimeStamp.seconds, b); return } }
+        while let s = try await tape.next() { if let b = s.imageBuffer { next = (s.presentationTimeStamp.seconds, b); return } }
     }
-    /// 그때의 얼굴. 카메라가 조금 늦게 켜졌으면 첫 장면을, 먼저 꺼졌으면 마지막 장면을 쓴다.
-    private func frame(_ t: Double) -> CVPixelBuffer? {
-        while let n = next, n.t <= t + 0.002 || now == nil { now = n.buffer; read() }
-        return now
-    }
+    /// 그때의 얼굴까지 읽어 둔다. 그리기 전에 부른다. 카메라가 조금 늦게 켜졌으면 첫 장면을, 먼저 꺼졌으면 마지막 장면을 쓴다.
+    func reach(_ t: Double) async throws { while let n = next, n.t <= t + 0.002 || now == nil { now = n.buffer; try await read() } }
     /// 화면이 멈춰 있어도 얼굴은 움직인다.
     func beat(_ t: Double, view: CGRect) -> Int? { show.pose(t, view: view, card: CGSize(width: 100, height: 100)) == nil ? nil : Int(t * 30 + 0.01) }
 
     /// 화면 크기의 판에 얹을 그림(왼쪽 아래 기준). 보이지 않으면 nil.
     func layer(_ t: Double, view: CGRect, card: CGSize) -> CIImage? {
-        guard let buffer = frame(t), let p = show.pose(t, view: view, card: card) else { return nil }
+        guard let buffer = now, let p = show.pose(t, view: view, card: card) else { return nil }
         var i = CIImage(cvPixelBuffer: buffer, options: [.colorSpace: NSNull()])
         if !upright.isIdentity { i = i.transformed(by: upright) }
         if show.look.flipped { i = i.transformed(by: CGAffineTransform(scaleX: -1, y: 1)) }

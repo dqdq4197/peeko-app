@@ -179,6 +179,9 @@ enum JoinTest {
         let g = m.gate(1.5, near: 0.2)
         check("조각 안을 가리키면 그 자리를 벌림", g == .init(at: 1.5, index: 1, inside: true) && m.gate(0.1, near: 0.2) == .init(at: 0, index: 0) && m.gate(3.9, near: 0.2).index == 1, "\(g)")
         m.join([b], at: g); await wait(m)
+        func at(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600_000) }
+        let parts = Tape.parts(CMTimeRange(start: at(1), end: at(5)), at: [0, 1, 3.5, 1.5, 5].map(at)).map { [$0.start.seconds, $0.end.seconds] }
+        check("저장할 때 이은 곳을 넘어 읽지 않음", parts == [[1, 1.5], [1.5, 3.5], [3.5, 5]], "\(parts)")
         check("가운데에 끼움", m.reel.clips.map { ($0.start * 10).rounded() / 10 } == [0, 1.5, 3.5] && abs(m.duration - 6) < 0.05 && m.pickedClip == m.reel.clips[1].id, "\(m.reel.clips.map(\.start))")
         check("줌은 제 장면을 따라감", m.zooms.first?.id == zoom?.id && abs((m.zooms.first?.start ?? 0) - (zoom?.start ?? 0) - 2) < 0.05, "\(zoom?.start ?? 0) → \(m.zooms.first?.start ?? 0)")
         let out = work.appendingPathComponent("middle.mov"); m.edit { m.zooms = [] }; try await m.render(to: out)

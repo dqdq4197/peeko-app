@@ -14,8 +14,3 @@ enum Apart {
         }.it
     }
 }
-
-extension AVAssetReaderOutput {
-    /// 다음 것을 읽는다. 기다리는 동안 다른 일의 스레드를 붙잡지 않는다.
-    func next() async -> CMSampleBuffer? { await Apart.run { self.copyNextSampleBuffer() } }
-}

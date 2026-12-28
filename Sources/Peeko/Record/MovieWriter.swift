@@ -179,6 +179,7 @@ enum GIF {
                 try Task.checkCancellation()
                 let t = from + Double(i) / fps
                 var image = try await gen.image(at: CMTime(seconds: t, preferredTimescale: 600)).image
+                try await person?.reach(t)
                 if let plate {
                     guard let c = Renderer.bitmap(Int(plate.size.width), Int(plate.size.height)) else { throw CaptureError("배경을 만들지 못했습니다.") }
                     let v = zooms.view(t, pan), w = plate.card.width / v.width, h = plate.card.height / v.height
