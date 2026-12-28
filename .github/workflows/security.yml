@@ -31,10 +31,10 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.mode }}
-      # 점검 코드와 최적화는 빼고 앱만 빌드한다.
+      # 점검 코드와 최적화는 빼고 앱만 빌드한다. 개발용(debug) 빌드는 파일을 나눠 컴파일해, CodeQL이 같은 코드를 묶음마다 다시 살핀다.
       - if: matrix.language == 'swift'
         name: 빌드
-        run: swift build --target PeekoCore
+        run: swift build -c release --target PeekoCore -Xswiftc -Onone
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
