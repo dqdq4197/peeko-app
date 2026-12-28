@@ -48,7 +48,8 @@ struct CropOptions: View {
         TextField(name, value: Binding(get: { value }, set: { if $0 != value { set($0) } }), format: .number.grouping(.never))
             .textFieldStyle(.plain).multilineTextAlignment(.center).monospacedDigit().labelsHidden()
             .frame(width: 46, height: 28).background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
-            .onSubmit(focus).accessibilityLabel(name)
+            .onSubmit(focus).onExitCommand { editor.cancelCrop(); focus() }   // 칸에 커서가 있어도 Esc는 취소다.
+            .accessibilityLabel(name)
     }
     private func icon(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
         Button { action(); focus() } label: { Image(systemName: symbol).font(.system(size: 13, weight: .medium)).frame(width: 30, height: 30).contentShape(Rectangle()) }
