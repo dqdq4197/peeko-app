@@ -12,7 +12,17 @@ enum WindowFilmTest {
         crowd(check)
         watch(check)
         mix(dir, check)
-        seam(check)
+        rig(check)
+        feed(check)
+        let small = CGRect(x: 100, y: 100, width: 480, height: 300), o = RecordOverlay(rect: small, scale: 2, pointer: PointerStyle(mode: .off), keys: .shortcuts)
+        o.key(KeyCombo(6, .command), characters: "z"); o.move(to: CGRect(x: 100, y: 100, width: 760, height: 520))
+        check("창 크기가 바뀌면 키 표시도 가운데로", o.shown.map { abs($0.midX - 380) < 1 } == true, "\(o.shown ?? .zero)")
+        let out = CGRect(x: 1500, y: -80, width: 760, height: 520), desk = CGRect(x: 0, y: 0, width: 1710, height: 1112), kept = WindowRig.kept(out, in: desk)
+        check("창이 화면 밖으로 나가도 내 모습과 키 표시는 화면 안에", kept == CGRect(x: 950, y: 0, width: 760, height: 520) && WindowRig.kept(small, in: desk) == small, "\(kept)")
+        o.move(to: out, keys: kept)
+        let at = o.keysWindow.flatMap { id in NSApp.windows.first { $0.windowNumber == Int(id) }?.frame }
+        check("키 표시 창만 화면 안으로 들임", at == kept, "\(at ?? .zero)")
+        o.close()
         await pick(image, dir, check)
         await signs(dir, check)
     }
@@ -147,9 +157,10 @@ enum WindowFilmTest {
             }
         }
         let at = CGRect(x: 100, y: 50, width: 200, height: 120), m = FilmMixer(FilmSeat(at.size, density: 2), at: at, dark: false)
-        m.screen = CGSize(width: 400, height: 300); m.ask = { m.asked }
+        m.move(to: .init(screen: CGSize(width: 400, height: 300), ask: { [unowned m] in m.asked }))
         let took = m.take(.init(buffer: screen(at), density: 2), bounds: at, at: 0)
-        m.over = .init(buffer: buffer(800, 600) { $0.setFillColor(CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)); $0.fill(CGRect(x: 400, y: 200, width: 20, height: 20)) }, density: 2)
+        func dot(_ x: Int, _ y: Int) -> FilmMixer.Layer { .init(buffer: buffer(800, 600) { $0.setFillColor(CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)); $0.fill(CGRect(x: x, y: y, width: 20, height: 20)) }, density: 2) }
+        m.extras[.pointer] = .init(layer: dot(400, 200), frame: nil)
         guard took, let a = m.mix(clean: true), let clean = a.clean else { check("장면 만들기", false, "\(took)"); return }
         check("창만 꽉 차게 담음", CVPixelBufferGetWidth(a.main) == 400 && CVPixelBufferGetHeight(a.main) == 240 && color(a.main, 2, 2) == [255, 0, 0] && color(a.main, 30, 2) == [0, 0, 255] && color(a.main, 398, 238) == [0, 0, 255], "\(color(a.main, 2, 2)) \(color(a.main, 398, 238))")
         check("포인터는 얹고 원본에서는 뺌", color(a.main, 210, 110) == [0, 255, 0] && color(clean, 210, 110) == [0, 0, 255], "\(color(a.main, 210, 110)) \(color(clean, 210, 110))")
@@ -159,13 +170,20 @@ enum WindowFilmTest {
         // 같은 앱의 다른 창이 뜨면 테두리가 커진다. 뺄 때까지 담지 않는다.
         m.asked = moved
         check("다른 창이 끼어들면 기다림", !m.take(.init(buffer: screen(moved), density: 2), bounds: moved.insetBy(dx: -30, dy: -30), at: 0.04) && m.retry(at: 0.3), "")
-        let small = CGRect(x: moved.minX, y: moved.minY, width: 100, height: 60); m.asked = small; m.over = nil
+        let small = CGRect(x: moved.minX, y: moved.minY, width: 100, height: 60); m.asked = small; m.extras = [:]
         let fit = m.take(.init(buffer: screen(small), density: 2), bounds: small, at: 0.4) ? m.mix(clean: false) : nil
         check("작아지면 남는 곳은 바탕", fit.map { color($0.main, 5, 5).allSatisfy { abs($0 - 241) < 3 } && color($0.main, 102, 62) == [255, 0, 0] && color($0.main, 298, 178) == [0, 0, 255] } == true, fit.map { "\(color($0.main, 5, 5)) \(color($0.main, 102, 62))" } ?? "")
         _ = m.retry(at: 0.6)
-        m.frozen = true
+        // 내 모습 창이 늦게 따라와 옛 자리와 옛 크기에 있어도 구석에 붙어 있다.
+        m.asked = moved; _ = m.take(.init(buffer: screen(moved), density: 2), bounds: moved, at: 0.45)
+        m.extras[.face] = .init(layer: dot(560, 300), frame: at); let late = m.mix(clean: true)
+        m.extras[.face] = .init(layer: dot(460, 260), frame: CGRect(x: at.minX, y: at.minY, width: 150, height: 100)); let sizing = m.mix(clean: false)
+        let spots = [late?.main, sizing?.main].map { $0.map { color($0, 370, 210) } }
+        check("늦게 따라와도 구석에 붙음", spots == [[0, 255, 0], [0, 255, 0]] && late?.clean.map { color($0, 370, 210) } == [0, 0, 255], "\(spots)")
+        m.extras = [:]; m.asked = small; _ = m.take(.init(buffer: screen(small), density: 2), bounds: small, at: 0.5)
+        m.holds = [.hidden]
         check("숨은 동안은 받지 않음", !m.take(.init(buffer: screen(at), density: 2), bounds: at, at: 1), "")
-        m.frozen = false; m.asked = at
+        m.holds = []; m.asked = at
         check("돌아와 자리를 잡으면 미뤄 둔 장면을 담음", !m.retry(at: 1.1) && m.window == small && m.retry(at: 1.35) && m.window == at, "\(m.window)")
         // 휘기 시작한 장면이 하나 들어가도 반듯하던 장면으로 되돌린다.
         _ = m.retry(at: 1.6)
@@ -175,39 +193,59 @@ enum WindowFilmTest {
         check("휘기 시작하면 반듯하던 장면으로 되돌림", slip && undo && !m.retry(at: 1.66) && m.window == at, "\(slip) \(undo) \(m.window)")
     }
 
-    // MARK: 소리
+    // MARK: 갈아타기
 
-    /// 0, 1, 2…를 담은 두 채널 소리. from번째부터 n개.
-    private static func sound(_ from: Int, _ n: Int, mute: Bool = false) -> CMSampleBuffer? {
-        let f = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
-        guard let b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: AVAudioFrameCount(n)) else { return nil }
-        b.frameLength = AVAudioFrameCount(n)
-        for i in 0..<n { let v = mute ? 0 : Float(from + i); b.floatChannelData![0][i] = v; b.floatChannelData![1][i] = -v }
-        var t = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 48_000), presentationTimeStamp: CMTime(value: CMTimeValue(from), timescale: 48_000), decodeTimeStamp: .invalid), s: CMSampleBuffer?
-        CMSampleBufferCreate(allocator: nil, dataBuffer: nil, dataReady: false, makeDataReadyCallback: nil, refcon: nil, formatDescription: f.formatDescription, sampleCount: n, sampleTimingEntryCount: 1,
-                             sampleTimingArray: &t, sampleSizeEntryCount: 0, sampleSizeArray: nil, sampleBufferOut: &s)
-        guard let s, CMSampleBufferSetDataBufferFromAudioBufferList(s, blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: 0, bufferList: b.audioBufferList) == noErr else { return nil }
-        return s
-    }
-    private static func seam(_ check: (String, Bool, String) -> Void) {
-        final class Key {}
-        let a = Key(), b = Key(), old = ObjectIdentifier(a), new = ObjectIdentifier(b)
-        var s = SoundSeam(), left: [Float] = [], right: [Float] = [], next = CMTime.zero, even = true
-        func write(_ all: [CMSampleBuffer]) {
-            for x in all {
-                even = even && abs((x.presentationTimeStamp - next).seconds) < 0.0001; next = x.presentationTimeStamp + x.duration
-                try? x.withAudioBufferList { l, _ in for (i, c) in l.enumerated() { let v = Array(UnsafeBufferPointer(start: c.mData!.assumingMemoryBound(to: Float.self), count: x.numSamples)); if i == 0 { left += v } else { right += v } } }
-            }
+    private static func rig(_ check: (String, Bool, String) -> Void) {
+        let a = WindowRig.Place(id: 1, size: CGSize(width: 1000, height: 600), scale: 2, fps: 60); var b = a; b.id = 2; var c = a; c.scale = 1
+        let have = WindowRig.Setup(place: a, strangers: [5], known: [9], crown: a)
+        func need(_ p: WindowRig.Place = a, _ set: (inout FilmCrowd) -> Void = { _ in }) -> WindowRig.Need { var f = FilmCrowd(strangers: [5], owners: [9]); set(&f); return .init(place: p, crowd: f) }
+        check("그대로면 갈아타지 않음", !need().outgrows(have) && need().holds(have).isEmpty, "")
+        check("화면이나 배율이 바뀌면 맞을 때까지 기다림", [b, c].allSatisfy { need($0).outgrows(have) && need($0).holds(have) == [.moving, .crowning] }, "")
+        let far = need { $0.strangers.insert(6) }, over = need { $0.strangers.insert(6); $0.covers = [6] }, guest = need { $0.owners.insert(8); $0.guests = [8] }
+        check("새 창은 겹쳤을 때만 기다림", far.outgrows(have) && far.holds(have).isEmpty && over.holds(have) == [.covered] && guest.outgrows(have) && guest.holds(have) == [.covered], "")
+        var early = need(); early.launched = [7]
+        check("막 켜진 앱은 창이 뜨기 전에 살핌", early.outgrows(have) && early.holds(have).isEmpty, "")
+        // 창이 숨은 것이 아닌데 장면을 받지 않는다면, 반드시 고칠 일이 남아 있어야 한다. 아니면 멈춘 채로 남는다.
+        var stuck = 0, tried = 0
+        for bits in 0..<4096 {
+            func on(_ n: Int) -> Bool { bits >> n & 1 == 1 }
+            var f = FilmCrowd(); f.strangers = Set([5, 6].enumerated().filter { on($0.offset) }.map { CGWindowID($0.element) }); f.covers = f.strangers.filter { on(Int($0) - 3) }
+            f.owners = Set([8, 9].enumerated().filter { on($0.offset + 4) }.map { pid_t($0.element) }); f.guests = f.owners.filter { on(Int($0) - 2) }
+            let p = on(8) ? b : a, s = WindowRig.Setup(place: a, strangers: on(9) ? [5] : [5, 6], known: on(10) ? [9] : [8, 9], crown: a), n = WindowRig.Need(place: p, crowd: f, seen: on(11))
+            tried += 1
+            if !n.holds(s).subtracting([.hidden]).isEmpty, !n.outgrows(s) { stuck += 1 }
+            // 맞추고 나면 남는 까닭이 없다.
+            if !n.holds(.init(place: p, strangers: f.strangers, known: f.owners, crown: p)).subtracting([.hidden]).isEmpty { stuck += 1 }
         }
-        // 새 스트림의 조각은 이전 것과 자리가 어긋나 있고, 먼저 도착하기도 하고, 처음은 무음이다.
-        s.warm = CMTime(value: 960, timescale: 48_000)
-        let steps: [(Int, Bool)] = [(0, false), (960, false), (2400, true), (3360, true), (1920, false), (2880, false), (4320, true)]
-        for (from, isNew) in steps { if let x = sound(from, 960, mute: from == 2400) { write(s.take(x, from: isNew ? new : old, current: from >= 1920 || isNew ? new : old)) } }
-        let whole = (0..<5280).map(Float.init)
-        check("갈아타도 소리가 빈틈없이 이어짐", left == whole && right == whole.map { -$0 } && even && s.voice == new, "\(left.count) \(even)")
-        var gap = SoundSeam(), got = 0
-        if let x = sound(0, 960), let y = sound(4800, 960) { got += gap.take(x, from: old, current: old).count; got += gap.take(y, from: new, current: new).count; got += gap.leave(for: new).count }
-        check("이어지지 않으면 이전 것을 끌 때 넘어감", got == 2 && gap.voice == new, "\(got)")
+        check("기다리면 반드시 고칠 일이 있고, 맞추면 모두 풀림", tried == 4096 && stuck == 0, "\(stuck)")
+    }
+
+    private static func feed(_ check: (String, Bool, String) -> Void) {
+        final class Stream {}
+        let old = Stream(), new = Stream(), top = Stream(), id = { ObjectIdentifier($0 as Stream) }, size = CGSize(width: 400, height: 300), at = CGRect(x: 100, y: 50, width: 200, height: 120)
+        let q = DispatchQueue(label: "peeko.test.feed"), m = FilmMixer(FilmSeat(at.size, density: 1), at: at, dark: false), f = FilmFeed(m, from: id(old), on: q)
+        m.move(to: .init(screen: size, ask: { at })); f.tops = [.init(source: id(top), kind: .pointer, frame: { nil })]
+        var shown: [[Int]] = [], times: [Double] = []
+        f.show = { main, _, t in shown.append(color(main, 100, 60)); times.append(t.seconds) }
+        func plain(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CVPixelBuffer { buffer(400, 300) { $0.setFillColor(CGColor(srgbRed: r, green: g, blue: b, alpha: a)); $0.fill(CGRect(origin: .zero, size: size)) } }
+        func send(_ b: CVPixelBuffer, _ s: Stream, _ t: Double) { f.take(b, box: s === top ? nil : at, at: CMTime(seconds: t, preferredTimescale: 1000), from: id(s)) }
+        q.sync {
+            send(plain(1, 0, 0), old, 1); send(plain(0, 1, 0), new, 1.1)
+            check("정해지지 않은 스트림은 받지 않음", shown == [[255, 0, 0]], "\(shown)")
+            f.turn(to: id(new), stand: nil); send(plain(1, 1, 0), old, 1.2); send(plain(0, 0, 1), new, 1.3); send(plain(1, 0, 0), old, 1.4)
+            check("새 스트림의 첫 장면부터 갈아탐", shown == [[255, 0, 0], [255, 255, 0], [0, 0, 255]] && f.settle(id(new)) && !f.settle(id(old)), "\(shown)")
+            shown = []; f.holds = [.covered]; send(plain(1, 0, 0), new, 1.5); send(plain(0, 1, 0), top, 1.6)
+            check("다른 창이 겹쳐도 포인터는 움직임", shown == [[0, 255, 0]], "\(shown)")
+            m.extras = [:]; f.holds = []; f.retry(at: CMTime(seconds: 1.7, preferredTimescale: 1000))
+            check("풀리면 미뤄 둔 장면을 담음", shown.last == [255, 0, 0], "\(shown)")
+            shown = []; f.holds = [.moving, .crowning]; send(plain(0, 0, 1), new, 1.8); send(plain(0, 1, 0), top, 1.9)
+            f.holds = [.crowning]; f.retry(at: CMTime(seconds: 2, preferredTimescale: 1000)); send(plain(0, 1, 0), top, 2.1)
+            check("옛 화면에서 온 것은 얹지 않음", shown == [[0, 0, 255]] && m.extras.isEmpty, "\(shown)")
+            f.holds = []; send(plain(0, 1, 0), top, 2.2); let lost = f.lost(id(top)); send(plain(1, 0, 0), new, 2.3)
+            check("얹는 것이 멎으면 그것만 빠짐", !lost && shown.last == [255, 0, 0] && f.lost(id(new)) && !f.lost(id(old)) && { f.voice = id(old); return f.lost(id(old)) }(), "\(shown)")
+            let n = shown.count; f.close(); send(plain(0, 0, 1), new, 2.4); f.turn(to: id(old), stand: nil); f.retry(at: CMTime(seconds: 3, preferredTimescale: 1))
+            check("끝난 뒤에는 아무것도 적지 않음", shown.count == n && !f.settle(id(new)) && zip(times, times.dropFirst()).allSatisfy { $0 < $1 }, "\(times)")
+        }
     }
 
     // MARK: 고르기

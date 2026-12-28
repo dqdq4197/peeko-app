@@ -164,7 +164,10 @@ final class FaceCam {
     private func place(_ r: CGRect, level: NSWindow.Level) {
         let panels = [seats, film, touch]
         for p in panels where p.level != level { p.level = level }
-        if r != area { area = r; jump = true; for p in panels { p.setFrame(r, display: false) } }
+        if r != area { area = r; jump = true; for p in panels { p.setFrame(r, display: false) }
+            // 창틀만 먼저 바뀐 장면이 찍히지 않게 얼굴 자리도 바로 맞춘다.
+            if up { tick() }
+        }
         guard !up else { return }
         up = true; jump = true; tick()
         for p in panels { p.orderFrontRegardless() }

@@ -73,11 +73,11 @@ final class RecordOverlay {
     private var hide: DispatchWorkItem?
     /// 이때까지는 그림이 바뀌고 있다고 본다.
     private var busy = 0.0, spot = CGPoint.zero
-    private var rect: CGRect
+    private var rect: CGRect, keysRect: CGRect
     private let scale: CGFloat
 
     init(rect: CGRect, scale: CGFloat, pointer style: PointerStyle, keys: RecordOptions.Keys) {
-        self.rect = rect; self.scale = scale
+        self.rect = rect; keysRect = rect; self.scale = scale
         captions = KeyCaption(mode: keys)
         if style.mode != .off {
             let mark = PointerMark(style: style)
@@ -117,12 +117,18 @@ final class RecordOverlay {
             MainActor.assumeIsolated { if let self { run(self, e) } }
         }) { monitors.append(m) }
     }
-    /// 녹화하는 창을 따라간다.
-    func move(to r: CGRect) {
-        guard r != rect else { return }
-        rect = r
-        for p in panels { p.setFrame(r, display: false) }
+    /// 녹화하는 창을 따라간다. keys는 누른 키를 보여 줄 자리로, 창이 화면 밖으로 나가도 화면 안에 있다.
+    func move(to r: CGRect, keys k: CGRect? = nil) {
+        let k = k ?? r
+        guard r != rect || k != keysRect else { return }
+        rect = r; keysRect = k
+        CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+        for p in panels { p.setFrame(CGWindowID(p.windowNumber) == keysWindow ? k : r, display: false) }
+        // 떠 있는 키 표시도 새 크기의 가운데로 옮긴다.
+        if let c = caption { c.frame.origin.x = (k.width - c.frame.width) / 2 }
     }
+    /// 떠 있는 키 표시의 자리(창 안 좌표).
+    var shown: CGRect? { caption?.frame }
     func close() {
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
