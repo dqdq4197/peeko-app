@@ -1,8 +1,11 @@
-# main에 올릴 때마다 다른 컴퓨터에서도 되는지 본다. 배포할 때 처음 알게 되지 않게 한다. 비밀 값은 쓰지 않는다.
+# main에는 PR로만 올리고, PR마다 다른 컴퓨터에서도 되는지 본다. 합친 뒤 main에서 한 번 더 본 커밋만 공개할 수 있다(Release/passed.sh). 배포할 때 처음 알게 되지 않게 한다. 비밀 값은 쓰지 않는다.
 # 한 번 빌드한 앱을 Mac 석 대가 두 묶음씩 점검한다. 묶음을 나누는 방법은 SelfTest.swift의 costs에 있다.
 # 여기서는 보통 상태만 본다. '동작 줄이기' 상태와 인텔용 빌드는 푸시하기 전에 개발하는 Mac에서, 그리고 배포 준비에서 본다.
 name: 점검
 on:
+  # 글만 바뀐 PR도 필수 검사의 결과는 나와야 합칠 수 있어, 여기서 거르지 않고 아래의 '살피기'가 정한다.
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
     # 글과 그림만 바뀌었으면 돌리지 않는다.
@@ -14,8 +17,33 @@ concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  look:
+    name: 살피기
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.look.outputs.code }}
+      scan: ${{ steps.look.outputs.scan }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # PR에서는 main과 합친 커밋을 받으므로, 첫 번째 부모와 견주면 PR이 바꾼 것이다. 위의 paths와 같은 목록이다.
+      - id: look
+        name: 앱이 바뀌었는지
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          same() { [ "$EVENT" = pull_request ] && git diff --quiet HEAD^1 HEAD -- "$@"; }
+          if same Sources Package.swift Package.resolved build.sh Release/embed.sh Release/update.pub Release/clock.sh Release/selftest.sh .github/workflows/check.yml; then c=no; else c=yes; fi
+          # 보안 검사는 합치기 전에만 한다. main은 한 주에 한 번 따로 본다.
+          if [ "$EVENT" != pull_request ] || same Sources Package.swift Package.resolved .github/workflows; then s=no; else s=yes; fi
+          printf 'code=%s\nscan=%s\n' "$c" "$s" | tee -a "$GITHUB_OUTPUT"
   build:
     name: 빌드
+    needs: look
+    if: needs.look.outputs.code == 'yes'
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -53,3 +81,28 @@ jobs:
           PARTS: 6
           PART: ${{ matrix.part }}
         run: ditto -x -k build/check.zip build && Release/selftest.sh build/Peeko.app
+  scan:
+    name: 보안 검사
+    needs: look
+    if: needs.look.outputs.scan == 'yes'
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/security.yml
+
+  # main을 지키는 필수 검사는 이것 하나다. 앞의 것이 실패하거나 멈추면 실패하고, 앱이 그대로여서 건너뛴 것은 통과로 본다.
+  pass:
+    name: 통과
+    needs: [look, build, test, scan]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          CODE: ${{ needs.look.outputs.code }}
+          GOT: ${{ needs.look.result }} ${{ needs.build.result }} ${{ needs.test.result }}
+          SCAN: ${{ needs.look.outputs.scan }} ${{ needs.scan.result }}
+        run: |
+          echo "$CODE: $GOT, $SCAN"
+          case "$CODE: $GOT" in "yes: success success success" | "no: success skipped skipped") ;; *) exit 1 ;; esac
+          case "$SCAN" in "yes success" | "no skipped") ;; *) exit 1 ;; esac

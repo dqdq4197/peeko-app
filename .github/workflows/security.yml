@@ -1,0 +1,46 @@
+# 코드에서 보안 문제를 찾는다. 앱을 고친 PR마다(check.yml이 부른다), 그리고 새로 알려진 문제를 잡으려고 한 주에 한 번 main을 본다. 비밀 값은 쓰지 않는다.
+# Swift는 빌드를 지켜보며 살핀다. 이 방식은 macOS 26과 Xcode 26까지만 된다.
+# https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4
+name: 보안 검사
+on:
+  workflow_call:
+  schedule:
+    - cron: '17 18 * * 0'   # 월요일 새벽 3시 17분(한국)
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  codeql:
+    name: CodeQL ${{ matrix.language }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write   # 찾은 것을 Security 화면에 올린다.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: swift, os: macos-26, mode: manual }
+          - { language: actions, os: ubuntu-latest, mode: none }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.mode }}
+      # 점검 코드와 최적화는 빼고 앱만 빌드한다.
+      - if: matrix.language == 'swift'
+        name: 빌드
+        run: swift build --target PeekoCore
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+          output: found
+      # 찾은 것이 하나라도 있으면 합치지 못하게 한다.
+      - name: 찾은 것
+        run: |
+          jq -r '.runs[].results[] | "\(.ruleId) \(.locations[0].physicalLocation | "\(.artifactLocation.uri):\(.region.startLine)") \(.message.text)"' found/*.sarif | tee found.txt
+          [ ! -s found.txt ]

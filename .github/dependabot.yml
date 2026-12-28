@@ -1,0 +1,13 @@
+# 가져다 쓰는 것(Sparkle, GitHub Actions)의 새 버전을 PR로 알린다. 저절로 합치지 않는다.
+version: 2
+updates:
+  - package-ecosystem: swift
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "09:00", timezone: Asia/Seoul }
+    commit-message: { prefix: "Sparkle" }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "09:00", timezone: Asia/Seoul }
+    commit-message: { prefix: "Actions" }
+    groups:
+      actions: { patterns: ["*"] }
