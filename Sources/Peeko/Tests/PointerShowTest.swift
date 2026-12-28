@@ -145,16 +145,20 @@ enum PointerShowTest {
         func click(_ p: CGPoint) async { mouse(.leftMouseDown, p); await nap(20); mouse(.leftMouseUp, p); await nap(300) }
         m.seek(3); await nap(200); snap("closed")
         // 오른쪽 아이콘 줄: 누르면 그 패널이 열리고, 열려도 줄은 제자리에 있다.
-        let all = m.sides, x = CGFloat(1000) - SideRail.width / 2
-        func spot(_ i: Int) -> CGPoint { CGPoint(x: x, y: 780 - TitleBar.height - 1 - SideRail.middle(i)) }
+        let all = m.sides, x = CGFloat(1000) - SideRail.width / 2, rungs = SideRail.Rungs(780 - TitleBar.height - 1, all.count)
+        func spot(_ i: Int) -> CGPoint { CGPoint(x: x, y: 780 - TitleBar.height - 1 - rungs.middle(i)) }
         var opened: [MovieModel.Side?] = []; for i in all.indices { await click(spot(i)); opened.append(m.side) }
         await click(spot(all.count - 1)); check("아이콘 줄에서 차례로 열고 다시 누르면 닫힘", opened == all && m.side == nil && !m.changed, "\(opened)")
-        check("단추 사이의 틈도 가까운 단추로 침", all.indices.allSatisfy { i in [-18.5, 0, 18.5].allSatisfy { SideRail.side(at: SideRail.middle(i) + $0, in: all) == all[i] } } && SideRail.side(at: 1, in: all) == nil && SideRail.side(at: 600, in: all) == nil, "")
+        check("단추 사이의 틈도 가까운 단추로 침", all.indices.allSatisfy { i in [-27.5, 0, 27.5].allSatisfy { rungs.at(rungs.middle(i) + $0) == i } } && rungs.at(1) == nil && rungs.at(600) == nil, "")
         // 이름까지 넣어도 가장 낮은 창에 여덟 개가 다 들어간다.
-        check("가장 낮은 창에도 도구가 다 들어감", SideRail.middle(7) + SideRail.cell / 2 <= 380 - TitleBar.height - 1, "\(SideRail.middle(7) + SideRail.cell / 2)")
+        let low = SideRail.Rungs(380 - TitleBar.height - 1, 8)
+        check("가장 낮은 창에도 도구가 다 들어감", low.bottom <= 380 - TitleBar.height - 1 && low.cell >= 36 && low.label >= 10, "\(low.bottom)")
+        // 창을 줄이는 동안에도 넘치거나 갑자기 튀지 않고, 넉넉하면 더 커지지 않는다.
+        let slide = stride(from: CGFloat(332), through: 900, by: 1).map { ($0, SideRail.Rungs($0, 8)) }
+        check("창 높이를 따라 고르게 넓어짐", slide.allSatisfy { $0.1.bottom <= $0.0 + 0.01 } && zip(slide, slide.dropFirst()).allSatisfy { (0...0.2).contains($1.1.cell - $0.1.cell) } && slide.last!.1.cell == 52 && rungs.cell == 52, "\(slide.last!.1.bottom)")
         // 쓰고 있는 도구는 점만, 연 도구만 파랑.
         func blues(_ s: MovieModel.Side) -> Int {
-            let b = host.bitmapImageRepForCachingDisplay(in: host.bounds)!; host.cacheDisplay(in: host.bounds, to: b); let k = CGFloat(b.pixelsWide) / 1000, mid = TitleBar.height + 1 + SideRail.middle(all.firstIndex(of: s)!); var n = 0
+            let b = host.bitmapImageRepForCachingDisplay(in: host.bounds)!; host.cacheDisplay(in: host.bounds, to: b); let k = CGFloat(b.pixelsWide) / 1000, mid = TitleBar.height + 1 + rungs.middle(all.firstIndex(of: s)!); var n = 0
             for y in stride(from: mid - 16, to: mid + 16, by: 1) { for px in stride(from: x - 18, to: x + 18, by: 1) { if let c = b.colorAt(x: Int(px * k), y: Int(y * k))?.usingColorSpace(.sRGB), c.blueComponent > c.redComponent + 0.25 { n += 1 } } }
             return n
         }
@@ -166,7 +170,7 @@ enum PointerShowTest {
         m.undo(); m.open(nil); m.dropPick(); await nap(300)
         func inks() -> CGFloat { // 이름표 자리의 어두운 화소
             let b = host.bitmapImageRepForCachingDisplay(in: host.bounds)!; host.cacheDisplay(in: host.bounds, to: b); let k = CGFloat(b.pixelsWide) / 1000
-            return b.colorAt(x: Int((1000 - SideRail.width - 9) * k), y: Int((TitleBar.height + 1 + SideRail.middle(all.firstIndex(of: .pointer)!)) * k))?.usingColorSpace(.sRGB)?.redComponent ?? 0
+            return b.colorAt(x: Int((1000 - SideRail.width - 9) * k), y: Int((TitleBar.height + 1 + rungs.middle(all.firstIndex(of: .pointer)!)) * k))?.usingColorSpace(.sRGB)?.redComponent ?? 0
         }
         let bare = inks()
         var p = SideRail.Pointing(), seen: [MovieModel.Side?] = []
@@ -174,6 +178,7 @@ enum PointerShowTest {
         check("누른 단추의 이름표는 비켜 있다가 다시 올리면 나옴", seen == [.zoom, nil, .clip, .zoom, nil], "\(seen)")
         host.rootView = MovieEditorView(model: m, tip: .pointer); await nap(400); check("아이콘 옆에 이름표가 뜸", abs(inks() - bare) > 0.05, "\(bare) → \(inks())"); snap("tip")
         host.rootView = MovieEditorView(model: m, tip: .sound); m.toggle(.pointer); await nap(500); snap("tip-panel"); m.toggle(.pointer); host.rootView = MovieEditorView(model: m); await nap(400)
+        m.toggle(.zoom); w.setContentSize(CGSize(width: 1000, height: 380)); await nap(500); snap("low"); w.appearance = NSAppearance(named: .darkAqua); w.setContentSize(CGSize(width: 1000, height: 780)); await nap(500); snap("rail-dark"); w.appearance = NSAppearance(named: .aqua); m.toggle(.zoom); await nap(400)
         await key("p", 35); snap("open")
         check("P로 포인터 패널이 열림", m.side == .pointer && m.clean && !m.changed && m.time == 3, "\(m.time)")
         await key("b", 11); let swapped = m.side == .backdrop && m.showsBackdrop; await key("p", 35)
