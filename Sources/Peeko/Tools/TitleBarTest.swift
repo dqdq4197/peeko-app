@@ -118,7 +118,7 @@ enum TitleBarTest {
         editor.drawing = was; await wait(300)
         film.makeKeyAndOrderFront(nil); await wait(200)
         if let i = model.sides.firstIndex(of: .sound) {
-            let p = CGPoint(x: film.frame.width - SideRail.width / 2, y: film.frame.height - TitleBar.height - 1 - SideRail.middle(i))
+            let p = CGPoint(x: film.frame.width - SideRail.width / 2, y: film.frame.height - TitleBar.height - 1 - SideRail.Rungs(film.frame.height - TitleBar.height - 1, model.sides.count).middle(i))
             for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { film.sendEvent(NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: film.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
         }
         await wait(700); let muted = model.side == .sound

@@ -2,9 +2,32 @@ import SwiftUI
 
 /// 창 오른쪽 끝에서 옆 패널을 여는 아이콘 줄. 패널을 닫아도 제자리에 남아 있다.
 struct SideRail: View {
-    static let width: CGFloat = 48, cell: CGFloat = 36, gap: CGFloat = 2, top: CGFloat = 6
-    /// 화면을 꾸미는 것과 시간 줄에 넣는 것을 나누는 선. 선이 차지하는 높이와, 선 위에 있는 단추의 수.
-    static let rule: CGFloat = 7, first = 3
+    static let width: CGFloat = 64
+    /// 선 위에 있는 단추의 수. 화면을 꾸미는 것과 시간 줄에 넣는 것을 선으로 나눈다.
+    static let first = 3
+
+    /// 단추를 놓는 간격. 자리가 넉넉하면 여유 있게 두고, 창이 낮으면 다 들어갈 만큼만 줄인다.
+    struct Rungs: Equatable {
+        let cell: CGFloat, gap: CGFloat, top: CGFloat, rule: CGFloat, space: CGFloat, icon: CGFloat, label: CGFloat, count: Int
+        /// 0이면 가장 좁게, 1이면 가장 여유 있게.
+        private init(ease k: CGFloat, _ n: Int) {
+            func between(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * k }
+            cell = between(36, 52); gap = between(2, 4); top = between(6, 10); rule = between(7, 13); space = between(1, 4); icon = between(15, 18); label = between(10, 11); count = n
+        }
+        init(_ height: CGFloat, _ n: Int) {
+            let least = Rungs(ease: 0, n).bottom, most = Rungs(ease: 1, n).bottom
+            self.init(ease: min(1, max(0, (height - least) / max(1, most - least))), n)
+        }
+        /// 단추 가운데의 높이.
+        func middle(_ i: Int) -> CGFloat { top + CGFloat(i) * (cell + gap) + cell / 2 + (i < SideRail.first ? 0 : rule + gap) }
+        /// 마지막 단추 아래까지의 높이. 위와 같은 여백을 남긴다.
+        var bottom: CGFloat { middle(count - 1) + cell / 2 + top }
+        /// 줄 위쪽에서 y만큼 내려온 곳의 단추. 단추 사이의 틈과 나누는 선도 가까운 단추로 쳐서 이름표가 깜빡이지 않는다.
+        func at(_ y: CGFloat) -> Int? {
+            guard count > 0, y >= top - gap / 2, y < middle(count - 1) + (cell + gap) / 2 else { return nil }
+            return (0..<count).min { abs(middle($0) - y) < abs(middle($1) - y) }
+        }
+    }
     let model: MovieModel
     /// 점검에서 이름표를 띄워 볼 때 쓴다.
     var preview: MovieModel.Side?
@@ -18,39 +41,34 @@ struct SideRail: View {
         mutating func move(_ s: MovieModel.Side?) { guard s != over else { return }; over = s; if s != pressed { pressed = nil } }
         mutating func press(_ s: MovieModel.Side) { pressed = s }
     }
-    /// 줄 위쪽에서 y만큼 내려온 곳의 단추. 단추 사이의 틈과 나누는 선도 가까운 단추로 쳐서 이름표가 깜빡이지 않는다.
-    static func side(at y: CGFloat, in all: [MovieModel.Side]) -> MovieModel.Side? {
-        guard y >= top - gap / 2, !all.isEmpty, y < middle(all.count - 1) + (cell + gap) / 2 else { return nil }
-        return all.indices.min { abs(middle($0) - y) < abs(middle($1) - y) }.map { all[$0] }
-    }
-    /// 단추 가운데의 높이.
-    static func middle(_ i: Int) -> CGFloat { top + CGFloat(i) * (cell + gap) + cell / 2 + (i < first ? 0 : rule + gap) }
-
     var body: some View {
+        GeometryReader { g in rail(Rungs(g.size.height, model.sides.count)) }
+            .frame(width: Self.width).background(Color(nsColor: .windowBackgroundColor)).overlay(alignment: .leading) { Divider() }
+            .accessibilityElement(children: .contain).accessibilityLabel("편집 패널")
+    }
+    private func rail(_ r: Rungs) -> some View {
         let all = model.sides, tip = preview ?? (model.progress != nil || model.take != nil ? nil : pointing.tip)
-        VStack(spacing: Self.gap) {
+        return VStack(spacing: r.gap) {
             ForEach(Array(all.enumerated()), id: \.element) { i, s in
-                if i == Self.first { Capsule().fill(.primary.opacity(0.13)).frame(width: 22, height: 1).frame(height: Self.rule).accessibilityHidden(true) }
-                SideButton(model: model, side: s) { pointing.press(s) }.disabled(model.progress != nil)
+                if i == Self.first { Capsule().fill(.primary.opacity(0.13)).frame(width: 28, height: 1).frame(height: r.rule).accessibilityHidden(true) }
+                SideButton(model: model, side: s, rungs: r) { pointing.press(s) }.disabled(model.progress != nil)
             }
             Spacer(minLength: 0)
         }
-        .padding(.top, Self.top).frame(width: Self.width).frame(maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor)).overlay(alignment: .leading) { Divider() }
+        .padding(.top, r.top).frame(width: Self.width).frame(maxHeight: .infinity)
         .contentShape(Rectangle())
         .onContinuousHover { p in
-            if case .active(let at) = p { pointing.move(Self.side(at: at.y, in: all)) } else { pointing.move(nil) }
+            if case .active(let at) = p { pointing.move(r.at(at.y).map { all[$0] }) } else { pointing.move(nil) }
         }
         .overlay(alignment: .topTrailing) {
             if let tip, let i = all.firstIndex(of: tip) {
-                RailTip(model: model, side: tip).frame(height: Self.cell).offset(x: -Self.width - 4, y: Self.middle(i) - Self.cell / 2)
+                RailTip(model: model, side: tip).frame(height: r.cell).offset(x: -Self.width - 4, y: r.middle(i) - r.cell / 2)
                     .allowsHitTesting(false).accessibilityHidden(true)
                     .transition(still ? .opacity : .opacity.combined(with: .offset(x: 6)))
             }
         }
         // 처음에는 바로 나타나고, 옆 단추로 옮기면 이름표가 따라 미끄러진다.
         .animation(still ? nil : .snappy(duration: 0.16), value: tip)
-        .accessibilityElement(children: .contain).accessibilityLabel("편집 패널")
     }
 }
 

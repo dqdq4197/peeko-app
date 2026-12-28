@@ -91,18 +91,18 @@ final class BackdropLayers {
 /// 옆 패널을 여는 단추. 열려 있거나 쓰고 있으면 색이 들어온다. 이름은 올렸을 때 옆에, 열면 패널 머리에 나온다.
 struct SideButton: View {
     let model: MovieModel
-    let side: MovieModel.Side
+    let side: MovieModel.Side, rungs: SideRail.Rungs
     var pressed: () -> Void = {}
     var body: some View {
         let open = model.side == side, tint = open ? Color.accentColor : .primary
         Button { pressed(); model.toggle(side) } label: {
-            VStack(spacing: 1) {
-                SwapIcon(name: side == .sound ? Loudness.symbol(model.loudest) : side.symbol).font(.system(size: 13.5, weight: .medium)).frame(height: 16)
-                Text(side.title).font(.system(size: 9.5, weight: .medium)).fixedSize()
+            VStack(spacing: rungs.space) {
+                SwapIcon(name: side == .sound ? Loudness.symbol(model.loudest) : side.symbol).font(.system(size: rungs.icon, weight: .medium)).frame(height: rungs.icon + 3)
+                Text(side.title).font(.system(size: rungs.label, weight: .medium)).fixedSize()
             }
-            .foregroundStyle(tint.opacity(open ? 1 : 0.8)).frame(width: 40, height: SideRail.cell).contentShape(Rectangle())
+            .foregroundStyle(tint.opacity(open ? 1 : 0.8)).frame(width: SideRail.width - 8, height: rungs.cell).contentShape(Rectangle())
             // 쓰고 있는 도구에는 점만 찍는다. 파랑은 지금 연 것 하나에만 쓴다.
-            .overlay(alignment: .topTrailing) { if used { Circle().fill(tint.opacity(open ? 1 : 0.55)).frame(width: 4.5, height: 4.5).offset(x: -5, y: 4).transition(.opacity) } }
+            .overlay(alignment: .topTrailing) { if used { Circle().fill(tint.opacity(open ? 1 : 0.55)).frame(width: 5, height: 5).offset(x: -7, y: 6).transition(.opacity) } }
         }
         .buttonStyle(BarButtonStyle(fill: open ? 0.13 : 0, tint: tint)).keyboardShortcut(side == .note ? nil : KeyboardShortcut(KeyEquivalent(side.key), modifiers: []))
         .accessibilityLabel(side.title).accessibilityHint(side.hint).accessibilityValue(side != .sound ? (used ? "쓰는 중" : "") : !model.audible ? "소리 없음" : model.muted ? "꺼짐" : "켜짐").accessibilityAddTraits(open ? .isSelected : [])
