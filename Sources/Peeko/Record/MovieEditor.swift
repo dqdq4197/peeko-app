@@ -386,7 +386,7 @@ final class MovieModel: Observable {
     }
     /// 아직 보지 않은 파일의 작은 그림을 읽고, 멈춘 곳과 말소리를 찾는다. 파일마다 한 번만 한다.
     private func study() {
-        calmMap = mergedCalm; speech = mergedTalk
+        calmMap = mergedCalm; speech = mergedTalk; swells = mergedSwells
         let ready = used.allSatisfy(\.looked)
         looked = ready; listened = ready || voice == nil
         guard !ready else { return }
@@ -401,11 +401,16 @@ final class MovieModel: Observable {
     private func study(_ p: Piece) async {
         let voice = voice, map = basis.pieces.firstIndex { $0 === p }.map { basis.maps[$0] } ?? []
         // 말소리를 먼저 알아야 음악을 줄이고 자막을 권할 수 있다.
-        let talk = map.firstIndex { $0 == voice }.map { k in
-            Task { [weak self] in
-                let job = Task.detached(priority: .utility) { await CalmMap.volumes(p.asset, p.sounds[k]).map { Speech.spans(CalmMap.loud($0)) } }
+        let mine = map.firstIndex { $0 == voice }, order = p.sounds.indices.sorted { a, _ in a == mine }
+        let talk = order.isEmpty ? nil : Task { [weak self] in
+            for k in order where !Task.isCancelled {
+                // 물결과 말소리를 한 번에 읽는다.
+                let job = Task.detached(priority: .utility) { await Swell.read(p.asset, p.sounds[k]).map { ($0.swell, k == mine ? Speech.spans(CalmMap.loud($0.volumes)) : []) } }
                 let found = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
-                p.talk[k] = found ?? []
+                p.swells[k] = found?.0
+                if let self, !self.closed { self.swells = self.mergedSwells }
+                guard k == mine else { continue }
+                p.talk[k] = found?.1 ?? []
                 if let self, !self.closed { self.speech = self.mergedTalk; if self.used.count == 1 { self.listened = true }; if self.tune != nil { self.hear() } }
             }
         }
@@ -420,6 +425,8 @@ final class MovieModel: Observable {
         p.looked = true; calmMap = mergedCalm; speech = mergedTalk
     }
     @Watched private(set) var looked = false
+    /// 필름에 그릴 소리 물결.
+    @Watched private(set) var swells = Swells()
     @Watched private(set) var listened = false
     /// 소리를 끄거나 켜면 멈춘 곳도 달라진다.
     private func listen() { let told = says.map { Calm(start: $0.at, end: reel.source(reel.joined($0.at) + $0.length)) }, next = (calmMap?.spans(heard: levels.map { $0 > 0 }) ?? []).filter { c in !told.contains { $0.start < c.end && $0.end > c.start } }; if next != calm { calm = next } }

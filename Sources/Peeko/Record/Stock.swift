@@ -189,7 +189,7 @@ final class Piece: @unchecked Sendable {
     let size: CGSize, seconds: Double, rate: Int, least: Double
     let raw: PointerRaw?, clicks: [ClickSpot]
     /// 화면과 소리를 살펴본 결과. 한 번만 살펴본다.
-    @MainActor var calm: CalmMap?, talk: [Int: [Calm]] = [:], looked = false
+    @MainActor var calm: CalmMap?, talk: [Int: [Calm]] = [:], swells: [Int: Swell] = [:], looked = false
 
     private init(_ url: URL, _ asset: AVURLAsset, _ video: AVAssetTrack, _ sounds: [AVAssetTrack], _ channels: [Int], _ size: CGSize, _ seconds: Double, _ rate: Int, _ least: Double, _ raw: PointerRaw?) {
         self.url = url; self.asset = asset; self.video = video; self.sounds = sounds; self.channels = channels; self.size = size; self.seconds = seconds; self.rate = rate; self.least = least
