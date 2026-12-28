@@ -7,7 +7,7 @@ enum FilmHold: CaseIterable {
     case hidden
     /// 창이 넘어간 화면을 아직 찍지 않는다. 마지막 장면을 지킨다.
     case moving
-    /// 아직 빼지 못한 창이 위에 겹쳐 있다. 창의 장면만 받지 않는다.
+    /// 아직 빼지 못한 창이 위에 겹쳐 있거나, 탭이 바뀌어 옛 창을 찍고 있다. 창의 장면만 받지 않는다.
     case covered
     /// 얹는 것을 아직 옛 화면에서 찍는다. 얹는 것만 받지 않는다.
     case crowning
@@ -17,7 +17,7 @@ enum FilmHold: CaseIterable {
 final class FilmFeed {
     typealias Source = ObjectIdentifier
     /// 찍는 화면에 딸린 것. 화면이 바뀌면 함께 바뀐다.
-    struct Stand { var screen: CGSize, ask: () -> CGRect? }
+    struct Stand { var display: CGDirectDisplayID, screen: CGSize, ask: () -> CGRect? }
     struct Top { var source: Source, kind: FilmMixer.Extra, frame: () -> CGRect? }
 
     let mixer: FilmMixer
@@ -38,7 +38,7 @@ final class FilmFeed {
 
     // MARK: 갈아타기
 
-    /// stand는 다른 화면으로 옮길 때만 준다.
+    /// stand는 다른 화면이나 다른 창으로 옮길 때만 준다.
     func turn(to s: Source, stand: Stand?) { if !closed { next = (s, stand) } }
     /// 갈아타지 못했으면 그만둔다. 갈아탔는지 돌려준다.
     func settle(_ s: Source) -> Bool { if next?.source == s { next = nil }; return !closed && current == s }

@@ -40,11 +40,6 @@ enum AgentTest {
         check("에이전트의 녹화는 마이크, 카메라, 키 입력을 담지 않음", o.microphone == nil && o.camera == nil && o.keys == .off && !o.gif && !o.systemAudio && o.countdown == 3 && o.dim, "")
         let f = [CGRect(x: 0, y: 0, width: 100, height: 100), CGRect(x: 95, y: 0, width: 100, height: 100), CGRect(x: 50, y: 50, width: 100, height: 100)]
         check("녹화할 창을 가린 창을 알아챔", Agent.cover(0, f) == nil && Agent.cover(1, f) == nil && Agent.cover(2, f) == 0, "")
-        func shown(_ id: CGWindowID, _ app: String, _ pid: pid_t, _ x: Double) -> Agent.Shown { .init(id: id, app: app, title: "", size: CGSize(width: 100, height: 100), frame: CGRect(x: x, y: 0, width: 100, height: 100), pid: pid) }
-        let stage = CGRect(x: 0, y: 0, width: 100, height: 100), piled = [shown(1, "메모", 7, 40), shown(2, "가게", 8, 20), shown(3, "Peeko", 9, 0), shown(4, "먼 창", 6, 300), shown(5, "가게", 8, 0), shown(6, "뒤 창", 5, 0)]
-        let veil = Agent.veiled(5, stage, piled, me: 9)
-        check("녹화하는 동안 위를 가린 다른 앱의 창을 알아챔", veil == ["메모"] && Agent.veiled(99, stage, piled, me: 9).isEmpty, "\(veil)")
-        check("함께 찍힌 것이 있을 때만 알림", Agent.caution([], []) == nil && Agent.caution([], veil)?.contains("메모") == true && Agent.caution(["SecurityAgent"], []) == Agent.warning, "")
         func w(_ o: String, _ x: Double) -> [String: Any] { [kCGWindowOwnerName as String: o, kCGWindowBounds as String: ["X": x, "Y": 100, "Width": 260, "Height": 300] as NSDictionary] }
         let zone = CGRect(x: 0, y: 500, width: 600, height: 400)
         check("녹화하는 곳에 뜬 macOS의 확인 창을 알아챔", Agent.asked(zone, [w("Safari", 100), w("UserNotificationCenter", 100), w("SecurityAgent", 900)], top: 1000) == ["UserNotificationCenter"], "")

@@ -142,7 +142,7 @@ enum Agent {
     // MARK: 녹화
 
     /// 에이전트가 시작한 녹화. 사용자가 시작한 것은 건드리지 않는다.
-    private static var filming: (recorder: Recorder, url: URL)?, intruders: [String] = [], veils: [String] = []
+    private static var filming: (recorder: Recorder, url: URL)?, intruders: [String] = []
     /// 권한이나 암호를 묻는 macOS의 창. 녹화에 함께 찍히고, 사용자만 답할 수 있다.
     static let asking: Set<String> = ["UserNotificationCenter", "universalAccessAuthWarn", "SecurityAgent", "CoreServicesUIAgent", "coreautha"]
     /// 녹화하는 곳에 떠 있는 그런 창의 주인.
@@ -165,46 +165,34 @@ enum Agent {
     static func cover(_ i: Int, _ frames: [CGRect]) -> Int? {
         frames.indices.prefix(i).first { let c = frames[$0].intersection(frames[i]); return !c.isNull && c.width > 8 && c.height > 8 }
     }
-    /// 녹화하는 창보다 앞에 나와 녹화하는 곳을 가린 다른 앱. 같은 앱이 띄운 창은 보여 주려는 것일 수 있고, Peeko의 것은 찍히지 않는다.
-    static func veiled(_ id: CGWindowID, _ rect: CGRect, _ all: [Shown], me: pid_t = getpid()) -> [String] {
-        guard let i = all.firstIndex(where: { $0.id == id }) else { return [] }
-        return all.prefix(i).filter { $0.pid != all[i].pid && $0.pid != me && cover(1, [$0.frame, rect]) != nil }.map(\.app)
-    }
-    /// 녹화에 함께 찍힌 것을 알린다. 에이전트는 보지 않고 저장할 수 있다.
-    static func caution(_ asked: [String], _ veils: [String]) -> String? {
-        let v = veils.isEmpty ? nil : "녹화하는 동안 다른 앱의 창(\(veils.joined(separator: ", ")))이 위를 가려 함께 찍혔다. 보이면 안 되는 내용일 수 있으니 저장하기 전에 watch로 보고, 그 부분을 잘라 내거나 사용자에게 알리고 다시 녹화한다"
-        let all = [asked.isEmpty ? nil : warning, v].compactMap { $0 }; return all.isEmpty ? nil : all.joined(separator: ". ")
-    }
     private static func record(_ args: [String: Any]) async throws -> AgentReply {
         guard Recorder.current == nil, !ScrollCapture.isRunning else { throw AgentDesk.Problem(text: "이미 녹화하는 중이다") }
         let limit = (args["limit"] as? NSNumber)?.doubleValue ?? usual
         guard limit >= 1, limit <= longest else { throw AgentDesk.Problem(text: "limit은 1부터 \(Int(longest))까지의 초다") }
-        var all = try list(), rect: CGRect, name = "화면", target: CGWindowID?
+        var all = try list(), rect: CGRect, name = "화면", target: FilmTarget?
         if let want = args["window"] as? String, !want.isEmpty {
             var w = try find(want, all)
             func hidden() -> Shown? { all.firstIndex { $0.id == w.id }.flatMap { cover($0, all.map(\.frame)) }.map { all[$0] } }
+            // 다른 창에 가려도 그 창만 담지만, 오래 가려진 창은 그리기를 쉬는 앱이 있어 앞으로 꺼내 본다.
             if hidden() != nil {
                 NSRunningApplication(processIdentifier: w.pid)?.activate()
                 for _ in 0..<20 where hidden() != nil { try? await Moment.wait(0.1); all = try list(); w = try find("\(w.id)", all) }
             }
-            // 가린 창의 내용이 대신 찍히지 않게 한다.
-            if let h = hidden() { throw AgentDesk.Problem(text: "\(w.app) 창을 \(h.app) 창이 가리고 있다. 사용자에게 앞으로 꺼내 달라고 부탁한다") }
-            rect = w.frame; name = w.app + " 창"; target = w.id
+            rect = w.frame; name = w.app + " 창"; target = FilmTarget.of(w.id)
+            guard target != nil else { throw AgentDesk.Problem(text: "\(w.app) 창이 닫혔다") }
         } else { guard let s = NSScreen.screens.first else { throw AgentDesk.Problem(text: "화면이 없다") }; rect = s.frame }
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) }) else { throw AgentDesk.Problem(text: "창이 화면 밖에 있다") }
-        rect = rect.intersection(screen.frame).integral
+        if target == nil { rect = rect.intersection(screen.frame).integral }
         HUD.show("에이전트가 \(name)을 녹화합니다. Esc를 누르면 취소됩니다")
-        guard await Recorder.start(rect, on: screen, options: options(.current, sound: args["sound"] as? Bool == true)) else { throw AgentDesk.Problem(text: "사용자가 녹화를 취소했다") }
-        guard let r = Recorder.current, r.ready else { throw AgentDesk.Problem(text: "녹화를 시작하지 못했다") }
-        filming = (r, r.url); intruders = []; veils = []
+        guard await Recorder.start(rect, on: screen, options: options(.current, sound: args["sound"] as? Bool == true), window: target) else { throw AgentDesk.Problem(text: "사용자가 녹화를 취소했다") }
+        guard let r = Recorder.current, r.ready else { throw AgentDesk.Problem(text: Recorder.trouble.map { "녹화를 시작하지 못했다: \($0)" } ?? "녹화를 시작하지 못했다") }
+        filming = (r, r.url); intruders = []
         // 멈추는 것을 잊어도 계속 찍히지 않는다.
         Task { [weak r] in
             let end = Date().addingTimeInterval(limit)
             while Date() < end, let r, Recorder.current === r {
-                if filming?.recorder === r {
-                    if intruders.isEmpty { intruders = asked(rect) }
-                    if let target, let now = try? list() { for a in veiled(target, rect, now) where !veils.contains(a) { veils.append(a) } }
-                }
+                // 창 하나만 담을 때는 확인 창이 떠도 찍히지 않는다.
+                if target == nil, filming?.recorder === r, intruders.isEmpty { intruders = asked(rect) }
                 try? await Moment.wait(0.4)
             }
             if let r, Recorder.current === r { await r.stop(); HUD.show("정해 둔 시간이 되어 에이전트의 녹화를 끝냈습니다") }
@@ -212,7 +200,7 @@ enum Agent {
         // 확인 창은 녹화가 시작된 뒤에 뜬다.
         try? await Moment.wait(0.9)
         var body: [String: Any] = ["recording": name, "size": [Int(rect.width), Int(rect.height)], "limit": limit, "note": "보여 줄 일을 마치면 record_stop을 부른다"]
-        if let c = caution(intruders, veils) { body["warning"] = c }
+        if !intruders.isEmpty { body["warning"] = warning }
         return AgentReply(body: body)
     }
     private static func endRecord() async throws -> AgentReply {
@@ -224,8 +212,8 @@ enum Agent {
         for _ in 0..<100 where !FileManager.default.fileExists(atPath: f.url.path) || Rescue.pending(f.url) { try? await Moment.wait(0.1) }
         guard FileManager.default.fileExists(atPath: f.url.path) else { throw AgentDesk.Problem(text: "녹화한 파일이 없다. 사용자가 버렸을 수 있다") }
         var r = try await film(f.url); r.body["path"] = f.url.path
-        if let c = caution(intruders, veils) { r.body["warning"] = c }
-        if !mine { r.body["stopped"] = "사용자가 멈췄거나 정해 둔 시간이 되어 이미 끝나 있었다" }
+        if !intruders.isEmpty { r.body["warning"] = warning }
+        if !mine { r.body["stopped"] = "사용자가 멈췄거나, 창이 닫혔거나, 정해 둔 시간이 되어 이미 끝나 있었다" }
         return r
     }
 }

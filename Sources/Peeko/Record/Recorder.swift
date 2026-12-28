@@ -90,7 +90,7 @@ final class Recorder: ObservableObject {
     private var rect: CGRect
     private let screen: NSScreen
     /// 따라가며 녹화하는 창.
-    let target: FilmTarget?
+    private(set) var target: FilmTarget?
     /// 무엇을 녹화하는지. 창 하나를 녹화할 때만 있다.
     var caption: String? { target.map { away ? "창이 숨어 있음" : $0.name } }
     private var follow: WindowWatch?, rig: WindowRig?
@@ -141,10 +141,13 @@ final class Recorder: ObservableObject {
     static func shown(_ rect: CGRect, on screen: NSScreen) -> Recorder { Recorder(rect: rect, screen: screen, options: RecordOptions(), custom: nil) }
     #endif
 
+    /// 마지막 녹화를 시작하지 못한 까닭. 화면을 보지 않는 에이전트에게 알려 준다.
+    private(set) static var trouble: String?
     /// 카운트다운에서 취소하면 false. 돌아갈 화면이 있으면 returning을 켜서 취소 알림을 띄우지 않는다.
     @discardableResult
     static func start(_ rect: CGRect, on screen: NSScreen, options: RecordOptions = .current, url: URL? = nil, returning: Bool = false, window: FilmTarget? = nil) async -> Bool {
         guard current == nil else { return true }
+        trouble = nil
         let r = Recorder(rect: rect, screen: screen, options: options, custom: url, target: window)
         current = r
         onChange?()
@@ -153,6 +156,8 @@ final class Recorder: ObservableObject {
         if let id = options.camera, FaceCam.usable {
             if await CameraAccess.request() { FaceCam.record(rect, camera: id) } else { HUD.show("카메라 권한이 없어 내 모습 없이 녹화합니다") }
         }
+        // 셋을 세는 동안 창을 옮기거나 탭을 바꿀 수 있으므로 고른 때부터 따라간다.
+        if let window, let w = WindowWatch(window) { r.follow = w; w.onTurn = { [weak r] in r?.target = $0 }; w.start() }
         // 창은 움직이므로 자리를 표시하지 않는다.
         if window == nil { r.marks = AreaMarks(rect, limit: screen.frame) }
         if options.countdown > 0, !(await Countdown.run(options.countdown, over: rect, marks: r.marks)) {
@@ -161,7 +166,7 @@ final class Recorder: ObservableObject {
             return false
         }
         do { try await r.begin() } catch {
-            await r.rig?.stop(); r.close()
+            await r.rig?.stop(); r.close(); trouble = error.localizedDescription
             HUD.show("녹화를 시작할 수 없습니다: \(error.localizedDescription)")
         }
         return true
@@ -183,11 +188,11 @@ final class Recorder: ObservableObject {
             microphone = await AVCaptureDevice.requestAccess(for: .audio)
             if !microphone { HUD.show("마이크 권한이 없어 마이크 없이 녹화합니다") }
         }
-        if let target {
-            // 카운트다운하는 동안 옮겼을 수 있다.
-            guard let w = WindowWatch(target) else { throw CaptureError("녹화할 창이 닫혔습니다.") }
+        if target != nil {
+            for _ in 0..<20 where follow?.passing == true { try await Task.sleep(for: .milliseconds(20)) }
+            guard let w = follow, w.state != .gone else { throw CaptureError("녹화할 창이 닫혔습니다.") }
             guard w.seen else { throw CaptureError("녹화할 창이 숨어 있습니다. 창을 꺼낸 뒤 다시 녹화하세요.") }
-            follow = w; carry(to: w.frame)
+            carry(to: w.frame)
         }
         if options.style.usesIsland(on: screen) { Island.on(screen).attach(self) } else {
             let p = makeControlPanel(RecorderPanel(model: self), near: rect, on: screen)
@@ -290,6 +295,7 @@ final class Recorder: ObservableObject {
             startClean(sink, way: way)
         }
         rig.onMove = { [weak self] in self?.carry(to: $0); self?.pointer?.again() }
+        rig.onTurn = { [weak self] in self?.target = $0 }
         rig.onState = { [weak self] in self?.turned($0) }
         try await run(sink, rung: rung, start: { try await rig.start() }, halt: { await rig.stop() })
         rig.follow()
@@ -307,7 +313,7 @@ final class Recorder: ObservableObject {
     private var corner: CGPoint { FaceCam.current.map { CGPoint(x: $0.look.corner.right ? 1 : 0, y: $0.look.corner.bottom ? 1 : 0) } ?? CGPoint(x: 1, y: 1) }
     private func turned(_ s: WindowWatch.State) {
         guard halt != nil else { return }
-        away = s == .hidden; Island.showing(self)?.objectWillChange.send(); overlay?.asleep = s != .here
+        away = s == .hidden && follow?.passing != true; Island.showing(self)?.objectWillChange.send(); overlay?.asleep = s != .here
         if s == .gone { Task { await stop(); if custom == nil { HUD.show("창이 닫혀 녹화를 끝내고 저장했습니다") } } }
     }
 
@@ -552,7 +558,8 @@ final class Recorder: ObservableObject {
         guard let halt, let sink else { return }
         self.halt = nil; live = false
         waking?.cancel(); waking = nil
-        let end = CMClockGetTime(CMClockGetHostTimeClock())
+        // 창이 닫혔으면 닫힌 때에서 끝낸다.
+        let now = CMClockGetTime(CMClockGetHostTimeClock()), end = rig?.closed.map { min(now, CMTime(seconds: $0, preferredTimescale: 1_000_000)) } ?? now
         let look = FaceCam.current?.look
         close()
         async let other: Void = endClean(sink)

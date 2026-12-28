@@ -98,6 +98,36 @@ enum WindowFilmTest {
 
     // MARK: 지켜보기
 
+    /// 탭은 저마다 다른 창이다. 같은 자리에 새로 나타난 것만 따라가고, 겹쳐 둔 다른 창은 따라가지 않는다.
+    private static func tabs(_ check: (String, Bool, String) -> Void) {
+        let r = CGRect(x: 300, y: 300, width: 500, height: 400)
+        final class Desk { var all: [SeenWindow] = []; var said: [String] = []; var t = 0.0 }
+        func desk(piled: Bool = false) -> (Desk, WindowWatch, (Int) -> Void) {
+            let d = Desk(); d.all = [SeenWindow(id: 7, pid: 9, frame: r), SeenWindow(id: 8, pid: 9, frame: r, shown: piled, titled: true), SeenWindow(id: 5, pid: 4, frame: r)]
+            let w = WindowWatch(FilmTarget(id: 7, pid: 9, name: "메모"), look: { i in d.all.first { $0.id == i } }, all: { d.all }, hides: { false })!
+            w.onState = { d.said.append("\($0)") }; w.onTurn = { d.said.append("창 \($0.id)") }
+            let tick: (Int) -> Void = { n in for _ in 0..<n { d.t += 1 / 30; w.tick(at: d.t) } }
+            tick(10); return (d, w, tick)
+        }
+        func show(_ d: Desk, _ on: CGWindowID, _ off: CGWindowID) { for i in d.all.indices { if d.all[i].id == on { d.all[i].shown = true } else if d.all[i].id == off { d.all[i].shown = false } } }
+        // 다른 탭으로 갔다가 돌아온다.
+        let (a, w, go) = desk(); show(a, 8, 7); go(2); let waits = w.passing && w.target.id == 8; go(8); let there = w.target.id; show(a, 7, 8); go(10)
+        check("탭을 바꾸면 그 탭을 이어서 담음", waits && there == 8 && w.target.id == 7 && w.state == .here && a.said == ["창 8", "hidden", "here", "창 7", "hidden", "here"], "\(a.said)")
+        // 보던 탭을 닫으면 옆 탭이 나온다.
+        let (b, x, on) = desk(); b.all.removeAll { $0.id == 7 }; show(b, 8, 7); on(10)
+        check("탭을 닫으면 옆 탭으로 이어짐", x.target.id == 8 && x.state == .here && x.ended == nil, "\(b.said)")
+        // 똑같은 자리에 겹쳐 둔 다른 창은 탭이 아니다.
+        let (c, y, by) = desk(piled: true); c.all.removeAll { $0.id == 7 }; by(40)
+        check("겹쳐 둔 다른 창은 따라가지 않음", y.target.id == 7 && y.state == .gone, "\(c.said)")
+        // 탭이 모두 닫힐 때 옆 탭이 잠깐 나왔다 사라져도, 그 밑에 겹쳐 둔 창으로 넘어가지 않는다.
+        for blink in 1...8 {
+            let (d, v, on) = desk(); d.all.append(SeenWindow(id: 6, pid: 9, frame: r)); on(10); show(d, 8, 7); on(blink); show(d, 99, 8); on(60)
+            if v.target.id != 8 || v.state != .gone { check("옆 탭이 바로 닫혀도 겹쳐 둔 창은 따라가지 않음", false, "\(blink) \(d.said)") } else if blink == 8 { check("옆 탭이 바로 닫혀도 겹쳐 둔 창은 따라가지 않음", true, "") }
+        }
+        // 데스크탑을 옮겨 나타난 창도 탭이 아니다.
+        let (e, z, to) = desk(); show(e, 8, 7); to(2); z.turned = e.t; to(60)
+        check("다른 데스크탑의 창은 담지 않음", !e.said.contains("here") && z.target.id == 7 && z.state == .hidden && !z.passing, "\(e.said)")
+    }
     private static func watch(_ check: (String, Bool, String) -> Void) {
         var now: SeenWindow? = SeenWindow(id: 7, pid: 9, frame: CGRect(x: 300, y: 300, width: 500, height: 400)), others: [SeenWindow] = []
         var hid = false
@@ -110,23 +140,40 @@ enum WindowFilmTest {
         now?.shown = false; tick(3); now?.shown = true; tick()
         // 숨은 채 오래 있어도 닫힌 것이 아니다.
         let seen = said.count
-        for how in 0..<4 {
-            let tab = SeenWindow(id: 9, pid: 9, frame: now!.frame), old = now!.frame
+        for how in 0..<3 {
+            let old = now!.frame
             switch how {
             case 0: hid = true
             case 1: w.turned = t + 0.3
-            case 2: others.append(tab)
             default: now!.frame = CGRect(x: 1500, y: 1060, width: 55, height: 55); tick(5)
             }
-            now!.shown = false; tick(60); now!.shown = true; now!.frame = old; hid = false; others.removeAll { $0.id == 9 }; w.turned = -.infinity; tick(10)
+            now!.shown = false; tick(60); now!.shown = true; now!.frame = old; hid = false; w.turned = -.infinity; tick(10)
         }
         let kept = said[seen...].filter { $0 == "hidden" || $0 == "here" || $0 == "gone" }
-        check("앱 숨기기, 다른 데스크탑, 탭, Dock은 닫힘이 아님", kept == Array(repeating: ["hidden", "here"], count: 4).flatMap { $0 }, "\(kept)")
+        check("앱 숨기기, 다른 데스크탑, Dock은 닫힘이 아님", kept == Array(repeating: ["hidden", "here"], count: 3).flatMap { $0 }, "\(kept)")
         said.removeSubrange(seen...)
         if let v = WindowWatch(FilmTarget(id: 7, pid: 9, name: "여행 노트"), look: { _ in now }, all: { [now].compactMap { $0 } }, hides: { false }) {
             for i in 0..<3 { v.tick(at: Double(i) / 30) }
             now?.shown = false; for i in 3..<40 { v.tick(at: Double(i) / 30) }; now?.shown = true
-            check("닫고도 들고 있는 창은 닫힌 것으로 봄", v.state == .gone, "\(v.state)")
+            check("닫고도 들고 있는 창은 닫힌 때를 앎", v.state == .gone && v.ended.map { abs($0 - 0.1) < 0.001 } == true, "\(v.state) \(v.ended ?? -1)")
+        }
+        tabs(check)
+        // macOS는 창을 닫을 때 조금 줄이면서 사라지게 하고, 최소화할 때는 아주 작게 줄인다. 앱이 들고 있는 창이라 목록에는 남는다.
+        for (name, sizes, end) in [("닫기", [478, 476, 474, 472, 470, 470, 470], WindowWatch.State.gone), ("최소화", [474, 424, 343, 265, 184, 140, 100], .hidden)] as [(String, [CGFloat], WindowWatch.State)] {
+            var win: SeenWindow? = SeenWindow(id: 7, pid: 9, frame: CGRect(x: 600, y: 300, width: 480, height: 333)), n = 0.0
+            guard let v = WindowWatch(FilmTarget(id: 7, pid: 9, name: "여행 노트"), look: { _ in win }, all: { [win].compactMap { $0 } }, hides: { false }) else { continue }
+            func go(_ k: Int = 1) { for _ in 0..<k { n += 1 / 30; v.tick(at: n) } }
+            go(30)
+            for s in sizes { win!.frame = CGRect(x: 840 - s / 2, y: 466 - 333 * s / 960, width: s, height: 333 * s / 480); go() }
+            win!.shown = false; go(90)
+            check("줄어들며 사라지는 창: \(name)", v.state == end && (end == .hidden || v.ended.map { $0 < 1.27 } == true), "\(v.state) \(v.ended ?? -1)")
+        }
+        // 숨겨 두었다가 앱이 꺼지면 숨어 있던 동안도 담는다.
+        var tucked: SeenWindow? = SeenWindow(id: 7, pid: 9, frame: CGRect(x: 600, y: 300, width: 480, height: 333)), n = 0.0
+        if let v = WindowWatch(FilmTarget(id: 7, pid: 9, name: "여행 노트"), look: { _ in tucked }, all: { [] }, hides: { false }) {
+            func go(_ k: Int) { for _ in 0..<k { n += 1 / 30; v.tick(at: n) } }
+            go(30); for s in [424, 265, 100] as [CGFloat] { tucked!.frame = CGRect(x: 840 - s / 2, y: 900 - s * 0.7, width: s, height: s * 0.7); go(1) }; tucked!.shown = false; go(150); tucked = nil; go(5)
+            check("숨겨 두었다가 앱이 꺼지면 그때까지 담음", v.state == .gone && v.kept && v.ended.map { $0 > 6 } == true, "\(v.state) \(v.kept) \(v.ended ?? -1)")
         }
         now = nil; tick(2); let early = said.last; tick(4)
         check("옮김, 새 창, 숨음, 닫힘을 차례로 알림", said == ["옮김 340", "뺄 창 1", "hidden", "here", "gone"] && early == "here", "\(said)")
@@ -157,7 +204,7 @@ enum WindowFilmTest {
             }
         }
         let at = CGRect(x: 100, y: 50, width: 200, height: 120), m = FilmMixer(FilmSeat(at.size, density: 2), at: at, dark: false)
-        m.move(to: .init(screen: CGSize(width: 400, height: 300), ask: { [unowned m] in m.asked }))
+        m.move(to: .init(display: 1, screen: CGSize(width: 400, height: 300), ask: { [unowned m] in m.asked }))
         let took = m.take(.init(buffer: screen(at), density: 2), bounds: at, at: 0)
         func dot(_ x: Int, _ y: Int) -> FilmMixer.Layer { .init(buffer: buffer(800, 600) { $0.setFillColor(CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)); $0.fill(CGRect(x: x, y: y, width: 20, height: 20)) }, density: 2) }
         m.extras[.pointer] = .init(layer: dot(400, 200), frame: nil)
@@ -197,34 +244,41 @@ enum WindowFilmTest {
 
     private static func rig(_ check: (String, Bool, String) -> Void) {
         let a = WindowRig.Place(id: 1, size: CGSize(width: 1000, height: 600), scale: 2, fps: 60); var b = a; b.id = 2; var c = a; c.scale = 1
-        let have = WindowRig.Setup(place: a, strangers: [5], known: [9], crown: a)
-        func need(_ p: WindowRig.Place = a, _ set: (inout FilmCrowd) -> Void = { _ in }) -> WindowRig.Need { var f = FilmCrowd(strangers: [5], owners: [9]); set(&f); return .init(place: p, crowd: f) }
+        let have = WindowRig.Setup(window: 1, place: a, strangers: [5], known: [9], crown: a)
+        func need(_ p: WindowRig.Place = a, _ set: (inout FilmCrowd) -> Void = { _ in }) -> WindowRig.Need { var f = FilmCrowd(strangers: [5], owners: [9]); set(&f); return .init(window: 1, place: p, crowd: f) }
         check("그대로면 갈아타지 않음", !need().outgrows(have) && need().holds(have).isEmpty, "")
         check("화면이나 배율이 바뀌면 맞을 때까지 기다림", [b, c].allSatisfy { need($0).outgrows(have) && need($0).holds(have) == [.moving, .crowning] }, "")
         let far = need { $0.strangers.insert(6) }, over = need { $0.strangers.insert(6); $0.covers = [6] }, guest = need { $0.owners.insert(8); $0.guests = [8] }
         check("새 창은 겹쳤을 때만 기다림", far.outgrows(have) && far.holds(have).isEmpty && over.holds(have) == [.covered] && guest.outgrows(have) && guest.holds(have) == [.covered], "")
+        var tab = need(); tab.window = 2
+        check("탭을 바꾸면 새 창을 찍을 때까지 포인터만 움직임", tab.outgrows(have) && tab.holds(have) == [.covered], "")
+        // 보이다가 닫히면 새 장면이 끊긴 때에서, 숨겨 두었다가 닫히면 닫힌 때에서 끝난다.
+        var still = WindowRig.Still(); still.see([], at: 1); let live = still.end(5, kept: false)
+        still.see([.hidden], at: 2); still.see([.covered], at: 3); still.see([.crowning, .moving], at: 4); let shut = still.end(5, kept: false), hid = still.end(5, kept: true), long = still.end(9, kept: false)
+        still.see([.crowning], at: 6)
+        check("창이 닫히면 멈춘 장면을 남기지 않음", live == 5 && shut == 2 && hid == 5 && long == 9 && still.end(7, kept: false) == 7, "\(live) \(shut) \(hid)")
         var early = need(); early.launched = [7]
         check("막 켜진 앱은 창이 뜨기 전에 살핌", early.outgrows(have) && early.holds(have).isEmpty, "")
         // 창이 숨은 것이 아닌데 장면을 받지 않는다면, 반드시 고칠 일이 남아 있어야 한다. 아니면 멈춘 채로 남는다.
         var stuck = 0, tried = 0
-        for bits in 0..<4096 {
+        for bits in 0..<8192 {
             func on(_ n: Int) -> Bool { bits >> n & 1 == 1 }
             var f = FilmCrowd(); f.strangers = Set([5, 6].enumerated().filter { on($0.offset) }.map { CGWindowID($0.element) }); f.covers = f.strangers.filter { on(Int($0) - 3) }
             f.owners = Set([8, 9].enumerated().filter { on($0.offset + 4) }.map { pid_t($0.element) }); f.guests = f.owners.filter { on(Int($0) - 2) }
-            let p = on(8) ? b : a, s = WindowRig.Setup(place: a, strangers: on(9) ? [5] : [5, 6], known: on(10) ? [9] : [8, 9], crown: a), n = WindowRig.Need(place: p, crowd: f, seen: on(11))
+            let p = on(8) ? b : a, s = WindowRig.Setup(window: 1, place: a, strangers: on(9) ? [5] : [5, 6], known: on(10) ? [9] : [8, 9], crown: a), n = WindowRig.Need(window: on(12) ? 2 : 1, place: p, crowd: f, seen: on(11))
             tried += 1
             if !n.holds(s).subtracting([.hidden]).isEmpty, !n.outgrows(s) { stuck += 1 }
             // 맞추고 나면 남는 까닭이 없다.
-            if !n.holds(.init(place: p, strangers: f.strangers, known: f.owners, crown: p)).subtracting([.hidden]).isEmpty { stuck += 1 }
+            if !n.holds(.init(window: n.window, place: p, strangers: f.strangers, known: f.owners, crown: p)).subtracting([.hidden]).isEmpty { stuck += 1 }
         }
-        check("기다리면 반드시 고칠 일이 있고, 맞추면 모두 풀림", tried == 4096 && stuck == 0, "\(stuck)")
+        check("기다리면 반드시 고칠 일이 있고, 맞추면 모두 풀림", tried == 8192 && stuck == 0, "\(stuck)")
     }
 
     private static func feed(_ check: (String, Bool, String) -> Void) {
         final class Stream {}
         let old = Stream(), new = Stream(), top = Stream(), id = { ObjectIdentifier($0 as Stream) }, size = CGSize(width: 400, height: 300), at = CGRect(x: 100, y: 50, width: 200, height: 120)
         let q = DispatchQueue(label: "peeko.test.feed"), m = FilmMixer(FilmSeat(at.size, density: 1), at: at, dark: false), f = FilmFeed(m, from: id(old), on: q)
-        m.move(to: .init(screen: size, ask: { at })); f.tops = [.init(source: id(top), kind: .pointer, frame: { nil })]
+        m.move(to: .init(display: 1, screen: size, ask: { at })); f.tops = [.init(source: id(top), kind: .pointer, frame: { nil })]
         var shown: [[Int]] = [], times: [Double] = []
         f.show = { main, _, t in shown.append(color(main, 100, 60)); times.append(t.seconds) }
         func plain(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CVPixelBuffer { buffer(400, 300) { $0.setFillColor(CGColor(srgbRed: r, green: g, blue: b, alpha: a)); $0.fill(CGRect(origin: .zero, size: size)) } }
@@ -242,6 +296,9 @@ enum WindowFilmTest {
             f.holds = [.crowning]; f.retry(at: CMTime(seconds: 2, preferredTimescale: 1000)); send(plain(0, 1, 0), top, 2.1)
             check("옛 화면에서 온 것은 얹지 않음", shown == [[0, 0, 255]] && m.extras.isEmpty, "\(shown)")
             f.holds = []; send(plain(0, 1, 0), top, 2.2); let lost = f.lost(id(top)); send(plain(1, 0, 0), new, 2.3)
+            // 창이 사라지면 테두리가 화면 전체인 빈 장면이 온다.
+            shown = []; f.take(plain(0, 0, 0, 0), box: CGRect(origin: .zero, size: size), at: CMTime(seconds: 2.4, preferredTimescale: 1000), from: id(new)); f.again(at: CMTime(seconds: 2.5, preferredTimescale: 1000))
+            check("창이 사라진 빈 장면은 마지막 장면을 지우지 않음", shown == [[255, 0, 0]], "\(shown)")
             check("얹는 것이 멎으면 그것만 빠짐", !lost && shown.last == [255, 0, 0] && f.lost(id(new)) && !f.lost(id(old)) && { f.voice = id(old); return f.lost(id(old)) }(), "\(shown)")
             let n = shown.count; f.close(); send(plain(0, 0, 1), new, 2.4); f.turn(to: id(old), stand: nil); f.retry(at: CMTime(seconds: 3, preferredTimescale: 1))
             check("끝난 뒤에는 아무것도 적지 않음", shown.count == n && !f.settle(id(new)) && zip(times, times.dropFirst()).allSatisfy { $0 < $1 }, "\(times)")
