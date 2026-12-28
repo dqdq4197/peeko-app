@@ -20,9 +20,10 @@ enum Capture {
     static var visibleWindows = Set<CGWindowID>()
 
     /// 권한 없이 목록을 달라고 하면 그때마다 macOS가 확인 창을 띄운다. 먼저 확인하고, 없으면 묻지 않고 그만둔다.
-    static func content() async throws -> SCShareableContent {
+    /// all이면 화면에 창이 없는 앱까지 준다.
+    static func content(all: Bool = false) async throws -> SCShareableContent {
         guard CGPreflightScreenCaptureAccess() else { throw CaptureError("화면 기록 권한이 없습니다.") }
-        return try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        return try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: !all)
     }
 
     static func filter(for screen: NSScreen, content: SCShareableContent, without hidden: Set<CGWindowID> = []) throws -> SCContentFilter {

@@ -1,0 +1,301 @@
+import AppKit
+import CoreImage
+import ScreenCaptureKit
+
+/// 녹화할 창 하나.
+struct FilmTarget: Equatable {
+    let id: CGWindowID, pid: pid_t, name: String
+    static func of(_ id: CGWindowID) -> FilmTarget? {
+        guard let w = SeenWindow.one(id) else { return nil }
+        return FilmTarget(id: id, pid: w.pid, name: w.owner)
+    }
+    @MainActor var icon: NSImage? { NSRunningApplication(processIdentifier: pid)?.icon }
+}
+
+/// 화면에 있는 창 하나의 모습. 자리는 CoreGraphics의 전체 화면 좌표(왼쪽 위 원점, pt)다.
+struct SeenWindow: Equatable {
+    var id: CGWindowID, pid: pid_t, layer = 0, frame: CGRect, shown = true, titled = false, owner = ""
+
+    init(id: CGWindowID, pid: pid_t, layer: Int = 0, frame: CGRect, shown: Bool = true, titled: Bool = false, owner: String = "") {
+        self.id = id; self.pid = pid; self.layer = layer; self.frame = frame; self.shown = shown; self.titled = titled; self.owner = owner
+    }
+    private init?(_ i: [String: Any]) {
+        guard let id = i[kCGWindowNumber as String] as? CGWindowID, let pid = i[kCGWindowOwnerPID as String] as? pid_t,
+              let b = i[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b) else { return nil }
+        self.init(id: id, pid: pid, layer: i[kCGWindowLayer as String] as? Int ?? 0, frame: r, shown: i[kCGWindowIsOnscreen as String] as? Bool ?? false,
+                  titled: (i[kCGWindowName as String] as? String)?.isEmpty == false, owner: i[kCGWindowOwnerName as String] as? String ?? "")
+    }
+    static func one(_ id: CGWindowID) -> SeenWindow? { list([.optionIncludingWindow], id).first { $0.id == id } }
+    static func all() -> [SeenWindow] { list([.optionAll], kCGNullWindowID) }
+    private static func list(_ o: CGWindowListOption, _ id: CGWindowID) -> [SeenWindow] {
+        (CGWindowListCopyWindowInfo(o, id) as? [[String: Any]] ?? []).compactMap(SeenWindow.init)
+    }
+}
+
+/// 창 하나만 담을 때 무엇을 빼고 무엇을 남길지 정한다.
+/// 창만 골라 찍으면 macOS가 창 단추 자리에 화면 공유 표시를 올리고 그것까지 찍힌다. 그래서 화면을 찍되 나머지를 모두 뺀다. 그러면 메뉴처럼 창에 딸려 뜨는 것도 함께 담긴다.
+struct FilmCrowd: Equatable {
+    /// 같은 앱에서 빼야 할 다른 창.
+    var strangers = Set<CGWindowID>()
+    /// 화면에 창을 띄운 앱들. 새 앱이 나타나면 다시 정해야 한다.
+    var owners = Set<pid_t>()
+    /// 메뉴나 대화 상자처럼 창에 딸린 것이 떠 있는지.
+    var popups = false
+    /// 빼야 할 창이 녹화하는 창 위에 겹쳐 있는지 보려고 자리도 적어 둔다.
+    var covers = Set<CGWindowID>()
+    /// 녹화하는 창과 겹친 창을 가진 다른 앱.
+    var guests = Set<pid_t>()
+
+    /// first는 녹화를 시작할 때 이미 있던 창들. 나중에 창 안쪽에 뜬 작은 창은 딸린 창으로 보고 남긴다.
+    static func sort(_ all: [SeenWindow], target: CGWindowID, first: Set<CGWindowID>) -> FilmCrowd {
+        var c = FilmCrowd()
+        guard let me = all.first(where: { $0.id == target }) else { return c }
+        for w in all where w.id != target {
+            if w.shown { c.owners.insert(w.pid) }
+            guard w.pid == me.pid else { if w.shown, w.frame.intersects(me.frame) { c.guests.insert(w.pid) }; continue }
+            let small = w.frame.width * w.frame.height < me.frame.width * me.frame.height * 0.9
+            let inside = me.frame.insetBy(dx: -40, dy: -40).contains(w.frame) && small && !first.contains(w.id)
+            // Peeko의 창을 녹화할 때는 우리가 화면에 띄운 표시가 딸린 창처럼 담기지 않게 한다. 101은 메뉴다.
+            if w.pid == getpid(), w.layer != 0, w.layer != 101 { c.strangers.insert(w.id); continue }
+            if w.layer == 0, w.shown ? !inside : w.titled {
+                c.strangers.insert(w.id)
+                if w.shown, w.frame.intersects(me.frame) { c.covers.insert(w.id) }
+            } else if w.shown { c.popups = true }
+        }
+        return c
+    }
+}
+
+/// 창을 영상의 정해진 크기 안에 놓는 셈. 영상 크기는 처음 그대로 두고, 창이 커지면 비율을 지켜 줄이고 작아지면 가운데에 둔다.
+struct FilmSeat: Equatable {
+    /// 영상의 크기(화소)와 1pt에 든 화소.
+    let canvas: CGSize, density: CGFloat
+    init(_ size: CGSize, density: CGFloat) {
+        self.density = density
+        canvas = CGSize(width: max(2, Int(size.width * density) / 2 * 2), height: max(2, Int(size.height * density) / 2 * 2))
+    }
+    /// 창이 놓일 자리(화소, 왼쪽 위 원점).
+    func place(_ size: CGSize) -> CGRect {
+        guard size.width > 0, size.height > 0 else { return .zero }
+        // 화소를 짝수로 맞추느라 잘린 한 줄 때문에 전체를 줄이지 않는다.
+        let k = min(density, (canvas.width + 1) / size.width, (canvas.height + 1) / size.height)
+        let w = size.width * k, h = size.height * k
+        return CGRect(x: max(0, ((canvas.width - w) / 2).rounded()), y: max(0, ((canvas.height - h) / 2).rounded()), width: w, height: h)
+    }
+    /// 화면의 점(Cocoa 좌표)이 영상에서 차지하는 자리. 0에서 1, 왼쪽 위 원점.
+    func spot(_ p: CGPoint, window r: CGRect) -> CGPoint {
+        let to = place(r.size)
+        return CGPoint(x: (to.minX + (p.x - r.minX) / max(1, r.width) * to.width) / canvas.width, y: (to.minY + (r.maxY - p.y) / max(1, r.height) * to.height) / canvas.height)
+    }
+
+    /// 이 장면에서 창이 있는 곳(화면 안 좌표). 창을 끄는 동안에도 떨리지 않게, 따로 물어본 자리(asked)보다 장면에 함께 온 테두리(bounds)를 믿는다.
+    static func find(_ bounds: CGRect, asked: CGRect, popups: Bool, screen: CGSize) -> CGRect {
+        var r = bounds
+        // 화면 끝에 걸치면 테두리가 잘려서 온다. 잘린 쪽을 되살린다.
+        if r.width < asked.width - 0.5 {
+            if asked.minX < 0, r.minX <= 0.5 { r.origin.x = r.maxX - asked.width; r.size.width = asked.width } else if r.maxX >= screen.width - 0.5 { r.size.width = asked.width }
+        }
+        if r.height < asked.height - 0.5 {
+            if asked.minY < 0, r.minY <= 0.5 { r.origin.y = r.maxY - asked.height; r.size.height = asked.height } else if r.maxY >= screen.height - 0.5 { r.size.height = asked.height }
+        }
+        let same = abs(r.width - asked.width) < 1 && abs(r.height - asked.height) < 1
+        return same || !popups ? r : asked
+    }
+}
+
+/// 창이 제 모습인지, Dock이나 스테이지 매니저 옆자리로 비켜서는 중인지 가린다.
+/// 스테이지 매니저가 옆에 작게 세워 둔 창도 macOS는 보이는 창이라고 알려 주므로 움직임으로 안다. 손으로 크기를 바꾸면 맞은편 변이 그대로지만, 비켜설 때는 네 변이 함께 움직이며 줄어든다.
+struct FilmEye {
+    enum View { case live, held, stowed }
+    /// 마지막으로 본 제 모습.
+    private(set) var settled: CGRect
+    private var stowed = false, mark: (rect: CGRect, time: Double)?
+    init(_ r: CGRect) { settled = r }
+
+    static func same(_ a: CGRect, _ b: CGRect) -> Bool { abs(a.width - b.width) <= 1.5 && abs(a.height - b.height) <= 1.5 }
+    private static func anchored(_ a: CGRect, _ b: CGRect) -> Bool {
+        (abs(a.minX - b.minX) <= 1.5 || abs(a.maxX - b.maxX) <= 1.5) && (abs(a.minY - b.minY) <= 1.5 || abs(a.maxY - b.maxY) <= 1.5)
+    }
+    /// 처음 보는 자리인지 살펴 제 모습이면 live. 비켜서는 중이면 held, 비켜서 있으면 stowed.
+    mutating func see(_ r: CGRect, at time: Double, in screen: CGRect) -> View {
+        let small = r.width * r.height, full = settled.width * settled.height
+        if Self.same(r, settled) || (mark == nil && !stowed && (small >= full || Self.anchored(r, settled))) {
+            settled = r; mark = nil; stowed = false
+            return .live
+        }
+        if mark == nil || !Self.same(mark!.rect, r) { mark = (r, time) }
+        let still = time - mark!.time
+        let edge = min(r.minX - screen.minX, screen.maxX - r.maxX, r.minY - screen.minY, screen.maxY - r.maxY) < 60
+        if small < full * 0.35, edge {
+            if still >= 0.1 { stowed = true }
+        } else if still >= 0.2 {
+            // 다른 크기로 자리를 잡았다.
+            settled = r; mark = nil; stowed = false
+            return .live
+        }
+        return stowed ? .stowed : .held
+    }
+}
+
+/// 화면 두 겹을 영상 한 장으로 만든다. 아래는 창, 위는 포인터와 강조처럼 우리가 얹는 것이다. 한 직렬 큐에서만 만진다.
+final class FilmMixer {
+    struct Layer { var buffer: CVPixelBuffer, density: CGFloat }
+    let seat: FilmSeat
+    var base: Layer?, over: Layer?, keys: Layer?
+    /// 지금 장면에서 창이 있는 곳(화면 안 좌표, 왼쪽 위 원점, pt).
+    private(set) var window = CGRect.zero
+    /// 따로 물어본 창의 자리(화면 안 좌표)와, 딸린 창이 떠 있는지. 장면과 크기가 다르면 그 자리에서 다시 묻는다.
+    var asked: CGRect
+    private var eye: FilmEye, odd: Double?, pending: (layer: Layer, bounds: CGRect?)?
+    var popups = false, screen = CGSize.zero
+    var ask: () -> CGRect? = { nil }
+    /// 창이 숨었거나 다른 화면으로 옮기는 중이면 새 장면을 받지 않고 마지막 장면을 지킨다.
+    var frozen = false
+    /// 아직 빼지 못한 창이 위에 겹쳐 있다. 뺄 때까지 마지막 장면을 지킨다.
+    var covered = false
+    private let context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull(), .cacheIntermediates: false])
+    private var pool: CVPixelBufferPool?
+    private let ground: CIImage
+
+    init(_ seat: FilmSeat, at r: CGRect, dark: Bool) {
+        self.seat = seat; asked = r; eye = FilmEye(r)
+        let g: CGFloat = dark ? 0.14 : 0.945
+        ground = CIImage(color: CIColor(red: g, green: g, blue: g)).cropped(to: CGRect(origin: .zero, size: seat.canvas))
+        CVPixelBufferPoolCreate(nil, nil, [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey: Int(seat.canvas.width), kCVPixelBufferHeightKey: Int(seat.canvas.height),
+                                           kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary, kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary, &pool)
+    }
+    /// 창의 새 장면. bounds는 장면에 함께 온 테두리다. 쓰지 않을 장면이면 false.
+    func take(_ b: Layer, bounds: CGRect?, at time: Double) -> Bool {
+        guard !frozen, !covered, let r = find(bounds, at: time), r.width > 1, r.height > 1, eye.see(r, at: time, in: CGRect(origin: .zero, size: screen)) == .live else { pending = (b, bounds); return false }
+        base = b; window = r; pending = nil
+        return true
+    }
+    /// 미뤄 둔 장면을 다시 본다. 창이 멈추면 새 장면이 오지 않기 때문이다.
+    func retry(at time: Double) -> Bool { pending.map { take($0.layer, bounds: $0.bounds, at: time) } ?? false }
+    private func find(_ bounds: CGRect?, at time: Double) -> CGRect? {
+        guard let bounds else { return asked }
+        var r = FilmSeat.find(bounds, asked: asked, popups: popups, screen: screen)
+        if !FilmEye.same(r, asked), let now = ask() { asked = now; r = FilmSeat.find(bounds, asked: asked, popups: popups, screen: screen) }
+        // 창은 그대로인데 테두리만 커졌으면 같은 앱의 다른 창이 막 뜬 것이다. 위에 겹쳤는지 알게 될 때까지 잠시 기다린다.
+        guard FilmEye.same(asked, eye.settled), r.width > asked.width + 1.5 || r.height > asked.height + 1.5 else { odd = nil; return r }
+        let from = odd ?? time
+        odd = from
+        return time - from < 0.2 ? nil : asked
+    }
+
+    /// 한 장을 만든다. clean이면 포인터와 강조, 내 모습을 뺀 것도 함께 만든다.
+    func mix(clean: Bool) -> (main: CVPixelBuffer, clean: CVPixelBuffer?)? {
+        guard let base, let main = draw([base, over].compactMap { $0 }) else { return nil }
+        return (main, clean ? draw([base, keys].compactMap { $0 }) : nil)
+    }
+    private func draw(_ layers: [Layer]) -> CVPixelBuffer? {
+        guard let pool else { return nil }
+        var out: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out)
+        guard let out else { return nil }
+        let to = seat.place(window.size), h = seat.canvas.height
+        var image = ground
+        for l in layers {
+            // CoreImage는 왼쪽 아래에서 센다.
+            let k = l.density, tall = CGFloat(CVPixelBufferGetHeight(l.buffer)), zoom = to.width / (window.width * k)
+            let from = CGRect(x: window.minX * k, y: tall - window.maxY * k, width: window.width * k, height: window.height * k)
+            var i = CIImage(cvPixelBuffer: l.buffer, options: [.colorSpace: NSNull()]).cropped(to: from)
+            if abs(zoom - 1) < 0.002 {
+                // 줄이지 않을 때는 화소를 그대로 옮긴다.
+                i = i.transformed(by: CGAffineTransform(translationX: (to.minX - from.minX).rounded(), y: (h - to.maxY - from.minY).rounded()), highQualityDownsample: false)
+            } else {
+                i = i.transformed(by: CGAffineTransform(translationX: -from.minX, y: -from.minY).concatenating(CGAffineTransform(scaleX: zoom, y: to.height / from.height))
+                    .concatenating(CGAffineTransform(translationX: to.minX, y: h - to.maxY)), highQualityDownsample: true)
+            }
+            image = i.composited(over: image)
+        }
+        context.render(image, to: out, bounds: CGRect(origin: .zero, size: seat.canvas), colorSpace: nil)
+        // 값을 그대로 담게, 영상에 적는 것과 같은 색이라고 적어 둔다.
+        for (k, v) in [(kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2), (kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2), (kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2)] {
+            CVBufferSetAttachment(out, k, v, .shouldPropagate)
+        }
+        return out
+    }
+}
+
+/// 녹화하는 동안 창을 지켜본다. 옮기고, 숨고, 닫히는 것을 알린다.
+@MainActor
+final class WindowWatch {
+    enum State { case here, hidden, gone }
+    let target: FilmTarget
+    private(set) var state: State
+    var seen: Bool { state == .here }
+    /// Cocoa 좌표의 창 자리. 비켜서 있는 동안에는 비켜서기 전의 자리다.
+    private(set) var frame: CGRect
+    private(set) var crowd: FilmCrowd
+    let first: Set<CGWindowID>
+    var onMove: (CGRect) -> Void = { _ in }
+    var onState: (State) -> Void = { _ in }
+    /// 뺄 것이 달라졌다.
+    var onCrowd: (FilmCrowd) -> Void = { _ in }
+    var onTick: () -> Void = {}
+    private var timer: Timer?, missing = 0, eye: FilmEye
+    /// 점검에서는 정해 둔 창을 보여 준다.
+    private let look: (CGWindowID) -> SeenWindow?, lookAll: () -> [SeenWindow]
+
+    init?(_ t: FilmTarget, look: @escaping (CGWindowID) -> SeenWindow? = SeenWindow.one, all: @escaping () -> [SeenWindow] = SeenWindow.all) {
+        guard let w = look(t.id) else { return nil }
+        target = t; self.look = look; lookAll = all; frame = Self.cocoa(w.frame); state = w.shown ? .here : .hidden; eye = FilmEye(frame)
+        let now = all()
+        first = Set(now.filter { $0.pid == t.pid && $0.shown }.map(\.id))
+        crowd = FilmCrowd.sort(now, target: t.id, first: first)
+    }
+    static func cocoa(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - r.maxY, width: r.width, height: r.height) }
+
+    func start() {
+        let t = Timer(timeInterval: 1 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+        RunLoop.main.add(t, forMode: .common); timer = t
+    }
+    func stop() { timer?.invalidate(); timer = nil }
+
+    func tick(at given: Double? = nil) {
+        let time = given ?? Moment.now
+        guard state != .gone else { return }
+        defer { onTick() }
+        guard let w = look(target.id), w.pid == target.pid else {
+            // 한 번 못 찾았다고 끝내지 않는다.
+            missing += 1
+            if missing >= 3 { set(.gone) }
+            return
+        }
+        missing = 0
+        guard w.shown else { set(.hidden); return }
+        let r = Self.cocoa(w.frame)
+        switch eye.see(r, at: time, in: Recorder.home(of: r)?.frame ?? .infinite) {
+        case .held: return
+        case .stowed: set(.hidden); return
+        case .live: set(.here)
+        }
+        if r != frame { frame = r; onMove(r) }
+        // 새로 뜬 창이 영상에 비치지 않게 매번 살핀다.
+        let c = FilmCrowd.sort(lookAll(), target: target.id, first: first)
+        if c != crowd { crowd = c; onCrowd(c) }
+    }
+    private func set(_ s: State) { if s != state { state = s; onState(s) } }
+}
+
+extension Capture {
+    /// 창 하나와 거기에 딸려 뜨는 것만 남긴 화면.
+    static func filter(only t: FilmTarget, strangers: Set<CGWindowID>, on display: SCDisplay, content: SCShareableContent) -> SCContentFilter {
+        // 이름 없는 앱과 같은 앱이 하나 더 켜져 있을 때는 앱으로 뺄 수 없어 창마다 뺀다.
+        let same = content.applications.first { $0.processID == t.pid }?.bundleIdentifier ?? ""
+        let apps = content.applications.filter { $0.processID != t.pid && $0.bundleIdentifier != "" && $0.bundleIdentifier != same }, out = Set(apps.map(\.processID))
+        let windows = content.windows.filter { w in
+            guard w.windowID != t.id else { return false }
+            guard let p = w.owningApplication?.processID else { return true }
+            return p == t.pid ? strangers.contains(w.windowID) : !out.contains(p)
+        }
+        let f = SCContentFilter(display: display, excludingApplications: apps, exceptingWindows: windows)
+        if #available(macOS 14.2, *) { f.includeMenuBar = false }
+        return f
+    }
+    /// 우리가 얹는 창만 담은 화면.
+    static func filter(ours ids: Set<CGWindowID>, on display: SCDisplay, content: SCShareableContent) -> SCContentFilter {
+        SCContentFilter(display: display, including: content.windows.filter { ids.contains($0.windowID) })
+    }
+}

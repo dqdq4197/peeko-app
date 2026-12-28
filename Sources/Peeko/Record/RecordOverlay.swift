@@ -60,7 +60,9 @@ struct KeyCaption {
 final class RecordOverlay {
     private var panels: [KeyPanel] = []
     private let root = CALayer()
-    private(set) var pointerWindow: CGWindowID?
+    private(set) var pointerWindow: CGWindowID?, keysWindow: CGWindowID?
+    /// 따라가던 창이 숨어 있는 동안에는 강조하지 않는다.
+    var asleep = false
     private var monitors: [Any] = []
     private(set) var pointer: PointerMark?
     private var ticker: FrameTicker?
@@ -71,7 +73,8 @@ final class RecordOverlay {
     private var hide: DispatchWorkItem?
     /// 이때까지는 그림이 바뀌고 있다고 본다.
     private var busy = 0.0, spot = CGPoint.zero
-    private let rect: CGRect, scale: CGFloat
+    private var rect: CGRect
+    private let scale: CGFloat
 
     init(rect: CGRect, scale: CGFloat, pointer style: PointerStyle, keys: RecordOptions.Keys) {
         self.rect = rect; self.scale = scale
@@ -88,6 +91,7 @@ final class RecordOverlay {
         }
         if keys != .off {
             let v = lay(root)
+            keysWindow = panels.last.map { CGWindowID($0.windowNumber) }
             if ticker == nil { ticker = FrameTicker(v) { [weak self] in self?.nudge() } }
             watch(.keyDown) { me, e in
                 // 비밀번호 칸처럼 보안 입력 중일 때는 어떤 키도 보여 주지 않는다.
@@ -113,6 +117,12 @@ final class RecordOverlay {
             MainActor.assumeIsolated { if let self { run(self, e) } }
         }) { monitors.append(m) }
     }
+    /// 녹화하는 창을 따라간다.
+    func move(to r: CGRect) {
+        guard r != rect else { return }
+        rect = r
+        for p in panels { p.setFrame(r, display: false) }
+    }
     func close() {
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
@@ -127,14 +137,14 @@ final class RecordOverlay {
     private func local(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - rect.minX, y: p.y - rect.minY) }
 
     func down(at p: CGPoint, right: Bool = false) {
-        guard rect.contains(p) else { return }
+        guard !asleep, rect.contains(p) else { return }
         pointer?.down(at: local(p), right: right); wake()
     }
     func up() { pointer?.up(); wake() }
     /// 화면이 그려질 때마다 포인터 자리에 맞춘다. 마우스 이벤트를 기다리면 한 박자 늦는다.
     private func follow() {
         let p = locate()
-        pointer?.move(to: local(p), inside: rect.contains(p))
+        pointer?.move(to: local(p), inside: !asleep && rect.contains(p))
         if p != spot { spot = p; wake() }
     }
     private func wake() { busy = Moment.now + 1.2 }

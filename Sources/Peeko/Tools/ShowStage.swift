@@ -91,7 +91,7 @@ enum ShowStage {
     private static func open(_ s: Set, _ hand: ShowFilm.Hand) async {
         s.say("MARK open \(hand.now)"); await hand.wait(0.5)
         guard let v = try? await s.aim(.record, "녹화할 영역을 드래그하거나 창을 클릭하세요") else { s.say("선택 화면 없음"); return }
-        var picked: CGRect?; v.onFinish = { if case let .adjusted(_, r, _, _, _)? = $0 { picked = r } }
+        var picked: CGRect?; v.onFinish = { switch $0 { case let .adjusted(_, r, _, _, _)?: picked = r; case let .film(_, _, r, _)?: picked = r; default: break } }
         await hand.go(CGPoint(x: 720, y: 430), 0.9); await hand.wait(0.4); await s.shot("aim"); await hand.click(CGPoint(x: 700, y: 440), 0.3); await hand.wait(0.7); await s.shot("bar")
         guard let bar = v.subviews.first(where: { !($0 is RecordPopupHost) }), let f = v.recording.frames[.video] else { s.say("막대 없음"); return }
         await hand.click(s.flip(CGPoint(x: bar.frame.minX + f.midX, y: bar.frame.maxY - f.midY)), 0.9); await hand.wait(0.25)

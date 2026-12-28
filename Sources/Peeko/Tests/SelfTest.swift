@@ -236,6 +236,7 @@ enum SelfTest {
             ("combine", { await CombineTest.run(base: base, dir: dir, check: check) }),
             ("card", { await CardTest.run(image: base, dir: dir, check: check) }),
             ("selection", { await SelectionTest.run(image: base, dir: dir, check: check) }),
+            ("window", { await WindowFilmTest.run(image: base, dir: dir, check: check) }),
             ("settings", { await SettingsTest.run(dir: dir, check: check); await RewriteTest.screens(dir: dir, check: check) }),
             ("lens", { await LensTest.run(dir: dir, check: check) }),
             ("rewrite", { await RewriteTest.run(dir: dir, check: check) }),

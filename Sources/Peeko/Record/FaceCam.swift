@@ -141,6 +141,8 @@ final class FaceCam {
         c.place(area, level: NSWindow.Level(NSWindow.Level.statusBar.rawValue - 1))
         Capture.visibleWindows.insert(c.window)
     }
+    /// 녹화하는 창을 따라간다.
+    func move(to r: CGRect) { if recording, up { place(r, level: film.level) } }
     func hide(for o: AnyObject) { if owner === o, up { lower() } }
     /// 고르기에서 카운트다운으로, 다시 녹화하기로 이어질 때 카메라가 꺼졌다 켜지지 않게 잠시 기다린다.
     func leave() {

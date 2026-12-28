@@ -97,19 +97,25 @@ final class Island: ObservableObject {
         let r = (text as NSString).boundingRect(with: CGSize(width: 360, height: 60), options: [.usesLineFragmentOrigin], attributes: [.font: Self.font])
         return CGSize(width: ceil(r.width) + 2, height: min(50, ceil(r.height)))
     }
+    static let captionFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
+    /// 창 하나를 녹화할 때 그 이름이 차지하는 폭. 노치 양쪽의 폭을 맞추느라 메뉴를 많이 가리지 않게 줄인다.
+    var captionWidth: CGFloat {
+        guard let c = recorder?.caption else { return 0 }
+        return min(84, ceil((c as NSString).size(withAttributes: [.font: Self.captionFont]).width) + 1) + (notch == nil ? 8 : 0)
+    }
     func size(_ m: Mode) -> CGSize {
         if let n = notch {
             switch m {
             case .hidden: return CGSize(width: n.width - 6, height: n.height - 3)
-            case .compact: return CGSize(width: n.width + 116, height: n.height)
-            case .open: return CGSize(width: max(320, n.width + 136), height: n.height + 54)
+            case .compact: return CGSize(width: n.width + 116 + captionWidth * 2, height: n.height)
+            case .open: return CGSize(width: max(320, n.width + 136 + captionWidth * 2), height: n.height + 54)
             case .toast: return CGSize(width: max(n.width + 24, textSize.width + 48), height: n.height + textSize.height + 20)
             }
         }
         switch m {
         case .hidden: return CGSize(width: 70, height: 30)
-        case .compact: return CGSize(width: 92, height: 32)
-        case .open: return CGSize(width: 290, height: 46)
+        case .compact: return CGSize(width: 92 + captionWidth, height: 32)
+        case .open: return CGSize(width: 290 + captionWidth, height: 46)
         case .toast: return CGSize(width: textSize.width + 40, height: textSize.height + 20)
         }
     }
@@ -214,7 +220,7 @@ struct IslandView: View {
                     .frame(width: island.textSize.width).fixedSize(horizontal: false, vertical: true)
                     .padding(.top, (island.notch?.height ?? 0) + (pill ? 10 : 7)).id(island.text).transition(Self.swap)
             } else if let r = island.recorder {
-                IslandRecorder(model: r, open: mode == .open, notch: island.notch).frame(width: size.width, height: size.height, alignment: .top).clipShape(shape)
+                IslandRecorder(model: r, open: mode == .open, notch: island.notch, wide: island.captionWidth).frame(width: size.width, height: size.height, alignment: .top).clipShape(shape)
                     .opacity(mode == .hidden ? 0 : 1).transition(Self.swap)
             }
         }
@@ -224,6 +230,7 @@ struct IslandView: View {
         .padding(.top, pill ? 8 : 0)
         .animation(still ? .easeOut(duration: 0.15) : .spring(response: 0.36, dampingFraction: mode == .hidden || mode == .compact ? 0.92 : 0.76), value: mode)
         .animation(still ? nil : .spring(response: 0.36, dampingFraction: 0.85), value: island.text)
+        .animation(still ? nil : .spring(response: 0.36, dampingFraction: 0.85), value: island.captionWidth)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
@@ -235,7 +242,7 @@ struct IslandView: View {
 /// 녹화 시간과 버튼. 접혀 있을 때는 점과 시간만 보인다.
 private struct IslandRecorder: View {
     @ObservedObject var model: Recorder
-    let open: Bool, notch: CGSize?
+    let open: Bool, notch: CGSize?, wide: CGFloat
 
     var body: some View {
         Group {
@@ -244,7 +251,7 @@ private struct IslandRecorder: View {
                     HStack(spacing: 0) {
                         HStack(spacing: 7) {
                             dot
-                            if open { Text(model.paused ? "멈춤" : "녹화").font(.system(size: 12, weight: .semibold)).fixedSize().transition(.opacity) }
+                            if model.caption != nil { caption(wide) } else if open { Text(model.paused ? "멈춤" : "녹화").font(.system(size: 12, weight: .semibold)).fixedSize().transition(.opacity) }
                         }
                         Spacer(minLength: n.width)
                         time
@@ -253,7 +260,7 @@ private struct IslandRecorder: View {
                 }
             } else {
                 HStack(spacing: 0) {
-                    HStack(spacing: 8) { dot; time }.padding(.leading, open ? 6 : 0)
+                    HStack(spacing: 8) { dot; if model.caption != nil { caption(wide - 8) }; time }.padding(.leading, open ? 6 : 0)
                     if open { Spacer(minLength: 0); buttons(32, spacing: 4).transition(Self.appear) }
                 }.padding(.horizontal, open ? 10 : 0).frame(height: open ? 46 : 32)
             }
@@ -261,13 +268,17 @@ private struct IslandRecorder: View {
         .disabled(!model.ready).opacity(model.ready ? 1 : 0.6)
         .animation(.easeOut(duration: 0.2), value: model.ready)
         .animation(.snappy(duration: 0.22), value: model.paused)
+        .animation(.snappy(duration: 0.22), value: model.away)
+    }
+    private func caption(_ w: CGFloat) -> some View {
+        Text(model.caption ?? "").font(Font(Island.captionFont)).lineLimit(1).truncationMode(.tail).frame(width: max(0, w), alignment: .leading).contentTransition(.opacity)
     }
     private static let appear = AnyTransition.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.18).delay(0.08)), removal: .opacity.animation(.easeOut(duration: 0.07)))
 
     private var dot: some View {
         Image(systemName: model.paused ? "pause.fill" : "circle.fill").font(.system(size: model.paused ? 10 : 9))
-            .foregroundStyle(model.paused ? .orange : Color(red: 1, green: 0.27, blue: 0.23)).frame(width: 11)
-            .contentTransition(.symbolEffect(.replace)).accessibilityLabel(model.paused ? "일시정지됨" : "녹화 중")
+            .foregroundStyle(model.paused || model.away ? .orange : Color(red: 1, green: 0.27, blue: 0.23)).frame(width: 11)
+            .contentTransition(.symbolEffect(.replace)).accessibilityLabel(model.paused ? "일시정지됨" : model.away ? "창이 숨어 있음" : "녹화 중")
     }
     private var time: some View {
         Text(String(format: "%02d:%02d", model.elapsed / 60, model.elapsed % 60)).font(.system(size: 13, weight: .semibold).monospacedDigit()).fixedSize()
