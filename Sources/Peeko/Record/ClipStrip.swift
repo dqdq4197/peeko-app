@@ -47,6 +47,7 @@ struct MovieTimeline: View {
     /// 들어 옮기는 조각. to는 놓일 차례, x는 조각의 왼쪽 끝, grab은 조각 안에서 잡은 곳.
     @LocalState private var lift: Lift?
     @Still private var still
+    @Environment(\.colorScheme) private var scheme
     private struct Lift: Equatable { var from: Int, to: Int, x: CGFloat, grab: CGFloat }
     private enum Target: Equatable { case start, end, head, hold(Clip), body(Int) }
     private static let half = UUID()
@@ -60,7 +61,7 @@ struct MovieTimeline: View {
 
     var body: some View {
         GeometryReader { g in
-            let ruler = model.squeezed(g.size.width), h = g.size.height, reel = reel, gate = model.gate, gap = model.opening(g.size.width), lift = lift
+            let ruler = model.squeezed(g.size.width), h = g.size.height, film = film(h), reel = reel, gate = model.gate, gap = model.opening(g.size.width), lift = lift
             /// 벌어진 자리의 뒤에 있는 것은 그만큼 밀려 보인다.
             let push = { (u: Double) -> CGFloat in gate.map { u > $0.at + 1e-6 || $0.index == 0 ? gap : 0 } ?? 0 }
             let x = { (t: Double) in let u = reel.joined(t); return ruler.x(u) + push(u) }
@@ -87,9 +88,10 @@ struct MovieTimeline: View {
                 }
                 if model.zoomOn, lift == nil, gate == nil {
                     // 클릭이 아무리 많아도 한 장으로 그린다.
+                    // 누른 곳은 그림의 가운데에 찍는다.
                     let at = Dots.spread(model.clicks.lazy.filter { !reel.isCut($0.t) }.map { x($0.t) }.filter { $0 > -8 && $0 < g.size.width + 8 })
                     Dots(at: at, size: 9).fill(.white).shadow(color: .black.opacity(0.35), radius: 1.5).overlay { Dots(at: at, size: 6).fill(Color(red: 0.98, green: 0.76, blue: 0.18)) }
-                        .transition(.opacity).allowsHitTesting(false)
+                        .frame(height: film).transition(.opacity).allowsHitTesting(false)
                 }
                 CalmMarks(model: model, x: x, height: h)
                 Own { Capsule().fill(model.take?.hot == true ? Color.take : .head).frame(width: 3, height: h + 6).background { Capsule().fill(Color.headEdge).padding(-1) }.offset(x: x(model.time) - 1.5, y: -3).opacity(lift == nil ? 1 : 0).allowsHitTesting(false) }
@@ -132,6 +134,7 @@ struct MovieTimeline: View {
                         .position(x: model.sign(gate, g.size.width), y: HeadTime.height / 2 - Perch.room).allowsHitTesting(false).transition(.opacity)
                 }
             }
+            .animation(still ? nil : .snappy(duration: 0.28), value: model.waves)
             .animation(still ? nil : .snappy(duration: 0.24), value: model.gate).animation(still || lift == nil ? nil : .snappy(duration: 0.22), value: lift?.to)
             .animation(still ? nil : .snappy(duration: 0.28), value: reel.clips.map { [$0.id.hashValue, $0.rate.hashValue] })
         }
@@ -227,6 +230,8 @@ struct MovieTimeline: View {
     }
 
     /// 조각 하나. run은 앞뒤로 잘라 낸 곳까지, kept는 남긴 곳이다.
+    /// 그림의 높이. 소리가 있으면 아래에 물결이 들어갈 만큼 비운다. 조각 전체의 높이는 그대로다.
+    private func film(_ h: CGFloat) -> CGFloat { model.waves ? h - FilmWave.height : h }
     @ViewBuilder private func piece(_ i: Int, _ run: Clip, _ kept: Clip, _ h: CGFloat, _ ruler: Ruler, _ left: CGFloat) -> some View {
         // 들어 옮기는 동안에는 손잡이가 없어, 양 끝의 조각도 제 폭만 차지한다.
         let grip = lift == nil ? grip : 0, count = reel.clips.count, first = i == 0, last = i == count - 1, per = ruler.per, w = max(1, CGFloat(run.length / per) - (first ? 0 : 1.5) - (last ? 0 : 1.5))
@@ -236,13 +241,17 @@ struct MovieTimeline: View {
             let whole = CGFloat((kept.start - run.start) / run.rate / per) - (first ? grip : 0), until = w - CGFloat((run.end - kept.end) / run.rate / per) + (last ? grip : 0)
             let from = max(whole - skip, -Ruler.spill), to = min(until - skip, view.w + Ruler.spill), round: CGFloat = count > 1 ? 6 : 0
             ZStack(alignment: .topLeading) {
-                tiles(run, h, ruler, skip, view.w).frame(width: view.w, height: h, alignment: .topLeading).background(.quaternary).clipShape(RoundedRectangle(cornerRadius: round))
+                let film = film(h)
+                ZStack(alignment: .topLeading) {
+                    tiles(run, film, ruler, skip, view.w).frame(width: view.w, height: film, alignment: .topLeading).background(.quaternary).clipped()
+                    if model.waves { FilmWave(swells: model.swells, levels: model.levels, run: run, per: per, skip: skip).equatable().frame(width: view.w, height: FilmWave.height).offset(y: film).transition(.move(edge: .bottom)) }
+                }.frame(width: view.w, height: h, alignment: .topLeading).clipShape(RoundedRectangle(cornerRadius: round))
                 Rectangle().fill(.white.opacity(pointed == kept.id && !on ? 0.16 : 0)).frame(width: view.w, height: h).clipShape(RoundedRectangle(cornerRadius: 6))
                 RoundedRectangle(cornerRadius: 6).strokeBorder(tint, lineWidth: 3).frame(width: max(4, to - from), height: h).offset(x: from)
                 // 짧은 조각에는 그림만 둔다.
                 if kept.rate != 1, to - from > 26 {
                     HStack(spacing: 3) { Image(systemName: kept.isHold ? "pause.fill" : "forward.fill").font(.system(size: 8.5)); if to - from > 50 { Text(kept.isHold ? MovieModel.seconds(kept.length) : ZoomLane.name(kept.rate)) } }.font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white).fixedSize()
-                        .padding(.horizontal, to - from > 50 ? 6 : 4).frame(height: 18).background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 6)).offset(x: max(from, -view.x) + (first ? grip : 0) + (to - from > 50 ? 6 : 4), y: h - 24).transition(.opacity)
+                        .padding(.horizontal, to - from > 50 ? 6 : 4).frame(height: 18).background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 6)).offset(x: max(from, -view.x) + (first ? grip : 0) + (to - from > 50 ? 6 : 4), y: film - 24).transition(.opacity)
                 }
             }
             .frame(width: view.w, height: h, alignment: .topLeading).contentShape(Rectangle())
@@ -261,7 +270,7 @@ struct MovieTimeline: View {
         return Set(runs.lazy.filter { i, r in i > 0 && i < runs.count - 1 && r.id != model.pickedClip && CGFloat(r.length / ruler.per) < 24 }.map(\.offset))
     }
     private func slivers(_ which: Set<Int>, _ h: CGFloat, _ ruler: Ruler, _ x: @escaping (Double) -> CGFloat, _ width: CGFloat) -> some View {
-        let clips = model.reel.clips, n = model.cells, pointed = pointed
+        let clips = model.reel.clips, n = model.cells, pointed = pointed, film = film(h), waves = model.waves, swells = model.swells, levels = model.levels, per = ruler.per, dark = scheme == .dark
         let all = which.sorted().compactMap { i -> (at: CGRect, kept: Clip, image: CGImage?)? in
             let c = clips[i], a = x(c.start), w = CGFloat(c.length / ruler.per)
             guard a + w > 0, a < width else { return nil }
@@ -271,8 +280,13 @@ struct MovieTimeline: View {
             for p in all {
                 let shape = Path(roundedRect: p.at, cornerRadius: min(3, p.at.width / 3))
                 if let i = p.image {
-                    let k = max(p.at.width / CGFloat(i.width), h / CGFloat(i.height)), s = CGSize(width: CGFloat(i.width) * k, height: CGFloat(i.height) * k)
-                    var c = g; c.clip(to: shape); c.draw(Image(decorative: i, scale: 1), in: CGRect(x: p.at.midX - s.width / 2, y: (h - s.height) / 2, width: s.width, height: s.height))
+                    let k = max(p.at.width / CGFloat(i.width), film / CGFloat(i.height)), s = CGSize(width: CGFloat(i.width) * k, height: CGFloat(i.height) * k)
+                    var c = g; c.clip(to: shape); c.draw(Image(decorative: i, scale: 1), in: CGRect(x: p.at.midX - s.width / 2, y: (film - s.height) / 2, width: s.width, height: s.height))
+                }
+                if waves {
+                    var c = g; c.clip(to: shape)
+                    let r = CGRect(x: p.at.minX, y: film, width: p.at.width, height: h - film)
+                    FilmWave.draw(c, FilmWave.path(swells, levels, p.kept, per: per, skip: 0, in: r), in: r, dark: dark)
                 }
                 if p.kept.id == pointed { g.fill(shape, with: .color(.white.opacity(0.3))) }
                 let line = min(2, max(0.5, p.at.width / 6))
