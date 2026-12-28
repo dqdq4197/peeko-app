@@ -75,8 +75,6 @@ enum MovieExport {
         }
     }
 
-    /// 읽는 곳. 한 번에 한 곳에서만 쓴다.
-    private struct Source: @unchecked Sendable { let reader: AVAssetReader; var video: AVAssetReaderOutput?, audio: AVAssetReaderOutput? }
     private final class Job: @unchecked Sendable {
         let writer: AVAssetWriter, videoInput: AVAssetWriterInput
         let adaptor: AVAssetWriterInputPixelBufferAdaptor
@@ -92,13 +90,14 @@ enum MovieExport {
             }
         }
         /// at은 새 파일에서 놓일 때다.
-        func copyVideo(_ s: Source, start: CMTime, at: CMTime, length: Double, fps: Int, camera: Camera?, progress: @Sendable (Double) -> Void) async throws {
+        func copyVideo(_ tape: Tape, start: CMTime, at: CMTime, length: Double, fps: Int, camera: Camera?, progress: @Sendable (Double) -> Void) async throws {
             var pending: (slot: Int, buffer: CVPixelBuffer)?
             let from = start.seconds, step = max(1, fps / 60)
             func put(_ slot: Int, _ buffer: CVPixelBuffer) async throws {
                 try await wait(videoInput)
                 var buffer = buffer
                 let now = from + Double(slot) / Double(fps)
+                try await camera?.face?.reach(now)
                 if let camera, let r = camera.crop(now) {
                     guard let made = autoreleasepool(invoking: { camera.painter.paint(buffer, r, camera.mark(now), face: camera.person(now), notes: camera.notes.map { n in { n.lay(now, view: camera.view(now), over: $0) } }, hole: camera.hole(now)) }) else { throw CaptureError("확대한 화면을 만들지 못했습니다.") }
                     buffer = made
@@ -117,14 +116,13 @@ enum MovieExport {
                 }
             }
             // 한 칸에 여러 프레임이 오면 마지막 것만 남긴다. 화면이 멈추기 직전의 모습을 잃지 않는다.
-            while let sample = await s.video?.next() {
+            while let sample = try await tape.next() {
                 try Task.checkCancellation()
                 guard let buffer = sample.imageBuffer else { continue }
                 let slot = max(0, Int(((sample.presentationTimeStamp - start).seconds * Double(fps) + 0.01).rounded(.down)))
                 if let p = pending, slot > p.slot { try await put(p.slot, p.buffer); try await fill(p, to: slot) }
                 pending = (max(slot, pending?.slot ?? 0), buffer)
             }
-            if s.reader.status == .failed { throw s.reader.error ?? CaptureError("동영상을 읽지 못했습니다.") }
             guard let p = pending else { throw CaptureError("고른 구간에 화면이 없습니다.") }
             try await put(p.slot, p.buffer)
             // 끝까지 길이가 유지되도록 마지막 화면을 한 번 더 넣는다.
@@ -132,10 +130,9 @@ enum MovieExport {
             try await fill(p, to: last)
             if last > p.slot { try await put(last, p.buffer) }
         }
-        func copyAudio(_ s: Source, shift: CMTime) async throws {
-            guard let audio = s.audio, let audioInput else { return }
-            while let sample = await audio.next() {
-                try Task.checkCancellation()
+        func copyAudio(_ tape: Tape, shift: CMTime) async throws {
+            guard let audioInput else { return }
+            while let sample = try await tape.next() {
                 try await wait(audioInput)
                 let sample = shift == .zero ? sample : try CMSampleBuffer(copying: sample, withNewTiming: try sample.sampleTimingInfos().map { var t = $0; t.presentationTimeStamp = t.presentationTimeStamp + shift; return t })
                 guard audioInput.append(sample) else { throw writer.error ?? CaptureError("소리를 쓰지 못했습니다.") }
@@ -191,30 +188,8 @@ enum MovieExport {
             writer.add(input)
             job.audioInput = input
         }
-        @Sendable func open(_ t: Trim, sees: Bool, hears: Bool) throws -> Source {
-            var s = Source(reader: try AVAssetReader(asset: asset))
-            s.reader.timeRange = CMTimeRange(start: when(t.start), end: when(t.end))
-            if sees {
-                let form = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange], video: AVAssetReaderOutput
-                if let canvas { let o = AVAssetReaderVideoCompositionOutput(videoTracks: [track], videoSettings: form); o.videoComposition = canvas; video = o } else { video = AVAssetReaderTrackOutput(track: track, outputSettings: form) }
-                video.alwaysCopiesSampleData = false
-                s.reader.add(video); s.video = video
-            }
-            if hears, !sounds.isEmpty {
-                // 컴퓨터 소리와 마이크가 따로 있으면 하나로 섞는다.
-                let mix = AVAssetReaderAudioMixOutput(audioTracks: sounds, audioSettings: [
-                    AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2,
-                    AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
-                // 빨리 감아도 목소리 높이는 그대로 둔다.
-                mix.audioTimePitchAlgorithm = .spectral
-                mix.audioMix = Loudness.mix(sounds, levels, music: music)
-                s.reader.add(mix); s.audio = mix
-            }
-            guard s.reader.startReading() else { throw s.reader.error ?? CaptureError("동영상을 읽을 수 없습니다.") }
-            return s
-        }
-        // 저장할 때는 화면과 소리를 함께 읽는다. 여러 곳을 이을 때는 따로 읽어, 소리가 없는 곳이 있어도 서로 기다리지 않는다.
-        let whole = spots.count == 1 ? try open(spots[0], sees: true, hears: true) : nil
+        // 화면과 소리는 따로 읽는다. 하나로 함께 읽으면, 소리가 없는 곳에서 한쪽이 다른 쪽을 기다린다.
+        @Sendable func span(_ t: Trim) -> CMTimeRange { CMTimeRange(start: when(t.start), end: when(t.end)) }
         guard writer.startWriting() else { throw writer.error ?? CaptureError("동영상 파일을 만들 수 없습니다.") }
         writer.startSession(atSourceTime: start)
         do {
@@ -222,9 +197,8 @@ enum MovieExport {
                 g.addTask {
                     var at = start
                     for t in spots {
-                        let s = try whole ?? open(t, sees: true, hears: false); defer { if whole == nil { s.reader.cancelReading() } }
                         var c = camera; c.face = try await face?.open(t)
-                        try await job.copyVideo(s, start: when(t.start), at: at, length: t.length, fps: fps, camera: bare ? nil : c, progress: progress)
+                        try await job.copyVideo(Tape.pictures(asset, track, span(t), canvas: canvas), start: when(t.start), at: at, length: t.length, fps: fps, camera: bare ? nil : c, progress: progress)
                         at = at + when(t.length)
                     }
                     job.videoInput.markAsFinished()
@@ -233,8 +207,7 @@ enum MovieExport {
                     guard let input = job.audioInput else { return }
                     var at = start
                     for t in spots {
-                        let s = try whole ?? open(t, sees: false, hears: true); defer { if whole == nil { s.reader.cancelReading() } }
-                        try await job.copyAudio(s, shift: at - when(t.start))
+                        try await job.copyAudio(Tape.mixed(asset, sounds, span(t), mix: Loudness.mix(sounds, levels, music: music)), shift: at - when(t.start))
                         at = at + when(t.length)
                     }
                     input.markAsFinished()
@@ -243,7 +216,6 @@ enum MovieExport {
             }
             try Task.checkCancellation()
         } catch {
-            whole?.reader.cancelReading()
             writer.cancelWriting()
             try? FileManager.default.removeItem(at: url)
             throw error

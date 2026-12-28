@@ -161,21 +161,13 @@ struct Song: @unchecked Sendable {
         return (a, t)
     }
     static func load(_ url: URL) async throws -> Song {
-        let (a, t) = try await track(url), reader = try AVAssetReader(asset: a), rate = 8000, box = Int(Double(rate) * tick) * 2
+        let (a, t) = try await track(url), rate = 8000, box = Int(Double(rate) * tick) * 2
         // 하나로 합치면 커지므로 두 채널로 읽어 고르게 잰다.
-        let o = AVAssetReaderTrackOutput(track: t, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16,
-                                                                    AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
-        guard reader.canAdd(o) else { throw CaptureError("소리를 읽을 수 없는 파일입니다.") }
-        reader.add(o); guard reader.startReading() else { throw CaptureError("소리를 읽을 수 없는 파일입니다.") }
+        let tape = Tape.sound(a, t, rate: rate, channels: 2)
         var power: [Double] = [], sum = 0.0, n = 0
-        while let s = await o.next() {
-            try Task.checkCancellation()
-            guard let b = s.dataBuffer else { continue }
-            var d = [Int16](repeating: 0, count: b.dataLength / 2)
-            CMBlockBufferCopyDataBytes(b, atOffset: 0, dataLength: d.count * 2, destination: &d)
+        while let d = try await tape.values() {
             for v in d { let x = Double(v) / 32768; sum += x * x; n += 1; if n == box { power.append(sum / Double(n)); sum = 0; n = 0 } }
         }
-        guard reader.status == .completed else { throw CaptureError("소리를 읽을 수 없는 파일입니다.") }
         if n > 0 { power.append(sum / Double(n)) }
         let heard = power.filter { $0 > 1e-5 }, top = max(1e-4, power.sorted()[max(0, power.count * 98 / 100 - 1)].squareRoot())
         return Song(asset: a, track: t, seconds: t.timeRange.duration.seconds, wave: power.map { Float(min(1, $0.squareRoot() / top)) },

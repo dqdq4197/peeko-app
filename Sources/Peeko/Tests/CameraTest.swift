@@ -65,6 +65,11 @@ enum CameraTest {
         cover = [c.spot!]; mouse = CGPoint(x: c.spot!.midX, y: c.spot!.midY); await settle(); check("막대를 가리면 비켜 줌", !c.catches, ""); cover = []
         c.hide(for: other); check("다른 화면이 치우지 못함", c.spot != nil, ""); c.hide(for: owner); check("영역을 다시 그리는 동안 치움", c.spot == nil, "")
         let look = c.look; c.leave(); FaceCam.record(area, camera: "face"); check("녹화로 이어져도 같은 카메라와 같은 자리", FaceCam.current === c && c.recording && c.look == look && Capture.visibleWindows.contains(c.window), "")
+        // 얼굴은 왼쪽 위에 앉아 있다.
+        let gap = c.spot.map { area.maxY - $0.maxY }, taller = CGRect(x: area.minX, y: area.minY, width: area.width, height: area.height * 1.5)
+        c.move(to: taller); let near = c.spot.map { taller.maxY - $0.maxY }
+        check("창이 커지면 그 자리에서 바로 새 구석으로", gap != nil && near != nil && abs(near! - gap!) < 14, "\(gap ?? -1) → \(near ?? -1)")
+        c.move(to: area)
         FaceCam.end(); check("끄면 남지 않음", FaceCam.current == nil && !Capture.visibleWindows.contains(c.window), "")
         FaceCam.show(area, camera: "face", for: owner) { [] }; check("다음에도 같은 자리와 크기", FaceCam.current?.look == look, ""); FaceCam.current?.leave(); await nap(2300); check("쓰지 않으면 곧 꺼짐", FaceCam.current == nil, "")
     }

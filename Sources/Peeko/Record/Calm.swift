@@ -99,22 +99,15 @@ struct CalmMap: Sendable {
         return n > 8 && right - left >= 4
     }
     static func volumes(_ asset: AVAsset, _ track: AVAssetTrack) async -> [Double]? {
-        guard let r = try? AVAssetReader(asset: asset), let range = try? await track.load(.timeRange) else { return nil }
+        guard let range = try? await track.load(.timeRange) else { return nil }
         let rate = 8000, box = Int(Double(rate) * tick)
-        let o = AVAssetReaderTrackOutput(track: track, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
-                                                                        AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
-        guard r.canAdd(o) else { return nil }
-        r.add(o); guard r.startReading() else { return nil }
+        let tape = Tape.sound(asset, track, rate: rate)
         // 소리가 늦게 시작하면 그만큼 빈 칸을 둔다.
         var out = [Double](repeating: -120, count: max(0, Int((range.start.seconds / tick).rounded()))), sum = 0.0, n = 0
-        while let s = await o.next() {
-            guard !Task.isCancelled else { r.cancelReading(); return nil }
-            guard let b = s.dataBuffer else { continue }
-            var d = [Int16](repeating: 0, count: b.dataLength / 2)
-            CMBlockBufferCopyDataBytes(b, atOffset: 0, dataLength: d.count * 2, destination: &d)
+        do { while let d = try await tape.values() {
             for v in d { let x = Double(v) / 32768; sum += x * x; n += 1; if n == box { out.append(10 * log10(max(1e-12, sum / Double(n)))); sum = 0; n = 0 } }
-        }
-        return r.status == .completed ? out : nil
+        } } catch { return nil }
+        return out
     }
 }
 

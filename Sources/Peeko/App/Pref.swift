@@ -9,7 +9,7 @@ enum Pref {
     static let pointerAlways = "pointerAlways", pointerShape = "pointerShape", pointerTint = "pointerTint", pointerSize = "pointerSize"
     static let camera = "camera", cameraID = "cameraID", cameraMirror = "cameraMirror", cameraLook = "cameraLook", cameraMoved = "cameraMoved"
     static let microphoneID = "microphoneID", recordBar = "recordBar", lastRecordArea = "lastRecordArea"
-    static let lastAreas = "lastAreas", lastRecordAreas = "lastRecordAreas"
+    static let lastAreas = "lastAreas", lastRecordAreas = "lastRecordAreas", lastRecordWindow = "lastRecordWindow"
     static let captureCue = "captureCue", recordSound = "recordSound"
     static let tidyDays = "tidyDays"
     static let namePrefix = "namePrefix", nameApp = "nameApp", nameStamp = "nameStamp", nameNumber = "nameNumber", singleScale = "singleScale"

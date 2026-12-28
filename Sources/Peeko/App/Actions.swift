@@ -179,25 +179,40 @@ enum Actions {
         if let r = Recorder.current { Task { await r.stop() }; return }
         perform {
             guard UserDefaults.standard.bool(forKey: Pref.recordBar) else {
-                if let (rect, screen, _) = try await pickArea("녹화할 영역을 드래그하거나 창을 클릭하세요") { await Recorder.start(rect, on: screen) }
+                switch try await SelectionOverlay.pick(.area, hint: filmHint, takesWindow: true, copies: false) {
+                case let .area(rect, screen, _): await Recorder.start(rect, on: screen)
+                case let .window(id, screen): if let t = FilmTarget.of(id), let w = SeenWindow.one(id) { await Recorder.start(WindowWatch.cocoa(w.frame), on: screen, window: t) }
+                default: break
+                }
                 return
             }
-            try await recordPicked(initial: AreaMemory.record.recallHere()) { AreaMemory.record.save($0, on: $1) }
+            // 지난번에 창을 녹화했으면 영역을 미리 놓지 않는다. 그래야 창을 한 번 클릭해 고를 수 있다.
+            let d = UserDefaults.standard
+            try await recordPicked(initial: d.bool(forKey: Pref.lastRecordWindow) ? nil : AreaMemory.record.recallHere()) {
+                d.set($2, forKey: Pref.lastRecordWindow)
+                if !$2 { AreaMemory.record.save($0, on: $1) }
+            }
         }
     }
     /// 영역과 설정을 고르고 녹화한다. 카운트다운에서 취소하면 고른 영역 그대로 다시 고르는 화면으로 돌아간다.
     static func recordPicked(initial: CGRect?, options current: () -> RecordOptions = { .current }, url: URL? = nil,
-                             picked: (CGRect, NSScreen) -> Void = { _, _ in }) async throws {
-        var area = initial, resume = false
-        while case let .adjusted(action, rect, screen, _, _)? =
-                try await SelectionOverlay.pick(.record, hint: "녹화할 영역을 드래그하거나 창을 클릭하세요", initial: area, resume: resume) {
-            picked(rect, screen)
+                             picked: (CGRect, NSScreen, _ window: Bool) -> Void = { _, _, _ in }) async throws {
+        var area = initial, resume = false, window: FilmTarget?
+        while let result = try await SelectionOverlay.pick(.record, hint: filmHint, initial: area, window: window?.id, resume: resume) {
+            let action: AreaAction, rect: CGRect, screen: NSScreen
+            switch result {
+            case let .adjusted(a, r, s, _, _): (action, rect, screen, window) = (a, r, s, nil)
+            case let .film(a, t, r, s): (action, rect, screen, window) = (a, r, s, t)
+            default: return
+            }
+            picked(rect, screen, window != nil)
             var options = current()
             options.gif = action == .recordGIF
-            if await Recorder.start(rect, on: screen, options: options, url: url, returning: true) { return }
-            area = rect; resume = true
+            if await Recorder.start(rect, on: screen, options: options, url: url, returning: true, window: window) { return }
+            area = window == nil ? rect : nil; resume = true
         }
     }
+    private static let filmHint = "녹화할 영역을 드래그하거나, 녹화할 창을 클릭하세요"
     static func recordScreen() {
         if let r = Recorder.current { Task { await r.stop() }; return }
         perform {

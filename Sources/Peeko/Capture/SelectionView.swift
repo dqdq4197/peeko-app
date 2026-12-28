@@ -53,6 +53,11 @@ final class SelectionView: NSView {
 
     private(set) var selection = CGRect.zero
     private var hovered: (id: CGWindowID, frame: CGRect)?
+    /// 녹화할 때 클릭해서 고른 창. 끌어서 고른 영역과 달리 크기를 바꾸거나 옮기지 않는다.
+    private(set) var chosen: FilmTarget? { didSet { recording.window = chosen; border.strokeColor = chosen == nil ? CGColor(gray: 1, alpha: 0.45) : Self.blue; border.lineWidth = chosen == nil ? 1 : 3 } }
+    /// 점검에서는 정해 둔 창을 쓴다.
+    var targetOf: (CGWindowID) -> FilmTarget? = FilmTarget.of
+    private static let blue = CGColor(srgbRed: 0.04, green: 0.48, blue: 1, alpha: 1)
     private var cursor: CGPoint?
     private var anchor: CGPoint?, dragStart = CGPoint.zero, dragPoint = CGPoint.zero
     private var grabbed: AreaMath.Handle?, grabbedRect = CGRect.zero
@@ -149,8 +154,14 @@ final class SelectionView: NSView {
 
     /// 화면 안 좌표로 영역을 미리 놓는다.
     func preset(_ r: CGRect) { selection = r; refresh() }
-    func clear() { selection = .zero; anchor = nil; grabbed = nil; carrier = nil; refresh() }
+    /// 이 화면에 있는 창을 고른다.
+    func choose(_ id: CGWindowID) {
+        guard mode == .record, let w = windows.first(where: { $0.id == id }), let t = targetOf(id), !local(w.frame).isEmpty, place.contains(CGPoint(x: w.frame.midX, y: w.frame.midY)) else { return }
+        selection = local(w.frame); chosen = t; refresh()
+    }
+    func clear() { drop(); selection = .zero; anchor = nil; grabbed = nil; carrier = nil; refresh() }
 
+    private func drop() { if chosen != nil { chosen = nil } }
     /// 다른 화면에서 고르던 비율과 타이머를 이어받는다.
     func adopt(_ other: SelectionView) {
         guard other !== self else { return }
@@ -188,7 +199,7 @@ final class SelectionView: NSView {
     }
     /// 영역을 다른 화면에 내준다. 끌기는 계속되므로 처음 누른 화면은 잡은 상태를 지킨다.
     private func release() {
-        selection = .zero; cursor = nil; hovered = nil; beforeFull = nil
+        drop(); selection = .zero; cursor = nil; hovered = nil; beforeFull = nil
         refresh()
     }
     /// 넘겨받은 화면에서 손을 뗐다. 키보드도 이쪽으로 온다.
@@ -208,7 +219,7 @@ final class SelectionView: NSView {
         bar = host
     }
     private func applyRatio() {
-        guard let ratio, !selection.isEmpty else { return }
+        guard let ratio, !selection.isEmpty, chosen == nil else { return }
         selection = AreaMath.fit(selection, ratio: ratio, in: bounds)
         refresh()
     }
@@ -228,6 +239,11 @@ final class SelectionView: NSView {
                 selection = bounds
             }
             refresh()
+        }
+        m.onArea = { [weak self] in
+            // 고른 창의 자리를 그대로 영역으로 쓴다.
+            guard let self else { return }
+            drop(); applyRatio(); updateCursor(); refresh()
         }
         m.onTyped = { [weak self] in self?.window?.makeFirstResponder(self) }
         m.onCameraSettings = { [weak self] in self?.onFinish(nil); CameraAccess.openSettings() }
@@ -286,6 +302,7 @@ final class SelectionView: NSView {
     }
     /// 화면 전체를 골랐을 때 안쪽을 끌면 옮기는 대신 새로 그린다.
     private func handle(at p: CGPoint) -> AreaMath.Handle? {
+        guard chosen == nil else { return nil }
         let h = AreaMath.handle(at: p, of: selection)
         return h == .move && selection == bounds ? nil : h
     }
@@ -331,7 +348,9 @@ final class SelectionView: NSView {
             grabbed = h; grabbedRect = selection
         } else {
             onBegin()
-            clickable = selection.isEmpty
+            // 창을 골라 두었으면 다른 창을 클릭해 바로 바꾼다.
+            clickable = selection.isEmpty || chosen != nil
+            drop()
             anchor = p
             selection = .zero
             findWindow()
@@ -377,6 +396,7 @@ final class SelectionView: NSView {
             selection = .zero
             if clickable, let w = hovered {
                 if mode == .area, takesWindow { onFinish(.window(w.id, screen)); return }
+                if mode == .record, let t = targetOf(w.id) { selection = local(w.frame); chosen = t; clickable = false; updateCursor(); refresh(); return }
                 selection = local(w.frame)
                 if let ratio, !selection.isEmpty { selection = AreaMath.fit(selection, ratio: ratio, in: bounds) }
             }
@@ -393,7 +413,7 @@ final class SelectionView: NSView {
         guard mode.editable, let c = cursor else { return }
         if overControls(c) { NSCursor.arrow.set(); return }
         switch handle(at: c) {
-        case nil: NSCursor.aim.set()
+        case nil: (chosen == nil ? NSCursor.aim : .arrow).set()
         case .some(.move): NSCursor.openHand.set()
         case .some(let h): h.cursor.set()
         }
@@ -409,6 +429,7 @@ final class SelectionView: NSView {
         case 36, 76:
             if mode == .adjust { control(event.modifierFlags); finish(.capture) }
             if mode == .record { finish(event.modifierFlags.contains(.option) ? .recordGIF : .record) }
+        case 123...126 where chosen != nil: break
         case 123...126:
             guard mode.editable, !selection.isEmpty else { return }
             let n: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
@@ -437,6 +458,7 @@ final class SelectionView: NSView {
 
     private func finish(_ action: AreaAction) {
         guard !selection.isEmpty else { return }
+        if let chosen { onFinish(.film(action, chosen, selection.offsetBy(dx: place.minX, dy: place.minY), screen)); return }
         let sx = CGFloat(image.width) / bounds.width, sy = CGFloat(image.height) / bounds.height
         let px = CGRect(x: selection.minX * sx, y: (bounds.height - selection.maxY) * sy,
                         width: selection.width * sx, height: selection.height * sy).integral
@@ -475,14 +497,19 @@ final class SelectionView: NSView {
         if mode == .window { hole = hovered.map { $0.frame.offsetBy(dx: -place.minX, dy: -place.minY) } ?? .zero }
         let path = CGMutablePath()
         path.addRect(bounds)
-        if !hole.isEmpty { path.addRect(hole) }
+        if !hole.isEmpty { if chosen != nil { path.addPath(CGPath(roundedRect: hole, cornerWidth: min(12, hole.width / 2), cornerHeight: min(12, hole.height / 2), transform: nil)) } else { path.addRect(hole) } }
         light(target)
         if let p = windowShade.path { path.addPath(p) }
         dim.path = path
         border.path = hole.isEmpty ? nil : CGPath(rect: hole.insetBy(dx: -0.5, dy: -0.5).intersection(bounds.insetBy(dx: 0.5, dy: 0.5)), transform: nil)
 
         let busy = anchor != nil || grabbed != nil
-        if mode.editable, !hole.isEmpty {
+        if chosen != nil, !hole.isEmpty {
+            // 창은 그대로 따라가므로 손잡이 없이 둘레만 두른다.
+            let r = hole.insetBy(dx: -3, dy: -3).intersection(bounds.insetBy(dx: 1.5, dy: 1.5))
+            border.path = CGPath(roundedRect: r, cornerWidth: min(15, r.width / 2), cornerHeight: min(15, r.height / 2), transform: nil)
+        }
+        if mode.editable, !hole.isEmpty, chosen == nil {
             // 영역 바로 바깥에 그리되, 화면 끝에 붙은 쪽은 잘리지 않게 안쪽으로 당긴다.
             handles.path = AreaMarks.corners(hole.insetBy(dx: -4, dy: -4).intersection(bounds.insetBy(dx: 4, dy: 4)), bars: true)
         } else { handles.path = nil }
@@ -528,9 +555,9 @@ final class SelectionView: NSView {
             if mode == .record { placePopup(); updateTip(); seatFace() }
         }
         if let loupe {
-            let aiming = cursor.map { c in
+            let aiming = chosen == nil && (cursor.map { c in
                 busy ? grabbed != .move : (handle(at: c) != .move && !overControls(c))
-            } ?? false
+            } ?? false)
             loupe.isHidden = !aiming
             if aiming, let c = cursor { loupe.look(at: c, in: bounds) }
         }

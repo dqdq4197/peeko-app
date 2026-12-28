@@ -15,7 +15,7 @@ struct Microphone: Identifiable, Equatable {
 final class RecordBarModel: ObservableObject {
     static var lastRatio = 0
     enum Drawer { case ratio, camera, microphone, pointer, keys, more }
-    enum Item: Hashable { case close, full, ratio, camera, microphone, sound, pointer, keys, more, gif, video }
+    enum Item: Hashable { case close, area, full, ratio, camera, microphone, sound, pointer, keys, more, gif, video }
 
     /// 막대 안에서 각 버튼의 자리(왼쪽 위 원점). 이름표와 팝업을 버튼에 맞춰 띄울 때 쓴다.
     var frames: [Item: CGRect] = [:]
@@ -39,6 +39,11 @@ final class RecordBarModel: ObservableObject {
     @Published private(set) var height = 0
     @Published private(set) var isFull = false
     @Published var drawer: Drawer?
+    /// 창 하나를 골랐으면 그 창. 크기와 비율 대신 창의 이름을 보여 준다.
+    @Published var window: FilmTarget? { didSet { if window != oldValue { icon = window?.icon; } } }
+    private(set) var icon: NSImage?
+    /// 고른 창의 자리를 영역으로 바꾼다.
+    var onArea: () -> Void = {}
     @Published var ratioIndex = 0 { didSet { if ratioIndex != oldValue { onRatio() } } }
     var ratio: CGFloat? { AreaMath.ratios[ratioIndex].value }
 
@@ -63,6 +68,7 @@ final class RecordBarModel: ObservableObject {
     func label(_ i: Item) -> String {
         switch i {
         case .close: "취소  Esc"
+        case .area: "창을 따라가지 않고 이 자리를 녹화"
         case .full: isFull ? "원래 크기로" : "전체 화면"
         case .ratio: "비율: \(AreaMath.ratios[ratioIndex].name)"
         case .camera: camera.map { id in "내 모습: \(cameras.first { $0.id == id }?.name ?? "")" } ?? "내 모습 끔"
@@ -141,11 +147,13 @@ struct RecordBar: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 4) {
-                field("너비", model.width) { model.onResize($0, nil) }
-                Text("×").font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
-                field("높이", model.height) { model.onResize(nil, $0) }
-                icon(.full, model.isFull ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", on: model.isFull) { model.onFull() }
-                icon(.ratio, "aspectratio", text: model.ratioIndex == 0 ? nil : AreaMath.ratios[model.ratioIndex].name, on: model.ratioIndex != 0, open: .ratio) { model.toggle(.ratio) }
+                if let w = model.window { window(w) } else {
+                    field("너비", model.width) { model.onResize($0, nil) }
+                    Text("×").font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
+                    field("높이", model.height) { model.onResize(nil, $0) }
+                    icon(.full, model.isFull ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", on: model.isFull) { model.onFull() }
+                    icon(.ratio, "aspectratio", text: model.ratioIndex == 0 ? nil : AreaMath.ratios[model.ratioIndex].name, on: model.ratioIndex != 0, open: .ratio) { model.toggle(.ratio) }
+                }
                 Spacer(minLength: 0)
                 icon(.more, "gearshape.fill", on: false, open: .more) { model.toggle(.more) }
                 icon(.close, "xmark", on: false, action: cancel)
@@ -174,6 +182,18 @@ struct RecordBar: View {
         .modifier(FloatingSurface(radius: 16, shadow: false))
     }
 
+    /// 고른 창의 이름. 긴 이름은 줄이고 단추는 줄이지 않는다.
+    @ViewBuilder private func window(_ w: FilmTarget) -> some View {
+        if let i = model.icon { Image(nsImage: i).resizable().frame(width: 22, height: 22).accessibilityHidden(true) }
+        Text(w.name).lineLimit(1).truncationMode(.tail).padding(.leading, 3).padding(.trailing, 6).layoutPriority(-1)
+        Button { model.onArea() } label: {
+            HStack(spacing: 5) { Image(systemName: "rectangle.dashed").font(.system(size: 11, weight: .semibold)); Text("영역으로").font(.system(size: 12, weight: .semibold)) }
+                .fixedSize().padding(.horizontal, 9).frame(height: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(BarButtonStyle(fill: 0.12)).accessibilityLabel(model.label(.area))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("bar")) } action: { model.frames[.area] = $0 }
+        .onDisappear { model.frames[.area] = nil }
+    }
     private func field(_ name: String, _ value: Int, _ set: @escaping (Int) -> Void) -> some View {
         TextField(name, value: Binding(get: { value }, set: { if $0 != value { set($0) } }), format: .number.grouping(.never))
             .textFieldStyle(.plain).multilineTextAlignment(.center).monospacedDigit().labelsHidden().font(.system(size: 12, weight: .medium))
@@ -203,6 +223,7 @@ struct RecordBar: View {
         .animation(.easeOut(duration: 0.18), value: on)
         .accessibilityLabel(model.label(item)).accessibilityAddTraits(on ? .isSelected : [])
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("bar")) } action: { model.frames[item] = $0 }
+        .onDisappear { model.frames[item] = nil }
     }
     private func start(_ item: RecordBarModel.Item, _ title: String, _ color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -211,6 +232,7 @@ struct RecordBar: View {
         .buttonStyle(BarButtonStyle(fill: 0))
         .accessibilityLabel(model.label(item))
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("bar")) } action: { model.frames[item] = $0 }
+        .onDisappear { model.frames[item] = nil }
     }
 }
 

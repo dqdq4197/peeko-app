@@ -76,16 +76,14 @@ enum RawSlim {
             into.expectsMediaDataInRealTime = false
             let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: into, sourcePixelBufferAttributes: nil)
             writer.add(into)
+            defer { if writer.status == .writing { writer.cancelWriting() } }
             guard writer.startWriting() else { return false }
             writer.startSession(atSourceTime: .zero)
             var count = 0, end = CMTime.zero
             for a in [asset] + (fm.fileExists(atPath: r.tail.path) ? [AVURLAsset(url: r.tail)] : []) {
-            guard let t = try await a.loadTracks(withMediaType: .video).first else { writer.cancelWriting(); return false }
-            let reader = try AVAssetReader(asset: a), out = AVAssetReaderTrackOutput(track: t, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
-            out.alwaysCopiesSampleData = false
-            reader.add(out)
-            guard reader.startReading() else { writer.cancelWriting(); return false }
-            while let s = await out.next() {
+            guard let t = try await a.loadTracks(withMediaType: .video).first else { return false }
+            let tape = try await Tape.pictures(a, t)
+            while let s = try await tape.next() {
                 // 새로 녹화하는 동안은 압축 장치를 비워 준다.
                 while count % 8 == 0, await MainActor.run(body: { Recorder.current != nil }) { try await Task.sleep(for: .milliseconds(500)) }
                 guard let b = s.imageBuffer else { continue }
@@ -93,7 +91,7 @@ enum RawSlim {
                 guard adaptor.append(b, withPresentationTime: end + s.presentationTimeStamp) else { return false }
                 count += 1
             }
-            guard reader.status == .completed, count > 0 else { writer.cancelWriting(); return false }
+            guard count > 0 else { return false }
             end = end + (try await a.load(.duration))
             }
             into.markAsFinished(); writer.endSession(atSourceTime: end)
@@ -108,10 +106,9 @@ enum RawSlim {
     }
     static func frames(_ a: AVAsset) async throws -> Int {
         guard let t = try await a.loadTracks(withMediaType: .video).first else { return 0 }
-        let reader = try AVAssetReader(asset: a), out = AVAssetReaderTrackOutput(track: t, outputSettings: nil)
-        reader.add(out); reader.startReading()
+        let tape = Tape.packed(a, t)
         var n = 0
-        while let s = await out.next() { n += s.numSamples }
+        while let s = try await tape.next() { n += s.numSamples }
         return n
     }
 }

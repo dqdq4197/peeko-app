@@ -33,28 +33,20 @@ struct Swell: Sendable {
     /// 물결과, 말소리를 찾을 크기(CalmMap.volumes와 같은 값)를 한 번에 읽는다.
     static func read(_ asset: AVAsset, _ track: AVAssetTrack) async -> (swell: Swell, volumes: [Double])? {
         let rate = 8000, box = Int(Double(rate) * tick), group = Int((CalmMap.tick / tick).rounded())
-        guard let r = try? AVAssetReader(asset: asset), let range = try? await track.load(.timeRange) else { return nil }
-        let o = AVAssetReaderTrackOutput(track: track, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
-                                                                        AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
-        guard r.canAdd(o) else { return nil }
-        r.add(o); guard r.startReading() else { return nil }
+        guard let range = try? await track.load(.timeRange) else { return nil }
+        let tape = Tape.sound(asset, track, rate: rate)
         // 소리가 늦게 시작하면 그만큼 빈 칸을 둔다.
         let late = max(0, range.start.seconds)
         var peaks = [Float](repeating: 0, count: Int((late / tick).rounded())), volumes = [Double](repeating: -120, count: Int((late / CalmMap.tick).rounded()))
         var top = 0, n = 0, sum = 0.0, boxes = 0
-        while let s = await o.next() {
-            guard !Task.isCancelled else { r.cancelReading(); return nil }
-            guard let b = s.dataBuffer else { continue }
-            var d = [Int16](repeating: 0, count: b.dataLength / 2)
-            CMBlockBufferCopyDataBytes(b, atOffset: 0, dataLength: d.count * 2, destination: &d)
+        do { while let d = try await tape.values() {
             for v in d {
                 let x = Double(v) / 32768; sum += x * x; top = max(top, abs(Int(v))); n += 1
                 guard n == box else { continue }
                 peaks.append(Float(top) / 32768); top = 0; n = 0; boxes += 1
                 if boxes == group { volumes.append(10 * log10(max(1e-12, sum / Double(box * group)))); sum = 0; boxes = 0 }
             }
-        }
-        guard r.status == .completed else { return nil }
+        } } catch { return nil }
         if n > 0 { peaks.append(Float(top) / 32768) }
         return (Swell(peaks), volumes)
     }

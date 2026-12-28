@@ -70,28 +70,20 @@ enum Dictation {
         for b in bits {
             let asset = AVURLAsset(url: b.url), all = try await asset.loadTracks(withMediaType: .audio)
             guard all.indices.contains(b.track) else { throw CaptureError("소리를 읽을 수 없습니다.") }
-            let t = all[b.track], range = try await t.load(.timeRange), r = try AVAssetReader(asset: asset)
-            let o = AVAssetReaderTrackOutput(track: t, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
-                                                                        AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
-            guard r.canAdd(o) else { throw CaptureError("소리를 읽을 수 없습니다.") }
-            r.add(o)
+            let t = all[b.track], range = try await t.load(.timeRange)
+            var part: CMTimeRange?
             var from = max(b.start, range.start.seconds), end = Int.max
             if b.length.isFinite {
                 guard from < min(b.start + b.length, range.end.seconds) else { continue }
-                r.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 48_000), duration: CMTime(seconds: b.start + b.length - from, preferredTimescale: 48_000))
+                part = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 48_000), duration: CMTime(seconds: b.start + b.length - from, preferredTimescale: 48_000))
                 end = Int((b.at + b.length) * Double(rate))
             } else { from = max(0, range.start.seconds) }
-            guard r.startReading() else { throw CaptureError("소리를 읽을 수 없습니다.") }
+            let tape = Tape.sound(asset, t, part, rate: rate)
             try blank(to: Int((b.at + from - b.start) * Double(rate)))
-            while let s = await o.next() {
-                if Task.isCancelled { r.cancelReading(); throw CancellationError() }
-                guard let b = s.dataBuffer else { continue }
-                var d = [Int16](repeating: 0, count: b.dataLength / 2)
-                CMBlockBufferCopyDataBytes(b, atOffset: 0, dataLength: d.count * 2, destination: &d)
+            while var d = try await tape.values() {
                 if d.count > end - have { d.removeLast(d.count - max(0, end - have)) }
                 if !d.isEmpty { try out.add(d); have += d.count }
             }
-            guard r.status == .completed else { throw CaptureError("소리를 읽을 수 없습니다.") }
         }
         try out.seal(); return out
     }

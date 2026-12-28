@@ -22,6 +22,8 @@ enum SelectionResult {
     case area(CGRect, NSScreen, CGImage)
     case window(CGWindowID, NSScreen)
     case adjusted(AreaAction, CGRect, NSScreen, CGImage, delay: Int)
+    /// 창 하나를 따라가며 녹화한다. 자리는 지금 창이 있는 곳이다.
+    case film(AreaAction, FilmTarget, CGRect, NSScreen)
 }
 enum AreaAction { case capture, record, recordGIF, scroll, text }
 
@@ -46,7 +48,7 @@ final class SelectionOverlay {
     private var panels: [KeyPanel] = []
     private var continuation: CheckedContinuation<SelectionResult?, Never>?
 
-    static func pick(_ mode: Mode, hint: String, initial: CGRect? = nil, resume: Bool = false, takesWindow: Bool = false, copies: Bool = true, style: WindowStyle? = nil, pointer: Bool = false) async throws -> SelectionResult? {
+    static func pick(_ mode: Mode, hint: String, initial: CGRect? = nil, window: CGWindowID? = nil, resume: Bool = false, takesWindow: Bool = false, copies: Bool = true, style: WindowStyle? = nil, pointer: Bool = false) async throws -> SelectionResult? {
         guard current == nil else { return nil }
         let overlay = SelectionOverlay()
         current = overlay
@@ -57,10 +59,10 @@ final class SelectionOverlay {
         for screen in NSScreen.screens {
             shots.append((screen, try await Capture.image(of: screen, content: content)))
         }
-        return await overlay.run(mode, shots: shots, hint: hint, initial: initial, resume: resume, takesWindow: takesWindow, allowsCopy: copies, style: style)
+        return await overlay.run(mode, shots: shots, hint: hint, initial: initial, window: window, resume: resume, takesWindow: takesWindow, allowsCopy: copies, style: style)
     }
 
-    private func run(_ mode: Mode, shots: [(NSScreen, CGImage)], hint: String, initial: CGRect?, resume: Bool, takesWindow: Bool, allowsCopy: Bool, style: WindowStyle?) async -> SelectionResult? {
+    private func run(_ mode: Mode, shots: [(NSScreen, CGImage)], hint: String, initial: CGRect?, window: CGWindowID?, resume: Bool, takesWindow: Bool, allowsCopy: Bool, style: WindowStyle?) async -> SelectionResult? {
         let windows = Capture.windowsFrontToBack()
         for (screen, image) in shots {
             let panel = KeyPanel.overlay(frame: screen.frame, level: .screenSaver)
@@ -84,6 +86,8 @@ final class SelectionOverlay {
             if let initial, screen.frame.contains(initial) {
                 view.preset(initial.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY))
             }
+            // 다시 고를 때 그 창이 아직 있으면 창으로 놓는다.
+            if let window { view.choose(window) }
             panel.contentView = view
             panel.acceptsMouseMovedEvents = true
             panel.orderFrontRegardless()
