@@ -101,6 +101,9 @@ enum TiesTest {
         d.clear(); e.drawing = mark(90); d.keep(); let again = parts(); saved = e.drawing; d.clear(); let done = parts()
         e.drawing = mark(95); d.keep(); e.drawing = saved; d.keep(); let undone = parts()
         check("저장하거나 처음으로 되돌리면 치움", again.count == 3 && done.isEmpty && undone.isEmpty, "\(again) \(done) \(undone)")
+        // 앱을 끄면 macOS가 창을 모두 닫는다. 그때 닫힌 것은 남겨야 다시 켤 때 이어진다.
+        let q = Draft(e, title: "끄기.png") { $0 == saved }; e.drawing = mark(77); q.keep(); Draft.leaving = true; q.end(); Draft.leaving = false; Draft.flush()
+        check("끄면서 닫힌 창의 편집은 남음", fm.fileExists(atPath: q.place.appendingPathComponent("drawing.plist").path) && fm.fileExists(atPath: q.place.appendingPathComponent("base.png").path), ""); try? fm.removeItem(at: q.place)
         e.drawing = mark(99); d.end(); try? await Moment.wait(Draft.pause + 0.3)
         check("창을 닫으면 남기지 않음", parts().isEmpty, "")
     }

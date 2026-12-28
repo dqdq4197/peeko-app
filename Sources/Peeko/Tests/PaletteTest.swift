@@ -115,9 +115,11 @@ enum PaletteTest {
         // 업데이트: 하던 일이 끝날 때까지 다시 켜기를 미루고, 끝나면 한 번만 한다.
         var work: String? = "녹화가", went = 0
         let u = Updates.shared, wait1 = u.hold(every: 0.02, busy: { work }) { went += 1 }
-        await wait(120); let early = went
+        await wait(120); let early = went, told = u.pending
+        work = "저장이"; await wait(200); let next = u.pending
         work = nil; await wait(200)
         let free = u.hold(every: 0.02, busy: { nil }) { went += 1 }
+        check("기다리는 까닭이 메뉴에 남고, 끝나면 사라짐", told == "녹화가" && next == "저장이" && u.pending == nil, "\(told ?? "없음"), \(next ?? "없음")")
         check("하던 일이 끝나야 새 버전으로 다시 켬", wait1 && early == 0 && went == 1 && !free, "\(early), \(went)")
         if let icon = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: nil) {
             let dot = MenuIcon.dotted(icon)

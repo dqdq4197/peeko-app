@@ -14,6 +14,8 @@ final class Updates: NSObject, ObservableObject {
     @Published private(set) var found: String? { didSet { if found != oldValue { onFound?() } } }
     var onFound: (() -> Void)?
     private(set) var control: SPUStandardUpdaterController?
+    /// 새 버전을 받아 두고 기다리는 까닭. 안내는 곧 사라지므로 메뉴와 설정에도 적어 둔다.
+    @Published private(set) var pending: String?
     private var waiting: Timer?
     #if TOOLS
     var pretend: String?
@@ -31,7 +33,8 @@ final class Updates: NSObject, ObservableObject {
         set { objectWillChange.send(); control?.updater.automaticallyChecksForUpdates = newValue }
     }
 
-    /// 지금 다시 켜면 잃는 것이 있는 일.
+    /// 지금 다시 켜면 잃는 것이 있는 일. 저절로 끝나거나 곧 끝낼 일만 넣는다. 끝나지 않는 일을 넣으면 새 버전이 켜지지 않는다.
+    /// 저장하지 않은 이미지 편집은 꺼질 때 남겨 두었다가 켜질 때 그대로 여니(Draft) 기다리지 않는다.
     static var busy: String? {
         #if TOOLS
         if let p = shared.pretend { return p }
@@ -41,20 +44,22 @@ final class Updates: NSObject, ObservableObject {
         if MovieEditor.open.values.contains(where: { $0.model.progress != nil }) { return "저장이" }
         if MovieEditor.open.values.contains(where: { $0.model.take != nil }) { return "목소리 녹음이" }
         if MovieEditor.open.values.contains(where: { $0.model.scribing != nil }) { return "자막 만들기가" }
-        if AnnotateWindow.unsaved { return "편집 중인 이미지의 저장이" }
+        // 묻는 창이 떠 있으면 macOS가 앱을 끄지 않아, 껐다 켜기가 말없이 사라진다.
+        if NSApp.modalWindow != nil || NSApp.windows.contains(where: { $0.isVisible && $0.attachedSheet != nil }) { return "열어 둔 창에서 고르기가" }
         return nil
     }
     /// 하던 일이 끝나면 부른다. 바로 해도 되면 기다리지 않고 false.
     func hold(every s: Double = 1, busy: @escaping @MainActor () -> String? = { Updates.busy }, _ go: @escaping () -> Void) -> Bool {
         guard let what = busy() else { return false }
-        HUD.show("\(what) 끝나면 새 버전으로 다시 켭니다")
+        pending = what; HUD.show(Self.promise(what))
         waiting?.invalidate()
         waiting = Timer(timeInterval: s, repeats: true) { [weak self] t in
-            MainActor.assumeIsolated { guard busy() == nil else { return }; t.invalidate(); self?.waiting = nil; go() }
+            MainActor.assumeIsolated { if let what = busy() { if self?.pending != what { self?.pending = what }; return }; t.invalidate(); self?.waiting = nil; self?.pending = nil; go() }
         }
         RunLoop.main.add(waiting!, forMode: .common)
         return true
     }
+    static func promise(_ what: String) -> String { "\(what) 끝나면 새 버전으로 다시 켭니다" }
 }
 
 extension Updates: SPUUpdaterDelegate {

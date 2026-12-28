@@ -33,26 +33,42 @@ struct HeadTime: View {
     @Still private var still
     var body: some View {
         let cuts = !model.playing && !held && model.take == nil && model.canSplit && away == 0, fine = !model.playing || model.take != nil
+        let geared = model.playing && model.take == nil && away == 0 && (model.gait != 1 || model.looping)
         let now = MovieModel.clock(model.spot, fine: fine), main = fine ? String(now.dropLast(2)) : now
         HStack(spacing: 0) {
             if away < 0 { Image(systemName: "chevron.left").font(.system(size: 9, weight: .bold)).padding(.leading, 9).padding(.trailing, -5) }
             if cuts, flipped { scissors; line }
+            if geared, flipped { gear; line }
             HStack(spacing: 0) {
                 Text(main).alignmentGuide(.head) { $0[HorizontalAlignment.center] }
                 if fine { Text(now.suffix(2)).transition(.opacity) }
             }
-            .font(.system(size: 12, weight: .semibold).monospacedDigit()).fixedSize().padding(.leading, cuts && flipped ? 7 : 10).padding(.trailing, cuts && !flipped ? 7 : 10).frame(height: Self.height).contentShape(Rectangle())
+            .font(.system(size: 12, weight: .semibold).monospacedDigit()).fixedSize().padding(.leading, (cuts || geared) && flipped ? 7 : 10).padding(.trailing, (cuts || geared) && !flipped ? 7 : 10).frame(height: Self.height).contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { grab($0.translation.width) }.onEnded { _ in drop() })
             .onTapGesture { if away != 0 { back() } }
             .help(away == 0 ? "재생 위치. 끌어서 옮길 수 있습니다" : "눌러서 재생 위치로 가기").accessibilityElement(children: .ignore).accessibilityLabel("재생 위치 \(now)")
             if away > 0 { Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).padding(.leading, -5).padding(.trailing, 9) }
             if cuts, !flipped { line; scissors }
+            if geared, !flipped { line; gear }
         }
         .foregroundStyle(model.take?.hot == true ? .white : Color.headText).background { Capsule().fill(model.take?.hot == true ? Color.take : .head).shadow(color: .black.opacity(0.3), radius: 2, y: 1) }
         // 왼쪽으로 펼칠 때 폭을 천천히 바꾸면 숫자가 밀렸다가 돌아온다.
-        .animation(still || flipped ? nil : .snappy(duration: 0.18), value: cuts).animation(still || flipped ? nil : .snappy(duration: 0.18), value: over)
+        .animation(still || flipped ? nil : .snappy(duration: 0.18), value: cuts).animation(still || flipped ? nil : .snappy(duration: 0.18), value: over).animation(still || flipped ? nil : .snappy(duration: 0.18), value: geared)
     }
     private var line: some View { Rectangle().fill(Color.headText.opacity(0.22)).frame(width: 1, height: 12) }
+    /// 보통과 다르게 재생할 때만 나온다: 되풀이, 방향, 빠르기.
+    private var gear: some View {
+        HStack(spacing: 4) {
+            if model.looping { Image(systemName: "repeat").font(.system(size: 10.5, weight: .semibold)) }
+            if model.gait != 1 {
+                Image(systemName: model.gait < 0 ? "backward.fill" : "forward.fill").font(.system(size: 9.5, weight: .semibold))
+                if abs(model.gait) != 1 { Text(ZoomLane.name(abs(model.gait))).font(.system(size: 11, weight: .semibold).monospacedDigit()) }
+            }
+        }
+        .fixedSize().padding(.leading, flipped ? 10 : 7).padding(.trailing, flipped ? 7 : 10).frame(height: Self.height)
+        .accessibilityElement(children: .ignore).accessibilityLabel((model.looping ? "되풀이 " : "") + (model.gait < 0 ? "거꾸로 " : "") + (abs(model.gait) == 1 ? "" : ZoomLane.name(abs(model.gait))))
+        .transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.6, anchor: .leading)))
+    }
     private var scissors: some View {
         Button { model.split(); NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) } label: {
             HStack(spacing: 4) {
@@ -93,7 +109,7 @@ struct PlayButton: View {
                 .frame(width: Self.width, height: 48).background(Color.take.opacity(model.take != nil ? 1 : 0), in: RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(Press(over: over)).onHover { over = $0 }.keyboardShortcut(.space, modifiers: [])
-        .help("재생/일시정지 (Space)\n한 장면씩 ← →, 1초씩 ⇧← ⇧→\n클릭한 때와 자른 곳으로 ↑ ↓\n고른 것 옮기기 ⌥← ⌥→").accessibilityLabel(model.take != nil ? "녹음 멈추기" : model.playing ? "일시정지" : "재생")
+        .help("재생/일시정지 (Space)\n거꾸로 J, 멈춤 K, 앞으로 L. 다시 누르면 더 빠르게\n고른 것만 되풀이 /\n한 장면씩 ← →, 1초씩 ⇧← ⇧→\n클릭한 때와 자른 곳으로 ↑ ↓\n고른 것 옮기기 ⌥← ⌥→").accessibilityLabel(model.take != nil ? "녹음 멈추기" : model.playing ? "일시정지" : "재생")
         .animation(still ? nil : .snappy(duration: 0.18), value: model.playing)
     }
     private struct Press: ButtonStyle {

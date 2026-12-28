@@ -50,7 +50,9 @@ extension AppDelegate: NSMenuDelegate {
         menu.addItem(.separator())
         add(menu, "설정…", #selector(openSettings), key: ",", icon: "settings")
         add(menu, "Peeko 정보", #selector(openAbout), icon: "about")
-        if Updates.ready { add(menu, Updates.shared.found.map { "새 버전 \($0) 설치…" } ?? "업데이트 확인…", #selector(checkUpdates), icon: "update") }
+        // 기다리는 동안에는 누를 것이 없다. 무엇을 기다리는지만 보인다.
+        if Updates.ready, let what = Updates.shared.pending { add(menu, Updates.promise(what), #selector(checkUpdates), icon: "update").action = nil }
+        else if Updates.ready { add(menu, Updates.shared.found.map { "새 버전 \($0) 설치…" } ?? "업데이트 확인…", #selector(checkUpdates), icon: "update") }
         menu.addItem(withTitle: "Peeko 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
     }
 

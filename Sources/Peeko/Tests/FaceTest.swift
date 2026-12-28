@@ -136,6 +136,15 @@ enum FaceTest {
         let next = await MovieModel.load(url); check("다시 열어도 그대로", next?.face == m.face && next?.clean == true, ""); next?.close()
         while m.canUndo { m.undo() }; check("처음으로 되돌아옴", m.face == m.faceBase && !m.changed, ""); m.close()
         // 녹화한 그대로여도 줌을 켜면 얼굴은 따라 커지지 않는다.
+        // 거꾸로, 빠르게 갈 때도 얼굴이 화면과 함께 간다.
+        if let q = await MovieModel.load(url) {
+            for _ in 0..<SelfTest.patient(400) where q.deck.phase == .preparing || q.facePlayer?.currentItem?.status != .readyToPlay { await nap(5) }
+            q.seek(7.5); q.shuttle(-1); var far: [Double] = []
+            // 바쁜 Mac에서도 영상 끝에 닿지 않게, 잴 때마다 자리를 정하고 실제 시계로 잰다.
+            func watch(_ u: Double) async { q.seek(u); for _ in 0..<SelfTest.patient(400) where q.deck.phase == .preparing { await nap(5) }; let h = q.deck.leaves; while Deck.clock < h + 0.6 { await nap(16); if Deck.clock > h + 0.25, let f = q.facePlayer { far.append(abs(f.currentTime().seconds - q.deck.now) / abs(q.deck.pace)) } } }
+            await watch(7.5); let back = q.facePlayer?.rate; q.shuttle(-1); await watch(7.5); let two = q.facePlayer?.rate; q.shuttle(1); await watch(1); let on = q.facePlayer?.rate
+            check("거꾸로 가도 얼굴이 함께 감", back == -1 && two == -2 && on == 1 && (far.max() ?? 1) < 0.08, "\(back ?? 0) \(two ?? 0) \(on ?? 0), 가장 큰 차이 \(far.max() ?? -1)"); q.close()
+        } else { check("거꾸로 가도 얼굴이 함께 감", false, "") }
         guard let z = await MovieModel.load(url) else { return }
         z.edit { z.zoomOn = true; z.zooms = [Zoom(start: 1, end: 5, stops: [.init(t: 1, x: 0.5, y: 0.5)])] }; check("줌만 켜도 얼굴은 따로 얹음", z.clean && z.faceFilm != nil && z.pointerFilm != nil, ""); z.undo(); z.close()
         let plain = dir.appendingPathComponent("face-none.mov"); try? FileManager.default.removeItem(at: plain); try await ZoomTest.movie(plain)

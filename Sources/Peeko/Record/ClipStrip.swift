@@ -307,6 +307,7 @@ struct MovieTimeline: View {
         Button("재생 위치 앞을 모두 버리기") { model.setStart(model.time) }.keyboardShortcut("[", modifiers: [])
         Button("재생 위치 뒤를 모두 버리기") { model.setEnd(model.time) }.keyboardShortcut("]", modifiers: [])
         Divider()
+        Button(model.looping ? "되풀이 멈추기" : "이 조각 되풀이해 보기") { if !model.looping { model.pickClip(c.id); model.follow(.clip) }; model.replay() }.keyboardShortcut("/", modifiers: [])
         Button("재생 위치에서 장면 멈춰 두기") { model.freeze() }.keyboardShortcut("h", modifiers: [])
         if !c.isHold { Menu("빠르기") {
             ForEach([1, 1.5, 2, 3, 4], id: \.self) { r in Toggle(ZoomLane.name(r), isOn: Binding(get: { c.rate == r }, set: { _ in model.setRate(c.id, r) })) }

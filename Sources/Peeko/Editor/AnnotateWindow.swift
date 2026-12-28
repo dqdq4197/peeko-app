@@ -18,8 +18,6 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     func keep() -> URL? { export() }
     /// 연 파일. 붙여넣은 것처럼 파일이 없으면 없다.
     private var source: URL?
-    /// 저장하지 않은 편집이 있는지.
-    static var unsaved: Bool { open.contains { $0.editor.drawing != $0.saved } }
     private let window: NSWindow
     private let editor: Editor
     private let canvas: CanvasView, sharer: Sharer
@@ -60,7 +58,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         if n > 0 { HUD.show(n == 1 ? "편집하던 이미지를 이어서 엽니다" : "편집하던 이미지 \(n)개를 이어서 엽니다") }
     }
     /// 앱을 끄기 전에 쓰던 글까지 남긴다.
-    static func keepAll() { for w in open { w.settle(); w.draft.keep() }; Draft.flush() }
+    static func keepAll() { for w in open { w.settle(); w.draft.keep() }; Draft.leaving = true; Draft.flush() }
 
     private init(image: CGImage, scale: CGFloat, title: String, drawing: Drawing = Drawing(), fresh: Bool = false, draft place: URL? = nil) {
         editor = Editor(image: image, scale: scale, defaults: Editor.store)
