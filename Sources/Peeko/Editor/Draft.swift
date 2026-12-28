@@ -70,8 +70,10 @@ final class Draft {
         let place = place
         Self.pen.async { try? FileManager.default.removeItem(at: place) }
     }
+    /// 앱이 꺼지는 중인지. macOS는 끈다고 알린 뒤에 열린 창을 모두 닫는다. 그것을 사용자가 닫은 것으로 보면 방금 남긴 것을 지우게 된다.
+    static var leaving = false
     /// 창을 닫았다.
-    func end() { clear(); ended = true; watch = nil }
+    func end() { if !Self.leaving { clear() }; ended = true; watch = nil }
     static func flush() { pen.sync {} }
 
     /// 앱이 꺼질 때 남은 것들. 다른 Peeko가 편집하고 있는 것은 뺀다. 두 번 열다가 꺼졌으면 그것 때문일 수 있으므로 더 열지 않고 휴지통으로 옮긴다.

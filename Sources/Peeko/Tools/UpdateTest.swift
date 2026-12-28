@@ -16,6 +16,19 @@ enum UpdateTest {
             Updates.shared.check(); await nap(1200)
             say("메뉴를 고른 뒤 보이는 창 \(NSApp.windows.filter { $0.isVisible && $0.title != "" }.map(\.title)), 남은 알림 \(Updates.shared.found ?? "없음")"); return
         }
+        // 꺼질 때 남긴 편집이 다시 열리는지.
+        if CommandLine.arguments.contains("--reopen") {
+            Draft.folder = dir.appendingPathComponent("drafts", isDirectory: true); AnnotateWindow.reopen(); await nap(700)
+            say("다시 열린 편집 \(AnnotateWindow.front.count)개, 그림자 \(AnnotateWindow.front.first?.desk.editor.drawing.stage.shadow ?? -1)"); return
+        }
+        // 저장하지 않은 이미지를 열어 둔 채로 업데이트한다. 사용자의 초안 폴더는 쓰지 않는다.
+        if CommandLine.arguments.contains("--edit") {
+            Draft.folder = dir.appendingPathComponent("drafts", isDirectory: true)
+            let png = dir.appendingPathComponent("edit.png"); try? Project.png(SelfTest.pageImage(width: 800, height: 500))!.write(to: png)
+            AnnotateWindow.open(png); await nap(800)
+            if let e = AnnotateWindow.front.first?.desk.editor { e.drawing.stage.shadow = 0.77; e.objectWillChange.send() }
+            say("저장 안 한 편집 \(AnnotateWindow.front.count)개, 바쁨 \(Updates.busy ?? "아님")")
+        }
         Updates.shared.check()
         for _ in 0..<400 {
             await nap(100)
