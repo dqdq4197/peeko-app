@@ -112,7 +112,7 @@ enum AgentTest {
 
         // 오가는 길: 실제 소켓으로 MCP 요청을 주고받는다.
         let path = "/tmp/peeko-\(getpid()).sock"
-        guard let port = AgentPort(path: path, handle: { t, a, _ in await MainActor.run { AgentReply(body: ["tool": t, "n": a["n"] ?? 0]) } }) else { check("에이전트 통로", false, "열지 못함"); return }
+        guard let port = AgentPort(path: path, handle: { t, a, _, _ in await MainActor.run { AgentReply(body: ["tool": t, "n": a["n"] ?? 0]) } }) else { check("에이전트 통로", false, "열지 못함"); return }
         func ask(_ s: String) async -> [String: Any] { await Apart.run { AgentRelay.answer(s, path: path) }.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } ?? [:] }
         let mode = (try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int) ?? 0
         let hello = await ask(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#), tools = await ask(#"{"jsonrpc":"2.0","id":"a","method":"tools/list"}"#)
@@ -129,7 +129,7 @@ enum AgentTest {
               && [found, menu].allSatisfy { $0["ttlMs"] is Int && $0["cacheScope"] as? String == "public" } && (menu["tools"] as? [Any])?.count == AgentTools.list.count && "\(did)".contains("look"), "")
         let old = await fresh("tools/list", version: "1900-01-01"), bare = await ask(#"{"jsonrpc":"2.0","id":9,"method":"server/discover"}"#), gone = await fresh("ping"), newer = await ask(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2099-01-01"}}"#)
         check("모르는 버전에는 아는 버전을 알려 줌", code(old) == -32022 && "\(old)".contains(AgentRelay.latest) && code(bare) == -32602 && code(gone) == -32601 && result(newer)["protocolVersion"] as? String == "2025-11-25" && result(hello)["resultType"] == nil, "\(code(old)) \(code(bare)) \(code(gone))")
-        check("나만 쓸 수 있고 둘이 함께 열리지 않음", mode == 0o600 && AgentPort(path: path, handle: { _, _, _ in .fail("") }) == nil, String(mode, radix: 8))
+        check("나만 쓸 수 있고 둘이 함께 열리지 않음", mode == 0o600 && AgentPort(path: path, handle: { _, _, _, _ in .fail("") }) == nil, String(mode, radix: 8))
         port.stop(); let off = await ask(#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"look"}}"#)
         check("꺼져 있으면 켜는 방법을 알려 줌", (((off["result"] as? [String: Any])?["content"] as? [[String: Any]])?.first?["text"] as? String ?? "").contains("설정") && !FileManager.default.fileExists(atPath: path), "")
         await links(dir: dir, check: check)
@@ -189,7 +189,7 @@ enum AgentTest {
 
         // 실제 소켓: 인사와 도구에 에이전트의 이름이 함께 간다.
         let path = "/tmp/peeko-who-\(getpid()).sock", heard = Heard()
-        if let port = AgentPort(path: path, handle: { tool, _, from in await heard.add("\(tool):\(from ?? "-")"); return AgentReply(body: [:]) }) {
+        if let port = AgentPort(path: path, handle: { tool, _, from, _ in await heard.add("\(tool):\(from ?? "-")"); return AgentReply(body: [:]) }) {
             let v = AgentRelay.latest
             for s in [#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"claude-code","version":"1"}}}"#, #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"look"}}"#,
                       #"{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"\#(v)","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"codex","version":"1"}}}}"#] { _ = await Apart.run { AgentRelay.answer(s, path: path) } }
@@ -204,7 +204,7 @@ enum AgentTest {
         try? mcp.run()
         input.fileHandleForWriting.write(Data((#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"claude-code","version":"1"}}}"# + "\n").utf8))
         let greetedOff = await Apart.run { output.fileHandleForReading.availableData.count } > 0
-        let open = AgentPort(path: path, handle: { tool, _, from in await late.add("\(tool):\(from ?? "-")"); return AgentReply(body: [:]) })
+        let open = AgentPort(path: path, handle: { tool, _, from, _ in await late.add("\(tool):\(from ?? "-")"); return AgentReply(body: [:]) })
         for _ in 0..<50 { if await !late.all.isEmpty { break }; await Moment.pass(100) }
         let came = await late.all; open?.stop(); try? input.fileHandleForWriting.close(); await Apart.run { mcp.waitUntilExit() }
         check("먼저 연결하고 나중에 허용해도 나타남", greetedOff && came == ["hello:claude-code"] && mcp.terminationStatus == 0, "\(came)")

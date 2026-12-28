@@ -10,8 +10,8 @@ final class AgentPort: @unchecked Sendable {
     }
     private let queue = DispatchQueue(label: "peeko.agent", attributes: .concurrent), path: String
     private var fd: Int32 = -1, source: DispatchSourceRead?
-    /// 도구, 값, 부른 에이전트가 밝힌 이름.
-    typealias Handler = @Sendable (String, [String: Any], String?) async -> AgentReply
+    /// 도구, 값, 부른 에이전트가 밝힌 이름, 실제로 부른 프로그램.
+    typealias Handler = @Sendable (String, [String: Any], String?, AgentCaller) async -> AgentReply
     /// 도구가 아니라 연결되었다고 알리는 말.
     static let hello = "hello"
     /// 통로가 열렸다는 신호. 먼저 연결해 둔 에이전트가 이것을 듣고 스스로 알린다.
@@ -49,9 +49,9 @@ final class AgentPort: @unchecked Sendable {
             var wait = timeval(tv_sec: 10, tv_usec: 0); setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
             queue.async {
                 guard let line = Self.line(c), let o = try? JSONSerialization.jsonObject(with: line) as? [String: Any], let tool = o["tool"] as? String else { close(c); return }
-                let args = o["arguments"] as? [String: Any] ?? [:], from = o["from"] as? String
+                let args = o["arguments"] as? [String: Any] ?? [:], from = o["from"] as? String, who = AgentCaller.at(c)
                 Task {
-                    let r = await handle(tool, args, from).result
+                    let r = await handle(tool, args, from, who).result
                     queue.async { Self.send(c, r); close(c) }
                 }
             }

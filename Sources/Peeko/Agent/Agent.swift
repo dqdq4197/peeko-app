@@ -6,11 +6,12 @@ enum Agent {
     private static var port: AgentPort?, last: Task<AgentReply, Never>?
     static var on: Bool { UserDefaults.standard.bool(forKey: Pref.agent) }
     static func sync() {
-        if on, port == nil { port = AgentPort { tool, args, from in
-            if let from { await AgentBook.shared.met(from, used: tool != AgentPort.hello) }
-            // 인사는 앞의 일을 기다리지 않는다.
-            return tool == AgentPort.hello ? AgentReply(body: [:]) : await Agent.handle(tool, args)
-        } } else if !on { port?.stop(); port = nil }
+        if on, port == nil { port = AgentPort { tool, args, from, who in
+            // 인사는 앞의 일을 기다리지 않고, 허용도 묻지 않는다.
+            if tool == AgentPort.hello { await AgentBook.shared.met(from ?? "", used: false, who: who); return AgentReply(body: [:]) }
+            if let no = await AgentGate.shared.check(tool, args, from, who) { return no }
+            return await Agent.handle(tool, args)
+        } } else if !on { port?.stop(); port = nil; AgentGate.shared.clear() }
     }
     /// 요청은 온 차례대로 하나씩 한다.
     static func handle(_ tool: String, _ args: [String: Any]) async -> AgentReply {
@@ -112,6 +113,8 @@ enum Agent {
         guard let w = all.first(where: { "\($0.id)" == want }) ?? all.first(where: { has($0.app) }) ?? all.first(where: { has($0.title) }) else { throw AgentDesk.Problem(text: "'\(want)' 창이 화면에 없다. windows로 목록을 본다") }
         return w
     }
+    /// 가리킨 창의 앱 이름. 묻는 창에 번호 대신 보여 준다.
+    static func app(_ want: String) -> String? { (try? list()).flatMap { try? find(want, $0).app } }
     private static func capture(_ want: String?) async throws -> AgentReply {
         let all = try list(), image: CGImage, scale: CGFloat, name: String
         if let want, !want.isEmpty {

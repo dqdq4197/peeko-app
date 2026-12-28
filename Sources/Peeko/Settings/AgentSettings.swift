@@ -15,7 +15,7 @@ struct AgentSettings: View {
         let rows = book.rows
         Page {
             PageGroup(nil) {
-                PageSwitch(Self.allow, note: "에이전트가 본 화면은 그 AI 서비스로 전해집니다", isOn: $agent)
+                PageSwitch(Self.allow, note: "처음 쓰는 에이전트는 허용할지 묻고, 본 화면은 그 AI 서비스로 전해집니다", isOn: $agent)
                     .help("찍을 때마다 화면에 알리고, 고친 것은 ⌘Z로 되돌립니다. 마이크와 카메라는 쓰지 않습니다")
             }
             if agent {
@@ -57,7 +57,7 @@ private struct AgentRow: View {
     @LocalState private var fresh = false
     @LocalState private var guide = false
     private var linked: Bool { if case .linked = row.state { true } else { false } }
-    private var note: String? { if case .asked(let n) = row.state { n } else { nil } }
+    private var note: String? { if case .asked(let n) = row.state { n } else { row.note } }
 
     var body: some View {
         PageLine(row.title, note: note) {
@@ -77,13 +77,18 @@ private struct AgentRow: View {
                     TimelineView(.everyMinute) { _ in Text(AgentBook.when(used, now: Date())).font(.callout).foregroundStyle(.secondary) }
                 }.accessibilityElement(children: .combine)
                 Menu {
+                    Button("사용 막기") { book.allow(false, id: row.id) }
                     Button(book.pastes(row.id) ? "연결 방법 다시 복사" : "다시 연결") { book.connect(row.id) }
                     Button("목록에서 지우기") { book.forget(row.id) }
                 } label: { Image(systemName: "ellipsis").accessibilityLabel("\(row.title) 더 보기") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden)
-                    .help("목록에서 지워도 에이전트의 설정은 남습니다. 막으려면 맨 위 스위치를 끄세요")
+                    .help("목록에서 지우면 다음에 쓸 때 다시 묻습니다. 에이전트의 설정은 남습니다")
+            case .blocked:
+                Text("막음").font(.callout).foregroundStyle(.secondary).padding(.trailing, 6)
+                Button("허용") { book.allow(true, id: row.id) }.accessibilityLabel("\(row.title) 허용")
             }
         }
+        .contextMenu { if row.state == .blocked { Button("목록에서 지우기") { book.forget(row.id) } } }
         .onChange(of: linked) { _, now in if now { fresh = true; guide = false } }
     }
 }
