@@ -80,17 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for url in urls {
             if url.isFileURL { edit(url); continue }
             guard url.scheme == "peeko", let c = commands.first(where: { $0.url == url.host }) else { continue }
-            if !UserDefaults.standard.bool(forKey: Pref.urlAllowed) {
-                let alert = NSAlert()
-                alert.messageText = "다른 앱이 Peeko를 실행하려고 합니다"
-                alert.informativeText = "요청한 동작: \(c.title)\n허용하면 앞으로 다른 앱이 묻지 않고 캡처와 녹화를 시작할 수 있습니다."
-                alert.addButton(withTitle: "허용 안 함")
-                alert.addButton(withTitle: "허용")
-                NSApp.activate(ignoringOtherApps: true)
-                guard alert.runModal() == .alertSecondButtonReturn else { continue }
-                UserDefaults.standard.set(true, forKey: Pref.urlAllowed)
-            }
-            c.run()
+            UrlGate.shared.take(c)
         }
     }
 

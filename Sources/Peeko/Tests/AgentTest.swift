@@ -152,7 +152,7 @@ enum AgentTest {
         let names = ["claude-code", "codex-mcp-client", "gemini-cli-mcp-client", "Cursor", "cursor-vscode", "Visual Studio Code", "claude-ai", "zed"].map { AgentKind.named($0) }
         check("이름으로 에이전트 알아보기", names == [.claude, .codex, .gemini, .cursor, .cursor, .code, nil, nil], "\(names)")
 
-        let suite = "peeko-agents-\(getpid())", d = UserDefaults(suiteName: suite)!; defer { d.removePersistentDomain(forName: suite) }
+        let suite = "peeko-agents-\(getpid())".box, d = UserDefaults(suiteName: suite)!; defer { d.removePersistentDomain(forName: suite) }
         var has: [AgentKind] = [], pasted: [String] = [], went: [URL] = [], can = true
         func make() -> AgentBook { AgentBook(defaults: d, exe: exe, look: { has }, copy: { pasted.append($0) }, open: { went.append($0); return can }) }
         func state(_ b: AgentBook, _ id: String) -> AgentBook.Row.State? { b.rows.first { $0.id == id }?.state }

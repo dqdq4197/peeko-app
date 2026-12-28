@@ -88,7 +88,7 @@ enum PackTest {
     }
 
     private static func choosing(_ image: CGImage, _ dir: URL, _ check: (String, Bool, String) -> Void) async {
-        let suite = "pack-test-\(getpid())", store = UserDefaults(suiteName: suite)!; defer { store.removePersistentDomain(forName: suite) }
+        let suite = "pack-test-\(getpid())".box, store = UserDefaults(suiteName: suite)!; defer { store.removePersistentDomain(forName: suite) }
         let x = Exporter(defaults: store), s = Sharer(exporter: x), png = Project.png(image)!
         x.open(image, scale: 1, name: "가린 화면")
         s.editable = { Sharer.temp("가린 화면", Project.ext) { try Project(scale: 1, png: png, drawing: Drawing()).write(to: $0) } }

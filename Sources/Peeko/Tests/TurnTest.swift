@@ -115,7 +115,7 @@ enum TurnTest {
     // MARK: 편집
 
     private static func editing(_ dir: URL, _ check: (String, Bool, String) -> Void) {
-        let suite = "turn-test-\(getpid())", store = UserDefaults(suiteName: suite)!
+        let suite = "turn-test-\(getpid())".box, store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         let e = Editor(image: picture(600, 400), scale: 1, defaults: store)
         e.drawing.marks = [mark(.rect, P(80, 60), P(260, 200))]
@@ -180,7 +180,7 @@ enum TurnTest {
         check("짧으면 그냥 선, 날렵한 화살표는 그대로", ink(707, 60) && !d.marks[9].isDashed, "")
         check("사이를 눌러도 잡힘", d.marks[0].hit(P(300, 560), slack: 0) && d.marks[1].hit(P(200, 340), slack: 0, inside: false), "")
 
-        let suite = "dash-test-\(getpid())", store = UserDefaults(suiteName: suite)!
+        let suite = "dash-test-\(getpid())".box, store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         let e = Editor(image: r.base, scale: 1, defaults: store)
         e.tool = .rect; e.dash = true; let box = e.newMark(P(10, 10)).dash
@@ -200,7 +200,7 @@ enum TurnTest {
     // MARK: 공유
 
     private static func sharing(_ dir: URL, _ check: (String, Bool, String) -> Void) async {
-        let suite = "share-test-\(getpid())", store = UserDefaults(suiteName: suite)!
+        let suite = "share-test-\(getpid())".box, store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         let x = Exporter(defaults: store), s = Sharer(exporter: x)
         x.options.format = .jpeg; x.options.percent = 50
@@ -234,7 +234,7 @@ enum TurnTest {
 
     static func live(dir: URL, check: (String, Bool, String) -> Void) async {
         func nap(_ ms: Int) async { await Moment.pass(ms) }
-        let suite = "turn-live-\(getpid())", store = UserDefaults(suiteName: suite)!
+        let suite = "turn-live-\(getpid())".box, store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         let e = Editor(image: picture(1600, 1000), scale: 1, defaults: store), c = CanvasView(editor: e), room = PanelRoom(), bar = TitleBar(), s = Sharer(exporter: e.exporter)
         e.drawing.marks = [mark(.arrow, P(300, 250), P(800, 600), 10) { $0.dash = true }, mark(.text, P(900, 700), .zero, 10) { $0.text = "바로 읽히는 글"; $0.style = 2 }, mark(.counter, P(300, 700), .zero, 10) { $0.number = 1 }]

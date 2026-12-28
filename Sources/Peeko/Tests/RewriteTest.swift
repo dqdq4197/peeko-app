@@ -44,8 +44,8 @@ enum RewriteTest {
     /// 실제로 뜬 창에 이벤트를 차례로 보내, 더블클릭부터 글을 쳐서 마치기까지 사람이 할 때와 같은 길로 본다.
     static func live(dir: URL, check: (String, Bool, String) -> Void) async {
         func nap(_ ms: Int) async { await Moment.pass(ms) }
-        let store = UserDefaults(suiteName: "rewrite-live-\(getpid())")!
-        defer { store.removePersistentDomain(forName: "rewrite-live-\(getpid())") }
+        let store = UserDefaults(suiteName: "rewrite-live-\(getpid())".box)!
+        defer { store.removePersistentDomain(forName: "rewrite-live-\(getpid())".box) }
         let e = Editor(image: picture(words: true), scale: 1, defaults: store), c = CanvasView(editor: e), room = PanelRoom(), bar = TitleBar()
         let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1100, height: 760), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false; room.window = w; room.canvas = c
@@ -111,7 +111,7 @@ enum RewriteTest {
             for y in i * tall..<(i + 1) * tall { for x in 0..<W { for c in 0..<3 { let k = y * stride + x * 4 + c, d = abs(Int(a[k]) - Int(b[k])); most = max(most, d); sum += d; n += 1 } } }
             return (most, Double(sum) / Double(n))
         }
-        let suite = "rewrite-test-\(getpid())", store = UserDefaults(suiteName: suite)!
+        let suite = "rewrite-test-\(getpid())".box, store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         let e = Editor(image: shot, scale: 1, defaults: store)
         let start = Date()

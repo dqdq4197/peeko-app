@@ -20,7 +20,7 @@ enum HandoverTest {
         check("다 옮기면 빈 폴더만 치움", again == 0 && !fm.fileExists(atPath: old.path) && Handover.files(from: old, to: new) == 0, "")
         try? fm.removeItem(at: root)
 
-        let suite = "peeko-handover-\(getpid())", d = UserDefaults(suiteName: suite)!
+        let suite = "peeko-handover-\(getpid())".box, d = UserDefaults(suiteName: suite)!
         defer { d.removePersistentDomain(forName: suite) }
         d.set("mine", forKey: "cardSize")
         Handover.settings(["cardSize": "old", "recentColors": ["FF0000"], Pref.welcomed: true], into: d)

@@ -98,8 +98,8 @@ enum ToneTest {
     }
 
     private static func window(base: CGImage, dir: URL, check: (String, Bool, String) -> Void) async {
-        let big = photo(5120, 2880), store = UserDefaults(suiteName: "peeko-tone-\(getpid())")!
-        defer { store.removePersistentDomain(forName: "peeko-tone-\(getpid())") }
+        let big = photo(5120, 2880), store = UserDefaults(suiteName: "peeko-tone-\(getpid())".box)!
+        defer { store.removePersistentDomain(forName: "peeko-tone-\(getpid())".box) }
         let e = Editor(image: big, scale: 2, defaults: store), c = CanvasView(editor: e), size = CGSize(width: 1040, height: 720)
         let w = NSWindow(contentRect: CGRect(origin: CGPoint(x: 60, y: 60), size: size), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: .aqua)

@@ -3,11 +3,14 @@ import ServiceManagement
 import SwiftUI
 
 struct GeneralSettings: View {
-    @AppStorage(Pref.urlAllowed) private var urlAllowed = false
     @AppStorage(Pref.look) private var look = Look.system.rawValue
     @StateObject private var login = LoginItem()
     @ObservedObject private var updates = Updates.shared
     var updating = Updates.ready
+    @ObservedObject var book = UrlBook.shared
+    /// 주소로 부르는 동작의 이름.
+    var title: (String) -> String? = { Shortcuts.shared.title($0) }
+    @Still private var still
     private static let version = "Peeko \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")"
 
     var body: some View {
@@ -27,11 +30,24 @@ struct GeneralSettings: View {
                 }
             }
             PageGroup("자동화") {
-                PageSwitch("다른 앱에서 바로 캡처 시작", note: "단축어나 Raycast에서 peeko:// 주소로 찍고 녹화합니다. 끄면 먼저 묻습니다", isOn: $urlAllowed)
+                PageSwitch("다른 앱의 요청 받기", note: book.on ? "단축어나 Raycast에서 부르는 동작입니다. 처음에는 먼저 묻습니다" : "단축어나 Raycast에서 불러도 묻지 않고 막습니다", isOn: Binding(get: { book.on }, set: { book.turn($0) }))
+            }
+            if book.on, !book.allowed.isEmpty {
+                PageGroup("묻지 않고 실행하는 동작") {
+                    ForEach(book.allowed, id: \.self) { k in
+                        let name = name(k)
+                        PageLine(name) { Button("다시 묻기") { book.forget(k) }.accessibilityLabel("\(name) 다시 묻기") }.transition(.opacity)
+                    }
+                }.transition(.opacity)
             }
         }
+        .animation(still ? nil : .easeOut(duration: 0.28), value: book.allowed)
+        .animation(still ? nil : .easeOut(duration: 0.28), value: book.on)
         .onChange(of: look) { (Look(rawValue: look) ?? .system).apply() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in login.refresh() }
+    }
+    private func name(_ key: String) -> String {
+        key == UrlBook.all ? "모든 동작" : key == UrlBook.stop ? "녹화 중지" : title(key) ?? key
     }
 }
 

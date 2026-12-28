@@ -165,6 +165,7 @@ final class Shortcuts: ObservableObject {
         self.defaults = defaults; self.register = register; self.removeAll = removeAll
     }
 
+    func title(_ id: String) -> String? { entries.first { $0.id == id }?.title }
     func load(_ entries: [Entry]) {
         self.entries = entries
         combos = [:]

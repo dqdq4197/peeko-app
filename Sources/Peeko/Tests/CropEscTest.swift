@@ -7,7 +7,7 @@ import SwiftUI
 enum CropEscTest {
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
         for kind in ["그냥", "자른 적 있음", "크기 칸을 누름", "비율을 누름", "기울임"] {
-            let store = UserDefaults(suiteName: "peeko.esc.\(getpid())")!; defer { store.removePersistentDomain(forName: "peeko.esc.\(getpid())") }
+            let store = UserDefaults(suiteName: "peeko.esc.\(getpid())".box)!; defer { store.removePersistentDomain(forName: "peeko.esc.\(getpid())".box) }
             let e = Editor(image: AgentTest.page(1200, 800), scale: 2, defaults: store), c = CanvasView(editor: e), size = CGSize(width: 1040, height: 700)
             let host = NSHostingView(rootView: EditorView(editor: e, canvas: c, copy: {}, save: {}, pin: {}, saveProject: {}))
             let w = NSWindow(contentRect: CGRect(x: -20000, y: 60, width: size.width, height: size.height), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
