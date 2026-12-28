@@ -3,7 +3,8 @@ import AppKit
 /// Peeko에 연결할 수 있는 에이전트.
 enum AgentKind: String, CaseIterable {
     case claude, codex, gemini, cursor, code
-    var title: String { switch self { case .claude: "Claude Code"; case .codex: "Codex"; case .gemini: "Gemini CLI"; case .cursor: "Cursor"; case .code: "VS Code" } }
+    /// Cursor의 Mac 앱은 2026년 12월부터 Finder와 Dock에 'Grok Build'로 보인다. 명령과 주소는 그대로 cursor다.
+    var title: String { switch self { case .claude: "Claude Code"; case .codex: "Codex"; case .gemini: "Gemini CLI"; case .cursor: "Cursor (Grok Build)"; case .code: "VS Code" } }
     /// MCP로 인사할 때 밝히는 이름에 들어 있는 말. Cursor는 VS Code에서 갈라져 나와 이름에 둘 다 들어 있을 수 있어 먼저 본다.
     static func named(_ name: String) -> AgentKind? {
         let n = name.lowercased(); func has(_ s: String...) -> Bool { s.contains { n.contains($0) } }
@@ -99,7 +100,8 @@ final class AgentBook: ObservableObject {
     func met(_ name: String, used: Bool, at: Date = Date()) {
         // 이름은 밖에서 온 글이다. 한 줄로 짧게 줄인다.
         let clean = String(name.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) && $0.properties.generalCategory != .format }.prefix(40).map(Character.init)).trimmingCharacters(in: .whitespaces)
-        guard !clean.isEmpty else { return }
+        // `gemini mcp list`는 연결되는지 보려고 이 이름으로 인사만 한다. 에이전트가 아니다.
+        guard !clean.isEmpty, used || clean != "mcp-test-client" else { return }
         let k = AgentKind.named(clean), id = k?.rawValue ?? "name:" + clean.lowercased()
         if let i = seen.firstIndex(where: { $0.id == id }) {
             // 잇따라 쓸 때마다 저장하지 않는다.

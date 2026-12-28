@@ -175,6 +175,8 @@ enum AgentTest {
         // 예전에 이미 연결해 둔 것: 누르지 않아도 인사하는 순간 연결됨으로 바뀌고, 다시 켜도 기억한다.
         b.met("claude-code", used: false, at: t); let again = make(); again.refresh()
         check("이미 연결해 둔 것도 알아보고 기억함", state(b, "claude") == .linked(nil) && state(again, "claude") == .linked(nil) && state(again, "codex") == .linked(t) && again.linked, "\(again.rows)")
+        let count = again.rows.count; again.met("mcp-test-client", used: false, at: t)
+        check("연결만 확인하는 인사는 에이전트로 세지 않음", again.rows.count == count, "\(again.rows)")
         again.connect(AgentBook.other); let waits = state(again, AgentBook.other) != nil && pasted.last?.contains("mcpServers") == true
         again.met("Zed\n\u{202E}편집기", used: true, at: t); let mine = again.rows.last
         for i in 0..<20 { again.met("낯선 \(i)", used: true, at: t + Double(i + 10)) }
