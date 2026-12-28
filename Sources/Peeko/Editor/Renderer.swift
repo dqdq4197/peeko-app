@@ -12,6 +12,10 @@ final class Renderer {
     var tuning = false
     /// 기울기가 바뀌는 중인지. 이때도 화면 크기의 사본을 돌린다.
     var leaning = false
+    /// 지금 그리는 화면의 색. 그리는 면이 알려 주지 않을 때 쓴다.
+    var screenSpace: CGColorSpace?
+    /// 여러 코어가 나눠 그린 횟수.
+    var shared = 0
     private(set) lazy var autoColors = Self.dominant(base)
     /// 합친 이미지의 빈 곳에 칠할 색. 원본 둘레에서 가장 흔한 색이다.
     private(set) lazy var gapColor: CGColor = { let e = edge(full, Drawing()); return e.transparent ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1) : e.color }()

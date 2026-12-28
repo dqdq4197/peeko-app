@@ -50,6 +50,7 @@ enum TiltTest {
         defer { store.removePersistentDomain(forName: suite) }
         editing(dir, store, check)
         await finding(store, check)
+        together(check)
         await live(dir, store, check)
     }
 
@@ -152,6 +153,29 @@ enum TiltTest {
         check("단추 한 번으로 바로 섬", abs(e.drawing.tilt + 3.4) <= 0.3 && e.canUndo, String(format: "%.1f°, %.2f초", e.drawing.tilt, Date().timeIntervalSince(t)))
     }
 
+    /// 여러 코어가 나눠 그린 것과 한 번에 그린 것이 같은지 본다. 맞춘 화면, 확대해 일부만 보이는 화면, 위아래가 뒤집힌 면에서 견준다.
+    private static func together(_ check: (String, Bool, String) -> Void) {
+        let image = scene(1984, 1116, 5), rect = CGRect(x: 0, y: 0, width: 5120, height: 2880), space = CGColorSpace(name: CGColorSpace.displayP3)!
+        let fit = CGAffineTransform(translationX: 41.3, y: 160.7).scaledBy(x: 0.3875, y: 0.3875), near = CGAffineTransform(translationX: -900.4, y: -700.2).scaledBy(x: 1.3, y: 1.3)
+        let flipped = CGAffineTransform(a: 0.3875, b: 0, c: 0, d: -0.3875, tx: 41.3, ty: 1290.4)
+        var worst = 0, off = 0, all = 0, used = true
+        for (t, deg) in [(fit, 5), (fit, -0.3), (near, -12), (flipped, 7)] as [(CGAffineTransform, CGFloat)] {
+            func draw(_ split: Bool) -> [UInt8] {
+                let c = CGContext(data: nil, width: 2080, height: 1400, bitsPerComponent: 8, bytesPerRow: 2080 * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                c.setFillColor(CGColor(gray: 0.5, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 2080, height: 1400))
+                c.concatenate(t); c.clip(to: rect)
+                let turn = Tilt.transform(rect.size, deg)
+                if split { used = Renderer.drawTogether(image, rect, turn, space, in: c) && used } else { c.concatenate(turn); c.interpolationQuality = .high; c.draw(image, in: rect) }
+                return [UInt8](UnsafeRawBufferPointer(start: c.data!, count: 2080 * 4 * 1400))
+            }
+            for (a, b) in zip(draw(false), draw(true)) where a != b { off += 1; worst = max(worst, abs(Int(a) - Int(b))) }
+            all += 2080 * 4 * 1400
+        }
+        check("나눠 그려도 그림이 같음", used && worst <= 2 && off < all / 1000, "다른 값 \(off)/\(all), 가장 큰 차이 \(worst)")
+        let small = Renderer.bitmap(60, 40)!
+        check("작은 그림은 나누지 않음", !Renderer.drawTogether(image, CGRect(x: 0, y: 0, width: 60, height: 40), .identity, space, in: small), "")
+    }
+
     private static func live(_ dir: URL, _ store: UserDefaults, _ check: (String, Bool, String) -> Void) async {
         let photo = ProcessInfo.processInfo.environment["PEEKO_PHOTO"].flatMap { NSImage(contentsOfFile: $0)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }
         let e = Editor(image: photo ?? scene(5120, 2880, 5), scale: 2, defaults: store), c = CanvasView(editor: e), size = CGSize(width: 1040, height: 700)
@@ -187,6 +211,11 @@ enum TiltTest {
             }
             let s = cost.dropFirst().sorted(); if s[s.count / 2] < SelfTest.slack(16), s.last! < SelfTest.slack(33) { break }
         }
+        // 위에서 잰 것은 그림으로 떠낸 때다. 화면에 바로 그릴 때도 같은 길을 타는지 본다.
+        let drawn = c.drawn, shared = e.renderer.shared
+        c.needsDisplay = true; w.displayIfNeeded(); CATransaction.flush()
+        let onScreen = c.drawn - drawn, together = e.renderer.shared - shared
+        check("화면에 바로 그릴 때도 나눠 그림", onScreen > 0 && together >= onScreen, "\(together)/\(onScreen)")
         let mid = e.leans, at = e.drawing.tilt; shot("drag")
         send(.leftMouseUp, 47); await nap(100)
         let sorted = cost.dropFirst().sorted()

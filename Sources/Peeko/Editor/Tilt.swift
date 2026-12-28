@@ -85,10 +85,42 @@ extension Renderer {
         let full = full(d)
         guard d.tilt != 0 else { ctx.draw(image, in: full); return }
         ctx.clip(to: full)
-        ctx.concatenate(Tilt.transform(full.size, d.tilt))
+        let turn = Tilt.transform(full.size, d.tilt)
+        if leaning, !exporting, let space = ctx.colorSpace ?? screenSpace, space.model == .rgb, Self.drawTogether(image, full, turn, space, in: ctx) { shared += 1; return }
+        ctx.concatenate(turn)
         // 돌려 그릴 때는 낮은 품질이 오히려 느리다.
         if ctx.interpolationQuality != .none { ctx.interpolationQuality = .high }
         ctx.draw(image, in: full)
+    }
+    /// 여러 코어가 가로 띠를 하나씩 맡아 돌려 그린다. macOS는 이미지 한 장을 코어 하나로만 그려서, 큰 화면에서는 손을 따라가기 빠듯하다.
+    /// 띠마다 같은 방법으로 같은 자리에 그리므로 한 번에 그린 것과 그림이 같다. 작거나 만들 수 없으면 false.
+    static func drawTogether(_ image: CGImage, _ rect: CGRect, _ turn: CGAffineTransform, _ space: CGColorSpace, in ctx: CGContext) -> Bool {
+        let m = ctx.ctm, box = ctx.boundingBoxOfClipPath.applying(m).integral
+        guard !box.isNull, box.width * box.height >= 300_000, box.width <= 16384, box.height <= 16384 else { return false }
+        let w = Int(box.width), h = Int(box.height), row = w * 4, info = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        guard let bytes = calloc(h, row) else { return false }
+        let parts = min(12, max(1, ProcessInfo.processInfo.activeProcessorCount)), whole = turn.concatenating(m)
+        let drawn = UnsafeMutableBufferPointer<Bool>.allocate(capacity: parts)
+        drawn.initialize(repeating: false)
+        defer { drawn.deallocate() }
+        DispatchQueue.concurrentPerform(iterations: parts) { i in
+            let top = h * i / parts, end = h * (i + 1) / parts
+            guard let c = CGContext(data: bytes + top * row, width: w, height: end - top, bitsPerComponent: 8, bytesPerRow: row, space: space, bitmapInfo: info) else { return }
+            c.translateBy(x: -box.minX, y: -box.minY - CGFloat(h - end))
+            c.concatenate(whole)
+            c.interpolationQuality = .high
+            c.draw(image, in: rect)
+            drawn[i] = true
+        }
+        guard drawn.allSatisfy({ $0 }), let data = CGDataProvider(dataInfo: nil, data: bytes, size: h * row, releaseData: { _, p, _ in free(UnsafeMutableRawPointer(mutating: p)) }) else { free(bytes); return false }
+        guard let made = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: row, space: space, bitmapInfo: CGBitmapInfo(rawValue: info),
+                                 provider: data, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return false }
+        ctx.saveGState()
+        ctx.concatenate(m.inverted())
+        ctx.interpolationQuality = .none
+        ctx.draw(made, in: box)
+        ctx.restoreGState()
+        return true
     }
     /// 고친 글자의 바탕을 덮는다.
     func paintPatch(_ p: Patch, _ tone: Tone, in ctx: CGContext) {

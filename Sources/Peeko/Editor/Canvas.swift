@@ -368,7 +368,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         d = leaning(d)
         // 도는 동안에는 화면 크기의 사본과 빠른 셈을 쓴다.
         let live = editor.renderer.live, turning = lean != nil || editor.leans
-        if turning { editor.renderer.live = true; editor.renderer.leaning = true }
+        if turning { editor.renderer.live = true; editor.renderer.leaning = true; editor.renderer.screenSpace = window?.colorSpace?.cgColorSpace }
         defer { if turning { editor.renderer.live = live; editor.renderer.leaning = false } }
         if let melt { d.tone = melt.tone.mix(d.tone, 1 - melt.left) }
         if let draft { d.marks.append(draft) }
