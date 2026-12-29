@@ -260,6 +260,7 @@ enum SelfTest {
             ("crop", { await CropEscTest.run(dir: dir, check: check) }),
             ("menu", { await MenuTest.run(dir: dir, check: check) }),
             ("open", { await OpenTest.run(dir: dir, check: check) }),
+            ("clock", { await ClockTest.run(check: check) }),
             ("store", { await StoreTest.run(check: check) }),
             ("seat", { await SeatTest.run(dir: dir, check: check) }),
             ("intent", { await IntentTest.run(dir: dir, check: check) }),

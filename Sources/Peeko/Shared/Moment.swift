@@ -22,7 +22,7 @@ enum Moment {
     /// 취소되면 곧바로 끝내고 알린다.
     static func wait(_ s: Double) async throws {
         guard hand != nil else { return try await Task.sleep(for: .seconds(s)) }
-        // 기다리는 쪽도 시계를 넘긴다. 점검이 앱의 일을 기다리기만 할 때 서로 기다리다 멈추지 않는다.
+        // 앱이 기다려도 시계는 넘어간다. 점검이 앱의 일을 기다리기만 할 때 서로 기다리다 멈추지 않는다.
         try await run(s)
     }
     /// s초마다 되풀이한다. 돌려받은 것을 놓거나 멈추면 끝난다.
@@ -53,21 +53,34 @@ enum Moment {
     }
     /// 그림을 만드느라 화면이 s초 멈춘 것을 흉내 낸다. 그동안 울릴 것은 멈춤이 끝난 뒤에 울린다.
     static func stall(_ s: Double) { if let h = hand { hand = h + s } }
+    private static var waiting: [Int: (end: Double, go: CheckedContinuation<Void, Error>)] = [:], turning = false
+    /// 기다리는 쪽은 줄만 서고, 시계는 turn 한 곳에서만 넘긴다. 저마다 넘기면 함께 기다리는 수만큼 빨리 흘러,
+    /// 느린 컴퓨터에서는 짧은 움직임이 보기도 전에 끝난다.
     private static func run(_ s: Double) async throws {
-        let end = now + s
-        repeat {
-            try Task.checkCancellation()
-            let step = min(frame, max(0.001, end - now))
+        try Task.checkCancellation()
+        count += 1; let id = count, end = now + s
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { c in
+                waiting[id] = (end, c)
+                if !turning { turning = true; Task { await turn() } }
+            }
+        } onCancel: { Task { @MainActor in waiting.removeValue(forKey: id)?.go.resume(throwing: CancellationError()) } }
+    }
+    private static func turn() async {
+        while let next = waiting.values.map(\.end).min() {
+            let step = min(frame, max(0.001, next - now))
             try? await Task.sleep(for: .seconds(step))
-            // 뒤의 일이 밀려 있으면 여기서 함께 기다린다.
+            // 방금 깨운 쪽과 뒤의 일이 밀려 있으면 여기서 함께 기다린다.
             await Apart.run {}
             await Task.detached {}.value
             await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
-            // 다른 점검이 함께 넘기고 있어도 실제 시계보다 빨라지지 않는다.
+            // 실제 시계보다 빨라지지 않는다.
             let real = CACurrentMediaTime()
             hand = now + max(0, min(step, real - last)); last = real
             fire(); Frames.beat()
-        } while now < end - 0.0005
+            for (id, w) in waiting.filter({ $0.value.end - 0.0005 <= now }).sorted(by: { ($0.value.end, $0.key) < ($1.value.end, $1.key) }) { waiting[id] = nil; w.go.resume() }
+        }
+        turning = false
     }
     private static func fire() {
         while let i = due.indices.filter({ due[$0].at <= now }).min(by: { (due[$0].at, due[$0].id) < (due[$1].at, due[$1].id) }) { due.remove(at: i).run() }
