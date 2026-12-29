@@ -3,18 +3,18 @@ import SwiftUI
 
 /// 화면 위 메뉴와 ⌘ 단축키로 앞의 창에 시키는 일.
 enum MenuAct: String, CaseIterable {
-    case undo, redo, copy, paste, save, saveAs, saveWork, larger, smaller, whole, real
+    case undo, redo, copy, paste, save, saveAs, saveWork, print, larger, smaller, whole, real
 
     var title: String {
         switch self {
         case .undo: "실행 취소"; case .redo: "다시 실행"; case .copy: "복사"; case .paste: "붙여넣기"
-        case .save: "저장"; case .saveAs: "다른 이름으로 저장…"; case .saveWork: "이어서 편집할 파일로 저장…"
+        case .save: "저장"; case .saveAs: "다른 이름으로 저장…"; case .saveWork: "이어서 편집할 파일로 저장…"; case .print: "인쇄…"
         case .larger: "확대"; case .smaller: "축소"; case .whole: "전체 보기"; case .real: "실제 크기"
         }
     }
     var key: String {
         switch self {
-        case .undo, .redo: "z"; case .copy: "c"; case .paste: "v"; case .save, .saveWork: "s"; case .saveAs: ""
+        case .undo, .redo: "z"; case .copy: "c"; case .paste: "v"; case .save, .saveWork: "s"; case .saveAs: ""; case .print: "p"
         case .larger: "+"; case .smaller: "-"; case .whole: "0"; case .real: "1"
         }
     }
@@ -90,7 +90,7 @@ extension EditorView {
             case .paste: canvas.pastes
             default: true
             }
-        }, run: { [editor, canvas, copy, save, saveAs, saveProject] a in
+        }, run: { [editor, canvas, copy, save, saveAs, saveProject, printOut] a in
             switch a {
             case .undo: editor.undo()
             case .redo: editor.redo()
@@ -99,6 +99,7 @@ extension EditorView {
             case .save: save()
             case .saveAs: saveAs()
             case .saveWork: saveProject()
+            case .print: printOut()
             case .larger: canvas.zoomStep(1)
             case .smaller: canvas.zoomStep(-1)
             case .whole: canvas.zoomToFit()
@@ -116,7 +117,7 @@ extension MovieModel {
             switch a {
             case .undo: return m.canUndo
             case .redo: return m.canRedo
-            case .saveAs, .real: return false
+            case .saveAs, .real, .print: return false
             case .paste: return m.progress == nil && m.pastes
             default: return m.progress == nil
             }
@@ -133,7 +134,7 @@ extension MovieModel {
             case .larger: m.stretchMore()
             case .smaller: m.stretchLess()
             case .whole: m.stretchNone()
-            case .saveAs, .real: break
+            case .saveAs, .real, .print: break
             }
         })
     }

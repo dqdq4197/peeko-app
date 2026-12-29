@@ -27,6 +27,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     private let editor: Editor
     private let canvas: CanvasView, sharer: Sharer
     private let room = PanelRoom(), bar = TitleBar()
+    private var seat: WindowSeat?
     /// 마지막으로 저장한 모습. 저장한 적 없이 되살린 것이면 없다.
     private var saved: Drawing?
     private var draft: Draft!
@@ -76,10 +77,8 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         canvas = CanvasView(editor: editor)
         sharer = Sharer(exporter: editor.exporter)
         let e = editor, name = (title as NSString).deletingPathExtension
-        let visible = NSScreen.main!.visibleFrame
-        let w = min(visible.width * 0.85, max(Self.narrowest, CGFloat(image.width) / scale + 60))
-        let h = min(visible.height * 0.85, max(520, CGFloat(image.height) / scale + 160))
-        window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: w, height: h),
+        let kept = WindowSeat.kept(Self.seatKey, Editor.store)
+        window = NSWindow(contentRect: CGRect(origin: .zero, size: Self.opening(CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale), in: WindowSeat.area(kept).size, kept: kept.size)),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
         sharer.editable = { [weak self] in
@@ -96,16 +95,23 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
             editor: editor, canvas: canvas,
             copy: { [weak self] in self?.copy() }, save: { [weak self] in self?.save() },
             pin: { [weak self] in self?.pin() }, saveProject: { [weak self] in self?.saveProject() },
-            saveAs: { [weak self] in self?.saveAs() }, openExport: { [weak self] in self?.openExport() }, room: room, bar: bar, sharer: sharer))
+            saveAs: { [weak self] in self?.saveAs() }, printOut: { [weak self] in self?.printOut() }, openExport: { [weak self] in self?.openExport() }, room: room, bar: bar, sharer: sharer))
         sharer.window = window
         sharer.frame = { [weak self] in self?.canvas.screenFrame ?? .zero }
         // 보낸 것은 복사하거나 저장한 것처럼 캡처 기록에 남는다.
         sharer.shared = { [weak self] in _ = self?.export() }
         room.window = window
         room.canvas = canvas
-        AppWindows.place(window)
+        seat = WindowSeat(window, room, Self.seatKey, Editor.store)
         AppWindows.present(window)
         window.makeFirstResponder(canvas)
+    }
+
+    static let seatKey = "imageWindow"
+    /// 이미지가 다 보이는 크기로 연다. 화면이 작아도 도구가 다 들어가는 폭은 지킨다. 직접 바꾼 크기가 있으면 그대로 쓴다.
+    static func opening(_ image: CGSize, in screen: CGSize, kept: CGSize?) -> CGSize {
+        if let kept { return CGSize(width: min(screen.width, max(narrowest, kept.width)), height: min(screen.height, max(440, kept.height))) }
+        return CGSize(width: min(screen.width, max(narrowest, min(screen.width * 0.85, image.width + 60))), height: min(screen.height * 0.85, max(520, image.height + 160)))
     }
 
     /// 열려 있는 이미지들.
@@ -182,6 +188,11 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
             HUD.show("저장했습니다\(note)")
         } catch { HUD.show(error.localizedDescription) }
     }
+    private func printOut() {
+        settle()
+        guard let image = editor.renderer.export(editor.drawing) else { HUD.show("인쇄할 이미지를 만들지 못했습니다"); return }
+        PrintSheet.operation(image, scale: editor.scale, title: (window.title as NSString).deletingPathExtension).runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+    }
     private func pin() { if let u = export() { PinWindow.show(u) } }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -199,7 +210,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         }
     }
     func windowWillClose(_ notification: Notification) {
-        bar.detach(); draft.end()
+        bar.detach(); draft.end(); seat?.end()
         Self.open.remove(self)
         AppWindows.closed(window)
     }

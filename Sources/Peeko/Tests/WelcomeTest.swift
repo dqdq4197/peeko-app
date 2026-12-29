@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 enum WelcomeTest {
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
-        let suite = "peeko-welcome-\(getpid())".box, d = UserDefaults(suiteName: suite)!
+        let suite = "peeko-welcome-\(getpid())", d = UserDefaults.box(suite)
         defer { d.removePersistentDomain(forName: suite) }
         let ids = KeySetup.targets.map(\.system)
         var on = Set(ids), stuck = false, turned: [String] = []
@@ -90,9 +90,9 @@ enum WelcomeTest {
         check("안내 창이 비켰다가 돌아오기", gone && w.isVisible && w.alphaValue == 1 && w.frame == home, "\(w.alphaValue) \(w.frame)")
         w.close()
         // 끄다가 만 상태로 앱이 꺼졌으면 다음에 되돌린다.
-        k.restore(); on = [30, 184]; d.set([28], forKey: "keySetup.turnedOff")
-        let fixed = setup(s)
-        check("끄다가 만 상태 복구", on == Set(ids) && fixed.state == .off && d.object(forKey: "keySetup.turnedOff") == nil, "")
+        k.restore(); on = [30, 184]; turned = []; d.set([28], forKey: "keySetup.turnedOff")
+        let fixed = setup(s), left = d.object(forKey: "keySetup.turnedOff")
+        check("끄다가 만 상태 복구", on == Set(ids) && fixed.state == .off && left == nil, "켜진 것 \(on.sorted()) 상태 \(fixed.state) 한 일 \(turned) 남은 것 \(String(describing: left))")
         await stagger(fixed, d, dir)
         let real = KeySetup.targets.map { SystemKeys.live.uses($0.combo) }
         check("macOS 단축키 읽기", real.count == 3, "켜짐 \(real)")

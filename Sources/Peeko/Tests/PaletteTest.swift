@@ -35,7 +35,7 @@ enum PaletteTest {
         check("색상 코드 읽기", HSB.color(hex: " #38f ").map(HSB.hex) == "3388FF" && HSB.color(hex: "3b82f6").map(HSB.hex) == "3B82F6"
               && ["", "#12", "GGGGGG", "+12345", "1234567"].allSatisfy { HSB.color(hex: $0) == nil }, "")
 
-        let suite = "peeko-palette-\(getpid())".box, d = UserDefaults(suiteName: suite)!
+        let suite = "peeko-palette-\(getpid())", d = UserDefaults.box(suite)
         defer { d.removePersistentDomain(forName: suite) }
         let recent = RecentColors(defaults: d)
         (codes + ["FFFFFF"]).forEach(recent.add)

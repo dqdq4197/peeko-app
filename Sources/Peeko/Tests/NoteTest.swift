@@ -26,6 +26,9 @@ enum NoteTest {
         let k = { (s: String) in NoteRun.parse(s) }
         check("단축키를 찾아냄", k("⌘C를 눌러 복사") == [.key("⌘"), .key("C"), .text("를 눌러 복사")] && k("cmd+shift+4로") == [.key("⌘"), .key("⇧"), .key("4"), .text("로")] && k("⌥Space") == [.key("⌥"), .key("Space")] && k("Ctrl + F12") == [.key("⌃"), .key("F12")] && k("끝나면 ⏎") == [.text("끝나면 "), .key("⏎")], "\(k("cmd+shift+4로")) \(k("Ctrl + F12"))")
         check("보통 글은 그대로", ["A+B 시험", "shift 근무", "Command Line", "나+너", "salt+c", "2+2=4"].allSatisfy { k($0) == [.text($0)] }, "\(["A+B 시험", "shift 근무", "Command Line", "나+너", "salt+c", "2+2=4"].map(k))")
+        let a = NoteRun.arrow
+        check("방향키를 찾아냄", ["←", "↑", "↓", "→"].allSatisfy { k(a($0) + "로 고르기") == [.key($0), .text("로 고르기")] && k("⌘" + a($0)) == [.key("⌘"), .key($0)] && k("shift+" + $0) == [.key("⇧"), .key($0)] } && k(a("↑") + a("↓")) == [.key("↑"), .key("↓")] && k("␣ ⎋") == [.key("Space"), .text(" "), .key("Esc")], "\(k(a("←") + "로 고르기")) \(k("␣ ⎋"))")
+        check("말 사이의 화살표는 글자로", k("파일 → 열기") == [.text("파일 → 열기")] && k("← 뒤로") == [.text("← 뒤로")] && a("⌘") == "⌘", "\(k("파일 → 열기"))")
         let wide = CGSize(width: 1920, height: 1200), tall = CGSize(width: 675, height: 1200), long = "주문을 누르면 바로 다음 화면에서 결제 방법을 고를 수 있습니다"
         for c in [wide, tall, CGSize(width: 300, height: 200)] { for s in Note.Style.allCases { for z in Note.sizes {
             let n = Note(start: 0, end: 1, text: String(repeating: long + " ", count: 6), style: s, size: z), a = NoteArt(n, card: c), f = a.frame(0.5, 1)
@@ -43,6 +46,9 @@ enum NoteTest {
         let raw = [Note(start: 5, end: 6, text: "나"), Note(start: 1, end: 3, text: "가"), Note(start: 2, end: 4, text: "겹침"), Note(start: 7, end: 8), Note(start: 9, end: 99, text: "밖"), Note(start: 7, end: 8, text: "x", x: .nan)]
         check("깨지거나 겹친 글은 버림", Note.checked(raw, 10).map(\.text) == ["가", "나"], "\(Note.checked(raw, 10).map(\.text))")
         // 눈으로 볼 그림
+        for (i, t) in ["←\u{FE0E}→\u{FE0E}로 고르고 ⏎", "⌘←\u{FE0E} ⇧↓\u{FE0E} ⌥↑\u{FE0E} ␣ ⎋ ⇥ ⌫", "파일 → 열기를 누르세요"].enumerated() {
+            if let g = NoteArt(Note(start: 0, end: 1, text: t), card: wide).draw(space: ZoomPainter.film) { try? Library.writePNG(g, to: dir.appendingPathComponent("note-keys-\(i).png"), scale: 1) }
+        }
         for (i, c) in [wide, tall].enumerated() {
             let g = Renderer.bitmap(Int(c.width), Int(c.height))!; g.setFillColor(CGColor(srgbRed: 0.93, green: 0.9, blue: 0.85, alpha: 1)); g.fill(CGRect(origin: .zero, size: c))
             for j in 0..<30 { g.setFillColor(CGColor(srgbRed: CGFloat(j % 3) / 3 + 0.2, green: 0.5, blue: CGFloat(j % 5) / 5, alpha: 1)); g.fill(CGRect(x: CGFloat(j) * c.width / 30, y: CGFloat(j % 4) * c.height / 8, width: c.width / 60, height: c.height / 6)) }
@@ -137,6 +143,13 @@ enum NoteTest {
         // 한글을 조합하는 동안 모양이 바뀌어도 끊기지 않아야 한다.
         pen.setMarkedText("ㅎ", selectedRange: NSRange(location: 1, length: 0), replacementRange: pen.selectedRange()); await run(50); pen.setMarkedText("한", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0)); await run(50)
         check("한글 조합이 이어짐", pen.hasMarkedText() && pen.string == "주문을 누르면한" && m.notes[0].text == pen.string, "\(pen.string)"); pen.insertText("", replacementRange: pen.markedRange()); pen.unmarkText()
+        // 방향키는 한 번에 지워지고, 글과 함께 담겨 다시 열어도 자판으로 남는다.
+        do {
+            let plain = pen.string; m.typeKey(NoteRun.arrow("←")); m.typeKey(NoteRun.arrow("→")); await run(60)
+            let kept = m.notes[0].text, again = (try? JSONDecoder().decode(Note.self, from: JSONEncoder().encode(m.notes[0])))?.text ?? "", runs = NoteRun.parse(again)
+            pen.deleteBackward(nil); let one = NoteRun.parse(pen.string).last; pen.deleteBackward(nil); await run(60)
+            check("방향키 단추", kept == plain + "←\u{FE0E}→\u{FE0E}" && again == kept && runs.suffix(2) == [.key("←"), .key("→")] && one == .key("←") && pen.string == plain, "\(runs) \(pen.string)")
+        }
         m.typeKey("⌘"); check("기호 단추는 쓰던 자리에", pen.string.hasSuffix("⌘"), pen.string); pen.insertText(" 바로 ⌘⏎", replacementRange: NSRange(location: (pen.string as NSString).length - 1, length: 1)); await run(100); snap("typing")
         check("쓰는 동안 단축키가 새지 않음", pen.take(key("z", 6)) && m.zooms.isEmpty && pen.string.hasSuffix("z"), pen.string); pen.deleteBackward(nil)
         check("⌘A와 ⌘C는 글상자에서", pen.take(key("a", 0, .command)) && pen.selectedRange().length == (pen.string as NSString).length, "")

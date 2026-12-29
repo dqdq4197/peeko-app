@@ -115,7 +115,7 @@ enum StageTest {
         PictureStore.folder = mine; PictureStore.forget()
 
         // 프리셋
-        let suite = "peeko-stage-\(getpid())".box, defaults = UserDefaults(suiteName: suite)!
+        let suite = "peeko-stage-\(getpid())", defaults = UserDefaults.box(suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = PresetStore(defaults: defaults), look = Stage(backdrop: 5, padding: 0.12, ratio: 1.5, align: 7)
         let kept = store.add(look), twice = store.add(look), none = store.add(Stage())

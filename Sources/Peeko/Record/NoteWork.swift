@@ -175,6 +175,8 @@ extension MovieModel {
         var n = notes[i]
         change(&n)
         guard n != notes[i] else { return }
+        // 번호나 모양을 바꿔 보일 것이 없어지면 바로 쓰게 한다. 쓰지 않고 나가면 글이 사라지고 한 번에 되돌린다.
+        if n.blank, writing != n.id, before == nil { write(n.id) }
         if writing == n.id || before != nil { notes[i] = n } else { edit { notes[i] = n } }
     }
     /// 직접 옮기지 않았으면 모양에 어울리는 자리로 함께 옮긴다.

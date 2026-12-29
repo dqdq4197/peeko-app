@@ -32,6 +32,7 @@ extension AppDelegate: NSMenuDelegate, NSMenuItemValidation {
         mine(file, "클립보드 이미지 편집", #selector(editClipboard), "n")
         file.addItem(.separator()); system(file, "닫기", #selector(NSWindow.performClose(_:)), "w")
         [.save, .saveAs, .saveWork].forEach { act(file, $0) }
+        file.addItem(.separator()); act(file, .print)
 
         act(edit, .undo); act(edit, .redo)
         edit.addItem(.separator()); system(edit, "오려두기", #selector(NSText.cut(_:)), "x")

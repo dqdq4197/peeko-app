@@ -9,6 +9,10 @@ final class PanelRoom {
     var wider: CGFloat = 0
     private var before: CGRect?, target: CGRect?
     private var open = false
+    /// 사람이 아니라 패널이 창을 바꾸고 있다.
+    private(set) var moving = false
+    /// 열린 패널에 내준 폭. 창 크기를 기억할 때 뺀다.
+    var lent: CGFloat { open ? wider : 0 }
     private var link: Frames?, goal: CGRect?, now = CGRect.zero
     /// 움직인 시각과 걸린 시간. 점검에서 끊김을 잰다.
     private(set) var steps: [(at: Double, cost: Double)] = []
@@ -48,7 +52,7 @@ final class PanelRoom {
         return goal != nil || (abs(window.frame.width - target.width) < 1 && abs(window.frame.height - target.height) < 1)
     }
     private func move(_ window: NSWindow, to frame: CGRect, panel: CGFloat) {
-        guard window.isVisible, let view = window.contentView, !Motion.still else { window.setFrame(frame, display: true); return }
+        guard window.isVisible, let view = window.contentView, !Motion.still else { moving = true; window.setFrame(frame, display: true); moving = false; return }
         let inside = view.frame.size
         canvas?.future = CGSize(width: inside.width + frame.width - window.frame.width - panel, height: inside.height + frame.height - window.frame.height - 47)
         goal = frame; now = window.frame
@@ -66,7 +70,7 @@ final class PanelRoom {
         now = CGRect(x: near(now.minX, goal.minX), y: top - h, width: near(now.width, goal.width), height: h)
         let done = abs(now.height - goal.height) < 0.01 && abs(top - goal.maxY) < 0.01 && abs(now.minX - goal.minX) < 0.01 && abs(now.width - goal.width) < 0.01
         let began = CACurrentMediaTime()
-        window.setFrame(done ? goal : CGRect(x: now.minX.rounded(), y: (top - h).rounded(), width: now.width.rounded(), height: h.rounded()), display: false)
+        moving = true; window.setFrame(done ? goal : CGRect(x: now.minX.rounded(), y: (top - h).rounded(), width: now.width.rounded(), height: h.rounded()), display: false); moving = false
         steps.append((began, CACurrentMediaTime() - began))
         if done { stop() }
     }

@@ -44,10 +44,13 @@ enum NoteRun: Equatable {
     case text(String), key(String)
 
     private static let words = ["cmd": "⌘", "command": "⌘", "ctrl": "⌃", "control": "⌃", "opt": "⌥", "option": "⌥", "alt": "⌥", "shift": "⇧"]
-    private static let named = ["space": "Space", "스페이스": "Space", "enter": "⏎", "return": "⏎", "tab": "⇥", "esc": "Esc", "delete": "⌫"]
+    private static let named = ["space": "Space", "스페이스": "Space", "enter": "⏎", "return": "⏎", "tab": "⇥", "esc": "Esc", "⎋": "Esc", "␣": "Space", "delete": "⌫"]
+    /// 자판으로 그릴 화살표에 붙이는 보이지 않는 표시. 말 사이에 적은 '파일 → 열기'와 가린다.
+    static let mark = "\u{FE0E}"
+    static func arrow(_ s: String) -> String { "←↑↓→".contains(s) ? s + mark : s }
     private static let hold = "(?:[⌘⌥⇧⌃](?:\\s?\\+\\s?)?|(?<![A-Za-z])(?:cmd|command|ctrl|control|option|opt|alt|shift)\\s?\\+\\s?)"
-    private static let press = "(?:(?:space|스페이스|enter|return|tab|esc|delete|f1[0-2]|f[1-9])(?![A-Za-z0-9])|[A-Za-z0-9](?![A-Za-z0-9])|[←→↑↓⏎↩⌫⇥⎋␣\\[\\]\\\\;',./=\\-`])"
-    private static let find = try! NSRegularExpression(pattern: "\(hold)+\(press)|[⌘⌥⇧⌃⏎↩⌫⇥⎋␣]", options: .caseInsensitive)
+    private static let press = "(?:(?:space|스페이스|enter|return|tab|esc|delete|f1[0-2]|f[1-9])(?![A-Za-z0-9])|[A-Za-z0-9](?![A-Za-z0-9])|[←→↑↓]\\uFE0E?|[⏎↩⌫⇥⎋␣\\[\\]\\\\;',./=\\-`])"
+    private static let find = try! NSRegularExpression(pattern: "\(hold)+\(press)|[←→↑↓]\\uFE0E|[⌘⌥⇧⌃⏎↩⌫⇥⎋␣]", options: .caseInsensitive)
     private static let part = try! NSRegularExpression(pattern: "\(hold)|\(press)|[⌘⌥⇧⌃]", options: .caseInsensitive)
 
     /// ⌘C나 cmd+C처럼 적은 곳을 찾는다.
@@ -63,7 +66,7 @@ enum NoteRun: Equatable {
         return out
     }
     private static func cap(_ s: String) -> String {
-        let t = s.count > 1 ? s.trimmingCharacters(in: CharacterSet(charactersIn: " +")) : s, low = t.lowercased()
+        let s = s.replacingOccurrences(of: mark, with: ""), t = s.count > 1 ? s.trimmingCharacters(in: CharacterSet(charactersIn: " +")) : s, low = t.lowercased()
         return words[low] ?? named[low] ?? t.uppercased()
     }
 }

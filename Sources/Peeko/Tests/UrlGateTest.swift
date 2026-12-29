@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 enum UrlGateTest {
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
-        let suite = "peeko-url-\(getpid())".box, d = UserDefaults(suiteName: suite)!
+        let suite = "peeko-url-\(getpid())", d = UserDefaults.box(suite)
         defer { d.removePersistentDomain(forName: suite) }
         var ran: [String] = [], filming = false
         func command(_ url: String, _ title: String) -> AppDelegate.Command { .init(title: title, url: url, key: nil, run: { ran.append(url) }) }

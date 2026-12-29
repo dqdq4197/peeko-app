@@ -41,8 +41,8 @@ enum SnapTest {
     }
 
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
-        let store = UserDefaults(suiteName: "snap-\(getpid())".box)!
-        defer { store.removePersistentDomain(forName: "snap-\(getpid())".box) }
+        let store = UserDefaults.box("snap-\(getpid())")
+        defer { store.removePersistentDomain(forName: "snap-\(getpid())") }
         check("처음에는 꺼져 있음", !store.bool(forKey: Pref.capturePointer), "")
         let arrow = drawnArrow()
         // 화면의 (300, 200)에서 600×400을 찍었고, 가운데 단추를 짚고 있었다.

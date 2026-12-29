@@ -61,7 +61,7 @@ enum MenuTest {
         // 진짜 편집기.
         let c = CGContext(data: nil, width: 800, height: 500, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         c.setFillColor(CGColor(gray: 0.95, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 800, height: 500))
-        let suite = "peeko-menu-\(getpid())".box, store = UserDefaults(suiteName: suite)!; defer { store.removePersistentDomain(forName: suite) }
+        let suite = "peeko-menu-\(getpid())", store = UserDefaults.box(suite); defer { store.removePersistentDomain(forName: suite) }
         let e = Editor(image: c.makeImage()!, scale: 1, defaults: store), v = CanvasView(editor: e); var saved = 0, copied = 0
         let ew = window(NSHostingView(rootView: EditorView(editor: e, canvas: v, copy: { copied += 1 }, save: { saved += 1 }, pin: {}, saveProject: {}))); await Moment.pass(300)
         func key(_ s: String, _ f: NSEvent.ModifierFlags = .command) -> Bool {

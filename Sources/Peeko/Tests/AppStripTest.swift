@@ -32,7 +32,7 @@ enum AppStripTest {
         let pushed = m.held(3000, 220), n = CardPlace(corner: .left, area: area, side: 40, edge: 0).held(-1500, 220)
         check("옆 모니터로 넘어가지 않음", e == 1710 && CardPlace.edge(.left, of: s, among: [s, next]) == nil && CardPlace.edge(.left, of: next, among: [s, next]) == 1710
               && pushed + 110 < 1710 && abs(1710 - (pushed + 220) - n) < 0.01 && m.held(1500, 220) == 1500, "\(pushed) \(n)")
-        let name = "peeko-corner-\(getpid())".box, d = UserDefaults(suiteName: name)!
+        let name = "peeko-corner-\(getpid())", d = UserDefaults.box(name)
         let first = CardCorner.load(d); d.set("right", forKey: Pref.cardCorner); let chosen = CardCorner.load(d); d.set("top", forKey: Pref.cardCorner)
         check("카드 위치 설정", first == .left && chosen == .right && CardCorner.load(d) == .left, "")
         d.removePersistentDomain(forName: name)

@@ -49,7 +49,7 @@ enum SelfTest {
         "voice": 38, "glance": 28, "scroll": 25, "sheet": 23, "reel": 23, "stretch": 22, "deck": 19, "shuttle": 24, "swell": 12, "show": 19, "lanes": 19, "tone": 16, "face": 15, "note": 14,
         "size": 12, "join": 12, "rule": 8, "editor": 12, "shelf": 12, "music": 10, "fill": 10, "tilt": 10, "call": 9, "turn": 9, "effect": 9, "rewrite": 8, "zoom": 8, "welcome": 8, "settings": 8,
         "privacy": 7, "selection": 7, "stage": 7, "combine": 7, "history": 7, "pointer": 7, "camera": 6, "bar": 6, "palette": 6, "pin": 4, "boxTail": 4, "gate": 4, "url": 9, "open": 5, "menu": 4, "intent": 4, "crop": 8, "agent": 6, "lens": 4,
-        "movie": 3, "rescue": 3, "cue": 2, "pen": 12, "shape": 5, "group": 3, "permission": 3, "permit": 14, "caption": 3, "align": 2, "snap": 2, "tail": 2,
+        "movie": 3, "rescue": 3, "cue": 2, "pen": 12, "shape": 5, "group": 3, "permission": 3, "permit": 14, "seat": 8, "caption": 3, "align": 2, "snap": 2, "tail": 2,
     ]
     /// 오래 걸리는 것부터 그때 가장 짧은 묶음에 넣는다. 같은 목록이면 언제나 같게 나뉘어 빠지거나 겹치는 것이 없다.
     static func share(_ names: [String], _ n: Int, of m: Int) -> [String] {
@@ -78,7 +78,7 @@ enum SelfTest {
         Library.apart = dir.appendingPathComponent("home-\(getpid())", isDirectory: true)
         // 어느 점검부터 돌려도 앱이 준비되어 있게 한다.
         await MainActor.run { _ = NSApplication.shared; MovieModel.defaults = nil; Cue.silent = true; OpenedFiles.trial = []
-            let own = "peeko-url-own-\(getpid())".box; UrlBook.shared = UrlBook(UserDefaults(suiteName: own)!) }
+            let own = "peeko-url-own-\(getpid())"; UrlBook.shared = UrlBook(UserDefaults.box(own)) }
         check("점검은 사용자의 보관함을 쓰지 않음", [Library.home, Vault.home, Library.folder, RawStore.folder, MusicStore.folder, Joined.folder].allSatisfy { $0.real.path.hasPrefix(dir.path) }, Library.folder.path)
         // 편집 정보도 사용자의 것과 섞이지 않게 점검 폴더에 둔다.
         Ties.folder = dir.appendingPathComponent("notes-\(getpid())", isDirectory: true); Draft.folder = dir.appendingPathComponent("drafts-\(getpid())", isDirectory: true)
@@ -260,6 +260,9 @@ enum SelfTest {
             ("crop", { await CropEscTest.run(dir: dir, check: check) }),
             ("menu", { await MenuTest.run(dir: dir, check: check) }),
             ("open", { await OpenTest.run(dir: dir, check: check) }),
+            ("clock", { await ClockTest.run(check: check) }),
+            ("store", { await StoreTest.run(check: check) }),
+            ("seat", { await SeatTest.run(dir: dir, check: check) }),
             ("intent", { await IntentTest.run(dir: dir, check: check) }),
             ("url", { await UrlGateTest.run(dir: dir, check: check) }),
             ("gate", { await AgentGateTest.run(dir: dir, check: check) }),

@@ -48,7 +48,7 @@ enum AgentGateTest {
     static let node = AgentCaller(key: "file:/opt/node|/Users/me/.asdf/installs/nodejs/24.1.0/lib/node_modules/@google/gemini-cli/dist/index.js", name: "index.js", file: "/Users/me/.asdf/installs/nodejs/24.1.0/lib/node_modules/@google/gemini-cli/dist/index.js")
 
     private static func gate(dir: URL, check: (String, Bool, String) -> Void) async {
-        let suite = "peeko.gate.\(getpid())".box, d = UserDefaults(suiteName: suite)!; defer { d.removePersistentDomain(forName: suite) }
+        let suite = "peeko.gate.\(getpid())", d = UserDefaults.box(suite); defer { d.removePersistentDomain(forName: suite) }
         func make() -> (AgentBook, AgentGate) { let b = AgentBook(defaults: d, look: { [] }, copy: { _ in }, open: { _ in false }); return (b, AgentGate(book: b, patience: 2, hidden: true)) }
         var (book, gate) = make()
         func state(_ id: String) -> AgentBook.Row.State? { book.rows.first { $0.id == id }?.state }

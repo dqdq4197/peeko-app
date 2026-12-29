@@ -71,7 +71,15 @@ enum CallTest {
         check("그 무렵 클릭한 곳을 가리킴", m.notes[0].tip.map { $0.x == c.x && $0.y == c.y } == true && m.nearClick == nil, "\(c) \(String(describing: m.notes[0].tip))")
         m.changeNote { $0.tip?.x = 0.9 }; let off = m.nearClick != nil; m.aimClick(); check("클릭한 곳으로 되돌리기", off && m.notes[0].tip?.x == c.x, "")
         while m.done.count > clean { m.undo() }
-        let gaps = m.stepGaps; m.numberClicks()
+        let gaps = m.stepGaps; m.numberClicks(); m.finishWriting()
+        let empty = m.notes[0].id, at = m.done.count, had = m.notes
+        func bare(_ change: () -> Void) -> Bool { m.pickNote(empty); change(); return m.writing == empty && m.notes.contains { $0.id == empty && $0.blank } }
+        let opens = bare { m.changeNote { $0.step = false } }; m.finishWriting(); let gone = m.notes.count == had.count - 1; m.undo(); let backs = m.notes == had && m.done.count == at
+        let types = bare { m.changeNote { $0.step = false } }; m.type("글만"); m.finishWriting()
+        let words = m.notes.first { $0.id == empty }.map { $0.text == "글만" && !$0.numbered } == true && m.done.count == at + 1; m.changeNote { $0.step = true }; let on = m.steps[empty] == 1; m.undo(); m.undo()
+        check("글이 없는 번호도 끌 수 있음", opens && gone && backs && types && words && on && m.notes == had, "\(opens) \(gone) \(backs) \(types) \(words) \(on)")
+        let shaped = bare { m.setNote(.pill) }; m.finishWriting(); check("모양을 바꿔도 안 보이는 글이 남지 않음", shaped && !m.notes.contains(where: \.blank) && m.notes.count == had.count - 1, "\(shaped)"); m.undo()
+        m.write(m.notes[0].id)
         check("클릭마다 번호가 생김", gaps.count >= 2 && m.notes.count == gaps.count && m.steps.values.sorted() == Array(1...gaps.count) && m.writing == m.notes[0].id, "클릭 \(m.clicks.map(\.t)) 자리 \(gaps.map { [$0.start, $0.end] })")
         check("클릭하는 순간에 보임", zip(m.notes, gaps).allSatisfy { n, g in m.joined(n).start <= m.reel.joined(g.click.t) + 0.01 && m.joined(n).end > m.reel.joined(g.click.t) }, "")
         m.type("첫째"); m.writeNext(1); check("Tab으로 다음 번호", m.writing == m.notes[1].id && m.notes[0].text == "첫째" && m.note(at: m.reel.joined(m.time))?.id == m.notes[1].id, "\(m.time)")
@@ -113,7 +121,17 @@ enum CallTest {
             if let mid { snap(mid) }; mouse(.leftMouseUp, s.convert(b, to: nil)); await run(150)
         }
         m.follow(.note); await run(500); snap("idle")
-        m.numberClicks(); await run(400); snap("empty"); guard let pen = find(host, NotePen.self) else { check("첫 번호 글상자", false, ""); return }
+        m.numberClicks(); await run(400); snap("empty"); 
+        if let k = find(host, NSSwitch.self) {
+            // 글이 없는 번호에서도 스위치가 눌리고, 보이는 상태가 따라온다.
+            let first = k.state == .on && k.isEnabled, id = m.notes[0].id
+            m.finishWriting(); m.pickNote(id); await run(200)
+            func press() async { guard let k = find(host, NSSwitch.self) else { return }; k.performClick(nil); await run(400) }
+            await press(); let k1 = find(host, NSSwitch.self)?.state, off = m.steps[id] == nil && m.writing == id && find(host, NotePen.self) != nil; snap("unnumbered")
+            await press(); let k2 = find(host, NSSwitch.self)?.state
+            check("번호 스위치가 켜지고 꺼짐", first && off && k1 == .off && k2 == .on && m.steps[id] == 1, "\(first) \(off) \(String(describing: k1?.rawValue)) \(String(describing: k2?.rawValue)) \(m.steps.count)")
+        } else { check("번호 스위치가 켜지고 꺼짐", false, "스위치를 못 찾음") }
+        guard let pen = find(host, NotePen.self) else { check("첫 번호 글상자", false, ""); return }
         pen.insertText("주문을 누르면 자세히", replacementRange: pen.selectedRange()); await run(200); snap("typing"); let typed = s.noteSpot!
         pen.doCommand(by: #selector(NSResponder.insertTab(_:))); await run(400)
         check("창에서 Tab으로 다음 번호", m.writing == m.notes[1].id && find(host, NotePen.self) != nil && find(host, NotePen.self) !== pen, ""); m.type("다음"); m.finishWriting()

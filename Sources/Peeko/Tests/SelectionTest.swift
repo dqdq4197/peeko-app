@@ -201,7 +201,7 @@ enum SelectionTest {
         // 녹화 막대
         let sized = AreaMath.sized(r, width: 5000, height: nil, ratio: nil, in: b), wideSized = AreaMath.sized(r, width: nil, height: 270, ratio: wide, in: b)
         check("숫자로 크기 바꾸기", sized == CGRect(x: 0, y: 100, width: 1000, height: 180) && wideSized.height == 270 && fits(wideSized, wide), "\(wideSized)")
-        let suite = "peeko.test.\(getpid())".box, store = UserDefaults(suiteName: suite)!
+        let suite = "peeko.test.\(getpid())", store = UserDefaults.box(suite)
         defer { store.removePersistentDomain(forName: suite) }
         let m = RecordBarModel(defaults: store, microphones: [Microphone(id: "usb", name: "USB 마이크")])
         m.microphone = "usb"; m.systemAudio = true; m.pointer = PointerStyle(mode: .always, shape: .ring, tint: .pink, size: .large); m.keys = .all; m.countdown = 5
@@ -353,7 +353,7 @@ enum SelectionTest {
 
     /// 모니터마다 마지막 영역을 따로 꺼내는지 본다. 실제 설정은 건드리지 않는다.
     private static func memory(screen: NSScreen, check: (String, Bool, String) -> Void) {
-        let name = "area-test-\(getpid())".box, d = UserDefaults(suiteName: name)!
+        let name = "area-test-\(getpid())", d = UserDefaults.box(name)
         defer { d.removePersistentDomain(forName: name) }
         let m = AreaMemory(key: "many", latest: "one", defaults: d)
         let left = AreaMemory.Place(id: "L", frame: CGRect(x: 0, y: 0, width: 1440, height: 900)), right = AreaMemory.Place(id: "R", frame: CGRect(x: 1440, y: 200, width: 800, height: 600))

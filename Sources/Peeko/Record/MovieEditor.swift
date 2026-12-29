@@ -23,6 +23,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
     private let window: NSWindow
     let model: MovieModel
     private let bar = TitleBar(), room = PanelRoom()
+    private var seat: WindowSeat?
 
     /// 열렸을 때만 opened를 부른다.
     static func open(_ url: URL, opened: @escaping () -> Void = {}) {
@@ -46,7 +47,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
 
     private init(_ model: MovieModel) {
         self.model = model
-        let first = Self.opening(model.frameSize, in: NSScreen.main!.visibleFrame.size, kept: Self.kept)
+        let first = Self.opening(model.frameSize, in: WindowSeat.area(WindowSeat.kept(Self.keptKey, MovieModel.defaults)).size, kept: Self.kept)
         window = NSWindow(contentRect: CGRect(origin: .zero, size: first),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
@@ -57,7 +58,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         bar.attach(window, content: MovieEditorView(model: model, bar: bar, room: room))
         model.sharer.window = window; model.sharer.frame = { [weak window] in window.map { $0.convertToScreen($0.contentView?.frame ?? .zero) } ?? .zero }
         room.window = window; room.wider = PanelSize.width
-        AppWindows.place(window)
+        seat = WindowSeat(window, room, Self.keptKey, MovieModel.defaults)
         AppWindows.present(window)
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak window, weak model] e in
             guard let window, e.window === window else { return e }
@@ -78,15 +79,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         return CGSize(width: min(top.width, max(narrowest, film.width * k + SideRail.width)), height: min(top.height, max(240, film.height * k) + chrome))
     }
     private static let keptKey = "movieWindow"
-    static var kept: CGSize? {
-        get { (MovieModel.defaults?.array(forKey: keptKey) as? [Double]).flatMap { $0.count == 2 && $0.allSatisfy { $0 > 0 } ? CGSize(width: $0[0], height: $0[1]) : nil } }
-        set { MovieModel.defaults?.set(newValue.map { [Double($0.width), Double($0.height)] }, forKey: keptKey) }
-    }
-    /// 끌어서 바꾼 크기만 기억한다. 패널이 넓힌 만큼은 뺀다.
-    func windowDidEndLiveResize(_ notification: Notification) {
-        guard !window.styleMask.contains(.fullScreen), let s = window.contentView?.frame.size else { return }
-        Self.kept = CGSize(width: s.width - (model.side == nil ? 0 : PanelSize.width), height: s.height)
-    }
+    static var kept: CGSize? { WindowSeat.kept(keptKey, MovieModel.defaults).size }
     private var keys: Any?
     /// 한글 입력 상태에서도 단축키가 듣도록, 글자 대신 누른 자리로 바꿔 준다.
     nonisolated static func latin(_ e: NSEvent) -> NSEvent {
@@ -94,7 +87,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         return NSEvent.keyEvent(with: .keyDown, location: e.locationInWindow, modifierFlags: e.modifierFlags, timestamp: e.timestamp, windowNumber: e.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: e.isARepeat, keyCode: e.keyCode) ?? e
     }
     func windowWillClose(_ notification: Notification) {
-        bar.detach()
+        bar.detach(); seat?.end()
         if let keys { NSEvent.removeMonitor(keys) }; keys = nil
         model.close()
         Self.open[model.url] = nil
