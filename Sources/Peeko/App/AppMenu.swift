@@ -1,24 +1,66 @@
 import AppKit
 
 /// 메뉴 막대의 메뉴와, 창이 떠 있을 때의 기본 메뉴.
-extension AppDelegate: NSMenuDelegate {
-    /// 편집 창의 텍스트 입력란에서 붙여넣기, 창에서 ⌘W와 ⌘Q가 동작하게 한다.
+extension AppDelegate: NSMenuDelegate, NSMenuItemValidation {
+    /// 화면 위 메뉴. 창이 떠 있을 때만 보인다. 눌러야 할 단축키를 여기에서 찾을 수 있게 한다.
     func installMainMenu() {
-        let main = NSMenu(), app = NSMenu(), file = NSMenu(title: "파일"), edit = NSMenu(title: "편집")
-        app.addItem(withTitle: "Peeko 정보", action: #selector(openAbout), keyEquivalent: "").target = self
-        if Updates.ready { app.addItem(withTitle: "업데이트 확인…", action: #selector(checkUpdates), keyEquivalent: "").target = self }
+        let (main, windows, help) = mainMenu()
+        NSApp.mainMenu = main; NSApp.windowsMenu = windows; NSApp.helpMenu = help
+    }
+    func mainMenu() -> (main: NSMenu, windows: NSMenu, help: NSMenu) {
+        let main = NSMenu(), app = NSMenu(), file = NSMenu(title: "파일"), edit = NSMenu(title: "편집"), view = NSMenu(title: "보기"), windows = NSMenu(title: "윈도우"), help = NSMenu(title: "도움말")
+        func mine(_ m: NSMenu, _ title: String, _ s: Selector, _ key: String = "") { m.addItem(withTitle: title, action: s, keyEquivalent: key).target = self }
+        func act(_ m: NSMenu, _ a: MenuAct) {
+            let i = m.addItem(withTitle: a.title, action: #selector(runAct(_:)), keyEquivalent: a.key)
+            i.target = self; i.keyEquivalentModifierMask = a.flags; i.representedObject = a.rawValue
+        }
+        /// 앞에 있는 창이나 글 칸이 스스로 받는다.
+        func system(_ m: NSMenu, _ title: String, _ s: Selector, _ key: String = "", _ flags: NSEvent.ModifierFlags = .command) {
+            m.addItem(withTitle: title, action: s, keyEquivalent: key).keyEquivalentModifierMask = flags
+        }
+        mine(app, "Peeko 정보", #selector(openAbout))
+        if Updates.ready { mine(app, "업데이트 확인…", #selector(checkUpdates)) }
+        app.addItem(.separator()); mine(app, "설정…", #selector(openSettings), ",")
         app.addItem(.separator())
-        app.addItem(withTitle: "설정…", action: #selector(openSettings), keyEquivalent: ",").target = self
-        app.addItem(withTitle: "Peeko 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        file.addItem(withTitle: "닫기", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        edit.addItem(withTitle: "붙여넣기", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "전체 선택", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        for m in [app, file, edit] {
+        system(app, "Peeko 가리기", #selector(NSApplication.hide(_:)), "h")
+        system(app, "기타 가리기", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
+        system(app, "모두 보기", #selector(NSApplication.unhideAllApplications(_:)))
+        app.addItem(.separator()); system(app, "Peeko 종료", #selector(NSApplication.terminate(_:)), "q")
+
+        mine(file, "열기…", #selector(openImage), "o")
+        file.addItem(withTitle: "최근에 연 파일", action: nil, keyEquivalent: "").submenu = recent.make()
+        mine(file, "클립보드 이미지 편집", #selector(editClipboard), "n")
+        file.addItem(.separator()); system(file, "닫기", #selector(NSWindow.performClose(_:)), "w")
+        [.save, .saveAs, .saveWork].forEach { act(file, $0) }
+
+        act(edit, .undo); act(edit, .redo)
+        edit.addItem(.separator()); system(edit, "오려두기", #selector(NSText.cut(_:)), "x")
+        act(edit, .copy); act(edit, .paste); system(edit, "전체 선택", #selector(NSText.selectAll(_:)), "a")
+
+        [.larger, .smaller, .whole, .real].forEach { act(view, $0) }
+        view.addItem(.separator()); system(view, "전체 화면", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
+
+        system(windows, "최소화", #selector(NSWindow.performMiniaturize(_:)), "m")
+        system(windows, "확대/축소", #selector(NSWindow.performZoom(_:)))
+        windows.addItem(.separator()); system(windows, "모두 앞으로 가져오기", #selector(NSApplication.arrangeInFront(_:)))
+        mine(help, "Peeko 사용 설명서", #selector(openGuide))
+        for m in [app, file, edit, view, windows, help] {
             let item = NSMenuItem(title: m.title, action: nil, keyEquivalent: "")
             item.submenu = m
             main.addItem(item)
         }
-        NSApp.mainMenu = main
+        return (main, windows, help)
+    }
+    @objc private func runAct(_ sender: NSMenuItem) {
+        guard let a = (sender.representedObject as? String).flatMap(MenuAct.init) else { return }
+        Desks.job(a, in: NSApp.keyWindow)?()
+    }
+    @objc private func editClipboard() { ClipboardImage.edit() }
+    @objc private func openGuide() { NSWorkspace.shared.open(AboutInfo.home.appendingPathComponent("blob/main/GUIDE.md")) }
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if let a = (item.representedObject as? String).flatMap(MenuAct.init) { return Desks.job(a, in: NSApp.keyWindow) != nil }
+        if item.action == #selector(editClipboard) { return ClipboardImage.available() && NSApp.modalWindow == nil }
+        return item.action != #selector(openImage) || NSApp.modalWindow == nil
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -40,6 +82,10 @@ extension AppDelegate: NSMenuDelegate {
             if c.url == "edit-clipboard" {   // 파일 열기와 한 묶음이다.
                 menu.addItem(.separator())
                 add(menu, "파일 열어 편집…", #selector(openImage), icon: "open-image")
+                if !OpenedFiles.files.isEmpty {
+                    let parent = add(menu, "최근에 연 파일", #selector(openImage), icon: "recent")
+                    parent.action = nil; parent.submenu = recent.make()
+                }
             }
             let item = add(c.next == nil ? menu : quick, c.next ?? title, #selector(runCommand(_:)), key: combo?.menuKey ?? "", icon: icon)
             item.keyEquivalentModifierMask = combo?.modifiers ?? []
@@ -104,5 +150,7 @@ extension AppDelegate: NSMenuDelegate {
         urls.prefix(Self.most).forEach(edit)
         if urls.count > Self.most { HUD.show("한 번에 \(Self.most)개까지 엽니다. \(urls.count - Self.most)개는 열지 않았습니다") }
     }
-    func edit(_ url: URL) { if MovieEditor.canOpen(url) { MovieEditor.open(url) } else { AnnotateWindow.open(url) } }
+    func edit(_ url: URL) {
+        if MovieEditor.canOpen(url) { MovieEditor.open(url) { OpenedFiles.note(url) } } else if AnnotateWindow.open(url) { OpenedFiles.note(url) }
+    }
 }

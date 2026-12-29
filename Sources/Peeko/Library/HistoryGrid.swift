@@ -107,6 +107,7 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
                                      empty.centerXAnchor.constraint(equalTo: root.centerXAnchor), empty.centerYAnchor.constraint(equalTo: root.centerYAnchor),
                                      barView.centerXAnchor.constraint(equalTo: root.centerXAnchor), barBottom])
         barView.alphaValue = 0; barView.isHidden = true; empty.isHidden = true
+        root.addSubview(Desks.Anchor(desk))
         view = root
         kinds.selectedSegment = 0; kinds.target = self; kinds.action = #selector(pickKind); kinds.setAccessibilityLabel("종류")
         slider.doubleValue = Double(layout.height); slider.target = self; slider.action = #selector(slide); slider.controlSize = .small; slider.setAccessibilityLabel("썸네일 크기")
@@ -270,6 +271,26 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
         Library.copyToPasteboard(urls); HUD.show(urls.count == 1 ? "복사했습니다" : "\(urls.count)개를 복사했습니다")
     }
     func copySelected() { copy(selected) }
+    private var desk: Desk {
+        Desk(fieldUndo: true, can: { [weak self] a in
+            guard let self else { return false }
+            switch a {
+            case .copy: return !self.selected.isEmpty
+            case .undo: return !self.model.trashed.isEmpty
+            case .larger, .smaller: return true
+            default: return false
+            }
+        }, run: { [weak self] a in
+            guard let self else { return }
+            switch a {
+            case .copy: self.copySelected()
+            case .undo: self.undo()
+            case .larger: self.resize(to: self.layout.height * 1.2)
+            case .smaller: self.resize(to: self.layout.height / 1.2)
+            default: break
+            }
+        })
+    }
     /// 카드는 한 번에 보이는 수가 정해져 있어 최근 것이 앞에 오도록 거꾸로 꺼낸다.
     private func toCards() { selected.reversed().forEach { QuickAccess.shared.show($0) } }
     private func share(from v: NSView) { NSSharingServicePicker(items: selected).show(relativeTo: v.bounds, of: v, preferredEdge: .minY) }

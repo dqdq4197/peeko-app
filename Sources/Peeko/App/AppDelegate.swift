@@ -4,6 +4,7 @@ import Carbon.HIToolbox
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
+    lazy var recent = RecentMenu { [weak self] in self?.edit($0) }
     struct Command { let title: String, url: String, key: Int?; var next: String? = nil; let run: () -> Void }
 
     lazy var commands: [Command] = [

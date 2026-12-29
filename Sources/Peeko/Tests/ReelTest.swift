@@ -327,7 +327,7 @@ enum ReelTest {
             if let hold { await nap(200); snap(hold) }
             mouse(.leftMouseUp, b, y); await nap(150)
         }
-        func key(_ c: String, _ code: UInt16, _ f: NSEvent.ModifierFlags = []) async { _ = w.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)!); await nap(350) }
+        func key(_ c: String, _ code: UInt16, _ f: NSEvent.ModifierFlags = []) async { _ = w.press(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)!); await nap(350) }
         await click(x(5), y)
         check("조각이 하나면 누르면 위치만 옮김", m.pickedClip == nil && abs(m.time - 5) < 0.05, String(format: "%.2f", m.time))
         await drag(x(5), x(4), hold: "bubble")

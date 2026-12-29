@@ -247,7 +247,7 @@ enum TurnTest {
         w.center(); AppWindows.present(w); w.makeFirstResponder(c); await nap(600)
         func key(_ s: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
             let v = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code)!
-            if flags.contains(.command) { _ = w.performKeyEquivalent(with: v) } else { w.sendEvent(v) }
+            if flags.contains(.command) { _ = w.press(v) } else { w.sendEvent(v) }
         }
         /// 움직이는 동안 그려진 장면의 수와 걸린 시간.
         func watch(_ name: String, _ shot: String, _ change: () -> Void) async {

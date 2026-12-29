@@ -53,6 +53,7 @@ struct EditorView: View {
             .onChange(of: editor.showsPanel) { _, on in if !on { room?.restore() } }
         }
         .background(Color(nsColor: .windowBackgroundColor))
+        .background { Desks.Place(desk: desk).frame(width: 0, height: 0) }
         .overlay(alignment: .topLeading) { tipView }
         .coordinateSpace(.named("editor"))
         .task(id: hovered) {
@@ -71,8 +72,8 @@ struct EditorView: View {
     private var toolbar: some View {
         BarRow(gap: 10) {
             HStack(spacing: 2) {
-                button(.undo, "arrow.uturn.backward") { editor.undo() }.keyboardShortcut("z").disabled(!editor.canUndo)
-                button(.redo, "arrow.uturn.forward") { editor.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!editor.canRedo)
+                button(.undo, "arrow.uturn.backward") { editor.undo() }.disabled(!editor.canUndo)
+                button(.redo, "arrow.uturn.forward") { editor.redo() }.disabled(!editor.canRedo)
             }
             HStack(spacing: 6) {
                 ForEach(Self.groups, id: \.self) { group in cluster {
@@ -93,12 +94,12 @@ struct EditorView: View {
                         if let sharer { SharePanel(exporter: editor.exporter, sharer: sharer, saveWork: { sharing = false; saveProject() }) { sharing = false }.onDisappear { sharer.cancel(); finish() } }
                     }
                 button(.pin, "pin", action: pin)
-                button(.copy, "doc.on.doc", action: copy).keyboardShortcut("c")
+                button(.copy, "doc.on.doc", action: copy)
                 HStack(spacing: 0) {
                     Button(action: save) {
                         Text("저장").font(.system(size: 12.5, weight: .semibold)).fixedSize().padding(.leading, 13).padding(.trailing, 9).frame(height: 28).contentShape(Rectangle())
                     }
-                    .buttonStyle(BarButtonStyle(fill: 0) { hover(.save, $0) }).keyboardShortcut("s")
+                    .buttonStyle(BarButtonStyle(fill: 0) { hover(.save, $0) })
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("editor")) } action: { frames[.save] = $0 }
                     Capsule().fill(.white.opacity(0.3)).frame(width: 1, height: 14)
                     Button { tip = nil; hovered = nil; openExport(); exporting = true } label: {

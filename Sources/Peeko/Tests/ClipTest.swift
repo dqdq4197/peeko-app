@@ -102,7 +102,7 @@ enum ClipTest {
             return (e, c, n)
         }
         func key(_ w: NSWindow, _ s: String, _ code: UInt16, _ f: NSEvent.ModifierFlags) {
-            _ = w.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code)!)
+            _ = w.press(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code)!)
         }
         let (a, _, one) = open(900, 600); await nap(500)
         a.drawing.marks = set(); a.tool = .select; a.pickAll(); await nap(200)

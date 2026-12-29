@@ -755,7 +755,7 @@ struct MovieEditorView: View {
                         StretchButton(model: model).padding(.top, model.lanes.isEmpty ? 0 : TimeRule.room)
                     }.disabled(model.progress != nil || model.take != nil)
                 }
-            }.padding(.horizontal, 14).padding(.top, 14 + Perch.room - 8).background { MovieKeys(model: model) }
+            }.padding(.horizontal, 14).padding(.top, 14 + Perch.room - 8).background { MovieKeys(model: model); Desks.Place(desk: model.desk).frame(width: 0, height: 0) }
             .animation(still ? nil : .snappy(duration: 0.24), value: model.lanes).animation(still ? nil : .snappy(duration: 0.24), value: [model.openLane.map { "\($0)" } ?? "", model.roomy ? "+" : "-"])
             }
                 if let side = model.side {
@@ -837,9 +837,9 @@ struct MovieEditorView: View {
                 icon("square.and.arrow.up", on: sharing) { sharing = true }.help("공유").accessibilityLabel("공유")
                     .background { AnchorView(view: model.sharer.anchor) }
                     .popover(isPresented: $sharing, arrowEdge: .bottom) { FilmSharePanel(model: model, sharer: model.sharer) { sharing = false } }
-                icon("doc.on.doc") { model.copy() }.keyboardShortcut("c").help("복사 (⌘C)").accessibilityLabel("복사")
+                icon("doc.on.doc") { model.copy() }.help("복사 (⌘C)").accessibilityLabel("복사")
                 Button { model.save() } label: { Text("저장").font(.system(size: 12.5, weight: .semibold)).fixedSize().padding(.horizontal, 14).frame(height: 28).contentShape(Rectangle()) }
-                    .buttonStyle(BarButtonStyle(fill: 0)).keyboardShortcut("s").help("저장 (⌘S)")
+                    .buttonStyle(BarButtonStyle(fill: 0)).help("저장 (⌘S)")
                     .foregroundStyle(.white).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).padding(.leading, 6)
             }
         }

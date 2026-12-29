@@ -100,6 +100,8 @@ extension Editor {
 }
 
 extension CanvasView {
+    /// 붙여넣을 것이 있는지.
+    var pastes: Bool { MarkClip.ready(on: board) != nil || Self.holdsImage(board) }
     /// ⌘V. 표시를 복사해 두었으면 표시를, 아니면 이미지를 넣는다. ⇧를 누르면 늘 이미지로 넣는다.
     func paste(asImage: Bool) -> Bool {
         guard !asImage, let clip = MarkClip.ready(on: board) else {

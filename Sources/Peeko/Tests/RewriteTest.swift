@@ -64,7 +64,7 @@ enum RewriteTest {
             // 점검은 앱을 뒤에 띄우므로 키는 앱이 아니라 창에 바로 보낸다.
             for t in [NSEvent.EventType.keyDown, .keyUp] {
                 let v = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code)!
-                if flags.contains(.command) { if t == .keyDown { _ = w.performKeyEquivalent(with: v) } } else { w.sendEvent(v) }
+                if flags.contains(.command) { if t == .keyDown { _ = w.press(v) } } else { w.sendEvent(v) }
             }
         }
         func double(_ p: CGPoint) async { for n in 1...2 { mouse(.leftMouseDown, p, n); mouse(.leftMouseUp, p, n); await nap(90) }; await nap(350) }

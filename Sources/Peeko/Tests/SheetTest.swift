@@ -94,7 +94,7 @@ enum SheetTest {
         func find<T: NSView>(_ v: NSView, _ t: T.Type) -> T? { v as? T ?? v.subviews.lazy.compactMap { find($0, t) }.first }
         guard let s = find(host, MovieStage.Screen.self) else { check("미리보기", false, ""); return }
         func ticks(_ n: Int) async { for _ in 0..<n { s.tick(); await nap(8) } }
-        func key(_ c: String, _ code: UInt16, _ f: NSEvent.ModifierFlags = []) async { _ = w.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)!); await nap(60) }
+        func key(_ c: String, _ code: UInt16, _ f: NSEvent.ModifierFlags = []) async { _ = w.press(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)!); await nap(60) }
         func mouse(_ t: NSEvent.EventType, _ p: CGPoint) { w.sendEvent(NSEvent.mouseEvent(with: t, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!) }
         func click(_ p: CGPoint) async { mouse(.leftMouseDown, p); await nap(20); mouse(.leftMouseUp, p); await nap(300) }
         let wide = s.bounds.width; await ticks(3); let plain = s.room

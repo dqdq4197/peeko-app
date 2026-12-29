@@ -226,6 +226,7 @@ extension MovieModel {
     static let noteType = NSPasteboard.PasteboardType("io.github.dqdq4197.peeko.note")
     /// 점검할 때는 사용자의 클립보드 대신 다른 것을 쓴다.
     static var board: NSPasteboard = .general
+    var pastes: Bool { Self.board.availableType(from: [Self.noteType, .string]) != nil && Self.board.types?.contains(.fileURL) != true }
     func copyNote(_ to: NSPasteboard? = nil) {
         let board = to ?? Self.board
         guard let n = pickedWords, let d = try? JSONEncoder().encode(n) else { return }
