@@ -195,7 +195,7 @@ struct OldScribe: Scribe {
     static func open(_ id: String) async throws -> OldScribe {
         guard let r = SFSpeechRecognizer(locale: Locale(identifier: id)), r.supportsOnDeviceRecognition else { throw CaptureError("이 Mac에는 고른 말의 받아쓰기 자료가 없습니다. 시스템 설정 > 키보드 > 받아쓰기에서 그 언어를 추가해 주세요.") }
         let ok = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in SFSpeechRecognizer.requestAuthorization { @Sendable in c.resume(returning: $0 == .authorized) } }
-        guard ok else { throw CaptureError("받아쓰기가 허용되지 않았습니다. 시스템 설정 > 개인정보 보호 및 보안 > 음성 인식에서 Peeko를 켜 주세요.") }
+        guard ok else { await PermitCard.offer(.speech); throw CaptureError("음성 인식 권한이 꺼져 있습니다.") }
         return OldScribe(id: id)
     }
     private final class Once: @unchecked Sendable {

@@ -14,7 +14,7 @@ final class MicEar: NSObject, Ear, AVCaptureAudioDataOutputSampleBufferDelegate,
     init(_ id: String) { self.id = id }
     static func device(_ id: String) -> AVCaptureDevice? { (id.isEmpty ? nil : AVCaptureDevice(uniqueID: id)) ?? AVCaptureDevice.default(for: .audio) }
     func start(_ heard: @escaping @Sendable ([Float], Double) -> Void) async throws {
-        guard await AVCaptureDevice.requestAccess(for: .audio) else { throw CaptureError("마이크를 쓸 수 없습니다. 시스템 설정의 '개인정보 보호 및 보안 → 마이크'에서 Peeko를 켜 주세요.") }
+        guard await AVCaptureDevice.requestAccess(for: .audio) else { await PermitCard.offer(.mic); throw CaptureError("마이크 권한이 꺼져 있습니다.") }
         guard let d = Self.device(id), let i = try? AVCaptureDeviceInput(device: d), session.canAddInput(i) else { throw CaptureError("마이크를 찾을 수 없습니다.") }
         let o = AVCaptureAudioDataOutput()
         o.audioSettings = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: Polish.rate, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false]

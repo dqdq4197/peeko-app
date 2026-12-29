@@ -277,7 +277,11 @@ final class ScrollCapture: ObservableObject {
     func toggleAuto() {
         if auto { stopAuto(.joining); return }
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        guard AXIsProcessTrustedWithOptions(options) else { phase = .permission; return }
+        guard AXIsProcessTrustedWithOptions(options) else {
+            phase = .permission
+            PermitCard.lead(.control, open: false) { [weak self] in guard let self, phase == .permission else { return }; phase = pixels <= first ? .ready : .joining }
+            return
+        }
         let primary = NSScreen.screens[0].frame.maxY
         CGWarpMouseCursorPosition(CGPoint(x: rect.midX, y: primary - rect.midY))
         heading = aim.up ? -1 : 1; went = false

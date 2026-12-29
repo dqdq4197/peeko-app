@@ -246,8 +246,9 @@ final class SelectionView: NSView {
             drop(); applyRatio(); updateCursor(); refresh()
         }
         m.onTyped = { [weak self] in self?.window?.makeFirstResponder(self) }
-        m.onCameraSettings = { [weak self] in self?.onFinish(nil); CameraAccess.openSettings() }
-        m.onPermission = { [weak self] in self?.onFinish(nil); KeyAccess.request() }
+        m.onCameraSettings = { [weak self] in self?.onFinish(nil); PermitCard.lead(.camera) }
+        m.onMicSettings = { [weak self] in self?.onFinish(nil); PermitCard.lead(.mic) }
+        m.onPermission = { [weak self] in self?.onFinish(nil); KeyAccess.ask() }
         attach(FirstMouseHost(rootView: RecordBar(model: m, run: { [weak self] in self?.finish($0) }, cancel: { [weak self] in self?.onFinish(nil) })))
         let host = RecordPopupHost(model: m)
         host.sizingOptions = []

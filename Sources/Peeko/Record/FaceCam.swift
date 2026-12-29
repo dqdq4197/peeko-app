@@ -18,7 +18,6 @@ enum CameraAccess {
     static var denied: Bool { forced.map { !$0 } ?? (status == .denied || status == .restricted) }
     /// 아직 정하지 않았을 때만 macOS가 묻는다.
     static func request() async -> Bool { if let forced { return forced }; return await AVCaptureDevice.requestAccess(for: .video) }
-    static func openSettings() { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera")!) }
 }
 
 /// 카메라에서 장면을 받는다. 화면에 보일 것은 가장 새것만 남기고, 녹화하는 동안에는 모두 넘긴다.

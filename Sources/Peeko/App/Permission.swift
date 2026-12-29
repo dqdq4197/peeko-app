@@ -109,7 +109,8 @@ final class PermissionModel: ObservableObject {
 @MainActor
 enum PermissionWindow {
     private static var model: PermissionModel?
-    private static let single = SingleWindow(closed: { if !WelcomeWindow.quitting { model?.closed() }; model = nil }) {
+    static let spot = PermitSpot()
+    private static let single = SingleWindow(closed: { if !WelcomeWindow.quitting { model?.closed() }; model = nil; PermitCard.drop(.screen) }) {
         let m = PermissionModel()
         model = m
         let w = NSWindow(contentRect: CGRect(origin: .zero, size: PermissionView.size), styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -127,13 +128,15 @@ enum PermissionWindow {
         switch PermissionModel.atLaunch() {
         case .nothing: break
         case .show: show()
-        case .back: HUD.show("화면 기록 권한이 켜졌습니다. 이제 찍을 수 있습니다")
+        case .back:
+            // 안내 카드가 있던 자리에서 이어 받아 창 안의 줄로 돌아온다.
+            if PermitCard.resume(home: { _ in spot.rect }) != nil { show() } else { HUD.show("화면 기록 권한이 켜졌습니다. 이제 찍을 수 있습니다") }
         }
     }
 }
 
 struct PermissionView: View {
-    static let size = CGSize(width: 440, height: 450)
+    static let size = CGSize(width: 440, height: 392)
     @ObservedObject var model: PermissionModel
     let close: () -> Void
     @Still private var still
@@ -147,7 +150,9 @@ struct PermissionView: View {
                 Text(title).font(.system(size: 19, weight: .bold))
                 Text(detail).font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.multilineTextAlignment(.center)
-            if model.step != .done { card.transition(.opacity) }
+            if model.step == .manual { card.transition(.opacity) } else {
+                PermitRow(.screen, PermissionWindow.spot, on: model.step == .done, busy: model.working, note: model.step == .waiting ? "macOS가 물으면 '시스템 설정 열기'를 누르세요" : nil, action: model.step == .explain ? act : nil)
+            }
             Spacer(minLength: 0)
             if let link { Button(link.0, action: link.1).buttonStyle(.link).font(.system(size: 12)) }
             HStack(spacing: 10) { buttons }.frame(height: 36).padding(.bottom, 20)
@@ -160,14 +165,15 @@ struct PermissionView: View {
         .onReceive(clock) { _ in model.tick() }
     }
 
+    /// 권한마다의 그림은 아래 줄에 있다. 위에는 누가 묻는지 보이고, 풀린 까닭이 있을 때만 그것을 알린다.
     private var symbol: some View {
-        let done = model.step == .done, color: Color = done ? .green : [.updated, .stuck].contains(model.reason) && model.step == .explain ? .orange : .accentColor
-        let name = done ? "checkmark" : model.step == .explain && [.updated, .stuck].contains(model.reason) ? "arrow.triangle.2.circlepath" : "rectangle.dashed.badge.record"
+        let lost = model.step == .explain && [.updated, .stuck].contains(model.reason)
         return ZStack {
-            Image(systemName: name).font(.system(size: 30, weight: .semibold)).foregroundStyle(color)
-                .id(name).transition(still ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
-        }
-        .frame(width: 74, height: 74).background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 21, style: .continuous)).accessibilityHidden(true)
+            if lost {
+                Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 30, weight: .semibold)).foregroundStyle(.orange)
+                    .frame(width: 74, height: 74).background(.orange.opacity(0.13), in: RoundedRectangle(cornerRadius: 21, style: .continuous)).transition(.opacity)
+            } else { Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 84, height: 84).transition(.opacity) }
+        }.frame(height: 80).accessibilityHidden(true)
     }
     private var title: String {
         switch model.step {
@@ -186,7 +192,7 @@ struct PermissionView: View {
     private var detail: String {
         switch model.step {
         case .done: "이제 바로 찍고 녹화할 수 있습니다."
-        case .waiting: "켜고 Peeko를 다시 열면 끝납니다."
+        case .waiting: "설정이 열리면 옆에서 안내합니다. 켜고 다시 열면 끝납니다."
         case .manual: "예전 권한을 자동으로 지우지 못했습니다."
         case .explain:
             switch model.reason {
@@ -200,16 +206,21 @@ struct PermissionView: View {
     }
     private var steps: [String] {
         switch model.step {
-        case .done: []
-        case .waiting: ["화면 기록 목록에서 Peeko를 켭니다.", "macOS가 물으면 '종료하고 다시 열기'를 누릅니다.", "묻지 않으면 아래의 'Peeko 다시 열기'를 누릅니다."]
         case .manual: ["화면 기록 목록에서 Peeko를 고르고 −로 지웁니다.", "+를 눌러 지금 쓰는 Peeko를 다시 넣고 켭니다.", "아래의 'Peeko 다시 열기'를 누릅니다."]
-        case .explain:
-            switch model.reason {
-            case .updated, .unknown, .stuck: ["Peeko의 예전 화면 기록 권한만 지웁니다.", "macOS가 물으면 시스템 설정에서 Peeko를 켭니다.", "Peeko를 다시 열면 끝납니다."]
-            case .off, .never: ["아래 버튼을 누르고 화면 기록 목록을 봅니다.", "Peeko를 켭니다.", "Peeko를 다시 열면 끝납니다."]
-            }
+        default: []
         }
     }
+    /// 막힌 까닭에 맞는 한 가지 일. 누른 줄이 안내가 되어 시스템 설정 옆으로 간다.
+    private var act: (String, () -> Void) {
+        switch model.reason {
+        case .updated, .unknown, .stuck: ("다시 허용…", { repair() })
+        case .off: ("설정 열기…", { model.openSettings(); lead() })
+        case .never: ("허용…", { model.ask(); lead() })
+        }
+    }
+    private func repair() { Task { await model.repair(); if model.step == .waiting { lead() } } }
+    /// 여는 일은 모델이 한다. 켜지면 창도 바로 알게 한다.
+    private func lead() { PermitCard.lead(.screen, from: PermissionWindow.spot.rect, face: .row, open: false, home: { PermissionWindow.spot.rect }) { model.tick() } }
     private var card: some View {
         VStack(alignment: .leading, spacing: 9) {
             ForEach(Array(steps.enumerated()), id: \.element) { i, t in
@@ -225,7 +236,7 @@ struct PermissionView: View {
     /// 짐작이 틀렸거나 그래도 안 될 때 빠져나갈 길.
     private var link: (String, () -> Void)? {
         switch model.step {
-        case .explain where model.reason == .off: ("이미 켜져 있나요? 다시 허용하기", { Task { await model.repair() } })
+        case .explain where model.reason == .off: ("이미 켜져 있나요? 다시 허용하기", { repair() })
         case .explain where model.reason == .stuck: ("다시 허용해도 안 되나요?", { model.showManual() })
         case .waiting: ("목록에 없거나 켜도 안 되나요?", { model.showManual() })
         default: nil
@@ -235,15 +246,10 @@ struct PermissionView: View {
         switch model.step {
         case .done: button("완료", main: true, action: close)
         case .waiting, .manual:
-            button("시스템 설정 열기", main: false) { model.openSettings() }
+            button("시스템 설정 열기", main: false) { model.openSettings(); if model.step == .waiting { lead() } }
             button("Peeko 다시 열기", main: true) { model.relaunch() }
         case .explain:
             button("나중에", main: false, action: close)
-            switch model.reason {
-            case .updated, .unknown, .stuck: button("다시 허용하기", main: true) { Task { await model.repair() } }.disabled(model.working)
-            case .off: button("시스템 설정 열기", main: true) { model.openSettings() }
-            case .never: button("권한 허용하기", main: true) { model.ask() }
-            }
         }
     }
     private func button(_ title: String, main: Bool, action: @escaping () -> Void) -> some View {

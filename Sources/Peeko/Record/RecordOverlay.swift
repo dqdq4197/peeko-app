@@ -228,4 +228,8 @@ enum KeyAccess {
     static func request() {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
+    /// macOS가 묻고, 설정이 열리면 안내가 따라간다.
+    @MainActor static func ask(home: @escaping () -> CGRect? = { nil }, then: @escaping () -> Void = {}) {
+        request(); PermitCard.lead(.control, open: false, home: home, then: then)
+    }
 }

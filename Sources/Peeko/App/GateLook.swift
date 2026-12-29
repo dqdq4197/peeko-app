@@ -39,8 +39,9 @@ enum GateLook {
 
     /// 뒤가 은은하게 비치는 바탕. 투명도를 줄였으면 macOS가 단색으로 바꾼다.
     struct Pane: NSViewRepresentable {
+        var radius = GateLook.radius
         func makeNSView(context: Context) -> NSVisualEffectView {
-            let v = NSVisualEffectView(), r = GateLook.radius
+            let v = NSVisualEffectView(), r = radius
             v.material = .popover; v.blendingMode = .behindWindow; v.state = .active
             let m = NSImage(size: CGSize(width: r * 2 + 1, height: r * 2 + 1), flipped: false) { NSBezierPath(roundedRect: $0, xRadius: r, yRadius: r).fill(); return true }
             m.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r); m.resizingMode = .stretch; v.maskImage = m

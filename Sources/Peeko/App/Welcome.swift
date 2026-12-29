@@ -49,9 +49,10 @@ final class WelcomeModel: ObservableObject {
 @MainActor
 enum WelcomeWindow {
     private static var model: WelcomeModel?
+    static let spot = PermitSpot()
     /// 권한 때문에 앱이 다시 열릴 때는 끝난 것으로 치지 않는다.
     static var quitting = false
-    private static let single = SingleWindow(closed: { if !quitting { model?.finished() }; model = nil }) {
+    private static let single = SingleWindow(closed: { if !quitting { model?.finished() }; model = nil; PermitCard.drop(.screen) }) {
         weak var window: NSWindow?
         let m = WelcomeModel(setup: .shared) {
             // 찍는 동안에는 비켜 있다가, 카드가 자리를 잡으면 돌아온다.
@@ -118,6 +119,7 @@ struct WelcomeView: View {
     @ObservedObject var model: WelcomeModel
     @ObservedObject var setup: KeySetup
     let close: () -> Void
+    private let spot = WelcomeWindow.spot
     @StateObject private var login = LoginItem()
     @ObservedObject private var keeper = VaultKeeper.shared
     @LocalState private var rivals: [String] = []
@@ -242,32 +244,25 @@ struct WelcomeView: View {
 
     // MARK: 권한
 
+    private func ask() { model.ask(); PermitCard.lead(.screen, from: spot.rect, face: .row, open: false, home: { [spot] in spot.rect }) { model.tick() } }
     private var permission: some View {
         page {
-            symbol(model.allowed ? "checkmark" : "rectangle.dashed.badge.record", model.allowed ? .green : .accentColor)
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 92, height: 92).padding(.vertical, -4).accessibilityHidden(true)
             heading(model.allowed ? "권한이 켜졌습니다" : "화면 기록 권한이 필요합니다", "화면을 찍고 녹화하는 데만 씁니다. 네트워크로 보내지 않습니다.")
+            PermitRow(.screen, spot, on: model.allowed, note: model.asked ? "켠 뒤 다시 열면 여기서 이어집니다" : nil, action: (model.asked ? "설정 열기…" : "허용…", ask))
             if !model.allowed {
-                card {
-                    VStack(alignment: .leading, spacing: 9) {
-                        line(1, "아래 버튼을 누르면 macOS가 권한을 묻습니다.")
-                        line(2, "시스템 설정의 화면 기록 목록에서 Peeko를 켭니다.")
-                        line(3, "Peeko를 다시 열면 여기서 이어집니다.")
-                    }
-                    if model.asked {
-                        Divider().padding(.vertical, 4)
-                        HStack {
-                            Text("켰는데 넘어가지 않나요?").note()
-                            Spacer()
-                            Button("Peeko 다시 열기", action: WelcomeWindow.relaunch)
-                        }
-                    }
+                if model.asked {
+                    HStack {
+                        Text("켰는데 넘어가지 않나요?").note()
+                        Spacer()
+                        Button("Peeko 다시 열기", action: WelcomeWindow.relaunch)
+                    }.padding(.horizontal, 4)
                 }
                 Text("누른 키 표시와 마이크 권한은 그 기능을 처음 쓸 때 묻습니다.").note()
             }
         } buttons: {
             if !model.allowed {
                 second("나중에") { model.go(.keys) }
-                main(model.asked ? "시스템 설정 열기" : "권한 허용하기") { model.ask() }
             }
         }
     }
