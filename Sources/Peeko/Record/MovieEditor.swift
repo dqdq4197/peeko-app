@@ -23,7 +23,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
     let tag: String = { count += 1; return "v\(count)" }()
     var title: String { window.title }
     var depth: Int { NSApp.orderedWindows.firstIndex(of: window) ?? .max }
-    private let window: NSWindow
+    let window: NSWindow
     private(set) var model: MovieModel
     private let key: URL
     private let bar = TitleBar(), room = PanelRoom()

@@ -16,7 +16,8 @@ enum BackTest {
         }
         do { try await go(image, work, check) } catch { check("다시 켜질 때 창 되돌리기", false, "\(error)") }
     }
-    private static func window(_ n: String) -> NSWindow? { NSApp.windows.first { ($0.isVisible || $0.isMiniaturized) && $0.title == n } }
+    /// 열려 있는 편집기의 창. 제목으로 찾으면 Dock에 내려 둔 채 닫힌 옛 창을 집을 수 있다.
+    private static func window(_ n: String) -> NSWindow? { AnnotateWindow.front.first { $0.title == n }?.window ?? MovieEditor.front.first { $0.title == n }?.window }
     private static func image(_ n: String) -> AnnotateWindow? { AnnotateWindow.front.first { $0.title == n } }
     /// 끄면 macOS가 창을 모두 닫는다.
     private static func quit() { for t in AnnotateWindow.front.map(\.title) + MovieEditor.front.map(\.title) { window(t)?.close() } }

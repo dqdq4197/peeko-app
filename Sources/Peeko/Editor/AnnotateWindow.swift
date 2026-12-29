@@ -23,7 +23,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     private static func stamp(_ url: URL) -> Date? { (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date }
     /// 이 파일을 이미 열어 둔 창.
     static func holding(_ url: URL) -> AnnotateWindow? { open.first { $0.source?.standardizedFileURL == url.standardizedFileURL && $0.stamp == stamp(url) } }
-    private let window: NSWindow
+    let window: NSWindow
     private let editor: Editor
     private let canvas: CanvasView, sharer: Sharer
     private let room = PanelRoom(), bar = TitleBar()
