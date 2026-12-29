@@ -88,7 +88,10 @@ enum BackTest {
         let waited = await Comeback.restore { _ in looks += 1; return looks < 6 }
         check("앞의 앱이 꺼질 때까지 기다림", (6..<20).contains(looks) && waited.isEmpty && order.count == 3 && shadow("고침.png") == 0.77, "\(looks) \(order)")
         // 맨 앞의 것이 없어져도 남은 것을 앞으로 부르고, 메뉴 막대도 그때 받는다.
-        let away = work.appendingPathComponent("치움.png"); AnnotateWindow.open(plain); window(names[2])?.orderFrontRegardless(); await Moment.pass(100)
+        let away = work.appendingPathComponent("치움.png"); AnnotateWindow.open(plain)
+        // Dock에 내려가 있었으면 올라오는 데 시간이 걸린다.
+        await SelfTest.until(SelfTest.patient(4000)) { window(names[2])?.isMiniaturized == false && order.first == names[2] }
+        check("내려 둔 창의 파일을 다시 열면 올라와 앞에 섬", window(names[2])?.isMiniaturized == false && order.first == names[2], "내렸음 \(small) \(order)")
         let top = order.first
         let one = await { () -> [String] in
             Comeback.due = true; Comeback.leave(); quit(); Draft.leaving = false; Comeback.due = false; try? fm.moveItem(at: plain, to: away)

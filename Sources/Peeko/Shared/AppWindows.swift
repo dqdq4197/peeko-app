@@ -39,6 +39,7 @@ enum AppWindows {
         case .dock: window.miniaturize(nil); return
         }
         latest = window
+        if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         if unclaimed { unclaimed = false; Moment.after(0.15) { claimMenuBar(window) } }
