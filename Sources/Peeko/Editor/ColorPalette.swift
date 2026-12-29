@@ -143,7 +143,11 @@ struct ColorPalette: View {
     private var keep: some View {
         let hex = HSB.hex(now.color), has = mine.contains(hex), full = !has && mine.count >= SavedColors.limit
         let name = has ? "내 색에서 빼기" : full ? "\(SavedColors.limit)개까지 담을 수 있습니다" : "지금 색 담기"
-        return Button { change { if has { saved.remove(hex) } else { saved.add(hex) } } } label: {
+        return Button {
+            // 화면을 그릴 때 본 색이 아니라 누른 순간의 색으로 정한다. 그리기가 늦으면 둘이 다를 수 있다.
+            let hex = HSB.hex(color)
+            change { if saved.all.contains(hex) { saved.remove(hex) } else { saved.add(hex) } }
+        } label: {
             Image(systemName: has ? "minus" : "plus").font(.system(size: 9.5, weight: .bold)).foregroundStyle(.secondary)
                 .contentTransition(.symbolEffect(.replace)).frame(width: 19, height: 19)
                 .overlay(Circle().strokeBorder(.primary.opacity(0.35), style: StrokeStyle(lineWidth: 1.2, dash: [2.6, 2.2])))
