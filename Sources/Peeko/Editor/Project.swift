@@ -17,8 +17,7 @@ struct Project: Codable {
 
     static let ext = "peeko"
     static let type = UTType(filenameExtension: ext) ?? .data
-    static let types = [ext, Handover.oldExtension].compactMap { UTType(filenameExtension: $0) }
-    static func opens(_ url: URL) -> Bool { [ext, Handover.oldExtension].contains(url.pathExtension) }
+    static func opens(_ url: URL) -> Bool { url.pathExtension == ext }
 
     /// 0.22까지 편집 정보를 두던 곳. PNG의 이름으로 짝을 찾았다. 지금은 `Ties`가 이어받는다.
     static let folder: URL = {

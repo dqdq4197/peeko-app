@@ -58,7 +58,7 @@ enum Library {
     private static let frameNote = "Peeko window frame"
     static func isFramed(_ url: URL) -> Bool {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil), let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return false }
-        return ((props[kCGImagePropertyPNGDictionary] as? [CFString: Any])?[kCGImagePropertyPNGDescription] as? String).map { $0 == frameNote || $0 == Handover.oldName + " window frame" } ?? false
+        return ((props[kCGImagePropertyPNGDictionary] as? [CFString: Any])?[kCGImagePropertyPNGDescription] as? String) == frameNote
     }
 
     /// 파일로 남기지 않고 이미지만 클립보드에 넣는다.

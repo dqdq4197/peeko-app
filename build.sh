@@ -39,7 +39,7 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>UTTypeIdentifier</key><string>io.github.dqdq4197.peeko.project</string>
 <key>UTTypeDescription</key><string>Peeko 프로젝트</string>
 <key>UTTypeConformsTo</key><array><string>public.data</string></array>
-<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>peeko</string><string>softshot</string></array></dict>
+<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>peeko</string></array></dict>
 </dict></array>
 <key>CFBundleDocumentTypes</key><array><dict>
 <key>CFBundleTypeName</key><string>Peeko 프로젝트</string>

@@ -255,7 +255,6 @@ enum SelfTest {
             ("windowStyle", { await WindowStyleTest.run(dir: dir, check: check) }),
             ("clipboard", { await ClipboardTest.run(image: base, dir: dir, check: check) }),
             ("fileRule", { await FileRuleTest.run(image: base, check: check) }),
-            ("handover", { await HandoverTest.run(dir: dir, check: check) }),
             ("agent", { await AgentTest.run(dir: dir, check: check) }),
             ("crop", { await CropEscTest.run(dir: dir, check: check) }),
             ("menu", { await MenuTest.run(dir: dir, check: check) }),

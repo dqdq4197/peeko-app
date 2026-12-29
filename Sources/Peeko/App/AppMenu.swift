@@ -139,7 +139,7 @@ extension AppDelegate: NSMenuDelegate, NSMenuItemValidation {
     @objc private func openSettings() { SettingsWindow.show() }
     @objc private func openImage() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image] + Project.types + MovieEditor.types
+        panel.allowedContentTypes = [.image, Project.type] + MovieEditor.types
         panel.allowsMultipleSelection = true
         NSApp.activate(ignoringOtherApps: true)
         if panel.runModal() == .OK { edit(panel.urls) }

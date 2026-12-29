@@ -43,8 +43,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // 설정과 보관함을 읽기 전에 옛 이름의 자료부터 이어받는다.
-        if !trying, !Handover.atLaunch() { exit(0) }
         UserDefaults.standard.register(defaults: [Pref.autoCopy: true, Pref.systemAudio: true, Pref.loupe: true,
                                                  Pref.recordCountdown: 3, Pref.recordClicks: true, Pref.recordDim: true, Pref.recordRaw: true, Pref.recordBar: true, Pref.cardFollows: true])
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
