@@ -62,7 +62,7 @@ struct VaultSections: View {
                     RoomBar(room: keeper.room ?? .init())
                 }
             }
-            PageLine("오래된 캡처 정리", note: days == 0 ? "원본은 가리거나 잘라 낸 것을 다시 고칠 때 씁니다" : "휴지통으로 옮깁니다. 고정했거나 편집하고 있는 것은 그대로 둡니다") {
+            PageLine("오래된 캡처 정리", note: (days == 0 ? "켜면 " : "") + "찍기만 하고 저장하지 않은 것을 휴지통으로 옮깁니다. 저장한 것과 완성본, 완성본의 원본은 남습니다") {
                 Picker("오래된 캡처 정리", selection: Binding(get: { days }, set: choose)) {
                     Text("하지 않음").tag(0)
                     ForEach([30, 90, 365], id: \.self) { Text($0 == 365 ? "1년이 지나면" : "\($0)일이 지나면").tag($0) }
@@ -83,7 +83,7 @@ struct VaultSections: View {
             let list = await VaultKeeper.old(d); looking = false
             if !list.isEmpty {
                 let a = NSAlert(); a.messageText = "지금 \(list.count)개를 휴지통으로 옮깁니다"
-                a.informativeText = "\(d == 365 ? "1년" : "\(d)일") 넘게 고치지 않은 캡처입니다. 앞으로도 그만큼 지나면 옮깁니다."
+                a.informativeText = "\(d == 365 ? "1년" : "\(d)일") 넘게 그대로 둔, 저장하지 않은 캡처입니다. 저장한 것과 완성본은 옮기지 않습니다. 앞으로도 그만큼 지나면 옮깁니다."
                 a.addButton(withTitle: "정리 켜기"); a.addButton(withTitle: "취소")
                 guard await VaultKeeper.ask(a) == .alertFirstButtonReturn else { return }
             }

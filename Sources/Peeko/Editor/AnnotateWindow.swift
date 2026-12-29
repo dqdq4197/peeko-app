@@ -128,6 +128,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
             do { try Project(scale: editor.scale, png: png, drawing: editor.drawing).write(to: Ties.make(url).image) }
             catch { NSLog("편집 정보를 저장하지 못했습니다: %@", error.localizedDescription) }
         }
+        if let source, source != url, !Project.opens(source) { try? Ties.link(url, from: source) }
         return url
     }
     /// 쓰던 글과 맞추던 자르기를 그림에 넣는다.

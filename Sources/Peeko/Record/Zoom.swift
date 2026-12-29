@@ -136,9 +136,10 @@ enum MovieNote {
     static func clicks(_ url: URL) -> [ClickSpot] { read(url, \.clicks) ?? [] }
     static func setClicks(_ v: [ClickSpot], _ url: URL) { if !v.isEmpty { write(url, \.clicks, v) } }
     /// 손상된 값은 쓰지 않는다.
-    static func work(_ url: URL, duration: Double) -> Work? {
+    /// film이면 완성본을 저장할 때의 편집이다. duration은 원본의 길이.
+    static func work(_ url: URL, film: Bool = false, duration: Double) -> Work? {
         flush()
-        guard var w: Work = read(url, \.work) else { return nil }
+        guard var w: Work = read(url, film ? \.current : \.work) else { return nil }
         if let s = w.stock, !Stock.sound(s, duration) { w.stock = nil }
         // 이어 붙인 것까지 넣은 길이로 살핀다.
         let duration = Stock.length(w.stock, duration)
@@ -164,21 +165,42 @@ enum MovieNote {
     }
     /// 이 영상이 쓰는 음악과 효과음 파일들.
     static func songs(_ url: URL) -> [String] { flush(); return Ties.find(url).map(songs) ?? [] }
-    static func picture(_ t: Tie) -> String? { (try? Data(contentsOf: t.work)).flatMap { try? JSONDecoder().decode(Work.self, from: $0) }?.stage?.picture }
+    /// 이 파일에 적힌 편집들. 완성본은 저장할 때의 것과 고치고 있는 것도 있다.
+    private static func works(_ t: Tie) -> [Work] { [t.work, t.made, t.next].compactMap { (try? Data(contentsOf: $0)).flatMap { try? JSONDecoder().decode(Work.self, from: $0) } } }
+    static func picture(_ f: URL) -> String? { (try? Data(contentsOf: f)).flatMap { try? JSONDecoder().decode(Work.self, from: $0) }?.stage?.picture }
     /// 이 영상에 이어 붙인 파일들.
-    static func joined(_ t: Tie) -> [String] { (try? Data(contentsOf: t.work)).flatMap { try? JSONDecoder().decode(Work.self, from: $0) }?.stock?.compactMap(\.file) ?? [] }
-    static func songs(_ t: Tie) -> [String] { guard let w = (try? Data(contentsOf: t.work)).flatMap({ try? JSONDecoder().decode(Work.self, from: $0) }) else { return [] }; return (w.tunes?.map(\.file) ?? []) + (w.effects?.map(\.file) ?? []) + (w.says?.flatMap { [$0.file, $0.clean].compactMap { $0 } } ?? []) }
-    /// 고칠 때마다 부른다. 긴 영상은 적을 것이 몇 MB여서 뒤에서 적고, 잇따라 고치면 마지막 것만 적는다. 읽거나 창을 닫거나 앱을 끝내기 전에는 `flush`가 마저 적는다.
-    static func setWork(_ v: Work, _ url: URL) {
-        lock.lock(); let waits = pending[url] != nil; pending[url] = v; lock.unlock()
-        if !waits { pen.async { settle(url) } }
+    static func joined(_ t: Tie) -> [String] { works(t).flatMap { $0.stock?.compactMap(\.file) ?? [] } }
+    static func songs(_ t: Tie) -> [String] {
+        var out: [String] = []
+        for w in works(t) {
+            out += w.tunes?.map(\.file) ?? []; out += w.effects?.map(\.file) ?? []
+            for s in w.says ?? [] { out.append(s.file); if let c = s.clean { out.append(c) } }
+        }
+        return out
     }
+    /// 고칠 때마다 부른다. 긴 영상은 적을 것이 몇 MB여서 뒤에서 적고, 잇따라 고치면 마지막 것만 적는다. 읽거나 창을 닫거나 앱을 끝내기 전에는 `flush`가 마저 적는다.
+    static func setWork(_ v: Work, _ url: URL, film: Bool = false) {
+        let p = Place(url: url, film: film)
+        lock.lock(); let waits = pending[p] != nil; pending[p] = v; lock.unlock()
+        if !waits { pen.async { settle(p) } }
+    }
+    /// 완성본 out을 source에서 이 편집으로 만들었다고 적는다.
+    static func finish(_ out: URL, from source: URL, _ w: Work, quality: MovieExport.Quality, pace: Int?) {
+        do { try Ties.link(out, from: source, work: JSONEncoder().encode(w), quality: quality.rawValue, pace: pace) } catch { NSLog("완성본의 편집을 남기지 못했습니다: %@", error.localizedDescription) }
+    }
+    /// 고치던 것을 새 완성본으로 저장했으면, 앞의 완성본은 저장할 때의 편집으로 돌아간다.
+    static func rest(_ film: URL) { flush(); if let t = Ties.find(film) { try? FileManager.default.removeItem(at: t.next) } }
+    /// 편집을 적는 자리. 완성본을 이어서 고칠 때는 원본의 편집을 건드리지 않는다.
+    private struct Place: Hashable { let url: URL, film: Bool }
     static func flush() { pen.sync {} }
     private static let pen = DispatchQueue(label: "peeko.note", qos: .userInitiated), lock = NSLock()
-    nonisolated(unsafe) private static var pending: [URL: Work] = [:]
-    private static func settle(_ url: URL) {
-        lock.lock(); let v = pending.removeValue(forKey: url); lock.unlock()
-        if let v { write(url, \.work, v) }
+    nonisolated(unsafe) private static var pending: [Place: Work] = [:]
+    private static func settle(_ p: Place) {
+        lock.lock(); let v = pending.removeValue(forKey: p); lock.unlock()
+        guard let v else { return }
+        guard p.film else { write(p.url, \.work, v); return }
+        // 되돌려서 저장할 때와 같아졌으면 따로 적지 않는다.
+        if v == read(p.url, \.made) { if let t = Ties.find(p.url) { try? FileManager.default.removeItem(at: t.next) } } else { write(p.url, \.next, v) }
     }
 
     private static func read<T: Decodable>(_ url: URL, _ at: KeyPath<Tie, URL>) -> T? {

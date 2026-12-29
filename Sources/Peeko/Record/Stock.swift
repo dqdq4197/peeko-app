@@ -164,7 +164,8 @@ enum Joined {
             }
             do { try fm.moveItem(at: part, to: to) } catch { try? fm.removeItem(at: part); throw error }
             // 누른 곳과 포인터 없는 화면도 이어 둔다. 가져온 녹화를 지워도 남는다.
-            if Ties.find(from) != nil { _ = try? Ties.make(to) }
+            // 이어 붙인 것은 합쳐진 영상으로 쓰므로 완성본의 편집은 떼어 둔다.
+            if Ties.find(from) != nil, let t = try? Ties.make(to), t.card.from != nil { try? Ties.change(t) { $0.from = nil }; for f in [t.made, t.next] { try? fm.removeItem(at: f) } }
         }
         touch(name)
         return name

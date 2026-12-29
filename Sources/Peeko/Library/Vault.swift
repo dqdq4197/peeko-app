@@ -235,15 +235,29 @@ enum Vault {
         }
         return r
     }
-    /// 만들거나 고친 지 days일이 지난 것.
+    /// 찍기만 하고 저장하지 않은 것 가운데 만들거나 고친 지 days일이 지난 것. 저장한 것과 완성본, 완성본의 원본은 아무리 오래되어도 고르지 않는다.
     static func old(_ days: Int, now: Date = Date()) -> [URL] {
         guard days > 0 else { return [] }
         let line = now.addingTimeInterval(-Double(days) * 86_400)
         func when(_ u: URL) -> Date? { try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+        let sources = Ties.sources()
+        func saved(_ u: URL, _ t: Tie?) -> Bool {
+            if t?.card.from != nil || t?.card.kept == true || t?.card.pack != nil || !sources.isEmpty && Ties.stamp(u).map(sources.contains) == true { return true }
+            switch u.pathExtension {
+            // 영상에서 만든 것이라 찍은 그대로가 아니다.
+            case "gif": return true
+            // 전에 저장한 완성본에는 적힌 것이 없다. 녹화한 그대로인 것이 확실할 때만 고른다.
+            case "mov": return t?.isTaken != true
+            // 고쳐서 저장한 이미지에는 고친 것이 적혀 있다. 포인터만 따로 둔 캡처는 찍은 그대로다.
+            default: return t?.hasImage == true && !Project.isUntouched(t!.image)
+            }
+        }
         return items().filter { u in
             guard let v = try? u.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey]), let born = v.creationDate, let last = v.contentModificationDate, max(born, last) < line else { return false }
+            let tie = Ties.find(u)
+            if saved(u, tie) { return false }
             // 동영상은 고쳐도 파일이 그대로이므로 편집 정보를 본다.
-            guard let t = Ties.find(u) else { return true }
+            guard let t = tie else { return true }
             return [t.work, t.image].compactMap(when).allSatisfy { $0 < line }
         }
     }
@@ -292,7 +306,7 @@ final class VaultKeeper: ObservableObject {
     /// 쓰고 있는 파일은 옮기거나 버리지 않는다.
     static func busy(_ u: URL) -> Bool {
         let p = u.real.path
-        return (MovieEditor.open.keys.map { $0 } + AnnotateWindow.files + PinWindow.pins.map(\.url) + QuickAccess.shared.cards.map(\.url) + [Recorder.current?.url].compactMap { $0 }).contains { $0.real.path == p }
+        return (MovieEditor.using + AnnotateWindow.files + PinWindow.pins.map(\.url) + QuickAccess.shared.cards.map(\.url) + [Recorder.current?.url].compactMap { $0 }).contains { $0.real.path == p }
     }
 
     func settle() {

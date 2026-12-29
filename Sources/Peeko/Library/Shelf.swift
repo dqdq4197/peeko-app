@@ -71,8 +71,10 @@ final class Shelf: NSObject, NSWindowDelegate {
     /// 점검할 때 실제 클립보드와 편집 창을 건드리지 않게 바꾼다.
     var copier: ([URL]) -> Void = { Library.copyToPasteboard($0); HUD.show($0.count == 1 ? "복사했습니다" : "\($0.count)개를 복사했습니다") }
     var opener: (URL) -> Void = { u in
-        if u.pathExtension == "png" { AnnotateWindow.open(u) } else if u.pathExtension == "mov" { MovieEditor.open(u) } else { NSWorkspace.shared.open(u) }
+        if u.pathExtension == "png" { AnnotateWindow.open(u) } else if u.pathExtension == "mov" { MovieEditor.open(u, flat: false) } else { NSWorkspace.shared.open(u) }
     }
+
+    var flat: (URL) -> Void = { MovieEditor.open($0, flat: true) }, revealer: ([URL]) -> Void = { HistoryWindow.reveal($0) }
 
     init(folder: URL, area: CGRect) {
         self.area = area
@@ -96,6 +98,7 @@ final class Shelf: NSObject, NSWindowDelegate {
         row.setAccessibilityElement(true); row.setAccessibilityRole(.list); row.setAccessibilityLabel("최근 캡처")
         update()
         watch = [model.$items.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.update() },
+                 model.$roles.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.update() },
                  model.$facts.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.update() },
                  NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification).sink { [weak self] _ in MainActor.assumeIsolated { self?.settle() } }]
     }
@@ -140,7 +143,7 @@ final class Shelf: NSObject, NSWindowDelegate {
             f.frame = CGRect(x: x, y: 9, width: w, height: Self.height + ring + HistoryLayout.caption)
             x += w + gap
             f.caption = Self.ago(i.date); f.canTrash = false; f.floats = held; f.sent = sent.contains(u); f.active = foot.key
-            cell.show(i, facts: model.facts[u] ?? .unknown, height: Self.height, scale: panel.backingScaleFactor)
+            cell.show(i, facts: model.facts[u] ?? .unknown, height: Self.height, scale: panel.backingScaleFactor, role: model.roles[u])
             guard cells[u] == nil else { continue }
             f.copy = { [weak self] in self?.copy([u]) }
             f.open = { [weak self] in self?.edit(u) }
@@ -281,9 +284,10 @@ final class Shelf: NSObject, NSWindowDelegate {
         guard let u = urls.first else { return m }
         m.addItem(RunItem("복사", "doc.on.doc", key: "\r") { [weak self] in self?.copy(urls) })
         if urls.count == 1 {
-            let still = u.pathExtension == "png"
+            let still = u.pathExtension == "png", role = model.roles[u]
             m.addItem(RunItem(still ? "크게 보기" : "재생", still ? "eye" : "play", key: " ") { [weak self] in self?.look() })
-            m.addItem(RunItem(still || u.pathExtension == "mov" ? "편집" : "열기", "pencil") { [weak self] in self?.edit(u) })
+            m.addItem(RunItem(role == .film ? "이어서 편집" : still || u.pathExtension == "mov" ? "편집" : "열기", "pencil") { [weak self] in self?.edit(u) })
+            RoleMenu.items(u, role, flat: { [weak self] in self?.done(); self?.flat($0) }, reveal: { [weak self] in self?.done(); self?.revealer($0) }).forEach(m.addItem)
             if still { m.addItem(RunItem("화면에 고정", "pin") { [weak self] in self?.done(); PinWindow.show(u) }) }
         }
         m.addItem(.separator())

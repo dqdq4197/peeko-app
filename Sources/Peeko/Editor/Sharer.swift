@@ -239,7 +239,7 @@ struct FilmSharePanel: View {
         .font(.system(size: 12)).padding(14).frame(width: 288)
         .onDisappear { sharer.what = .finished }
         .animation(still ? nil : .snappy(duration: 0.22), value: sharer.what)
-        .task { let u = model.url; size = await Task.detached { FilmPack.size(u) }.value }
+        .task { let u = model.url, f = model.film; size = await Task.detached { FilmPack.size(u, film: f) }.value }
     }
 }
 

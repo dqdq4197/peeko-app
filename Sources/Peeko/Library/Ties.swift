@@ -13,6 +13,10 @@ struct Tie: Equatable {
         var raw: String?
         /// 이어서 편집할 파일에서 꺼낸 것이면 그 파일의 번호.
         var pack: String?
+        /// 완성본이면 그것을 만든 원본.
+        var from: Source?
+        /// 저장을 누른 것, 녹화한 그대로인 것.
+        var kept: Bool?, shot: Bool?
         /// 파일을 처음 찾지 못한 때.
         var gone: Date?
     }
@@ -57,7 +61,7 @@ enum Ties {
             let fm = FileManager.default
             if let l = look(url) {
                 guard l.copied else { return l.tie }
-                let t = Tie(folder: folder.appendingPathComponent(UUID().uuidString, isDirectory: true), card: .init(path: l.path, print: l.tie.card.print, bookmark: mark(url), raw: l.tie.card.raw))
+                let t = Tie(folder: folder.appendingPathComponent(UUID().uuidString, isDirectory: true), card: .init(path: l.path, print: l.tie.card.print, bookmark: mark(url), raw: l.tie.card.raw, from: l.tie.card.from, shot: l.tie.card.shot))
                 try fm.copyItem(at: l.tie.folder, to: t.folder)
                 try save(t); return t
             }
@@ -84,6 +88,9 @@ enum Ties {
     }
     static func planted(_ pack: String) -> URL? {
         all().first { $0.card.pack == pack && print(URL(fileURLWithPath: $0.card.path)) == $0.card.print }.map { URL(fileURLWithPath: $0.card.path) }
+    }
+    static func change(_ t: Tie, _ run: (inout Tie.Card) -> Void) throws {
+        try lock.withLock { var t = known[t.folder.lastPathComponent] ?? t; run(&t.card); try save(t) }
     }
     static func all() -> [Tie] { lock.withLock { scan(); return Array(known.values) } }
 
@@ -146,7 +153,7 @@ enum Ties {
         try JSONEncoder().encode(t.card).write(to: t.folder.appendingPathComponent("tie.json"), options: .atomic)
         known[t.folder.lastPathComponent] = t
     }
-    private static func mark(_ url: URL) -> Data? { try? url.bookmarkData(options: .minimalBookmark) }
+    static func mark(_ url: URL) -> Data? { try? url.bookmarkData(options: .minimalBookmark) }
     /// 폴더가 바뀌었을 때만 다시 읽는다. 휴지통에서 되돌린 것도 여기서 알아챈다.
     private static func scan() {
         let fm = FileManager.default, now = (try? fm.attributesOfItem(atPath: folder.path))?[.modificationDate] as? Date

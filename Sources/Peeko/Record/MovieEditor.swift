@@ -6,7 +6,10 @@ import UniformTypeIdentifiers
 /// 동영상의 앞뒤를 자르고 용량을 줄이는 창.
 @MainActor
 final class MovieEditor: NSObject, NSWindowDelegate {
+    /// 연 파일마다 창 하나. 완성본을 이어서 고치는 창은 원본이 아니라 완성본의 것이다.
     private(set) static var open: [URL: MovieEditor] = [:]
+    /// 창이 쓰고 있는 파일들. 완성본을 고치는 동안에는 원본도 쓴다.
+    static var using: [URL] { open.flatMap { [$0.key, $0.value.model.url] } }
     static let narrowest: CGFloat = 720
     static let types: [UTType] = [.quickTimeMovie, .mpeg4Movie] + (UTType(filenameExtension: "m4v").map { [$0] } ?? [])
     static func canOpen(_ url: URL) -> Bool { ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased()) }
@@ -21,19 +24,67 @@ final class MovieEditor: NSObject, NSWindowDelegate {
     var title: String { window.title }
     var depth: Int { NSApp.orderedWindows.firstIndex(of: window) ?? .max }
     private let window: NSWindow
-    let model: MovieModel
+    private(set) var model: MovieModel
+    private let key: URL
     private let bar = TitleBar(), room = PanelRoom()
     private var seat: WindowSeat?
 
-    /// 열렸을 때만 opened를 부른다.
-    static func open(_ url: URL, opened: @escaping () -> Void = {}) {
-        if let e = open[url] { AppWindows.present(e.window); opened(); return }
+    /// 열렸을 때만 opened를 부른다. 완성본은 저장할 때의 편집을 이어 간다. flat이면 합쳐진 영상으로 연다.
+    static func open(_ url: URL, flat: Bool? = nil, opened: @escaping () -> Void = {}) {
+        if let e = open[url] { AppWindows.present(e.window); opened(); if let flat { Task { await e.turn(flat: flat) } }; return }
         Task {
-            guard let model = await MovieModel.load(url) else { HUD.show("동영상을 열 수 없습니다"); return }
+            guard let model = await load(url, flat: flat ?? false) else { HUD.show("동영상을 열 수 없습니다"); return }
             // 읽는 동안 같은 파일을 한 번 더 열었을 수 있다.
-            if let e = open[url] { AppWindows.present(e.window) } else { open[url] = MovieEditor(model) }
+            if let e = open[url] { model.close(); AppWindows.present(e.window) } else { open[url] = MovieEditor(model, url) }
             opened()
         }
+    }
+    /// 완성본이면 원본과 저장할 때의 편집으로, 아니면 그 파일을 읽는다.
+    static func load(_ url: URL, flat: Bool) async -> MovieModel? {
+        let origin = await Task.detached(priority: .userInitiated) { Ties.origin(url) }.value
+        if !flat, case .here(let source) = origin, let m = await MovieModel.load(source, film: url) { m.noticed = m.tells; return m }
+        guard let m = await MovieModel.load(url) else { return nil }
+        m.turn = origin == .none ? .plain : flat && origin != .lost ? .flat : .lost
+        m.noticed = m.tells
+        return m
+    }
+
+    // MARK: 완성본과 편집 오가기
+
+    /// 창은 그대로 두고 내용만 바꾼다. 고치던 것은 저마다 적혀 있어 다시 돌아와도 남아 있다.
+    func turn(flat: Bool) async {
+        guard model.film != nil && flat || model.film == nil && model.turn != .plain && !flat, model.progress == nil, model.take == nil, !turning else { return }
+        turning = true; defer { turning = false }
+        let old = model
+        old.finishWriting(); old.stopPlaying(); MovieNote.flush()
+        guard let next = await Self.load(key, flat: flat) else { HUD.show("동영상을 열 수 없습니다"); return }
+        // 읽는 동안 창을 닫았거나 저장을 시작했을 수 있다.
+        guard Self.open[key] === self, old.progress == nil, old.take == nil else { next.close(); return }
+        // 그사이 원본이 없어졌으면 하던 것을 그대로 두고 까닭을 알린다.
+        guard flat || next.film != nil else { next.close(); old.turn = .lost; old.noticed = true; return }
+        // 직접 고른 것이라 알리지 않는다.
+        next.noticed = false
+        room.restore(); window.contentMinSize.width = Self.narrowest
+        bar.detach(); model = next; fill(); old.close()
+    }
+    private var turning = false
+    /// 옮긴 원본을 고르게 한다.
+    private func seek() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = Self.types; p.prompt = "이 원본으로 편집"
+        p.message = "'\(MovieModel.title(key))'을 만든 원본 영상을 고르세요. 이름을 바꿨어도 알아봅니다."
+        p.beginSheetModal(for: window) { [weak self] r in if r == .OK, let u = p.url { Task { @MainActor in await self?.adopt(u) } } }
+    }
+    /// 만든 원본이 맞으면 편집을 되살리고, 아니면 까닭을 알린다.
+    @discardableResult func adopt(_ source: URL, ask: Bool = true) async -> Bool {
+        let film = key
+        if await Task.detached(priority: .userInitiated, operation: { Ties.adopt(source, for: film) }).value { await turn(flat: false); return true }
+        guard ask else { return false }
+        let a = NSAlert(); a.messageText = "이 영상의 원본이 아닙니다"
+        a.informativeText = "'\(source.lastPathComponent)'은 '\(film.lastPathComponent)'을 만들 때 쓴 영상과 내용이 다릅니다. 다른 영상에 편집을 입히면 어긋나므로 받지 않았습니다."
+        a.addButton(withTitle: "다시 고르기"); a.addButton(withTitle: "취소")
+        if await a.beginSheetModal(for: window) == .alertFirstButtonReturn { seek() }
+        return false
     }
 
     /// 이어서 편집할 파일을 보관함에 꺼내 연다.
@@ -45,23 +96,32 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         }
     }
 
-    private init(_ model: MovieModel) {
-        self.model = model
+    /// 창에 지금 모델을 채운다.
+    private func fill() {
+        bar.attach(window, content: MovieEditorView(model: model, bar: bar, room: room))
+        model.sharer.window = window; model.sharer.frame = { [weak window] in window.map { $0.convertToScreen($0.contentView?.frame ?? .zero) } ?? .zero }
+        model.turned = { [weak self] in
+            guard let self else { return }
+            if self.model.turn == .lost { self.seek() } else { Task { await self.turn(flat: self.model.film != nil) } }
+        }
+    }
+    private init(_ model: MovieModel, _ key: URL) {
+        self.model = model; self.key = key
         let first = Self.opening(model.frameSize, in: WindowSeat.area(WindowSeat.kept(Self.keptKey, MovieModel.defaults)).size, kept: Self.kept)
         window = NSWindow(contentRect: CGRect(origin: .zero, size: first),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
-        window.title = model.url.lastPathComponent
+        window.title = key.lastPathComponent
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.contentMinSize = CGSize(width: Self.narrowest, height: 380)
-        bar.attach(window, content: MovieEditorView(model: model, bar: bar, room: room))
-        model.sharer.window = window; model.sharer.frame = { [weak window] in window.map { $0.convertToScreen($0.contentView?.frame ?? .zero) } ?? .zero }
+        fill()
         room.window = window; room.wider = PanelSize.width
         seat = WindowSeat(window, room, Self.keptKey, MovieModel.defaults)
         AppWindows.present(window)
-        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak window, weak model] e in
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] e in
             guard let window, e.window === window else { return e }
+            let model = MainActor.assumeIsolated { self?.model }
             // 글을 쓰는 동안에는 글상자가 모두 받는다.
             if let pen = window.firstResponder as? NotePen { return pen.take(e) ? nil : e }
             if let pen = window.firstResponder as? LinePen { return pen.take(e) ? nil : e }
@@ -90,7 +150,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         bar.detach(); seat?.end()
         if let keys { NSEvent.removeMonitor(keys) }; keys = nil
         model.close()
-        Self.open[model.url] = nil
+        Self.open[key] = nil
         AppWindows.closed(window)
     }
 }
@@ -99,6 +159,17 @@ final class MovieEditor: NSObject, NSWindowDelegate {
 final class MovieModel: Observable {
     let watching = ObservationRegistrar()
     let url: URL, size: CGSize, bytes: Int
+    /// 이어서 고치고 있는 완성본. 편집은 원본(url)이 아니라 여기에 적는다.
+    let film: URL?
+    /// 완성본을 어떻게 열었는지와, 그것을 알리고 있는지.
+    @Watched var turn = FilmTurn.plain
+    @Watched var noticed = false
+    /// 합쳐진 영상과 편집 사이를 오간다. 창이 맡는다.
+    var turned: () -> Void = {}
+    func turnOver() { guard turn != .plain, progress == nil, take == nil else { return }; turned() }
+    /// 완성본을 저장할 때의 편집과 화질. 그대로면 새로 만들지 않는다.
+    private var asMade: (work: MovieNote.Work, quality: MovieExport.Quality, pace: Int?)?
+    func note(_ w: MovieNote.Work) { MovieNote.setWork(w, film ?? url, film: film != nil) }
     /// 열어 놓은 영상과, 이어 붙이려고 읽어 둔 영상들. 뺀 것도 되돌릴 수 있게 창을 닫을 때까지 둔다.
     let main: Piece
     var pieces: [String: Piece] = [:]
@@ -326,10 +397,12 @@ final class MovieModel: Observable {
     var seeking: Bool { deck.phase == .preparing }
     private var plan: [Clip] = [], laid: Stock
 
-    static func load(_ url: URL) async -> MovieModel? {
+    /// film을 주면 그 완성본을 저장할 때의 편집으로 원본(url)을 연다. 적힌 편집이 없으면 열지 않는다.
+    static func load(_ url: URL, film: URL? = nil) async -> MovieModel? {
         guard let main = await Piece.load(url) else { return nil }
         let poster = await poster(main.asset, duration: main.seconds, size: main.size)
-        var note = MovieNote.work(url, duration: main.seconds), songs: [String: Song] = [:], pieces: [String: Piece] = [:]
+        var note = MovieNote.work(film ?? url, film: film != nil, duration: main.seconds), songs: [String: Song] = [:], pieces: [String: Piece] = [:]
+        if film != nil, note == nil { return nil }
         if let saved = note?.stock {
             for f in Set(saved.compactMap(\.file)) { pieces[f] = await Piece.load(Joined.url(f), joined: true); Joined.touch(f) }
             // 찾을 수 없는 것은 그 자리만 빼고 나머지 편집은 살린다.
@@ -347,14 +420,21 @@ final class MovieModel: Observable {
         if let s = note?.says, s.contains(where: { songs[$0.file] == nil && $0.clean.flatMap { songs[$0] } == nil }) { note?.says = s.filter { songs[$0.file] != nil || $0.clean.flatMap { songs[$0] } != nil }; HUD.show("입혔던 목소리 파일을 찾을 수 없습니다") }
         for e in note?.effects ?? [] where songs[e.file] == nil { if let u = try? Effect.url(e.file) { songs[e.file] = try? await Song.load(u) }; if Chime.of(e.file) == nil { MusicStore.touch(e.file) } }
         if let e = note?.effects, e.contains(where: { songs[$0.file] == nil }) { note?.effects = e.filter { songs[$0.file] != nil }; HUD.show("넣었던 효과음 파일을 찾을 수 없습니다") }
-        let m = MovieModel(main, pieces, poster: poster, note: note, songs: songs)
+        let m = MovieModel(main, pieces, poster: poster, note: note, songs: songs, film: film)
+        if let film, let t = Ties.find(film) {
+            if let q = t.card.from?.quality.flatMap(MovieExport.Quality.init) { m.quality = q }
+            m.pace = t.card.from?.pace
+            let touched = FileManager.default.fileExists(atPath: t.next.path)
+            m.turn = .resumed(touched: touched)
+            if !touched { m.asMade = (m.now, m.quality, m.pace) }
+        }
         m.gifRate = m.gifRates.last { $0 <= m.gifRate } ?? m.gifRates[0]
         if main.least.isFinite, main.least > 0 { m.beat = min(0.1, max(1 / 60, main.least)) }
         return m
     }
-    private init(_ main: Piece, _ pieces: [String: Piece], poster: CGImage, note: MovieNote.Work?, songs: [String: Song]) {
+    private init(_ main: Piece, _ pieces: [String: Piece], poster: CGImage, note: MovieNote.Work?, songs: [String: Song], film: URL?) {
         let stock = Stock(own: main.seconds, note?.stock), basis = Basis(stock, main, pieces)
-        self.songs = songs; self.main = main; self.pieces = pieces; self.stock = stock; self.basis = basis; laid = stock
+        self.film = film; self.songs = songs; self.main = main; self.pieces = pieces; self.stock = stock; self.basis = basis; laid = stock
         renderer = Renderer(poster)
         url = main.url; size = main.size
         bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
@@ -569,17 +649,17 @@ final class MovieModel: Observable {
     }
     private func pack(_ to: URL) async throws {
         keep()
-        let movie = url, busy = Busy("이어서 편집할 파일 만들기"); defer { busy.end() }
+        let movie = url, film = film, busy = Busy("이어서 편집할 파일 만들기"); defer { busy.end() }
         let job = Task.detached(priority: .userInitiated) { [weak self] in
             var last = 0.0
-            try FilmPack.write(movie, to: to) { p in
+            try FilmPack.write(movie, film: film, to: to) { p in
                 guard p - last > 0.01 else { return }
                 last = p; Task { @MainActor in if self?.progress != nil { self?.progress = p } }
             }
         }
         try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
     }
-    private var title: String { url.deletingPathExtension().lastPathComponent }
+    private var title: String { (film ?? url).deletingPathExtension().lastPathComponent }
     /// 완성한 동영상이나 이어서 편집할 파일을 보낸다. 만드는 동안에는 창 위에 막대가 보인다.
     private(set) lazy var sharer: Sharer = {
         let s = Sharer(long: { [weak self] in await self?.deliver { [weak self] in guard let self else { throw CancellationError() }; return try await self.export() } })
@@ -660,17 +740,23 @@ final class MovieModel: Observable {
         } catch { if crammed { throw CaptureError("저장 공간이 모자랍니다. 공간을 비우거나 화질을 '작게'로 바꿔 주세요.") }; throw error }
     }
     /// 바뀐 것이 없으면 원본을, 있으면 새로 만든 파일을 돌려준다. 다 만든 뒤에만 보관함에 넣는다.
+    /// 완성본을 열고 아무것도 고치지 않았으면 그 완성본이다.
     func export() async throws -> URL {
         guard changed else { return url }
+        let work = now, quality = quality, pace = pace
+        if let film, let a = asMade, a == (work, quality, pace), FileManager.default.fileExists(atPath: film.path) { return film }
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: temp) }
         try await render(to: temp)
         let out = Library.newURL("mov")
         try FileManager.default.moveItem(at: temp, to: out)
+        let source = url, film = film
+        await Task.detached(priority: .userInitiated) { MovieNote.finish(out, from: source, work, quality: quality, pace: pace); if let film { MovieNote.rest(film) } }.value
         return out
     }
     private func sizes(_ out: URL) -> String {
         func text(_ n: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file) }
+        if out == film { return text((try? out.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
         return out == url ? text(bytes) : "\(text(bytes)) → \(text((try? out.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0))"
     }
     func save() {
@@ -719,7 +805,8 @@ struct MovieEditorView: View {
             VStack(spacing: 0) {
             MovieStage(model: model).background(desk ? Color(nsColor: .underPageBackgroundColor) : .black)
                 .animation(.easeOut(duration: 0.25), value: desk)
-                .overlay { StageHints(model: model) }
+                .overlay { StageHints(model: model).padding(.top, model.noticed ? FilmNotice.room : 0) }
+                .overlay { FilmNotice(model: model) }
             .overlay { TakeStage(model: model) }
             Divider().opacity(desk ? 1 : 0)
             VStack(spacing: 12) {
