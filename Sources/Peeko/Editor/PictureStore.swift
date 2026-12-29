@@ -61,7 +61,7 @@ enum PictureStore {
     static func remove(_ name: String) {
         guard valid(name) else { return }
         if let d = data(name) { lock.lock(); embedded[name] = d; lock.unlock() }
-        try? FileManager.default.trashItem(at: file(name), resultingItemURL: nil)
+        try? Trash.put(file(name))
     }
     /// 기억해 둔 사진을 비운다. 앱을 새로 켠 상태를 점검할 때 쓴다.
     static func forget() { lock.lock(); loaded = [:]; embedded = [:]; lock.unlock() }

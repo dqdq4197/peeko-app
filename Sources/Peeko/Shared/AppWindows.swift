@@ -23,10 +23,17 @@ enum AppWindows {
         }
         return f.origin
     }
-    static func present(_ window: NSWindow) {
+    /// 앞으로 부르기, 쓰던 앱과 창을 가리지 않고 열기, Dock에 내려 두기.
+    enum Arrival { case front, behind, dock }
+    static func present(_ window: NSWindow, _ how: Arrival = .front) {
         open.insert(ObjectIdentifier(window))
         let fresh = NSApp.activationPolicy() != .regular
         NSApp.setActivationPolicy(.regular)
+        switch how {
+        case .front: break
+        case .behind: window.orderFront(nil); return
+        case .dock: window.miniaturize(nil); return
+        }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         if fresh { Moment.after(0.15) { claimMenuBar(window) } }

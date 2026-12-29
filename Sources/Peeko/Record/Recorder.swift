@@ -548,7 +548,7 @@ final class Recorder: ObservableObject {
         dropRaw()
         if custom != nil { try? FileManager.default.removeItem(at: url) }
         else if FileManager.default.fileExists(atPath: url.path) {
-            do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
+            do { try Trash.put(url) }
             catch { HUD.show("휴지통으로 옮기지 못해 캡처 기록에 남겨 두었습니다") }
         }
         if restart {

@@ -39,6 +39,22 @@ final class MovieEditor: NSObject, NSWindowDelegate {
             opened()
         }
     }
+    /// 다시 켜지기 전에 보던 곳에서 연다. 보던 그대로면 알리지 않고, 그사이 원본이 없어졌으면 알린다.
+    static func reopen(_ url: URL, _ card: Comeback.Card, _ how: AppWindows.Arrival) async -> Bool {
+        if open[url] != nil { return true }
+        guard let m = await load(url, flat: card.flat == true) else { return false }
+        if open[url] != nil { m.close(); return true }
+        m.noticed = card.flat == false && m.turn == .lost
+        if let q = card.quality.flatMap(MovieExport.Quality.init) { m.quality = q; m.pace = card.pace }
+        open[url] = MovieEditor(m, url, card, how)
+        if let t = card.time, t > 0 { m.seek(t) }
+        return true
+    }
+    func card() -> Comeback.Card {
+        model.finishWriting()
+        return Comeback.Card(path: key.path, frame: Comeback.frame(window, room), small: window.isMiniaturized, time: model.time, quality: model.quality.rawValue, pace: model.pace,
+                             flat: model.turn == .plain ? nil : model.film == nil)
+    }
     /// 완성본이면 원본과 저장할 때의 편집으로, 아니면 그 파일을 읽는다.
     static func load(_ url: URL, flat: Bool) async -> MovieModel? {
         let origin = await Task.detached(priority: .userInitiated) { Ties.origin(url) }.value
@@ -105,7 +121,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
             if self.model.turn == .lost { self.seek() } else { Task { await self.turn(flat: self.model.film != nil) } }
         }
     }
-    private init(_ model: MovieModel, _ key: URL) {
+    private init(_ model: MovieModel, _ key: URL, _ card: Comeback.Card? = nil, _ how: AppWindows.Arrival = .front) {
         self.model = model; self.key = key
         let first = Self.opening(model.frameSize, in: WindowSeat.area(WindowSeat.kept(Self.keptKey, MovieModel.defaults)).size, kept: Self.kept)
         window = NSWindow(contentRect: CGRect(origin: .zero, size: first),
@@ -118,7 +134,8 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         fill()
         room.window = window; room.wider = PanelSize.width
         seat = WindowSeat(window, room, Self.keptKey, MovieModel.defaults)
-        AppWindows.present(window)
+        if let card { Comeback.place(window, card) }
+        AppWindows.present(window, how)
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] e in
             guard let window, e.window === window else { return e }
             let model = MainActor.assumeIsolated { self?.model }

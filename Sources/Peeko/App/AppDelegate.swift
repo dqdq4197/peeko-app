@@ -59,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         if !trying {
             Look.atLaunch(); Updates.shared.start(); Agent.sync()
-            WelcomeWindow.showIfNew(); Rescue.atLaunch(); AnnotateWindow.reopen()
+            WelcomeWindow.showIfNew(); Rescue.atLaunch(); Task { await Comeback.restore() }
             Task.detached(priority: .background) { Ties.tidy(); RawStore.tidy(); MusicStore.tidy(); Joined.tidy(); RawSlim.resume(); FilmPack.tidy() }
             VaultKeeper.shared.start()
             // 시작 안내에는 권한 단계가 따로 있다.
@@ -94,7 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationWillTerminate(_ note: Notification) { MovieNote.flush(); AnnotateWindow.keepAll() }
+    func applicationWillTerminate(_ note: Notification) { Comeback.leave() }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         WelcomeWindow.quitting = true
         guard let r = Recorder.current else { return .terminateNow }

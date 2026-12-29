@@ -266,8 +266,8 @@ enum Vault {
         let fm = FileManager.default; var n = 0
         for u in urls {
             let sides = Ties.leaving([u])
-            guard (try? fm.trashItem(at: u, resultingItemURL: nil)) != nil else { continue }
-            n += 1; for s in sides { try? fm.trashItem(at: s, resultingItemURL: nil) }
+            guard (try? Trash.put(u)) != nil else { continue }
+            n += 1; for s in sides { try? Trash.put(s) }
         }
         return n
     }

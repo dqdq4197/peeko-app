@@ -29,6 +29,21 @@ enum UpdateTest {
             if let e = AnnotateWindow.front.first?.desk.editor { e.drawing.stage.shadow = 0.77; e.objectWillChange.send() }
             say("저장 안 한 편집 \(AnnotateWindow.front.count)개, 바쁨 \(Updates.busy ?? "아님")")
         }
+        // 이미지와 영상을 열어 둔 채로 다시 켠다. 뒤이어 켜지는 앱은 보통처럼 켜지므로, 시험용 홈에서만 돌린다.
+        if CommandLine.arguments.contains("--windows") {
+            guard Library.home.path.contains("backlab") else { say("시험용 홈이 아님"); return }
+            UserDefaults.standard.set(true, forKey: Pref.welcomed)
+            let film = dir.appendingPathComponent("영상.mov"), plain = dir.appendingPathComponent("그대로.png"), edited = dir.appendingPathComponent("고침.png")
+            try? await ZoomTest.movie(film)
+            for u in [plain, edited] { try? Project.png(SelfTest.pageImage(width: 800, height: 500))!.write(to: u) }
+            AnnotateWindow.open(plain); await nap(500); AnnotateWindow.open(edited); await nap(500); MovieEditor.open(film); await nap(2500)
+            AnnotateWindow.front.first { $0.title == "고침.png" }?.desk.editor.drawing.stage.shadow = 0.77
+            if let m = MovieEditor.open[film]?.model { m.edit { m.notes = [Note(start: 0, end: 6)]; m.notes[0].text = "보던 곳" }; m.seek(3.5) }
+            let v = NSScreen.main!.visibleFrame
+            for (i, n) in ["그대로.png", "영상.mov", "고침.png"].enumerated() { let w = NSApp.windows.first { $0.title == n }; w?.setFrameOrigin(CGPoint(x: v.minX + 260 + CGFloat(i * 60), y: v.minY + CGFloat(i * 50))); w?.orderFront(nil) }
+            await nap(1200)
+            if CommandLine.arguments.contains("--relaunch") { say("다시 열기"); WelcomeWindow.relaunch(); await nap(15000); say("꺼지지 않음"); return }
+        }
         Updates.shared.check()
         for _ in 0..<400 {
             await nap(100)

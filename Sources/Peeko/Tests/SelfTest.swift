@@ -47,7 +47,7 @@ enum SelfTest {
     /// 걸리는 때(초). 묶음을 비슷한 길이로 나누는 데만 쓰므로 정확하지 않아도 된다. 여기에 없으면 1초로 친다. 끝에 나오는 TIME 줄을 보고 고친다.
     static let costs: [String: Double] = [
         "voice": 38, "glance": 28, "scroll": 25, "sheet": 23, "reel": 23, "stretch": 22, "deck": 19, "shuttle": 24, "swell": 12, "show": 19, "lanes": 19, "tone": 16, "face": 15, "note": 14,
-        "size": 12, "join": 12, "film": 12, "rule": 8, "editor": 12, "shelf": 12, "music": 10, "fill": 10, "tilt": 10, "call": 9, "turn": 9, "effect": 9, "rewrite": 8, "zoom": 8, "welcome": 8, "settings": 8,
+        "size": 12, "join": 12, "film": 12, "back": 6, "rule": 8, "editor": 12, "shelf": 12, "music": 10, "fill": 10, "tilt": 10, "call": 9, "turn": 9, "effect": 9, "rewrite": 8, "zoom": 8, "welcome": 8, "settings": 8,
         "privacy": 7, "selection": 7, "stage": 7, "combine": 7, "history": 7, "pointer": 7, "camera": 6, "bar": 6, "palette": 6, "pin": 4, "boxTail": 4, "gate": 4, "url": 9, "open": 5, "menu": 4, "intent": 4, "crop": 8, "agent": 6, "lens": 4,
         "movie": 3, "rescue": 3, "cue": 2, "pen": 12, "shape": 5, "group": 3, "permission": 3, "permit": 14, "seat": 8, "caption": 3, "align": 2, "snap": 2, "tail": 2,
     ]
@@ -75,7 +75,7 @@ enum SelfTest {
             : URL(fileURLWithPath: args.last!)
         try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
         let dir = place.real
-        Library.apart = dir.appendingPathComponent("home-\(getpid())", isDirectory: true)
+        Library.apart = dir.appendingPathComponent("home-\(getpid())", isDirectory: true); Trash.bin = dir.appendingPathComponent("trash-\(getpid())", isDirectory: true)
         // 어느 점검부터 돌려도 앱이 준비되어 있게 한다.
         await MainActor.run { _ = NSApplication.shared; MovieModel.defaults = nil; Cue.silent = true; OpenedFiles.trial = []
             let own = "peeko-url-own-\(getpid())"; UrlBook.shared = UrlBook(UserDefaults.box(own)) }
@@ -272,6 +272,7 @@ enum SelfTest {
             ("pack", { await PackTest.run(image: base, dir: dir, check: check) }),
             ("join", { await JoinTest.run(dir: dir, check: check) }),
             ("rule", { await RuleTest.run(dir: dir, check: check) }),
+            ("back", { await BackTest.run(image: base, dir: dir, check: check) }),
             ("film", { await FilmTest.run(image: base, dir: dir, check: check) }),
             ("vault", { await VaultTest.run(image: base, dir: dir, check: check) }),
             ("ties", { await TiesTest.run(image: base, dir: dir, check: check) }),

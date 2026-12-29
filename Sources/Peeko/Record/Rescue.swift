@@ -70,7 +70,7 @@ enum Rescue {
                 QuickAccess.shared.show(url)
                 HUD.show("중간에 끊긴 녹화를 되살렸습니다 (\(length(s)))")
             case let .lost(url):
-                try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                try? Trash.put(url)
                 HUD.show("끊긴 녹화가 너무 짧거나 손상되어 되살리지 못했습니다")
             }
         }

@@ -66,6 +66,8 @@ extension Updates: SPUUpdaterDelegate {
     nonisolated func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem, untilInvokingBlock go: @escaping () -> Void) -> Bool {
         MainActor.assumeIsolated { hold(go) }
     }
+    /// 곧 꺼졌다가 새 버전으로 켜진다.
+    nonisolated func updaterWillRelaunchApplication(_ updater: SPUUpdater) { MainActor.assumeIsolated { Comeback.due = true } }
 }
 
 extension Updates: SPUStandardUserDriverDelegate {

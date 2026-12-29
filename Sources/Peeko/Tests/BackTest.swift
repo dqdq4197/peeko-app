@@ -1,0 +1,88 @@
+@testable import PeekoCore
+import AppKit
+
+/// 앱이 스스로 다시 켜질 때 열려 있던 편집 창이 보던 그대로 돌아오는지 본다. 앱을 끄는 대신 창을 모두 닫고 다시 연다.
+@MainActor
+enum BackTest {
+    static func run(image: CGImage, dir: URL, check: (String, Bool, String) -> Void) async {
+        let fm = FileManager.default, work = dir.appendingPathComponent("back", isDirectory: true), home = work.appendingPathComponent("home", isDirectory: true)
+        let was = (Vault.home, Ties.folder, RawStore.folder, Draft.folder), stores = (MovieModel.defaults, Editor.store)
+        try? fm.removeItem(at: work); try? fm.createDirectory(at: home, withIntermediateDirectories: true)
+        Vault.home = home.real; Listen.silent = true; MovieModel.defaults = UserDefaults.box("back-model-\(getpid())"); Editor.store = UserDefaults.box("back-image-\(getpid())")
+        Ties.folder = home.appendingPathComponent("notes", isDirectory: true); RawStore.folder = home.appendingPathComponent("originals", isDirectory: true); Draft.folder = home.appendingPathComponent("drafts", isDirectory: true)
+        defer {
+            quit(); Draft.leaving = false; Comeback.due = false; Comeback.drop()
+            (Vault.home, Ties.folder, RawStore.folder, Draft.folder) = was; (MovieModel.defaults, Editor.store) = stores; Listen.silent = false; Vault.look()
+        }
+        do { try await go(image, work, check) } catch { check("다시 켜질 때 창 되돌리기", false, "\(error)") }
+    }
+    private static func window(_ n: String) -> NSWindow? { NSApp.windows.first { ($0.isVisible || $0.isMiniaturized) && $0.title == n } }
+    private static func image(_ n: String) -> AnnotateWindow? { AnnotateWindow.front.first { $0.title == n } }
+    /// 끄면 macOS가 창을 모두 닫는다.
+    private static func quit() { for t in AnnotateWindow.front.map(\.title) + MovieEditor.front.map(\.title) { window(t)?.close() } }
+    private static func restart(due: Bool) async -> [URL] {
+        Comeback.due = due; Comeback.leave(); quit(); Draft.leaving = false; Comeback.due = false
+        return await Comeback.restore { _ in false }
+    }
+    private static var order: [String] { (AnnotateWindow.front.map { ($0.depth, $0.title) } + MovieEditor.front.map { ($0.depth, $0.title) }).sorted { $0.0 < $1.0 }.map(\.1) }
+
+    private static func go(_ picture: CGImage, _ work: URL, _ check: (String, Bool, String) -> Void) async throws {
+        let fm = FileManager.default, raw = Vault.inside.appendingPathComponent("녹화.mov")
+        try await ZoomTest.movie(raw); Ties.shot(raw)
+        guard let m = await MovieModel.load(raw) else { check("원본 열기", false, ""); return }
+        m.edit { m.notes = [Note(start: 1, end: 3)]; m.notes[0].text = "처음 글" }
+        let film = try await m.export(); m.close()
+        let plain = work.appendingPathComponent("그대로.png"), edited = work.appendingPathComponent("고침.png"), kept = work.appendingPathComponent("저장함.png")
+        for u in [plain, edited, kept] { try Library.writePNG(picture, to: u, scale: 2) }
+        func ready(_ u: URL) async -> MovieModel? { MovieEditor.open(u); await SelfTest.until(SelfTest.patient(8000)) { MovieEditor.open[u] != nil }; return MovieEditor.open[u]?.model }
+
+        AnnotateWindow.open(plain); AnnotateWindow.open(edited); AnnotateWindow.open(kept)
+        guard let r = await ready(raw), let f = await ready(film), let e = image("고침.png"), let k = image("저장함.png") else { check("창 열기", false, "\(order)"); return }
+        e.desk.editor.drawing.stage.shadow = 0.77; k.desk.editor.drawing.stage.shadow = 0.33; _ = k.keep()
+        r.quality = .small; r.pace = 15; r.seek(2.5); f.seek(4)
+        f.edit { f.notes[0].text = "더 고친 글" }
+        let area = WindowSeat.areas[0], names = [raw, film, plain, edited, kept].map(\.lastPathComponent)
+        for (i, n) in names.enumerated() { window(n)?.setFrameOrigin(CGPoint(x: area.maxX - (window(n)?.frame.width ?? 0) - CGFloat(i * 9), y: area.minY + CGFloat(i * 13))) }
+        // 앞뒤 차례를 섞는다. 영상이 이미지 사이에 있다.
+        for n in [names[3], names[0], names[2], names[1], names[4]] { window(n)?.orderFrontRegardless() }
+        await Moment.pass(200)
+        let frames = names.map { window($0)?.frame }, before = order
+        let lost = await restart(due: true); await Moment.pass(200)
+        check("다시 켜지면 열려 있던 창이 모두 돌아옴", lost.isEmpty && Set(order) == Set(names) && order.count == 5, "\(order) \(lost)")
+        check("자리와 크기가 그대로", names.map { window($0)?.frame } == frames, "\(frames) \(names.map { window($0)?.frame })")
+        check("겹친 차례가 그대로", order == before, "\(before) \(order)")
+        let r2 = MovieEditor.open[raw]?.model, f2 = MovieEditor.open[film]?.model
+        check("영상은 보던 곳과 고른 화질로", abs((r2?.time ?? 0) - 2.5) < 0.05 && r2?.quality == .small && r2?.pace == 15 && abs((f2?.time ?? 0) - 4) < 0.05, "\(r2?.time ?? -1) \(f2?.time ?? -1)")
+        check("완성본은 고치던 편집으로, 알림 없이", f2?.film == film && f2?.notes.first?.text == "더 고친 글" && f2?.noticed == false, "")
+        func shadow(_ n: String) -> CGFloat? { image(n)?.desk.editor.drawing.stage.shadow }
+        check("저장하지 않은 이미지도 그대로", shadow("고침.png") == 0.77 && shadow("저장함.png") == 0.33, "\(String(describing: shadow("고침.png"))) \(String(describing: shadow("저장함.png")))")
+        let dirty = names.suffix(3).map { n in image(n).map { !$0.isSaved } }
+        check("저장한 것은 닫을 때 묻지 않음", dirty == [false, true, false], "\(dirty)")
+        check("같은 파일을 다시 열면 그 창", AnnotateWindow.holding(edited) === image("고침.png") && AnnotateWindow.holding(plain) != nil, "")
+        check("적어 둔 것은 한 번만 씀", !fm.fileExists(atPath: Comeback.file.path), "")
+
+        await MovieEditor.open[film]?.turn(flat: true); _ = await restart(due: true)
+        let flat = MovieEditor.open[film]?.model
+        check("합쳐진 영상으로 보던 것은 그대로", flat?.film == nil && flat?.turn == .flat && flat?.noticed == false, "\(String(describing: flat?.turn))")
+        // Dock에 내려 둔 것과 그사이 없어진 것.
+        window(names[2])?.miniaturize(nil); window(names[4])?.close()
+        await SelfTest.until(4000) { window(names[2])?.isMiniaturized == true }
+        let small = window(names[2])?.isMiniaturized == true
+        Comeback.due = true; Comeback.leave(); quit(); Draft.leaving = false; Comeback.due = false; try fm.removeItem(at: raw)
+        let gone = await Comeback.restore { _ in false }; await SelfTest.until(4000) { window(names[2])?.isMiniaturized == true }
+        check("없어진 파일은 알리고 나머지는 엶", gone.map(\.lastPathComponent) == ["녹화.mov"] && Set(order) == Set([names[1], names[2], names[3]]), "\(gone) \(order)")
+        // 스테이지 매니저를 켠 Mac에서는 창이 Dock으로 내려가지 않는다.
+        if small { check("Dock에 내려 둔 창은 내려 둔 채로", window(names[2])?.isMiniaturized == true, "") } else { print("INFO  이 환경에서는 창이 Dock으로 내려가지 않음") }
+
+        // 앞의 앱이 아직 끄는 중이면 다 적을 때까지 기다린다.
+        Comeback.due = true; Comeback.leave(); quit(); Draft.leaving = false; Comeback.due = false; var looks = 0
+        let waited = await Comeback.restore { _ in looks += 1; return looks < 6 }
+        check("앞의 앱이 꺼질 때까지 기다림", (6..<20).contains(looks) && waited.isEmpty && order.count == 3 && shadow("고침.png") == 0.77, "\(looks) \(order)")
+        // 사용자가 끈 때는 저장하지 않은 이미지만 이어 간다.
+        window(names[3])?.close(); AnnotateWindow.open(edited); image("고침.png")?.desk.editor.drawing.stage.shadow = 0.5
+        _ = await restart(due: false)
+        check("직접 끈 뒤에는 저장하지 않은 이미지만", order == ["고침.png"] && shadow("고침.png") == 0.5, "\(order)")
+        quit(); Draft.flush()
+        check("닫으면 남기는 것이 없음", ((try? fm.contentsOfDirectory(atPath: Draft.folder.path)) ?? []).isEmpty, "\((try? fm.contentsOfDirectory(atPath: Draft.folder.path)) ?? [])")
+    }
+}

@@ -169,13 +169,11 @@ final class HistoryModel: ObservableObject {
         guard !list.isEmpty else { return }
         // 가리기 전 원본이 남지 않도록 편집 정보도 함께 옮긴다.
         let sides = Ties.leaving(list.map(\.url))
-        NSWorkspace.shared.recycle(list.map(\.url) + sides) { moved, error in
-            Task { @MainActor in
-                if !moved.isEmpty { self.trashed.append(moved.map { (from: $0.key, trash: $0.value) }) }
-                self.reload()
-                if let error { HUD.show("휴지통으로 옮기지 못했습니다: \(error.localizedDescription)") }
-                else { HUD.show(list.count == 1 ? "휴지통으로 옮겼습니다. ⌘Z로 되돌립니다" : "\(list.count)개를 휴지통으로 옮겼습니다. ⌘Z로 되돌립니다") }
-            }
+        Trash.put(list.map(\.url) + sides) { moved, error in
+            if !moved.isEmpty { self.trashed.append(moved.map { (from: $0.key, trash: $0.value) }) }
+            self.reload()
+            if let error { HUD.show("휴지통으로 옮기지 못했습니다: \(error.localizedDescription)") }
+            else { HUD.show(list.count == 1 ? "휴지통으로 옮겼습니다. ⌘Z로 되돌립니다" : "\(list.count)개를 휴지통으로 옮겼습니다. ⌘Z로 되돌립니다") }
         }
     }
     /// 마지막에 버린 것을 제자리로 돌려놓고, 돌아온 파일을 알려 준다. 그사이 같은 이름이 생겼으면 덮어쓰지 않는다.
