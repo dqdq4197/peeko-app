@@ -156,7 +156,7 @@ struct NotePanel: View {
         if n.style == .call {
             PanelRow(n.numbered ? model.steps[n.id].map { "번호 붙이기  \($0)" } ?? "번호 붙이기" : "번호 붙이기", help: PanelHelp(name: "번호 붙이기", text: "나오는 차례대로 번호를 매깁니다. 순서가 바뀌면 저절로 다시 매깁니다.", popup: model.popup)) {
                 PanelSwitch(name: "번호 붙이기", on: Binding(get: { n.numbered }, set: { v in model.changeNote { $0.step = v } }))
-            }.disabled(n.text.isEmpty && n.numbered)
+            }
             if model.nearClick != nil { PanelButton(title: "클릭한 곳 가리키기", symbol: "cursorarrow.click") { model.aimClick() } }
         } else {
             PanelRow("자리") { SeatGrid(x: n.x, y: n.y) { x, y in model.changeNote { $0.x = x; $0.y = y } } }
