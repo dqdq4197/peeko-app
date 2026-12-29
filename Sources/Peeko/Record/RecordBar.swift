@@ -104,6 +104,7 @@ final class RecordBarModel: ObservableObject {
     var onLower: (Bool) -> Void = { _ in }
     /// 막대를 닫고 카메라 권한을 켜는 곳을 연다.
     var onCameraSettings: () -> Void = {}
+    var onMicSettings: () -> Void = {}
     /// 고른 카메라. 안 쓰면 nil. 전에 고른 카메라가 빠져 있으면 있는 것을 쓴다.
     var camera: String? {
         guard defaults.bool(forKey: Pref.camera) else { return nil }
@@ -359,6 +360,10 @@ struct RecordPopup: View {
             case .microphone:
                 title("마이크")
                 if model.microphones.count > 5 { ScrollView { microphones }.frame(height: 180) } else { microphones }
+                if MicAccess.denied {
+                    note("마이크 권한이 꺼져 있습니다. 시스템 설정에서 Peeko를 켜면 목소리를 함께 담을 수 있습니다.")
+                    Button("닫고 시스템 설정 열기…", action: model.onMicSettings).controlSize(.small)
+                }
             case .pointer:
                 title("포인터 강조")
                 segments(PointerStyle.Mode.allCases.map(\.title), model.pointer.mode.rawValue) { model.pointer.mode = .allCases[$0] }
@@ -369,7 +374,7 @@ struct RecordPopup: View {
                 if model.keys == .all { note("입력한 글자가 영상에 그대로 남습니다.") }
                 if model.keys != .off, !allowed {
                     note("손쉬운 사용 권한이 필요합니다. " + KeyAccess.hint)
-                    Button("닫고 권한 요청…", action: model.onPermission).controlSize(.small)
+                    Button("닫고 허용하기…", action: model.onPermission).controlSize(.small)
                 }
             case .more:
                 title("카운트다운")

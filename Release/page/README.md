@@ -50,7 +50,7 @@ brew uninstall --formula peeko
 brew install --cask dqdq4197/tap/peeko
 ```
 
-앱 서명이 바뀌어 화면 기록 권한은 한 번 더 켜야 합니다. Peeko가 알아차려 안내하면 **다시 허용하기**를 누르세요.
+앱 서명이 바뀌어 화면 기록 권한은 한 번 더 켜야 합니다. Peeko가 알아차려 안내하면 **다시 허용…**을 누르세요.
 
 ## 의견 보내기
 

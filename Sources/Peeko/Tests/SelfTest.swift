@@ -49,7 +49,7 @@ enum SelfTest {
         "voice": 38, "glance": 28, "scroll": 25, "sheet": 23, "reel": 23, "stretch": 22, "deck": 19, "shuttle": 24, "swell": 12, "show": 19, "lanes": 19, "tone": 16, "face": 15, "note": 14,
         "size": 12, "join": 12, "rule": 8, "editor": 12, "shelf": 12, "music": 10, "fill": 10, "tilt": 10, "call": 9, "turn": 9, "effect": 9, "rewrite": 8, "zoom": 8, "welcome": 8, "settings": 8,
         "privacy": 7, "selection": 7, "stage": 7, "combine": 7, "history": 7, "pointer": 7, "camera": 6, "bar": 6, "palette": 6, "pin": 4, "boxTail": 4, "gate": 4, "url": 9, "open": 5, "menu": 4, "intent": 4, "crop": 8, "agent": 6, "lens": 4,
-        "movie": 3, "rescue": 3, "cue": 2, "pen": 12, "shape": 5, "group": 3, "permission": 3, "caption": 3, "align": 2, "snap": 2, "tail": 2,
+        "movie": 3, "rescue": 3, "cue": 2, "pen": 12, "shape": 5, "group": 3, "permission": 3, "permit": 14, "caption": 3, "align": 2, "snap": 2, "tail": 2,
     ]
     /// 오래 걸리는 것부터 그때 가장 짧은 묶음에 넣는다. 같은 목록이면 언제나 같게 나뉘어 빠지거나 겹치는 것이 없다.
     static func share(_ names: [String], _ n: Int, of m: Int) -> [String] {
@@ -247,6 +247,7 @@ enum SelfTest {
             ("pointer", { await PointerTest.run(dir: dir, check: check) }),
             ("welcome", { await WelcomeTest.run(dir: dir, check: check) }),
             ("permission", { await PermissionTest.run(dir: dir, check: check) }),
+            ("permit", { await PermitTest.run(dir: dir, check: check) }),
             ("palette", { await PaletteTest.run(dir: dir, check: check) }),
             ("text", { await TextTest.run(base: base, dir: dir, check: check) }),
             ("privacy", { await PrivacyTest.run(dir: dir, check: check) }),

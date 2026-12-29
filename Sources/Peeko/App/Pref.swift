@@ -1,7 +1,7 @@
 enum Pref {
     static let look = "look", agent = "agentAllowed", agentSeen = "agentSeen"
     static let historySize = "historySize"
-    static let permissionIdentity = "permissionIdentity", permissionPending = "permissionPending", permissionNoticed = "permissionNoticed"
+    static let permissionIdentity = "permissionIdentity", permissionPending = "permissionPending", permissionNoticed = "permissionNoticed", permitSeat = "permitSeat"
     static let autoCopy = "autoCopy", systemAudio = "systemAudio", microphone = "microphone"
     static let urlAllowed = "urlCommandsAllowed", urlActions = "urlActions", urlOn = "urlOn", lastArea = "lastArea", loupe = "loupe", capturePointer = "capturePointer"
     static let cardSeconds = "cardSeconds", cardSaves = "cardSaves", cardSize = "cardSize", cardFollows = "cardFollows", cardCorner = "cardCorner"

@@ -64,6 +64,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             VaultKeeper.shared.start()
             // 시작 안내에는 권한 단계가 따로 있다.
             if UserDefaults.standard.bool(forKey: Pref.welcomed) { PermissionWindow.atLaunch() }
+            // 다른 권한을 켜다 다시 열렸거나 시작 안내로 이어지는 때.
+            PermitCard.resume()
         }
         ready()
     }

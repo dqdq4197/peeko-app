@@ -1,0 +1,125 @@
+@testable import PeekoCore
+import AppKit
+import SwiftUI
+
+/// 권한 안내 카드. 이 Mac의 권한과 시스템 설정은 건드리지 않고, 가짜 설정 창과 가짜 권한으로 본다.
+@MainActor
+enum PermitTest {
+    static func run(dir: URL, check: (String, Bool, String) -> Void) async {
+        let suite = "peeko-permit-\(getpid())".box, d = UserDefaults(suiteName: suite)!, was = PermitCard.world
+        defer { PermitCard.current?.close(); PermitCard.world = was; d.removePersistentDomain(forName: suite) }
+        places(check); faces(dir, check)
+
+        let area = CGRect(x: -22000, y: -22000, width: 1600, height: 1000), row = CGRect(x: -20900, y: -21500, width: 344, height: 64)
+        var on = false, pane: CGRect?, front = false, opened: [Permit] = [], told = 0
+        PermitCard.world = .init(allowed: { _ in on }, pane: { pane }, front: { front }, open: { opened.append($0) }, defaults: d, level: .normal, area: { _ in area })
+        func card() -> CGRect { PermitCard.current?.panel.frame ?? .null }
+        func near(_ a: CGRect, _ b: CGRect) -> Bool { abs(a.minX - b.minX) < 1 && abs(a.minY - b.minY) < 1 && abs(a.width - b.width) < 1 && abs(a.height - b.height) < 1 }
+        func seat(_ p: Permit = .screen) -> CGRect { PermitCard.seat(PermitCard.size(.guide, p), by: pane!, in: area) }
+
+        // 설정이 앞에 나온 뒤에 떠나고, 그 창을 따라간다.
+        PermitCard.lead(.screen, from: row, face: .row, home: { row }) { told += 1 }
+        await Moment.pass(300)
+        let stays = opened == [.screen] && PermitCard.current?.out == false && PermitCard.away.permit == nil && PermitCard.current?.panel.isVisible == false
+        pane = CGRect(x: -21900, y: -21700, width: 700, height: 600); await Moment.pass(300)
+        let behind = PermitCard.current?.out == false
+        front = true; await SelfTest.until(2000) { PermitCard.current?.out == true }
+        let left = PermitCard.away.permit == .screen
+        await SelfTest.until(3000) { near(card(), seat()) }
+        check("설정이 열리면 줄이 떨어져 나와 옆에 붙음", stays && behind && left && near(card(), seat()) && PermitCard.current?.look.face == .guide, "\(stays) \(behind) \(left) \(card())")
+        pane = pane!.offsetBy(dx: 60, dy: -40); await SelfTest.until(1500) { near(card(), seat()) }
+        let followed = near(card(), seat()), before = card()
+        pane = pane!.offsetBy(dx: 640, dy: 0); await SelfTest.until(2000) { near(card(), seat()) }
+        check("설정 창을 따라가고 자리가 없으면 반대쪽으로", followed && near(card(), seat()) && card().maxX < pane!.minX && before.minX > pane!.minX - 640, "\(before) \(card())")
+        let there = pane; pane = nil; await SelfTest.until(1500) { PermitCard.current?.panel.isVisible == false }
+        let hid = PermitCard.current?.panel.isVisible == false; pane = there; await SelfTest.until(1500) { PermitCard.current?.panel.isVisible == true }
+        check("설정이 숨으면 함께 숨었다 돌아옴", hid && PermitCard.current?.panel.isVisible == true && near(card(), seat()), "\(hid)")
+        let kept = d.dictionary(forKey: Pref.permitSeat)
+        on = true; await SelfTest.until(2000) { PermitCard.current?.look.face == .done }
+        let done = PermitCard.current?.look.face == .done && told == 0
+        await SelfTest.until(4000) { PermitCard.current == nil }
+        check("켜지면 제자리로 돌아가 알림", done && told == 1 && PermitCard.current == nil && PermitCard.away.permit == nil && d.object(forKey: Pref.permitSeat) == nil, "\(done) \(told)")
+
+        // 이미 켜져 있으면 아무것도 띄우지 않는다.
+        opened = []; PermitCard.lead(.control) { told += 1 }
+        check("이미 켜져 있으면 바로 이어 감", told == 2 && opened.isEmpty && PermitCard.current == nil, "\(told) \(opened)")
+
+        // 앱이 다시 열렸을 때
+        d.set(kept, forKey: Pref.permitSeat); let old = NSRectFromString(kept?["frame"] as? String ?? "")
+        let who = PermitCard.resume(home: { _ in row }), again = card(), face = PermitCard.current?.look.face
+        await SelfTest.until(5000) { PermitCard.current == nil }
+        let once = PermitCard.resume() == nil
+        on = false; d.set(kept, forKey: Pref.permitSeat); let off = PermitCard.resume() == nil && d.object(forKey: Pref.permitSeat) == nil
+        on = true; var stale = kept ?? [:]; stale["at"] = Date().timeIntervalSinceReferenceDate - 900; d.set(stale, forKey: Pref.permitSeat); let late = PermitCard.resume() == nil
+        check("다시 열리면 있던 자리에서 이어 받음", who == .screen && face == .done && abs(again.minX - old.minX) < 1 && abs(again.maxY - old.maxY) < 1 && once && off && late, "\(old) \(again) \(once) \(off) \(late)")
+
+        // 거절해 둔 권한은 먼저 권하고, 누르기 전에는 설정을 열지 않는다.
+        on = false; opened = []; front = true
+        PermitCard.offer(.mic); let one = PermitCard.current; PermitCard.offer(.mic); await Moment.pass(300)
+        let quiet = opened.isEmpty && one === PermitCard.current && one?.out == false && one?.look.face == .offer
+        one?.press(.open); await SelfTest.until(3000) { near(card(), seat(.mic)) }
+        check("거절한 권한은 권하기만 하다 누르면 안내", quiet && opened == [.mic] && near(card(), seat(.mic)), "\(quiet) \(opened) \(card())")
+        PermitCard.current?.press(.close); await SelfTest.until(2000) { PermitCard.current == nil }
+        let shut = PermitCard.current == nil
+        PermitCard.offer(.speech); await Moment.pass(100); Moment.stall(21); await SelfTest.until(1000) { PermitCard.current == nil }
+        check("닫거나 그냥 두면 사라짐", shut && PermitCard.current == nil && told == 2, "\(shut) \(told)")
+        await line(dir, check)
+    }
+
+    private static func places(_ check: (String, Bool, String) -> Void) {
+        let area = CGRect(x: 0, y: 0, width: 1440, height: 860), size = CGSize(width: 268, height: 160)
+        let r = PermitCard.seat(size, by: CGRect(x: 100, y: 200, width: 700, height: 600), in: area), l = PermitCard.seat(size, by: CGRect(x: 700, y: 200, width: 700, height: 600), in: area)
+        let i = PermitCard.seat(size, by: CGRect(x: 100, y: 40, width: 1240, height: 780), in: area), low = PermitCard.seat(size, by: CGRect(x: 100, y: -400, width: 700, height: 600), in: area)
+        check("안내가 앉는 자리", r.minX == 814 && r.maxY == 650 && l.maxX == 686 && i.maxX == 1324 && i.minY == 56 && low.minY == 10 && [r, l, i, low].allSatisfy(area.contains), "\(r) \(l) \(i) \(low)")
+        func w(_ pid: Int, _ layer: Int, _ r: CGRect) -> [String: Any] { [kCGWindowOwnerPID as String: pid_t(pid), kCGWindowLayer as String: layer, kCGWindowBounds as String: r.dictionaryRepresentation] }
+        let all = [w(7, 0, CGRect(x: 300, y: 200, width: 420, height: 300)), w(9, 0, CGRect(x: 0, y: 0, width: 1400, height: 800)), w(7, 0, CGRect(x: 100, y: 50, width: 720, height: 600)), w(7, 25, CGRect(x: 0, y: 0, width: 1440, height: 900))]
+        let got = SystemSettings.pick(all, pid: 7, top: 900), none = SystemSettings.pick(all, pid: 8, top: 900)
+        check("시스템 설정 창 고르기", got == CGRect(x: 100, y: 250, width: 720, height: 600) && none == nil, "\(String(describing: got))")
+        let a = CGRect(x: 0, y: 0, width: 344, height: 64), b = CGRect(x: 600, y: 300, width: 268, height: 160), path = (0...20).map { PermitCard.along(a, b, Double($0) / 20) }
+        check("날아가는 길", path.first == a && path.last.map { abs($0.minX - 600) < 0.01 && abs($0.minY - 300) < 0.01 && abs($0.width - 268) < 0.01 } == true && zip(path, path.dropFirst()).allSatisfy { $0.minX <= $1.minX + 0.01 } && path[4].minX > 200, "\(path[4])")
+        check("권한마다 설정의 제 목록을 엶", Set(Permit.allCases.map(\.settings)).count == 5 && Permit.allCases.allSatisfy { $0.settings.absoluteString.contains("Privacy_") } && Permit.screen.steps.count == 2 && Permit.control.steps.count == 1, "")
+    }
+
+    /// 카드의 모든 모습. 글이 카드 밖으로 넘치지 않는지도 본다.
+    private static func faces(_ dir: URL, _ check: (String, Bool, String) -> Void) {
+        var over: [String] = []
+        let all: [(Permit, PermitCard.Face, Bool)] = Permit.allCases.flatMap { [($0, .offer, false), ($0, .guide, false), ($0, .row, false)] } + [(.screen, .guide, true), (.control, .guide, true), (.screen, .done, false)]
+        for (p, f, adding) in all {
+            let look = PermitCard.Look(p, f), size = PermitCard.size(f, p, adding: adding); look.adding = adding
+            let need = NSHostingView(rootView: PermitCardView(look: look, act: { _ in }, plain: true).content(f).frame(width: size.width).fixedSize()).fittingSize
+            if need.width > size.width + 0.5 || need.height > size.height + 0.5 || need.height < size.height - 10 { over.append("\(p) \(f) \(adding) \(need) \(size)") }
+            for dark in [false, true] where f != .row {
+                let v = NSHostingView(rootView: PermitCardView(look: look, act: { _ in }, plain: true)); v.sizingOptions = []; v.frame = CGRect(origin: .zero, size: size); v.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                EditorTest.snapshot(v, dir.appendingPathComponent("permit-\(p)-\(f)\(adding ? "-add" : "")-\(dark ? "dark" : "light").png"))
+            }
+        }
+        // 날아가는 도중의 모습
+        for (i, mix) in [0.2, 0.5, 0.8].enumerated() {
+            let look = PermitCard.Look(.screen, .guide), r = PermitCard.along(CGRect(x: 0, y: 0, width: 344, height: 64), CGRect(origin: CGPoint(x: 600, y: 200), size: PermitCard.size(.guide, .screen)), mix * 0.42)
+            look.last = .row; look.mix = mix
+            let v = NSHostingView(rootView: PermitCardView(look: look, act: { _ in }, plain: true)); v.sizingOptions = []; v.frame = CGRect(origin: .zero, size: r.size); v.appearance = NSAppearance(named: .aqua)
+            EditorTest.snapshot(v, dir.appendingPathComponent("permit-fly-\(i).png"))
+            // 내용이 카드보다 커도 카드를 밀어내지 않아야 위가 잘리지 않는다.
+            let fits = NSHostingController(rootView: PermitCardView(look: look, act: { _ in }, plain: true)).sizeThatFits(in: r.size)
+            if abs(fits.width - r.width) > 0.5 || abs(fits.height - r.height) > 0.5 { over.append("날아가는 중 \(mix) \(fits) \(r.size)") }
+        }
+        check("안내의 글이 카드에 들어맞음", over.isEmpty, over.joined(separator: " / "))
+    }
+
+    /// 창 안의 줄: 있을 때, 떠났을 때, 켜졌을 때.
+    private static func line(_ dir: URL, _ check: (String, Bool, String) -> Void) async {
+        let spot = PermitSpot(), v = NSHostingView(rootView: PermitRow(.screen, spot, action: ("허용…", {})).frame(width: 368).padding(16))
+        let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 400, height: 96), styleMask: .borderless, backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false; w.contentView = v; let none = spot.rect == nil
+        w.orderFrontRegardless(); await Moment.pass(100)
+        let r = spot.rect
+        for dark in [false, true] {
+            w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); w.backgroundColor = .windowBackgroundColor
+            let f = NSHostingView(rootView: PermitRow(.screen, PermitSpot(), action: ("허용…", {})).frame(width: 368).padding(16).background(Color(nsColor: .windowBackgroundColor)))
+            f.frame = CGRect(x: 0, y: 0, width: 400, height: 96); f.appearance = w.appearance
+            EditorTest.snapshot(f, dir.appendingPathComponent("permit-row-\(dark ? "dark" : "light").png"))
+        }
+        w.close()
+        check("카드가 돌아올 자리", none && r == CGRect(x: -19984, y: -19984, width: 368, height: 64) && spot.rect == nil, "\(String(describing: r))")
+    }
+}

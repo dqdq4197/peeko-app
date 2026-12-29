@@ -15,6 +15,7 @@ struct RecordSettings: View {
     @AppStorage(Pref.recordBar) private var bar = true
     @AppStorage(Pref.recordSound) private var sound = true
     @LocalState private var allowed = KeyAccess.allowed
+    @LocalState private var spot = PermitSpot()
     @LocalState private var style = IslandStyle.load(.standard)
 
     var body: some View {
@@ -56,8 +57,9 @@ struct RecordSettings: View {
                         Text("모든 키").tag(RecordOptions.Keys.all.rawValue)
                     }
                 }
+                .background(PermitMark(spot: spot))
                 if keys != RecordOptions.Keys.off.rawValue, !allowed {
-                    PageLine("손쉬운 사용 권한이 필요합니다", note: KeyAccess.hint) { Button("권한 요청…", action: KeyAccess.request) }
+                    PageLine("손쉬운 사용 권한이 필요합니다", note: KeyAccess.hint) { Button("허용…") { KeyAccess.ask(home: { [spot] in spot.rect }) { allowed = KeyAccess.allowed } } }
                 }
             }
             PageGroup("편집") {
