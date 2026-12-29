@@ -113,6 +113,14 @@ enum BackTest {
         window(names[3])?.close(); AnnotateWindow.open(edited); image("고침.png")?.desk.editor.drawing.stage.shadow = 0.5
         _ = await restart(due: false)
         check("직접 끈 뒤에는 저장하지 않은 이미지만", order == ["고침.png"] && shadow("고침.png") == 0.5, "\(order)")
+        // 화면 밖으로 조금 나가게 둔 창도 그 자리다. 왼쪽은 스테이지 매니저가 새 창을 밀어내므로 오른쪽에서 본다.
+        AnnotateWindow.open(plain); let out = CGPoint(x: area.maxX - 300, y: area.minY + 40); window(plain.lastPathComponent)?.setFrameOrigin(out); await Moment.pass(100)
+        let set = window(plain.lastPathComponent)?.frame; _ = await restart(due: true)
+        check("화면 밖으로 나가게 둔 창도 그 자리", set?.origin == out && window(plain.lastPathComponent)?.frame == set, "\(String(describing: set)) \(String(describing: window(plain.lastPathComponent)?.frame))")
+        // 메뉴 막대를 넘겨받는 짧은 사이에 연 창이 앞의 창에 가려지면 안 된다.
+        quit(); let lacks = AppWindows.lacks; var asked = 0; AppWindows.lacks = { asked += 1; return true }; defer { AppWindows.lacks = lacks }
+        AnnotateWindow.open(plain); Moment.after(0.17) { AnnotateWindow.open(kept) }; await Moment.pass(500)
+        check("메뉴 막대를 받는 사이에 연 창이 앞에 남음", asked == 1 && order.first == kept.lastPathComponent, "\(asked) \(order)")
         quit(); Draft.flush()
         check("닫으면 남기는 것이 없음", ((try? fm.contentsOfDirectory(atPath: Draft.folder.path)) ?? []).isEmpty, "\((try? fm.contentsOfDirectory(atPath: Draft.folder.path)) ?? [])")
     }

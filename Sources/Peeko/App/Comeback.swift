@@ -91,9 +91,12 @@ enum Comeback {
         return lost
     }
 
-    /// 적어 둔 자리에 놓는다. 그 모니터가 없어졌으면 옮기지 않는다.
+    /// 적어 둔 자리에 그대로 놓는다. 화면 밖으로 조금 나가게 둔 것도 그대로다.
+    /// 화면이 바뀌어 제목 막대를 잡을 수 없게 되었을 때만 안으로 들이고, 그 모니터가 없어졌으면 옮기지 않는다.
     static func place(_ w: NSWindow, _ c: Card) {
-        if let f = c.frame, let r = WindowSeat.frame(f.size, .init(corner: CGPoint(x: f.minX, y: f.maxY)), WindowSeat.areas) { w.setFrame(r, display: false) }
+        guard let f = c.frame else { return }
+        if WindowSeat.graspable(f, WindowSeat.areas) { w.setFrame(f, display: false) }
+        else if let r = WindowSeat.frame(f.size, .init(corner: CGPoint(x: f.minX, y: f.maxY)), WindowSeat.areas) { w.setFrame(r, display: false) }
     }
     static func frame(_ w: NSWindow, _ room: PanelRoom) -> CGRect? { w.styleMask.contains(.fullScreen) ? nil : room.own }
 }

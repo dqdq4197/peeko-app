@@ -122,6 +122,8 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         seat = WindowSeat(window, room, Self.seatKey, Editor.store)
         if let card { Comeback.place(window, card) }
         AppWindows.present(window, how)
+        // 스테이지 매니저를 켠 Mac에서는 처음 띄울 때 화면 안으로 들인다. 뜬 뒤에는 그대로 둔다.
+        if let card, how != .dock { Comeback.place(window, card) }
         window.makeFirstResponder(canvas)
     }
 

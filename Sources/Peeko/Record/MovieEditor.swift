@@ -137,6 +137,8 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         seat = WindowSeat(window, room, Self.keptKey, MovieModel.defaults)
         if let card { Comeback.place(window, card) }
         AppWindows.present(window, how)
+        // 스테이지 매니저를 켠 Mac에서는 처음 띄울 때 화면 안으로 들인다. 뜬 뒤에는 그대로 둔다.
+        if let card, how != .dock { Comeback.place(window, card) }
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] e in
             guard let window, e.window === window else { return e }
             let model = MainActor.assumeIsolated { self?.model }

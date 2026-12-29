@@ -23,6 +23,8 @@ enum SeatTest {
         check("기억한 자리에 놓음", at(100, 800, [a, b]) == CGRect(x: 100, y: 200, width: 1000, height: 600) && at(1600, 1000, [a, b]) == CGRect(x: 1600, y: 400, width: 1000, height: 600), "\(String(describing: at(100, 800, [a, b])))")
         let edge = at(900, 300, [a]), huge = WindowSeat.frame(CGSize(width: 3000, height: 2000), K(corner: CGPoint(x: 50, y: 800)), [a])
         check("화면 밖으로 나가지 않음", edge == CGRect(x: 440, y: 0, width: 1000, height: 600) && huge == a, "\(String(describing: edge)) \(String(describing: huge))")
+        let g = { (x: CGFloat, y: CGFloat) in WindowSeat.graspable(CGRect(origin: CGPoint(x: x, y: y - s.height), size: s), [a]) }
+        check("제목 막대를 잡을 수 있을 때만 그 자리에 둠", g(a.minX - s.width + 200, a.maxY - 100) && !g(a.minX - s.width + 50, a.maxY - 100) && !g(a.minX, a.maxY + 25) && !g(a.maxX + 5, a.maxY) && g(a.minX, a.maxY), "")
         check("없어진 모니터의 자리는 쓰지 않음", at(1600, 1000, [a]) == nil && WindowSeat.frame(s, K(size: s), [a]) == nil, "")
         let auto = AnnotateWindow.opening(CGSize(width: 300, height: 200), in: a.size, kept: nil), own = AnnotateWindow.opening(CGSize(width: 300, height: 200), in: a.size, kept: CGSize(width: 1200, height: 700)), big = AnnotateWindow.opening(CGSize(width: 9000, height: 9000), in: a.size, kept: CGSize(width: 2500, height: 1400))
         check("이미지 창의 처음 크기", auto == CGSize(width: 1040, height: 520) && own == CGSize(width: 1200, height: 700) && big == a.size, "\(auto) \(own) \(big)")

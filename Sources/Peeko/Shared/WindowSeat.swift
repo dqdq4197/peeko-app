@@ -32,6 +32,10 @@ final class WindowSeat {
         // 창이 화면 왼쪽이나 아래로 조금 나가 있어도 제목 막대가 보이면 그 화면이다.
         areas.first { $0.intersects(CGRect(x: c.x, y: c.y - 30, width: 160, height: 30)) }
     }
+    /// 제목 막대가 잡아서 옮길 만큼 보이는지.
+    nonisolated static func graspable(_ f: CGRect, _ areas: [CGRect]) -> Bool {
+        areas.contains { let s = $0.intersection(CGRect(x: f.minX, y: f.maxY - 30, width: f.width, height: 30)); return !s.isNull && s.width >= min(120, f.width) && s.height >= 20 }
+    }
     /// 기억한 자리에 이 크기로 놓되 화면 안에 다 들어오게 한다. 자리를 모르거나 그 화면이 없으면 nil.
     nonisolated static func frame(_ size: CGSize, _ kept: Kept, _ areas: [CGRect]) -> CGRect? {
         guard let c = kept.corner, let a = holder(c, areas) else { return nil }
