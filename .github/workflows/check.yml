@@ -37,8 +37,8 @@ jobs:
         run: |
           same() { [ "$EVENT" = pull_request ] && git diff --quiet HEAD^1 HEAD -- "$@"; }
           if same Sources Package.swift Package.resolved build.sh Release/embed.sh Release/intents.sh Release/intents.json Release/update.pub Release/clock.sh Release/selftest.sh .github/workflows/check.yml; then c=no; else c=yes; fi
-          # 보안 검사는 합치기 전에만 한다. main은 한 주에 한 번 따로 본다.
-          if [ "$EVENT" != pull_request ] || same Sources Package.swift Package.resolved .github/workflows; then s=no; else s=yes; fi
+          # 여기서는 작업 파일만 본다. 앱의 코드는 배포 준비에서 본다.
+          if [ "$EVENT" != pull_request ] || same .github/workflows; then s=no; else s=yes; fi
           printf 'code=%s\nscan=%s\n' "$c" "$s" | tee -a "$GITHUB_OUTPUT"
   build:
     name: 빌드
@@ -89,6 +89,8 @@ jobs:
       contents: read
       security-events: write
     uses: ./.github/workflows/security.yml
+    with:
+      only: actions
 
   # main을 지키는 필수 검사는 이것 하나다. 앞의 것이 실패하거나 멈추면 실패하고, 앱이 그대로여서 건너뛴 것은 통과로 본다.
   pass:
