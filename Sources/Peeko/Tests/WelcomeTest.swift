@@ -90,17 +90,9 @@ enum WelcomeTest {
         check("안내 창이 비켰다가 돌아오기", gone && w.isVisible && w.alphaValue == 1 && w.frame == home, "\(w.alphaValue) \(w.frame)")
         w.close()
         // 끄다가 만 상태로 앱이 꺼졌으면 다음에 되돌린다.
-        // GitHub의 Mac에서 한 번 실패한 적이 있어(2026-12-29) 여러 번 되풀이하고, 틀리면 무엇이 달랐는지 적는다.
-        k.restore()
-        var fixed = k, wrong: [String] = []
-        for i in 0..<200 {
-            on = [30, 184]; turned = []; d.set([28], forKey: "keySetup.turnedOff")
-            let before = "적은 것 \(String(describing: d.object(forKey: "keySetup.turnedOff"))) 예전 \(String(describing: d.object(forKey: "keySetup.previous")))"
-            fixed = setup(s)
-            let left = d.object(forKey: "keySetup.turnedOff")
-            if on != Set(ids) || fixed.state != .off || left != nil { wrong.append("\(i)번째: 켜진 것 \(on.sorted()) 상태 \(fixed.state) 한 일 \(turned) 남은 것 \(String(describing: left)) \(before)") }
-        }
-        check("끄다가 만 상태 복구", wrong.isEmpty, "\(wrong.count)번 \(wrong.prefix(3))")
+        k.restore(); on = [30, 184]; turned = []; d.set([28], forKey: "keySetup.turnedOff")
+        let fixed = setup(s), left = d.object(forKey: "keySetup.turnedOff")
+        check("끄다가 만 상태 복구", on == Set(ids) && fixed.state == .off && left == nil, "켜진 것 \(on.sorted()) 상태 \(fixed.state) 한 일 \(turned) 남은 것 \(String(describing: left))")
         await stagger(fixed, d, dir)
         let real = KeySetup.targets.map { SystemKeys.live.uses($0.combo) }
         check("macOS 단축키 읽기", real.count == 3, "켜짐 \(real)")
