@@ -295,7 +295,9 @@ enum SelfTest {
         }
         // 뒤의 몇 가지는 여기서 만든 그림과 영상을 쓴다.
         if mine.count > 1 || ["movie", "card", "shelf", "history"].contains(asked) { await timed("opening", opening) }
-        for s in suites where mine.contains(s.name) { await timed(s.name, s.run) }
+        let probe = await StoreProbe()
+        for s in suites where mine.contains(s.name) { await StoreProbe.now(s.name); await timed(s.name, s.run) }
+        await probe.end()
 
         print(failures == 0 ? "모두 통과" : "\(failures)개 실패")
         print("결과 폴더: \(dir.path)")
