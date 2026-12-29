@@ -94,8 +94,15 @@ extension AppDelegate: NSMenuDelegate {
     @objc private func openImage() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image] + Project.types + MovieEditor.types
+        panel.allowsMultipleSelection = true
         NSApp.activate(ignoringOtherApps: true)
-        if panel.runModal() == .OK, let url = panel.url { edit(url) }
+        if panel.runModal() == .OK { edit(panel.urls) }
+    }
+    /// Finder에서 많은 파일을 골라 열어도 창이 끝없이 뜨지 않게 한다.
+    static let most = 10
+    func edit(_ urls: [URL]) {
+        urls.prefix(Self.most).forEach(edit)
+        if urls.count > Self.most { HUD.show("한 번에 \(Self.most)개까지 엽니다. \(urls.count - Self.most)개는 열지 않았습니다") }
     }
     func edit(_ url: URL) { if MovieEditor.canOpen(url) { MovieEditor.open(url) } else { AnnotateWindow.open(url) } }
 }

@@ -66,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // 시작 안내에는 권한 단계가 따로 있다.
             if UserDefaults.standard.bool(forKey: Pref.welcomed) { PermissionWindow.atLaunch() }
         }
+        ready()
     }
 
     private func updateIcon() {
@@ -76,9 +77,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: peeko:// 명령
 
+    /// 앱이 준비를 마치기 전에 받은 것. macOS는 꺼져 있던 앱을 켤 때 파일부터 넘긴다.
+    private(set) var early: [URL]? = []
+    func ready() {
+        guard let urls = early else { return }
+        early = nil
+        if !urls.isEmpty { application(NSApp, open: urls) }
+    }
     func application(_ application: NSApplication, open urls: [URL]) {
+        if early != nil { early! += urls; return }
+        edit(urls.filter(\.isFileURL))
         for url in urls {
-            if url.isFileURL { edit(url); continue }
             guard url.scheme == "peeko", let c = commands.first(where: { $0.url == url.host }) else { continue }
             UrlGate.shared.take(c)
         }

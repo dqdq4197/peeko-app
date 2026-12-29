@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 final class MovieEditor: NSObject, NSWindowDelegate {
     private(set) static var open: [URL: MovieEditor] = [:]
     static let narrowest: CGFloat = 720
-    static let types: [UTType] = [.quickTimeMovie, .mpeg4Movie]
+    static let types: [UTType] = [.quickTimeMovie, .mpeg4Movie] + (UTType(filenameExtension: "m4v").map { [$0] } ?? [])
     static func canOpen(_ url: URL) -> Bool { ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased()) }
 
     /// 앞에 있는 것부터의 편집기 창. 에이전트가 고를 때 쓴다.
@@ -57,7 +57,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         bar.attach(window, content: MovieEditorView(model: model, bar: bar, room: room))
         model.sharer.window = window; model.sharer.frame = { [weak window] in window.map { $0.convertToScreen($0.contentView?.frame ?? .zero) } ?? .zero }
         room.window = window; room.wider = PanelSize.width
-        window.center()
+        AppWindows.place(window)
         AppWindows.present(window)
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak window, weak model] e in
             guard let window, e.window === window else { return e }

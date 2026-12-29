@@ -73,10 +73,20 @@ enum Library {
 
     static func loadImage(_ url: URL) -> (image: CGImage, scale: CGFloat)? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+              let raw = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
         let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
         let dpi = props?[kCGImagePropertyDPIWidth] as? CGFloat ?? 72
-        return (image, max(1, (dpi / 72).rounded()))
+        // 휴대폰 사진은 누운 채 저장하고 바로 세울 방향을 따로 적어 둔다.
+        let turned = (props?[kCGImagePropertyOrientation] as? Int ?? 1) == 1 ? raw : CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: max(raw.width, raw.height)] as CFDictionary) ?? raw
+        return (plain(turned), dpi.isFinite ? min(4, max(1, (dpi / 72).rounded())) : 1)
+    }
+    /// 인쇄용 색(CMYK), 흑백, 색을 표로 적은 그림은 편집기가 다루는 색으로 바꾼다.
+    private static func plain(_ image: CGImage) -> CGImage {
+        guard image.colorSpace?.model != .rgb, let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return ctx.makeImage() ?? image
     }
 
     static func recent(_ limit: Int = 15) -> [URL] {

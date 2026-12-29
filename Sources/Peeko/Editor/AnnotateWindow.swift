@@ -18,6 +18,11 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     func keep() -> URL? { export() }
     /// 연 파일. 붙여넣은 것처럼 파일이 없으면 없다.
     private var source: URL?
+    /// 열 때의 파일. 그 뒤에 내용이 바뀐 파일을 다시 열면 새 창으로 연다.
+    private var stamp: Date?
+    private static func stamp(_ url: URL) -> Date? { (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date }
+    /// 이 파일을 이미 열어 둔 창.
+    static func holding(_ url: URL) -> AnnotateWindow? { open.first { $0.source?.standardizedFileURL == url.standardizedFileURL && $0.stamp == stamp(url) } }
     private let window: NSWindow
     private let editor: Editor
     private let canvas: CanvasView, sharer: Sharer
@@ -27,10 +32,11 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     private var draft: Draft!
     private lazy var original = Project.png(editor.renderer.base)
 
-    private static func add(_ w: AnnotateWindow, _ url: URL) { w.source = url; open.insert(w) }
+    private static func add(_ w: AnnotateWindow, _ url: URL) { w.source = url; w.stamp = stamp(url); open.insert(w) }
     @discardableResult
     static func open(_ url: URL) -> Bool {
         if FilmPack.isFilm(url) { MovieEditor.unpack(url); return true }
+        if let w = holding(url) { AppWindows.present(w.window); return true }
         // 전에 편집해서 저장한 것이면 표시를 고칠 수 있는 상태로 연다.
         let side = Ties.find(url).flatMap { $0.hasImage ? $0.image : nil }
         if let file = Project.opens(url) ? url : side {
@@ -97,7 +103,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         sharer.shared = { [weak self] in _ = self?.export() }
         room.window = window
         room.canvas = canvas
-        window.center()
+        AppWindows.place(window)
         AppWindows.present(window)
         window.makeFirstResponder(canvas)
     }

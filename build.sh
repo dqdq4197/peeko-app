@@ -46,6 +46,16 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleTypeRole</key><string>Editor</string>
 <key>LSHandlerRank</key><string>Owner</string>
 <key>LSItemContentTypes</key><array><string>io.github.dqdq4197.peeko.project</string></array>
+</dict><dict>
+<key>CFBundleTypeName</key><string>이미지</string>
+<key>CFBundleTypeRole</key><string>Editor</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+<key>LSItemContentTypes</key><array><string>public.png</string><string>public.jpeg</string><string>public.heic</string><string>public.heif</string><string>public.tiff</string><string>public.avif</string><string>org.webmproject.webp</string><string>com.microsoft.bmp</string></array>
+</dict><dict>
+<key>CFBundleTypeName</key><string>동영상</string>
+<key>CFBundleTypeRole</key><string>Editor</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+<key>LSItemContentTypes</key><array><string>com.apple.quicktime-movie</string><string>public.mpeg-4</string><string>com.apple.m4v-video</string></array>
 </dict></array>
 </dict></plist>
 P
