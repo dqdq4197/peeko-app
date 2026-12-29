@@ -36,7 +36,8 @@ final class UrlBook: ObservableObject {
 @MainActor
 final class UrlGate {
     static let shared = UrlGate(book: .shared)
-    struct Ask { let key: String, title: String, symbol: String, run: () -> Void }
+    /// drop은 하지 않기로 했을 때 부른다. 기다리는 단축어에 알려 준다.
+    struct Ask { let key: String, title: String, symbol: String, run: () -> Void; var drop: () -> Void = {} }
     private let book: UrlBook, hidden: Bool, recording: @MainActor () -> Bool
     private(set) var line: [Ask] = []
     private(set) var panel: KeyPanel?
@@ -48,16 +49,20 @@ final class UrlGate {
         book.closed = { [weak self] in self?.clear() }
     }
 
-    func take(_ c: AppDelegate.Command) {
-        guard book.on else { return }
+    /// 해도 되는지만 묻는다. 단축어처럼 답을 기다렸다가 스스로 하는 쪽에서 쓴다.
+    func ask(_ c: AppDelegate.Command) async -> Bool {
+        await withCheckedContinuation { k in take(.init(title: c.title, url: c.url, key: nil, run: { k.resume(returning: true) })) { k.resume(returning: false) } }
+    }
+    func take(_ c: AppDelegate.Command, drop: @escaping () -> Void = {}) {
+        guard book.on else { drop(); return }
         let films = c.url.hasPrefix("record-"), stops = films && recording()
         // 묻는 사이에 녹화가 시작되거나 끝났으면 허용한 일과 달라지므로 하지 않는다.
-        let run = { [recording] in if !films || recording() == stops { c.run() } }
-        let ask = stops ? Ask(key: UrlBook.stop, title: "녹화 중지", symbol: MenuIcon.names["stop"]!, run: run)
-            : Ask(key: c.url, title: c.title, symbol: Self.symbol(c.url), run: run)
+        let run = { [recording] in if !films || recording() == stops { c.run() } else { drop() } }
+        let ask = stops ? Ask(key: UrlBook.stop, title: "녹화 중지", symbol: MenuIcon.names["stop"]!, run: run, drop: drop)
+            : Ask(key: c.url, title: c.title, symbol: Self.symbol(c.url), run: run, drop: drop)
         if book.allows(ask.key) { run(); return }
         // 같은 것을 거듭 시켜도 창은 하나고, 끝없이 쌓이지 않는다.
-        guard !line.contains(where: { $0.key == ask.key }), line.count < 4 else { return }
+        guard !line.contains(where: { $0.key == ask.key }), line.count < 4 else { drop(); return }
         line.append(ask)
         if line.count == 1 { present() }
     }
@@ -69,15 +74,16 @@ final class UrlGate {
         line.removeFirst(); panel = nil
         if yes, keep { book.allow(a.key) }
         GateLook.hide(p) { [weak self] in
-            if yes { a.run() }
+            if yes { a.run() } else { a.drop() }
             // 다음 것을 묻는 창이 방금 허용한 캡처에 찍히지 않게 한다.
             Moment.after(yes ? 0.6 : 0) { self?.present() }
         }
     }
-    private func clear() { line = []; panel?.close(); panel = nil }
+    private func clear() { let left = line; line = []; panel?.close(); panel = nil; left.forEach { $0.drop() } }
     private func present() {
         // 기다리는 사이에 설정에서 허용한 것은 다시 묻지 않는다. 시킨 지 지난 일이니 하지도 않는다.
-        line.removeAll { book.allows($0.key) }
+        let late = line.filter { book.allows($0.key) }
+        line.removeAll { book.allows($0.key) }; late.forEach { $0.drop() }
         guard panel == nil, let a = line.first else { return }
         panel = GateLook.show(UrlGateView(ask: a) { [weak self] in self?.press($0, keep: $1) }, title: a.ask, hidden: hidden, aside: AgentGate.shared.panel != nil)
         shown = Moment.now

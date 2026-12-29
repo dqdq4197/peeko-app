@@ -81,6 +81,12 @@ enum PaletteTest {
         await shots(w, "palette-mine", dir)
         await tap(0); let removed = saved.all
         check("단추로 내 색 담고 고르고 빼기", added == ["3B82F6", "FFFFFF", "7A00FF"] && used == "3B82F6" && again3 == "7A00FF" && removed == ["3B82F6", "FFFFFF"], "\(added), \(used), \(again3), \(removed)")
+        // 색을 바꾸고 화면이 새로 그려지기 전에 눌러도 지금 색을 담고 뺀다. 바쁜 Mac에서는 그리기가 늦는다.
+        func quick(_ c: Color) { box.c = c; let p = CGPoint(x: 13, y: mineY); mouse(.leftMouseDown, p.x, p.y); mouse(.leftMouseUp, p.x, p.y) }
+        let before = saved.all
+        quick(.init(red: 1, green: 0, blue: 0)); let fast = saved.all; await wait(350)
+        quick(HSB.color(hex: "3B82F6")!); let gone = saved.all; await wait(350)
+        check("그리기가 늦어도 지금 색을 담고 빼기", fast == before + ["FF0000"] && gone == ["FFFFFF", "FF0000"], "\(before) \(fast) \(gone)")
         w.close()
 
         // 글자 크기 목록

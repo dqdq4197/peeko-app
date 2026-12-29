@@ -9,7 +9,7 @@ on:
   push:
     branches: [main]
     # 글과 그림만 바뀌었으면 돌리지 않는다.
-    paths: ['Sources/**', 'Package.swift', 'Package.resolved', 'build.sh', 'Release/embed.sh', 'Release/update.pub', 'Release/clock.sh', 'Release/selftest.sh', '.github/workflows/check.yml']
+    paths: ['Sources/**', 'Package.swift', 'Package.resolved', 'build.sh', 'Release/embed.sh', 'Release/intents.sh', 'Release/intents.json', 'Release/update.pub', 'Release/clock.sh', 'Release/selftest.sh', '.github/workflows/check.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,7 +36,7 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           same() { [ "$EVENT" = pull_request ] && git diff --quiet HEAD^1 HEAD -- "$@"; }
-          if same Sources Package.swift Package.resolved build.sh Release/embed.sh Release/update.pub Release/clock.sh Release/selftest.sh .github/workflows/check.yml; then c=no; else c=yes; fi
+          if same Sources Package.swift Package.resolved build.sh Release/embed.sh Release/intents.sh Release/intents.json Release/update.pub Release/clock.sh Release/selftest.sh .github/workflows/check.yml; then c=no; else c=yes; fi
           # 보안 검사는 합치기 전에만 한다. main은 한 주에 한 번 따로 본다.
           if [ "$EVENT" != pull_request ] || same Sources Package.swift Package.resolved .github/workflows; then s=no; else s=yes; fi
           printf 'code=%s\nscan=%s\n' "$c" "$s" | tee -a "$GITHUB_OUTPUT"
