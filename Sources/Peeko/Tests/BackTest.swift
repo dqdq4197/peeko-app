@@ -25,6 +25,22 @@ enum BackTest {
         if let d = try? Data(contentsOf: Comeback.file), var j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] { change(&j); try? JSONSerialization.data(withJSONObject: j).write(to: Comeback.file) }
         return await Comeback.restore { _ in false }
     }
+    /// 창이 언제 무엇 때문에 움직였는지. 다른 Mac에서만 실패할 때 까닭을 알 수 있게 적어 둔다.
+    @MainActor private final class Trail {
+        var note = ""; private var steps: [String] = [], seen: NSObjectProtocol?
+        init(_ title: String) {
+            seen = NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: nil, queue: nil) { [weak self] n in
+                MainActor.assumeIsolated {
+                    guard let w = n.object as? NSWindow, w.title == title else { return }
+                    let calls = Thread.callStackSymbols.compactMap { $0.split(separator: " ", maxSplits: 3).last.map(String.init) }
+                    let from = calls.firstIndex { $0.contains("_setFrameCommon") }.map { calls[($0 + 1)...].prefix(4).map { String($0.prefix(48)) }.joined(separator: " < ") } ?? "?"
+                    self?.steps.append("\(Int(w.frame.minX)),\(Int(w.frame.minY)) \(w.isVisible ? "뜸" : "안 뜸") \(from)")
+                }
+            }
+        }
+        func end() { if let seen { NotificationCenter.default.removeObserver(seen) }; seen = nil }
+        var text: String { note + " / " + steps.joined(separator: " | ") }
+    }
     private static var order: [String] { (AnnotateWindow.front.map { ($0.depth, $0.title) } + MovieEditor.front.map { ($0.depth, $0.title) }).sorted { $0.0 < $1.0 }.map(\.1) }
 
     private static func go(_ picture: CGImage, _ work: URL, _ check: (String, Bool, String) -> Void) async throws {
@@ -118,8 +134,9 @@ enum BackTest {
         check("직접 끈 뒤에는 저장하지 않은 이미지만", order == ["고침.png"] && shadow("고침.png") == 0.5, "\(order)")
         // 화면 밖으로 조금 나가게 둔 창도 그 자리다. 왼쪽은 스테이지 매니저가 새 창을 밀어내므로 오른쪽에서 본다.
         AnnotateWindow.open(plain); let out = CGPoint(x: area.maxX - 300, y: area.minY + 40); window(plain.lastPathComponent)?.setFrameOrigin(out); await Moment.pass(100)
-        let set = window(plain.lastPathComponent)?.frame; _ = await restart(due: true)
-        check("화면 밖으로 나가게 둔 창도 그 자리", set?.origin == out && window(plain.lastPathComponent)?.frame == set, "\(String(describing: set)) \(String(describing: window(plain.lastPathComponent)?.frame))")
+        let set = window(plain.lastPathComponent)?.frame, trail = Trail(plain.lastPathComponent)
+        _ = await restart(due: true) { j in trail.note = "\((j["cards"] as? [[String: Any]])?.map { "\($0["title"] ?? "") \($0["frame"] ?? "없음")" } ?? []) 앞 \(j["active"] ?? "")" }; trail.end()
+        check("화면 밖으로 나가게 둔 창도 그 자리", set?.origin == out && window(plain.lastPathComponent)?.frame == set, "\(String(describing: set)) \(String(describing: window(plain.lastPathComponent)?.frame)) 화면 \(WindowSeat.areas) \(trail.text)")
         // 메뉴 막대를 넘겨받는 짧은 사이에 연 창이 앞의 창에 가려지면 안 된다.
         quit(); let lacks = AppWindows.lacks; var asked = 0; AppWindows.lacks = { asked += 1; return true }; defer { AppWindows.lacks = lacks }
         AnnotateWindow.open(plain); Moment.after(0.17) { AnnotateWindow.open(kept) }; await Moment.pass(500)
