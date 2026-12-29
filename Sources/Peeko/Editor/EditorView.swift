@@ -6,7 +6,7 @@ struct EditorView: View {
     @ObservedObject var editor: Editor
     let canvas: CanvasView
     let copy: () -> Void, save: () -> Void, pin: () -> Void, saveProject: () -> Void
-    var saveAs: () -> Void = {}, openExport: () -> Void = {}
+    var saveAs: () -> Void = {}, printOut: () -> Void = {}, openExport: () -> Void = {}
     var room: PanelRoom?
     @ObservedObject var bar = TitleBar()
     var sharer: Sharer?

@@ -4,9 +4,9 @@ import AppKit
 @MainActor
 enum AppWindows {
     private static var open: Set<ObjectIdentifier> = []
-    /// 화면 가운데에 놓되, 먼저 연 창과 똑같이 겹치면 조금씩 비켜 놓는다.
-    static func place(_ window: NSWindow) {
-        window.center()
+    /// 기억한 자리나 화면 가운데에 놓되, 먼저 연 창과 똑같이 겹치면 조금씩 비켜 놓는다.
+    static func place(_ window: NSWindow, at kept: CGRect? = nil) {
+        if let kept { window.setFrame(kept, display: false) } else { window.center() }
         guard let area = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
         let f = window.frame, step: CGFloat = 24
         let taken = NSApp.windows.filter { $0 !== window && $0.isVisible && $0.styleMask.contains(.titled) }.map { CGPoint(x: $0.frame.minX, y: $0.frame.maxY) }
