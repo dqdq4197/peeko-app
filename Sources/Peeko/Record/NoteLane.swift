@@ -162,9 +162,19 @@ struct NotePanel: View {
             PanelRow("자리") { SeatGrid(x: n.x, y: n.y) { x, y in model.changeNote { $0.x = x; $0.y = y } } }
         }
         PanelRow("키 넣기", help: PanelHelp(name: "키 넣기", text: "쓰던 자리에 기호를 넣습니다. 글에 ⌘C나 cmd+C처럼 적어도 자판 모양으로 바뀝니다.", popup: model.popup)) {
-            HStack(spacing: 4) { ForEach(["⌘", "⇧", "⌥", "⌃", "⏎"], id: \.self) { KeyButton(name: $0) { k in model.typeKey(k) } } }
+            VStack(spacing: 4) {
+                keys(["⌘", "⇧", "⌥", "⌃", "⏎"]); keys(["←", "↑", "↓", "→", "⌫"])
+                HStack(spacing: 4) {
+                    KeyButton(name: "Space", wide: 66) { _ in model.typeKey("␣") }
+                    KeyButton(name: "Esc", wide: 46) { _ in model.typeKey("⎋") }
+                    KeyButton(name: "⇥", say: "Tab") { model.typeKey($0) }
+                }
+            }
         }
         PanelDelete(title: "이 글 지우기") { model.removeNote() }
+    }
+    private func keys(_ all: [String]) -> some View {
+        HStack(spacing: 4) { ForEach(all, id: \.self) { KeyButton(name: $0, say: ["←": "왼쪽 방향키", "↑": "위쪽 방향키", "↓": "아래쪽 방향키", "→": "오른쪽 방향키", "⌫": "지우기 키"][$0]) { k in model.typeKey(NoteRun.arrow(k)) } } }
     }
     @ViewBuilder private var idle: some View {
         PanelHint(model.notes.isEmpty ? "영상 위에 짧은 설명을 얹습니다. 화면이 확대되어도 글은 그 자리에 있습니다." : "시간 줄의 글 칸을 누르면 모양을, 영상 위의 글을 누르면 내용을 고칠 수 있습니다.")
@@ -223,12 +233,14 @@ private struct SeatGrid: View {
 
 /// 쓰던 자리에 단축키 기호를 넣는 자판.
 private struct KeyButton: View {
-    let name: String, press: (String) -> Void
+    let name: String
+    var wide: CGFloat = 26, say: String?
+    let press: (String) -> Void
     @LocalState private var over = false
     var body: some View {
         Button { press(name) } label: {
-            Text(name).font(.system(size: 12.5, weight: .medium)).frame(width: 26, height: 25)
+            Text(name).font(.system(size: 12.5, weight: .medium)).frame(width: wide, height: 25)
                 .background(.primary.opacity(over ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
-        }.buttonStyle(.plain).onHover { over = $0 }.animation(.easeOut(duration: 0.12), value: over).help("쓰던 자리에 \(name) 넣기").accessibilityLabel("\(name) 넣기")
+        }.buttonStyle(.plain).onHover { over = $0 }.animation(.easeOut(duration: 0.12), value: over).help("쓰던 자리에 \(say ?? name) 넣기").accessibilityLabel("\(say ?? name) 넣기")
     }
 }
