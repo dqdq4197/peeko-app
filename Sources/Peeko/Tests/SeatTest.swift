@@ -8,7 +8,11 @@ enum SeatTest {
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
         let suite = "peeko-seat-\(getpid())".box, d = UserDefaults(suiteName: suite)!, was = Editor.store
         Editor.store = d; defer { Editor.store = was; d.removePersistentDomain(forName: suite) }
-        sums(check); await watch(d, check); await real(dir, check); print(dir, check)
+        sums(check); await watch(d, check); await real(dir, check, "")
+        // 도구 줄이 겨우 들어가는 작은 화면. 스테이지 매니저가 왼쪽 끝의 창을 밀어내므로 오른쪽에 둔다.
+        let v = NSScreen.main!.visibleFrame; d.removeObject(forKey: AnnotateWindow.seatKey)
+        WindowSeat.trial = [CGRect(x: v.maxX - min(1024, v.width), y: v.minY, width: min(1024, v.width), height: min(700, v.height))]; await real(dir, check, " (작은 화면)"); WindowSeat.trial = nil
+        print(dir, check)
     }
 
     private static func sums(_ check: (String, Bool, String) -> Void) {
@@ -42,19 +46,20 @@ enum SeatTest {
     }
 
     /// 진짜 편집 창을 옮기고 닫았다가 다시 연다.
-    private static func real(_ dir: URL, _ check: (String, Bool, String) -> Void) async {
+    private static func real(_ dir: URL, _ check: (String, Bool, String) -> Void, _ on: String) async {
         let u = dir.appendingPathComponent("seat-\(getpid()).png"), v = dir.appendingPathComponent("seat2-\(getpid()).png"); defer { try? FileManager.default.removeItem(at: u); try? FileManager.default.removeItem(at: v) }
         try? Library.writePNG(page(600, 400), to: u, scale: 2); try? Library.writePNG(page(600, 400), to: v, scale: 2)
         func window(_ u: URL) -> NSWindow? { NSApp.windows.first { $0.isVisible && $0.title == u.lastPathComponent } }
-        guard AnnotateWindow.open(u), let w = window(u) else { check("편집 창 자리", false, "못 엶"); return }
-        await Moment.pass(300)
-        let first = w.frame; w.setFrameOrigin(CGPoint(x: first.minX - 40, y: first.minY - 30)); let put = w.frame; w.close(); await Moment.pass(100)
+        guard AnnotateWindow.open(u), let w = window(u) else { check("편집 창 자리" + on, false, "못 엶"); return }
+        let first = w.frame, area = WindowSeat.areas[0]; await Moment.pass(400)
+        check("열린 뒤에 저절로 커지지 않음" + on, w.frame == first && first.width <= area.width, "\(first) \(w.frame) \(area)")
+        w.setFrameOrigin(CGPoint(x: max(area.minX, min(first.minX - 40, area.maxX - w.frame.width)), y: area.minY + 50)); let put = w.frame; w.close(); await Moment.pass(100)
         AnnotateWindow.open(u); let again = window(u); let back = again?.frame
         AnnotateWindow.open(v); let next = window(v)?.frame
-        check("다시 열면 그 자리", back == put && put != first, "\(first) \(put) \(String(describing: back))")
-        check("함께 열면 비켜 놓음", next != nil && next?.origin != back?.origin && next?.size == back?.size, "\(String(describing: next))")
+        check("다시 열면 그 자리" + on, back == put && put != first, "\(first) \(put) \(String(describing: back))")
+        check("함께 열면 비켜 놓음" + on, next != nil && next?.origin != back?.origin && next?.size == back?.size, "\(String(describing: next))")
         let early = Desks.job(.print, in: again) != nil; await SelfTest.until(2000) { Desks.job(.print, in: again) != nil }
-        check("인쇄는 이미지 창에서만", Desks.job(.print, in: again) != nil && Desks.job(.print, in: nil) == nil && MenuAct.print.key == "p", "바로 \(early) 창 \(again != nil) 없음 \(Desks.job(.print, in: nil) == nil)")
+        check("인쇄는 이미지 창에서만" + on, Desks.job(.print, in: again) != nil && Desks.job(.print, in: nil) == nil && MenuAct.print.key == "p", "바로 \(early) 창 \(again != nil) 없음 \(Desks.job(.print, in: nil) == nil)")
         again?.close(); window(v)?.close()
     }
 

@@ -108,10 +108,10 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     }
 
     static let seatKey = "imageWindow"
-    /// 이미지가 다 보이는 크기로 연다. 직접 바꾼 크기가 있으면 그대로 쓴다.
+    /// 이미지가 다 보이는 크기로 연다. 화면이 작아도 도구가 다 들어가는 폭은 지킨다. 직접 바꾼 크기가 있으면 그대로 쓴다.
     static func opening(_ image: CGSize, in screen: CGSize, kept: CGSize?) -> CGSize {
         if let kept { return CGSize(width: min(screen.width, max(narrowest, kept.width)), height: min(screen.height, max(440, kept.height))) }
-        return CGSize(width: min(screen.width * 0.85, max(narrowest, image.width + 60)), height: min(screen.height * 0.85, max(520, image.height + 160)))
+        return CGSize(width: min(screen.width, max(narrowest, min(screen.width * 0.85, image.width + 60))), height: min(screen.height * 0.85, max(520, image.height + 160)))
     }
 
     /// 열려 있는 이미지들.

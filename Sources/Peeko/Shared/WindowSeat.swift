@@ -20,10 +20,13 @@ final class WindowSeat {
     }
     static func kept(_ key: String, _ store: UserDefaults?) -> Kept { Kept(store?.array(forKey: key) as? [Double]) }
 
+    /// 점검에서 다른 크기의 화면을 흉내 낸다.
+    static var trial: [CGRect]?
+    static var areas: [CGRect] { trial ?? NSScreen.screens.map(\.visibleFrame) }
     /// 기억한 자리가 있는 화면. 그 모니터가 없어졌으면 지금 화면.
     static func area(_ kept: Kept) -> CGRect {
-        let main = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? .zero
-        return kept.corner.flatMap { holder($0, NSScreen.screens.map(\.visibleFrame)) } ?? main
+        let main = trial?.first ?? (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? .zero
+        return kept.corner.flatMap { holder($0, areas) } ?? main
     }
     nonisolated static func holder(_ c: CGPoint, _ areas: [CGRect]) -> CGRect? {
         // 창이 화면 왼쪽이나 아래로 조금 나가 있어도 제목 막대가 보이면 그 화면이다.
@@ -43,7 +46,7 @@ final class WindowSeat {
     /// 창을 놓고 그 뒤로 사람이 바꾸는 것을 지켜본다.
     init(_ window: NSWindow, _ room: PanelRoom, _ key: String, _ store: UserDefaults?) {
         self.window = window; self.room = room; self.key = key; self.store = store
-        AppWindows.place(window, at: Self.frame(window.frame.size, Self.kept(key, store), NSScreen.screens.map(\.visibleFrame)))
+        AppWindows.place(window, at: Self.frame(window.frame.size, Self.kept(key, store), Self.areas))
         func on(_ n: Notification.Name, _ run: @escaping @MainActor (WindowSeat) -> Void) {
             seen.append(NotificationCenter.default.addObserver(forName: n, object: window, queue: nil) { [weak self] _ in MainActor.assumeIsolated { if let self { run(self) } } })
         }
