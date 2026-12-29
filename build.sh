@@ -3,6 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 unset PEEKO_TOOLS   # 촬영과 시험 도구는 사용자가 받는 앱에 넣지 않는다.
+# 칩을 하나만 빌드할 때는 단축어 동작 정보를 적을 곳을 알려 준다. 둘이면 Xcode의 빌드 방식이 .build/apple에 적는다.
+case "$*" in *--arch*--arch*) unset PEEKO_INTENTS;; *) export PEEKO_INTENTS="$PWD/.build/intents.swiftconstvalues";; esac
 swift build -c release "$@"
 BIN=$(swift build -c release "$@" --show-bin-path)
 APP=build/Peeko.app
@@ -66,6 +68,7 @@ P
 IDS=$(security find-identity -v -p codesigning)
 SIGN_ID="${SIGN_ID:-$(awk '/"Developer ID Application/{print $2; exit}' <<< "$IDS")}"
 SIGN_ID="${SIGN_ID:-$(awk '/"Apple Development/{print $2; exit}' <<< "$IDS")}"
+Release/intents.sh "$APP" "${PEEKO_INTENTS:-$PWD/.build/apple/Intermediates.noindex/Peeko.build/Release/PeekoCore_Module.build/Objects-normal/arm64}"
 Release/embed.sh "$APP" "$BIN" "${SIGN_ID:--}" --timestamp=none
 codesign --force --timestamp=none --sign "${SIGN_ID:--}" "$APP"
 echo "완료: $PWD/$APP"

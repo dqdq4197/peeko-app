@@ -505,33 +505,39 @@ final class Recorder: ObservableObject {
         if !paused { pointer?.again() }
     }
 
-    /// 카운트다운 중이면 취소하고, 녹화 중이면 저장한다.
-    func stop() async {
-        guard halt != nil else { _ = Countdown.cancel(); return }
+    /// 카운트다운 중이면 취소하고, 녹화 중이면 저장한다. 저장한 파일을 돌려준다.
+    @discardableResult
+    func stop() async -> URL? {
+        guard halt != nil else { _ = Countdown.cancel(); return nil }
         do {
             try await finish()
-            if options.gif { await makeGIF() } else if custom == nil { QuickAccess.shared.show(url) }
+            if options.gif { return await makeGIF() }
+            if custom == nil { QuickAccess.shared.show(url) }
+            return url
         } catch {
             dropRaw()
             defer { sink.map { s in MovieNote.setClicks(s.queue.sync { s.clicks }, url) } }
             // 마무리하지 못했어도 그때까지 적힌 만큼은 살린다.
-            guard let s = await Rescue.repair(url) else { HUD.show("녹화 저장 실패: \(error.localizedDescription)"); return }
+            guard let s = await Rescue.repair(url) else { HUD.show("녹화 저장 실패: \(error.localizedDescription)"); return nil }
             if custom == nil { QuickAccess.shared.show(url) }
             HUD.show("녹화가 끊겼지만 \(Rescue.length(s))까지 저장했습니다")
+            return url
         }
     }
     /// 변환이 끝난 뒤에만 동영상을 지운다. 실패하거나 도중에 앱이 꺼져도 동영상은 캡처 기록에 남는다.
-    private func makeGIF() async {
+    private func makeGIF() async -> URL {
         let out = custom?.deletingPathExtension().appendingPathExtension("gif") ?? Library.newURL("gif")
         if custom == nil { HUD.show("GIF로 만드는 중…") }
         do {
             try await GIF.convert(url, to: out, fps: Double(Pace.loadGIF(.standard)))
             try? FileManager.default.removeItem(at: url)
             if custom == nil { QuickAccess.shared.show(out) }
+            return out
         } catch {
             try? FileManager.default.removeItem(at: out)
             HUD.show("GIF로 만들지 못해 동영상으로 남겼습니다: \(error.localizedDescription)")
             if custom == nil { QuickAccess.shared.show(url) }
+            return url
         }
     }
     /// 지금까지 녹화한 것을 휴지통으로 옮긴다. restart면 같은 영역을 처음부터 다시 녹화한다.
