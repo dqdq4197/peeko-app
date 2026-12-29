@@ -47,6 +47,11 @@ enum PackTest {
             check("받은 동영상을 편집기에서 엶", m.captions.first?.words.first?.text == "이어서 편집" && m.tunes.count == 1 && m.raw != nil && m.stage.picture == picture, "")
             m.close()
         } else { check("받은 동영상을 편집기에서 엶", false, "") }
+        // 받은 것으로 만든 완성본은 앱을 다시 켜도 배경 사진을 지닌다.
+        let ours = media.appendingPathComponent("받은 것의 완성본.mov"); try (Data(contentsOf: got) + Data([1, 2, 3])).write(to: ours)
+        let noted = back.map { MovieNote.finish(ours, from: got, $0, quality: .small, pace: nil) }; PictureStore.forget()
+        check("받은 것으로 만든 완성본의 배경 사진", noted == true && MovieNote.work(ours, film: true, duration: 5)?.stage?.picture == picture && FilmPack.parts(got, film: ours).contains { $0.name == "picture.jpg" }, "")
+        if let t = Ties.find(ours) { try fm.removeItem(at: t.folder) }; try fm.removeItem(at: ours)
         w = back ?? w; w.captions = [Caption(words: [.init("받아서 고침", 0.1, 0.5)])]; MovieNote.setWork(w, got); MovieNote.flush()
         let again = try FilmPack.open(pack, into: media)
         check("같은 파일을 또 열면 고치던 데서 이어짐", again.real == got.real && MovieNote.work(again, duration: 5)?.captions?.first?.words.first?.text == "받아서 고침" && (try? fm.contentsOfDirectory(atPath: media.path).count) == 1, again.lastPathComponent)

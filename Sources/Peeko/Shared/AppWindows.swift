@@ -4,6 +4,8 @@ import AppKit
 @MainActor
 enum AppWindows {
     private static var open: Set<ObjectIdentifier> = []
+    /// 일반 앱으로 바뀐 뒤 아직 메뉴 막대를 넘겨받지 않았는지. 뒤에 연 창이 있으면 앞으로 부르는 창은 나중에 온다.
+    private(set) static var unclaimed = false
     /// 기억한 자리나 화면 가운데에 놓되, 먼저 연 창과 똑같이 겹치면 조금씩 비켜 놓는다.
     static func place(_ window: NSWindow, at kept: CGRect? = nil) {
         if let kept { window.setFrame(kept, display: false) } else { window.center() }
@@ -27,7 +29,7 @@ enum AppWindows {
     enum Arrival { case front, behind, dock }
     static func present(_ window: NSWindow, _ how: Arrival = .front) {
         open.insert(ObjectIdentifier(window))
-        let fresh = NSApp.activationPolicy() != .regular
+        if NSApp.activationPolicy() != .regular { unclaimed = true }
         NSApp.setActivationPolicy(.regular)
         switch how {
         case .front: break
@@ -36,7 +38,7 @@ enum AppWindows {
         }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-        if fresh { Moment.after(0.15) { claimMenuBar(window) } }
+        if unclaimed { unclaimed = false; Moment.after(0.15) { claimMenuBar(window) } }
     }
     /// 메뉴 막대 앱에서 일반 앱으로 바뀌며 나오면 메뉴 막대에 앞 앱의 메뉴가 남는다. 다시 앞으로 불러도 그대로라, Dock에 잠깐 넘겼다가 돌려받는다.
     private static func claimMenuBar(_ window: NSWindow) {

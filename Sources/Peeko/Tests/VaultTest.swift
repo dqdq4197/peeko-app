@@ -12,6 +12,7 @@ enum VaultTest {
         Vault.home = home.real; Ties.folder = home.appendingPathComponent("notes", isDirectory: true); RawStore.folder = home.appendingPathComponent("originals", isDirectory: true)
         defer { (Vault.home, Ties.folder, RawStore.folder) = was; Vault.look() }
         do { try await choosing(image, work, check); try await disk(image, dir, check); try cleaning(image, work, check) } catch { check("보관함", false, "\(error)") }
+        do { try await saving(image, work, check) } catch { check("편집 창에서 저장", false, "\(error)") }
         try? Vault.choose(nil, bringing: false)
         await look(image, work, dir, check)
     }
@@ -19,6 +20,23 @@ enum VaultTest {
     private static func names(_ d: URL) -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: d.path)) ?? []).filter { !$0.hasPrefix(".") }.sorted() }
     private static func note(_ u: URL) throws { try Project(scale: 1, png: Data(contentsOf: u), drawing: Drawing(marks: [Mark(tool: .rect, start: .zero, end: CGPoint(x: 9, y: 9), color: CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1), width: 4)])).write(to: Ties.make(u).image) }
     private static func noted(_ u: URL) -> Bool { Ties.find(u)?.hasImage == true }
+
+    /// 고치지 않고 저장한 것도 저장한 것이다.
+    private static func saving(_ image: CGImage, _ work: URL, _ check: (String, Bool, String) -> Void) async throws {
+        let fm = FileManager.default, mine = work.appendingPathComponent("저장할 폴더", isDirectory: true), store = Editor.store; try fm.createDirectory(at: mine, withIntermediateDirectories: true)
+        Editor.store = UserDefaults.box("vault-image-\(getpid())"); defer { Editor.store = store }
+        try Vault.choose(mine, bringing: false)
+        let png = work.appendingPathComponent("받은 것.png"), file = work.appendingPathComponent("받은 것.peeko"); try Library.writePNG(image, to: png, scale: 1)
+        try Project(scale: 1, png: Data(contentsOf: png), drawing: Drawing()).write(to: file)
+        AnnotateWindow.open(file)
+        guard let w = NSApp.windows.first(where: { $0.isVisible && $0.title == file.lastPathComponent }) else { check("받은 파일 열기", false, ""); return }
+        await SelfTest.until(SelfTest.patient(5000)) { Desks.of(w) != nil }
+        Desks.of(w)?.run(.save); w.close()
+        let made = names(mine).map(mine.appendingPathComponent), past = Date(timeIntervalSinceNow: -400 * 86_400)
+        for u in made { try fm.setAttributes([.creationDate: past, .modificationDate: past], ofItemAtPath: u.path) }
+        check("고치지 않고 저장해도 자동으로 치우지 않음", made.count == 1 && made.first.flatMap(Ties.find)?.card.kept == true && Vault.old(30).isEmpty, "\(made) \(Vault.old(30))")
+        for u in made { try fm.removeItem(at: u) }
+    }
 
     private static func choosing(_ image: CGImage, _ work: URL, _ check: (String, Bool, String) -> Void) async throws {
         let fm = FileManager.default, mine = work.appendingPathComponent("디자인/Peeko 캡처", isDirectory: true); try fm.createDirectory(at: mine, withIntermediateDirectories: true)

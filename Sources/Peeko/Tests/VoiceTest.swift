@@ -165,7 +165,12 @@ enum VoiceTest {
         m.open(.sound); await nap(350); snap("idle")
         /// 녹음하는 동안 화면의 때와 컴퓨터의 때를 함께 적는다.
         var log: [(host: Double, at: Double, since: Double)] = []
-        func roll(_ s: Double, _ note: Bool = true) async { let end = FakeEar.now + s, since = FakeEar.now; while FakeEar.now < end, m.take != nil { if note, m.take?.hot == true, m.player.rate != 0 { log.append((FakeEar.now, m.playheadSource, FakeEar.now - since)) }; await nap(12) } }
+        /// 바쁜 Mac에서는 울린 순간에 화면이 멈춰 있어 견줄 기록이 없을 수 있다. 적는 동안에는 울린 순간의 기록이 적어도 하나 모일 때까지 이어 간다.
+        func roll(_ s: Double, _ note: Bool = true) async {
+            let since = FakeEar.now, end = since + s
+            func caught() -> Bool { !note || log.contains { l in let h = l.host.rounded(); return l.host > since && l.since > 0.25 && abs(l.host - h) < 0.12 && h > since + 0.1 && h + 0.15 < FakeEar.now } }
+            while FakeEar.now < end || (!caught() && FakeEar.now < end + 8), m.take != nil { if note, m.take?.hot == true, m.player.rate != 0 { log.append((FakeEar.now, m.playheadSource, FakeEar.now - since)) }; await nap(12) }
+        }
         func hot() async { for _ in 0..<SelfTest.patient(500) where m.take?.hot != true { await nap(10) } }
         func ended() async { for _ in 0..<SelfTest.patient(500) where m.take != nil { await nap(20) } }
         /// 녹음한 소리에서 울린 때마다, 그 순간 화면이 보여 주던 장면과 얼마나 어긋나는지.
@@ -205,7 +210,7 @@ enum VoiceTest {
         var led: [Double] = [], hushed = false
         await during(.leading, "lead") { left in if left < 1.999 { led.append(m.reel.joined(m.time) - (3 - left)); if m.player.isMuted, left > 0.05 { hushed = true } } }
         check("앞의 말을 2초 들려줌", !hushed && led.count > 2 && led.allSatisfy { abs($0) < (SelfTest.virtual ? 0.25 : 0.12) }, "\(led.count)번, 어긋난 때 \(led.min() ?? -9)~\(led.max() ?? -9), 크게 어긋난 \(led.enumerated().filter { abs($0.element) > 0.1 }.map { "\($0.offset):\(String(format: "%.2f", $0.element))" }.prefix(8))")
-        await hot(); await roll(0.9); snap("again"); m.togglePlay(); await ended()
+        await hot(); await roll(0.9, false); snap("again"); m.togglePlay(); await ended()
         let p = m.spoken; check("녹음한 만큼만 바뀌고 앞뒤는 남음", p.count == 3 && near(p[0].length, 3, 0.02) && near(p[1].at, 3, 0.02) && p[2].say.file == s.file && near(p[2].at, p[1].at + p[1].length, 0.03) && near(p[2].say.skip, p[2].at, 0.05) && near(m.reel.total, total), "\(p.map { [$0.at, $0.length, $0.say.skip] })")
         m.undo(); check("⌘Z로 다시 녹음하기 전으로", m.says == before, "\(m.says.count)")
         // 앞의 말을 들려주기 직전에 Mac이 멈칫하면 지나간 만큼 앞에서 떠난다. 떠날 때를 기다리는 동안에도 재생선이 옛 자리를 가리키면 안 된다.
@@ -219,13 +224,11 @@ enum VoiceTest {
         m.seek(0); await nap(250); log = []; m.record()
         for _ in 0..<SelfTest.patient(600) where m.take?.phase != .counting || (m.take?.count ?? 3) > 0.5 { await nap(10) }
         Thread.sleep(forTimeInterval: 1); await hot(); await roll(1.7)
-        // 울린 순간의 가까이를 하나도 적지 못했으면 다음에 울릴 때까지 더 듣는다.
-        for _ in 0..<4 where !log.contains(where: { $0.since > 0.25 && abs($0.host - $0.host.rounded()) < 0.1 }) { await roll(1.3) }
         m.togglePlay(); await ended()
         if let s = m.says.first(where: { $0.id == m.pickedSay }) { let off = try drift(s); check("시작할 때 Mac이 멈칫해도 때가 맞음", !off.isEmpty && off.allSatisfy { abs($0) < 0.04 }, off.map { String(format: "%.0fms", $0 * 1000) }.joined(separator: " ")) } else { check("시작할 때 Mac이 멈칫해도 때가 맞음", false, "녹음 없음") }
         m.undo()
         // 버리기
-        m.seek(m.reel.source(m.reel.total - 1)); await nap(250); m.record(); await hot(); await roll(0.4); m.recital?.toggle(); await roll(0.3); m.recital?.cancel(); await nap(100)
+        m.seek(m.reel.source(m.reel.total - 1)); await nap(250); m.record(); await hot(); await roll(0.4, false); m.recital?.toggle(); await roll(0.3, false); m.recital?.cancel(); await nap(100)
         check("Esc로 버리면 그대로", m.says == before && near(m.reel.total, total) && m.before == nil && m.take == nil && !m.player.isMuted, "\(m.reel.total) \(total)")
         // 영상이 끝나면 마지막 장면에서 이어 말한다. 말이 끝나면 저절로 멈춘다.
         m.seek(m.reel.source(m.trim.end - 0.8)); await nap(250)

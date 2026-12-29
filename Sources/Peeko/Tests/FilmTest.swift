@@ -78,6 +78,12 @@ enum FilmTest {
         Desks.of(w)?.run(.turn); await SelfTest.until(SelfTest.patient(8000)) { e.model.film != nil }
         check("돌아오면 고치던 데서 이어짐", text(e.model) == "완성본에서 고침" && e.model.turn == .resumed(touched: true) && e.model.turn.told == "고치던 편집을 이어 갑니다" && !e.model.noticed, "\(e.model.turn)")
         if let m = await MovieEditor.load(a, flat: false) { check("저장한 뒤 더 고치던 것이 있으면 알림", m.noticed, ""); m.close() } else { check("저장한 뒤 더 고치던 것이 있으면 알림", false, "") }
+        // 새 완성본의 편집을 적지 못하면 고치던 것이 하나뿐인 사본이다.
+        try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: Ties.folder.path)
+        let bare = try? await e.model.export()
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: Ties.folder.path)
+        check("편집을 적지 못하면 고치던 것을 치우지 않음", bare != nil && bare != a && Ties.origin(bare!) == .none && MovieNote.work(a, film: true, duration: 8)?.notes?.first?.text == "완성본에서 고침", "\(bare?.lastPathComponent ?? "없음")")
+        if let bare { try fm.removeItem(at: bare) }
         let c = try await e.model.export()
         let same = try Data(contentsOf: a) == film
         check("고쳐서 저장하면 새 완성본", c != a && Ties.origin(c) == Ties.origin(a) && MovieNote.work(c, film: true, duration: 8)?.notes?.first?.text == "완성본에서 고침" && same, "")
@@ -86,6 +92,13 @@ enum FilmTest {
         let got = try FilmPack.open(pack, into: work.appendingPathComponent("받음", isDirectory: true).also { try fm.createDirectory(at: $0, withIntermediateDirectories: true) })
         check("이어서 편집할 파일에는 이 완성본의 편집이 담김", MovieNote.work(got, duration: 8)?.notes?.first?.text == "둘째 글", "")
         w?.close()
+        // 저장한 뒤에 뺀 소리는 정리할 때는 남기지만 보내지는 않는다.
+        let song = work.appendingPathComponent("뺀 노래.wav"), bt = Ties.find(b)!, was = try Data(contentsOf: bt.made); try MusicTest.tone(song, 440, 2) { _ in 0.2 }
+        var with = MovieNote.written(bt.made)!; with.tunes = [Tune(file: try MusicStore.add(song, keep: false), name: "뺀 노래")]
+        try JSONEncoder().encode(with).write(to: bt.made); let has = FilmPack.parts(raw, film: b).contains { $0.name.hasPrefix("music/") }
+        with.tunes = nil; try JSONEncoder().encode(with).write(to: bt.next)
+        check("편집에서 뺀 소리는 보낼 파일에 담지 않음", has && !FilmPack.parts(raw, film: b).contains { $0.name.hasPrefix("music/") } && MovieNote.songs(bt).count == 1, "\(has)")
+        try was.write(to: bt.made); try fm.removeItem(at: bt.next)
 
         // 복사한 완성본과 이어 붙인 완성본.
         let copy = work.appendingPathComponent("바탕화면.mov"); try fm.copyItem(at: a, to: copy)

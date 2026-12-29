@@ -6,6 +6,7 @@ import AppKit
 enum Comeback {
     /// 편집 창 하나.
     struct Card: Codable, Equatable {
+        var title = ""
         /// 연 파일과 그때 파일이 바뀐 날.
         var path: String?, stamp: Date?
         /// 창의 자리. 전체 화면이었으면 없다. small은 Dock에 내려 둔 창.
@@ -17,7 +18,12 @@ enum Comeback {
         var isFilm: Bool { time != nil }
     }
     /// 앞에 있던 창부터 적는다. active는 다시 켜질 때 Peeko를 쓰고 있었는지.
-    struct Book: Codable { var pid = getpid(), active = true, cards: [Card] = [] }
+    struct Book: Codable {
+        var pid = getpid(), active = true, cards: [Card] = []
+        var at: Date
+    }
+    /// 적은 뒤 이만큼 지나면 쓰지 않는다. 다시 켜지는 데는 몇 초면 된다.
+    static let lasts: TimeInterval = 600
 
     /// 곧 다시 켜진다.
     static var due = false
@@ -30,7 +36,7 @@ enum Comeback {
         guard !cards.isEmpty else { drop(); return }
         do {
             try FileManager.default.createDirectory(at: Library.home, withIntermediateDirectories: true)
-            try JSONEncoder().encode(Book(active: NSApp.isActive, cards: cards)).write(to: file, options: .atomic)
+            try JSONEncoder().encode(Book(active: NSApp.isActive, cards: cards, at: Moment.date)).write(to: file, options: .atomic)
         } catch { NSLog("열린 창을 적지 못했습니다: %@", error.localizedDescription) }
     }
     static func drop() { try? FileManager.default.removeItem(at: file) }
@@ -40,9 +46,9 @@ enum Comeback {
         MovieNote.flush(); AnnotateWindow.keepAll()
     }
 
-    /// 켜질 때 한 번 부른다. 열지 못한 파일을 돌려준다.
+    /// 켜질 때 한 번 부른다. 그대로 되살리지 못한 것의 이름을 돌려준다.
     @discardableResult
-    static func restore(alive: (Int32) -> Bool = Rescue.isRunning) async -> [URL] {
+    static func restore(alive: (Int32) -> Bool = Rescue.isRunning) async -> [String] {
         var book = read()
         if let old = book?.pid, alive(old) {
             // 권한을 적용할 때는 앞의 앱이 꺼지기 전에 새 앱이 켜진다. 다 적고 꺼질 때까지 기다린다.
@@ -52,7 +58,9 @@ enum Comeback {
         }
         // 여는 것 때문에 꺼지더라도 되풀이하지 않게 먼저 치운다.
         if book != nil { drop() }
-        var left = Draft.left(alive: alive), lost: [URL] = []
+        // 기다리다 만 뒤에 늦게 적힌 것이면 다시 켜진 것이 아니라 사용자가 새로 켠 것이다.
+        if let b = book, abs(Moment.date.timeIntervalSince(b.at)) > lasts { book = nil }
+        var left = Draft.left(alive: alive)
         let known = Set((book?.cards ?? []).compactMap(\.draft))
         let other = left.filter { !known.contains($0.place.lastPathComponent) }
         left.removeAll { !known.contains($0.place.lastPathComponent) }
@@ -60,16 +68,26 @@ enum Comeback {
         for d in other where d.clean { try? FileManager.default.removeItem(at: d.place) }
         AnnotateWindow.reopen(other.filter { !$0.clean })
         guard let book else { return [] }
-        // 뒤에 있던 것부터 열어 겹친 차례를 지킨다. 쓰던 앱에서 끌어오지 않게, 맨 앞의 창만 앞으로 부른다.
-        for (i, c) in book.cards.enumerated().reversed() {
-            let how: AppWindows.Arrival = c.small ? .dock : i == 0 && book.active ? .front : .behind, url = c.path.map(URL.init(fileURLWithPath:))
-            if let d = left.first(where: { $0.place.lastPathComponent == c.draft }) { AnnotateWindow.reopen(d, c, how); continue }
-            guard let url else { continue }
-            let ok = FileManager.default.fileExists(atPath: url.path) ? c.isFilm ? await MovieEditor.reopen(url, c, how) : AnnotateWindow.reopen(url, c, how) : false
-            if !ok { lost.append(url) }
+        var gone: [String] = [], bare: [String] = [], front: (() -> Void)?
+        // 뒤에 있던 것부터 열어 겹친 차례를 지킨다.
+        for c in book.cards.reversed() {
+            let how: AppWindows.Arrival = c.small ? .dock : .behind
+            var up: (() -> Void)?
+            if let d = left.first(where: { $0.place.lastPathComponent == c.draft }) { up = AnnotateWindow.reopen(d, c, how)?.forward }
+            let kept = up != nil || c.draft == nil
+            if up == nil, let p = c.path, FileManager.default.fileExists(atPath: p) {
+                let u = URL(fileURLWithPath: p)
+                up = c.isFilm ? await MovieEditor.reopen(u, c, how)?.forward : AnnotateWindow.reopen(u, c, how)?.forward
+            }
+            if up == nil { gone.append(c.title) } else if !kept { bare.append(c.title) }
+            if let up, !c.small { front = up }
         }
+        // 쓰던 앱에서 끌어오지 않게, Peeko를 쓰고 있었을 때만 실제로 열린 것 가운데 맨 앞의 창을 부른다.
+        if book.active { front?() }
         // 창이 그대로 돌아온 것은 알리지 않는다. 돌아오지 못한 것만 알린다.
-        if let u = lost.last { HUD.show(lost.count == 1 ? "다시 열지 못했습니다: \(u.lastPathComponent)" : "파일 \(lost.count)개를 다시 열지 못했습니다") }
+        let lost = gone + bare
+        if lost.count > 1 { HUD.show("창 \(lost.count)개를 그대로 되살리지 못했습니다") }
+        else if let n = lost.first { HUD.show(bare.isEmpty ? "다시 열지 못했습니다: \(n)" : "편집하던 것을 되살리지 못해 파일만 열었습니다: \(n)") }
         return lost
     }
 

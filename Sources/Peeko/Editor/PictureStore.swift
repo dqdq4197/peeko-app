@@ -26,6 +26,14 @@ enum PictureStore {
         lock.lock(); defer { lock.unlock() }
         return embedded[name] ?? (try? Data(contentsOf: file(name)))
     }
+    /// 이 사진이 든 파일. 목록에서 뺐으면 편집 정보 곁의 사본을 찾고, 기억에만 있으면 잠깐 쓸 파일로 만든다.
+    static func place(_ name: String, or beside: [URL]) -> URL? {
+        guard valid(name) else { return nil }
+        if let u = ([file(name)] + beside).first(where: { (try? Data(contentsOf: $0)).map(Self.name) == name }) { return u }
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(name).jpg")
+        guard let d = data(name), (try? d.write(to: u, options: .atomic)) != nil else { return nil }
+        return u
+    }
     static func image(_ name: String) -> CGImage? {
         lock.lock()
         let had = loaded[name]

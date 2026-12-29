@@ -20,8 +20,9 @@ enum BackTest {
     private static func image(_ n: String) -> AnnotateWindow? { AnnotateWindow.front.first { $0.title == n } }
     /// 끄면 macOS가 창을 모두 닫는다.
     private static func quit() { for t in AnnotateWindow.front.map(\.title) + MovieEditor.front.map(\.title) { window(t)?.close() } }
-    private static func restart(due: Bool) async -> [URL] {
+    private static func restart(due: Bool, change: (inout [String: Any]) -> Void = { _ in }) async -> [String] {
         Comeback.due = due; Comeback.leave(); quit(); Draft.leaving = false; Comeback.due = false
+        if let d = try? Data(contentsOf: Comeback.file), var j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] { change(&j); try? JSONSerialization.data(withJSONObject: j).write(to: Comeback.file) }
         return await Comeback.restore { _ in false }
     }
     private static var order: [String] { (AnnotateWindow.front.map { ($0.depth, $0.title) } + MovieEditor.front.map { ($0.depth, $0.title) }).sorted { $0.0 < $1.0 }.map(\.1) }
@@ -61,6 +62,14 @@ enum BackTest {
         check("같은 파일을 다시 열면 그 창", AnnotateWindow.holding(edited) === image("고침.png") && AnnotateWindow.holding(plain) != nil, "")
         check("적어 둔 것은 한 번만 씀", !fm.fileExists(atPath: Comeback.file.path), "")
 
+        // 고친 완성본을 저장하고 창을 그대로 두었다. 고치던 것은 치워졌어도 보던 편집이 돌아와야 한다.
+        if let f2 { _ = try await f2.export() }
+        await MovieEditor.open[film]?.turn(flat: true); await MovieEditor.open[film]?.turn(flat: false)
+        check("저장한 뒤 완성본으로 바꿨다 와도 보던 편집", MovieEditor.open[film]?.model.notes.first?.text == "더 고친 글", "")
+        if let m = MovieEditor.open[film]?.model { _ = try await m.export() }
+        _ = await restart(due: true)
+        check("저장한 뒤 다시 켜져도 보던 편집", MovieEditor.open[film]?.model.notes.first?.text == "더 고친 글", "")
+
         await MovieEditor.open[film]?.turn(flat: true); _ = await restart(due: true)
         let flat = MovieEditor.open[film]?.model
         check("합쳐진 영상으로 보던 것은 그대로", flat?.film == nil && flat?.turn == .flat && flat?.noticed == false, "\(String(describing: flat?.turn))")
@@ -70,7 +79,7 @@ enum BackTest {
         let small = window(names[2])?.isMiniaturized == true
         Comeback.due = true; Comeback.leave(); quit(); Draft.leaving = false; Comeback.due = false; try fm.removeItem(at: raw)
         let gone = await Comeback.restore { _ in false }; await SelfTest.until(4000) { window(names[2])?.isMiniaturized == true }
-        check("없어진 파일은 알리고 나머지는 엶", gone.map(\.lastPathComponent) == ["녹화.mov"] && Set(order) == Set([names[1], names[2], names[3]]), "\(gone) \(order)")
+        check("없어진 파일은 알리고 나머지는 엶", gone == ["녹화.mov"] && Set(order) == Set([names[1], names[2], names[3]]), "\(gone) \(order)")
         // 스테이지 매니저를 켠 Mac에서는 창이 Dock으로 내려가지 않는다.
         if small { check("Dock에 내려 둔 창은 내려 둔 채로", window(names[2])?.isMiniaturized == true, "") } else { print("INFO  이 환경에서는 창이 Dock으로 내려가지 않음") }
 
@@ -78,7 +87,29 @@ enum BackTest {
         Comeback.due = true; Comeback.leave(); quit(); Draft.leaving = false; Comeback.due = false; var looks = 0
         let waited = await Comeback.restore { _ in looks += 1; return looks < 6 }
         check("앞의 앱이 꺼질 때까지 기다림", (6..<20).contains(looks) && waited.isEmpty && order.count == 3 && shadow("고침.png") == 0.77, "\(looks) \(order)")
+        // 맨 앞의 것이 없어져도 남은 것을 앞으로 부르고, 메뉴 막대도 그때 받는다.
+        let away = work.appendingPathComponent("치움.png"); AnnotateWindow.open(plain); window(names[2])?.orderFrontRegardless(); await Moment.pass(100)
+        let top = order.first
+        let one = await { () -> [String] in
+            Comeback.due = true; Comeback.leave(); quit(); Draft.leaving = false; Comeback.due = false; try? fm.moveItem(at: plain, to: away)
+            if let d = try? Data(contentsOf: Comeback.file), var j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] { j["active"] = true; try? JSONSerialization.data(withJSONObject: j).write(to: Comeback.file) }
+            return await Comeback.restore { _ in false }
+        }()
+        check("맨 앞의 파일이 없으면 다음 창을 앞으로", top == plain.lastPathComponent && one == [plain.lastPathComponent] && order.count == 2 && !AppWindows.unclaimed, "\(top ?? "") \(one) \(order) \(AppWindows.unclaimed)")
+        try fm.moveItem(at: away, to: plain)
+        let quiet = await restart(due: true) { $0["active"] = false }
+        check("다른 앱을 쓰고 있었으면 앞으로 나오지 않음", quiet.isEmpty && order.count == 2 && AppWindows.unclaimed, "\(quiet) \(order)")
+        // 편집을 남긴 것이 손상되었으면 파일이라도 열고 알린다.
+        let hurt = await restart(due: true) { _ in
+            for d in (try? fm.contentsOfDirectory(at: Draft.folder, includingPropertiesForKeys: nil)) ?? [] { try? Data("x".utf8).write(to: d.appendingPathComponent("drawing.plist")) }
+        }
+        check("편집을 되살리지 못하면 파일만 열고 알림", hurt == ["고침.png"] && order.contains("고침.png") && shadow("고침.png") != 0.77, "\(hurt) \(order)")
+        // 한참 전에 적힌 것이면 사용자가 새로 켠 것이다.
+        let late = await restart(due: true) { $0["at"] = Date(timeIntervalSinceNow: -3600).timeIntervalSinceReferenceDate }
+        check("한참 전에 적힌 창은 열지 않음", late.isEmpty && !order.contains(names[1]) && !fm.fileExists(atPath: Comeback.file.path), "\(order)")
+        quit(); Draft.flush()
         // 사용자가 끈 때는 저장하지 않은 이미지만 이어 간다.
+        MovieEditor.open(film); await SelfTest.until(SelfTest.patient(8000)) { MovieEditor.open[film] != nil }
         window(names[3])?.close(); AnnotateWindow.open(edited); image("고침.png")?.desk.editor.drawing.stage.shadow = 0.5
         _ = await restart(due: false)
         check("직접 끈 뒤에는 저장하지 않은 이미지만", order == ["고침.png"] && shadow("고침.png") == 0.5, "\(order)")

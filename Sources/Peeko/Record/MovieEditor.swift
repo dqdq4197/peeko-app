@@ -40,19 +40,20 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         }
     }
     /// 다시 켜지기 전에 보던 곳에서 연다. 보던 그대로면 알리지 않고, 그사이 원본이 없어졌으면 알린다.
-    static func reopen(_ url: URL, _ card: Comeback.Card, _ how: AppWindows.Arrival) async -> Bool {
-        if open[url] != nil { return true }
-        guard let m = await load(url, flat: card.flat == true) else { return false }
-        if open[url] != nil { m.close(); return true }
+    static func reopen(_ url: URL, _ card: Comeback.Card, _ how: AppWindows.Arrival) async -> MovieEditor? {
+        if let e = open[url] { return e }
+        guard let m = await load(url, flat: card.flat == true) else { return nil }
+        if let e = open[url] { m.close(); return e }
         m.noticed = card.flat == false && m.turn == .lost
         if let q = card.quality.flatMap(MovieExport.Quality.init) { m.quality = q; m.pace = card.pace }
-        open[url] = MovieEditor(m, url, card, how)
+        let e = MovieEditor(m, url, card, how); open[url] = e
         if let t = card.time, t > 0 { m.seek(t) }
-        return true
+        return e
     }
+    func forward() { AppWindows.present(window) }
     func card() -> Comeback.Card {
-        model.finishWriting()
-        return Comeback.Card(path: key.path, frame: Comeback.frame(window, room), small: window.isMiniaturized, time: model.time, quality: model.quality.rawValue, pace: model.pace,
+        model.hold()
+        return Comeback.Card(title: title, path: key.path, frame: Comeback.frame(window, room), small: window.isMiniaturized, time: model.time, quality: model.quality.rawValue, pace: model.pace,
                              flat: model.turn == .plain ? nil : model.film == nil)
     }
     /// 완성본이면 원본과 저장할 때의 편집으로, 아니면 그 파일을 읽는다.
@@ -72,7 +73,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         guard model.film != nil && flat || model.film == nil && model.turn != .plain && !flat, model.progress == nil, model.take == nil, !turning else { return }
         turning = true; defer { turning = false }
         let old = model
-        old.finishWriting(); old.stopPlaying(); MovieNote.flush()
+        old.hold(); old.stopPlaying(); MovieNote.flush()
         guard let next = await Self.load(key, flat: flat) else { HUD.show("동영상을 열 수 없습니다"); return }
         // 읽는 동안 창을 닫았거나 저장을 시작했을 수 있다.
         guard Self.open[key] === self, old.progress == nil, old.take == nil else { next.close(); return }
@@ -187,6 +188,8 @@ final class MovieModel: Observable {
     /// 완성본을 저장할 때의 편집과 화질. 그대로면 새로 만들지 않는다.
     private var asMade: (work: MovieNote.Work, quality: MovieExport.Quality, pace: Int?)?
     func note(_ w: MovieNote.Work) { MovieNote.setWork(w, film ?? url, film: film != nil) }
+    /// 창에 보이는 편집을 남긴다. 완성본을 새로 저장하면 고치던 것을 치우므로, 다시 열 것이면 떠나기 전에 적는다.
+    func hold() { finishWriting(); if film != nil, asMade.map({ $0.work == now }) != true { keep() } }
     /// 열어 놓은 영상과, 이어 붙이려고 읽어 둔 영상들. 뺀 것도 되돌릴 수 있게 창을 닫을 때까지 둔다.
     let main: Piece
     var pieces: [String: Piece] = [:]
@@ -768,7 +771,8 @@ final class MovieModel: Observable {
         let out = Library.newURL("mov")
         try FileManager.default.moveItem(at: temp, to: out)
         let source = url, film = film
-        await Task.detached(priority: .userInitiated) { MovieNote.finish(out, from: source, work, quality: quality, pace: pace); if let film { MovieNote.rest(film) } }.value
+        // 새 완성본에 편집을 적은 뒤에만 앞의 것을 치운다. 적지 못했으면 고치던 것이 여기에만 있다.
+        await Task.detached(priority: .userInitiated) { if MovieNote.finish(out, from: source, work, quality: quality, pace: pace), let film { MovieNote.rest(film) } }.value
         return out
     }
     private func sizes(_ out: URL) -> String {

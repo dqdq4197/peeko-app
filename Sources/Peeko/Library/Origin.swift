@@ -30,15 +30,15 @@ extension Ties {
 
     // MARK: 적기
 
-    /// out이 source에서 나왔다고 적는다.
-    static func link(_ out: URL, from source: URL, work: Data? = nil, quality: String? = nil, pace: Int? = nil) throws {
+    /// out이 source에서 나왔다고 적고 그 자리를 돌려준다. 적을 것이 없으면 nil.
+    @discardableResult static func link(_ out: URL, from source: URL, work: Data? = nil, quality: String? = nil, pace: Int? = nil) throws -> Tie? {
         guard let p = print(source) else { throw CaptureError("원본을 읽을 수 없습니다.") }
         let t = try make(out)
         // 고친 것이 없어 똑같은 파일이면 완성본이 아니다.
-        guard t.card.print != p else { return }
+        guard t.card.print != p else { return nil }
         if let work { try work.write(to: t.made, options: .atomic); try? FileManager.default.removeItem(at: t.next) }
         try change(t) { $0.from = .init(path: source.real.path, print: p, bookmark: mark(source), quality: quality, pace: pace) }
-        tell()
+        tell(); return t
     }
     /// 저장을 누른 것과 녹화한 것을 적어 둔다. 오래된 것을 치울 때 가려낸다.
     static func keep(_ url: URL) { if let t = find(url) ?? (try? make(url)), t.card.kept != true { try? change(t) { $0.kept = true } } }

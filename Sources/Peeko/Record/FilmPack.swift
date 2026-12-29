@@ -24,20 +24,23 @@ enum FilmPack {
         var out = [("movie." + (films.contains(ext) ? ext : "mov"), movie)]
         let own = Ties.find(movie)
         guard let t = film.map(Ties.find) ?? own else { return out }
-        out.append(("work.json", film == nil ? t.work : t.current)); if let own { out.append(("clicks.json", own.clicks)) }
+        // 지금 편집에서 뺀 목소리나 영상은 담지 않는다.
+        let at = film == nil ? t.work : t.current, now = MovieNote.written(at)
+        out.append(("work.json", at)); if let own { out.append(("clicks.json", own.clicks)) }
         if let r = RawStore.find(movie) {
             // 아직 줄이지 못한 원본은 큰 것과 이어 받은 것을 함께 담는다.
             let screens = r.screen == r.small ? [r.small] : [r.wide, r.tail]
             out += (screens + [r.pointer, r.face, r.faceLook]).map { ("raw/" + $0.lastPathComponent, $0) }
         }
         // 이어 붙인 영상은 저마다의 원본, 누른 곳과 함께 담는다.
-        for n in Set(MovieNote.joined(t).filter(Joined.valid)).sorted() {
+        for n in Set((now.map { MovieNote.joined($0) } ?? []).filter(Joined.valid)).sorted() {
             let f = Joined.url(n), id = String(n.prefix(32)); out.append(("join/" + n, f))
             if let t = Ties.find(f) { out.append(("join/\(id)/clicks.json", t.clicks)) }
             if let r = RawStore.find(f) { out += ((r.screen == r.small ? [r.small] : [r.wide, r.tail]) + [r.pointer, r.face, r.faceLook]).map { ("join/\(id)/" + $0.lastPathComponent, $0) } }
         }
-        out += Set(MovieNote.songs(t).filter(MusicStore.valid)).sorted().map { ("music/" + $0, MusicStore.url($0)) }
-        out.append(("picture.jpg", t.picture))
+        out += Set((now.map { MovieNote.songs($0) } ?? []).filter(MusicStore.valid)).sorted().map { ("music/" + $0, MusicStore.url($0)) }
+        // 배경 사진은 다른 Mac에 없으므로 함께 담는다.
+        if let p = now?.stage?.picture.flatMap({ PictureStore.place($0, or: [t, own].compactMap { $0?.picture }) }) { out.append(("picture.jpg", p)) }
         return out.filter { fm.fileExists(atPath: $0.1.path) }.map { (name: $0.0, file: $0.1) }
     }
     static func size(_ movie: URL, film: URL? = nil) -> Int64 { parts(movie, film: film).reduce(0) { $0 + length($1.file) } }
@@ -46,9 +49,6 @@ enum FilmPack {
     /// 다 쓴 뒤에만 제 이름을 붙인다. 도중에 그만두면 남기지 않는다.
     static func write(_ movie: URL, film: URL? = nil, to url: URL, tell: (Double) -> Void = { _ in }) throws {
         let fm = FileManager.default
-        // 배경 사진은 다른 Mac에 없으므로 함께 담는다.
-        MovieNote.flush()
-        if let t = Ties.find(film ?? movie), let name = MovieNote.picture(film == nil ? t.work : t.current), let d = PictureStore.data(name) { try d.write(to: t.picture, options: .atomic) }
         // 이어 붙인 영상을 모르는 옛 Peeko는 열지 않는다. 앞부분만 열리면 편집이 사라진 것처럼 보인다.
         let all = parts(movie, film: film), head = Head(version: all.contains { $0.name.hasPrefix("join/") } ? 2 : 1, id: UUID(), title: movie.deletingPathExtension().lastPathComponent, parts: all.map { Part(name: $0.name, size: length($0.file)) })
         let json = try JSONEncoder().encode(head), total = max(1, head.parts.reduce(0) { $0 + $1.size })

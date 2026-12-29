@@ -59,24 +59,25 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
 
     /// 앱이 꺼질 때 저장하지 않은 편집을 다시 연다.
     static func reopen(_ left: [Draft.Left]? = nil) {
-        let n = (left ?? Draft.left()).filter { reopen($0) }.count
+        let n = (left ?? Draft.left()).filter { reopen($0) != nil }.count
         if n > 0 { HUD.show(n == 1 ? "편집하던 이미지를 이어서 엽니다" : "편집하던 이미지 \(n)개를 이어서 엽니다") }
     }
     @discardableResult
-    static func reopen(_ d: Draft.Left, _ card: Comeback.Card? = nil, _ how: AppWindows.Arrival = .front) -> Bool {
-        guard let p = try? Draft.load(d.place) else { return false }
+    static func reopen(_ d: Draft.Left, _ card: Comeback.Card? = nil, _ how: AppWindows.Arrival = .front) -> AnnotateWindow? {
+        guard let p = try? Draft.load(d.place) else { return nil }
         let w = AnnotateWindow(image: p.image, scale: p.scale, title: d.title, drawing: p.drawing, draft: d, card: card, how: how)
         // 그사이 바뀌지 않은 파일이면 그 파일의 창이다.
         if let u = card?.path.map(URL.init(fileURLWithPath:)), let s = card?.stamp, s == stamp(u) { w.source = u; w.stamp = s }
         open.insert(w)
-        return true
+        return w
     }
     /// 고치지 않은 창은 파일을 다시 연다.
-    static func reopen(_ url: URL, _ card: Comeback.Card, _ how: AppWindows.Arrival) -> Bool { holding(url) != nil || open(url, card, how) }
+    static func reopen(_ url: URL, _ card: Comeback.Card, _ how: AppWindows.Arrival) -> AnnotateWindow? { holding(url) ?? (open(url, card, how) ? holding(url) : nil) }
+    func forward() { AppWindows.present(window) }
     /// 다시 켜질 때 그대로 열 수 있게 적는다. 파일만으로 되살릴 수 없으면 그림과 편집을 남긴다.
     func card() -> Comeback.Card {
         settle()
-        var c = Comeback.Card(path: source?.path, stamp: stamp, frame: Comeback.frame(window, room), small: window.isMiniaturized)
+        var c = Comeback.Card(title: title, path: source?.path, stamp: stamp, frame: Comeback.frame(window, room), small: window.isMiniaturized)
         if source == nil || first != editor.drawing || stamp != source.flatMap(Self.stamp) { draft.keep(all: true); c.draft = draft.place.lastPathComponent }
         return c
     }
@@ -176,6 +177,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         // 보관함에는 고른 형식의 한 벌만 보이게 하고, 다시 고칠 때 쓸 PNG는 Peeko 안에 둔다.
         let other = editor.exporter.summary != nil
         guard let u = export(aside: Vault.isSet && other) else { return }
+        Ties.keep(u)
         if Vault.isSet, !other { HUD.show("보관함에 저장했습니다"); return }
         do {
             guard let (data, note) = encoded(u) else { throw CaptureError("이미지를 만들지 못했습니다.") }
@@ -200,6 +202,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         panel.allowedContentTypes = [editor.exporter.options.format.type]
         panel.nameFieldStringValue = (window.title as NSString).deletingPathExtension + "." + editor.exporter.options.format.ext
         guard panel.runModal() == .OK, let url = panel.url, let u = export() else { return }
+        Ties.keep(u)
         do {
             guard let (data, note) = encoded(u) else { throw CaptureError("이미지를 만들지 못했습니다.") }
             try data.write(to: url, options: .atomic)
