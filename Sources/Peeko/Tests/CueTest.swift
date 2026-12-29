@@ -75,7 +75,7 @@ enum CueTest {
         check("마이크를 안 쓰면 바로 이어 녹화", !free.paused && Cue.log.last?.cue == .resume, "")
         store.set(false, forKey: Pref.recordSound); let n = Cue.log.count, last = Cue.log.last?.at
         r.togglePause(); let off = r.paused; r.togglePause()
-        check("소리를 끄면 기다리지 않음", off && !r.paused && Cue.log.count == n && Cue.log.last?.at == last, "")
+        check("소리를 끄면 기다리지 않음", off && !r.paused && Cue.log.count == n && Cue.log.last?.at == last, "멈춤 \(off) 이어짐 \(!r.paused) 소리 \(n)→\(Cue.log.count) \(Cue.log.last?.cue.rawValue ?? "") 설정 \(String(describing: store.object(forKey: Pref.recordSound)))")
     }
     /// 그때 가장 센 음의 높이. 아는 두 음 가운데서만 고른다.
     private static func pitch(_ c: Cue, _ at: Double) -> Int {

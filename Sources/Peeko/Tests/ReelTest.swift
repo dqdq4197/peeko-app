@@ -341,19 +341,19 @@ enum ReelTest {
         check("재생선의 때를 잡아 끌기", abs(m.time - 6) < 0.06 && m.reel.clips.count == 1 && m.done.count == was, String(format: "%.2f", m.time))
         m.seek(9.98); await nap(250); snap("end"); m.seek(0); await nap(250); snap("start")
         // 재생하고 멈출 때 숫자가 제자리에 있는지. 알약 안에서 처음 나오는 짙은 점이 숫자의 왼쪽이다.
-        func digits(_ at: CGFloat) -> CGFloat {
-            guard let r = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return -1 }
+        func digits(_ at: CGFloat) -> CGFloat? {
+            guard let r = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return nil }
             host.cacheDisplay(in: host.bounds, to: r); let k = CGFloat(r.pixelsWide) / host.bounds.width; var inside = 0
             for px in Int((at - 20) * k)..<min(r.pixelsWide, Int((at + 80) * k)) {
                 let c = (-4...4).map { r.colorAt(x: px, y: Int((host.bounds.height - high) * k) + $0)?.usingColorSpace(.sRGB)?.redComponent ?? 0 }
                 if c.allSatisfy({ $0 > 0.9 }) { inside += 1 } else if inside > 5, c.contains(where: { $0 < 0.5 }) { return CGFloat(px) / k - at } else if inside <= 5 { inside = 0 }
             }
-            return -1
+            return nil
         }
         for (n, u) in [("가운데", 4.0), ("오른쪽 끝", 9.6), ("왼쪽 끝", 0.12)] {
             // 끝에서는 때가 줄 안쪽에 머물고 재생선만 나아간다. 숫자가 화면에서 움직인 거리는 재생선이 간 거리를 넘거나 거꾸로 갈 수 없다.
             // 재생선이 나아가도 찾기 시작하는 곳은 그대로 둔다. 끝에서는 알약이 머물러 첫 숫자를 지나칠 수 있다.
-            func look() -> (line: CGFloat, digit: CGFloat, found: Bool) { let d = digits(x(u)); return (x(m.time), x(u) + d, d != -1) }
+            func look() -> (line: CGFloat, digit: CGFloat, found: Bool) { let d = digits(x(u)); return (x(m.time), x(u) + (d ?? 0), d != nil) }
             /// 알약이 자리를 잡을 때까지 본다.
             func settled() async -> (line: CGFloat, digit: CGFloat, found: Bool) { var p = look(); for _ in 0..<SelfTest.patient(5) { await nap(80); let n = look(); if n.found, n.line == p.line, n.digit == p.digit { return n }; p = n }; return p }
             m.seek(u); await nap(400); let rest = await settled(); snap("rest-\(u)"); m.togglePlay(); await nap(60); let run = look(); m.stopPlaying(); await nap(400); let back = await settled(); snap("back-\(u)")
@@ -361,7 +361,7 @@ enum ReelTest {
                 let line = p.line - rest.line, digit = p.digit - rest.digit
                 return p.found && digit > (u == 4 ? line : 0) - 1.1 && digit < line + 1.1
             }
-            check("재생하고 멈출 때 숫자가 튀지 않음 (\(n))", rest.found && steady(run) && steady(back), String(format: "재생선 +%.1f +%.1f, 숫자 %+.1f %+.1f", run.line - rest.line, back.line - rest.line, run.digit - rest.digit, back.digit - rest.digit))
+            check("재생하고 멈출 때 숫자가 튀지 않음 (\(n))", rest.found && steady(run) && steady(back), String(format: "처음 %+.2f, 찾음 \(rest.found) \(run.found) \(back.found), 재생선 +%.1f +%.1f, 숫자 %+.1f %+.1f", rest.digit - x(u), run.line - rest.line, back.line - rest.line, run.digit - rest.digit, back.digit - rest.digit))
         }
         m.seek(4); await nap(250)
         await click(x(4) + 44, high)
