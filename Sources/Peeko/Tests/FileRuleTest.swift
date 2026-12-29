@@ -11,7 +11,7 @@ enum FileRuleTest {
         check("파일 이름 규칙", got == ["Peeko 2026-12-23 14.05.09", "Peeko Google Chrome 2026-12-23 14.05.09", "회의_자료_Google_Chrome_20261223_140509", "007", "화면 1234"], "\(got)")
         let odd = [name(FileRule(prefix: "../a:b\\c\n")), name(FileRule(prefix: "  ...  "))], long = name(FileRule(prefix: String(repeating: "각", count: 300), app: true), String(repeating: "👨‍👩‍👧‍👦", count: 90))
         check("쓸 수 없는 글자와 긴 이름", odd == ["-a-b-c- 2026-12-23 14.05.09", "2026-12-23 14.05.09"] && long.decomposedStringWithCanonicalMapping.utf8.count < 240, "\(odd), \(long.decomposedStringWithCanonicalMapping.utf8.count)바이트")
-        let suite = "peeko-test-name-\(getpid())", d = UserDefaults(suiteName: suite)!
+        let suite = "peeko-test-name-\(getpid())".box, d = UserDefaults(suiteName: suite)!
         defer { d.removePersistentDomain(forName: suite) }
         let first = FileRule.load(d) == FileRule(), n = [FileRule.take(d), FileRule.take(d), FileRule.peek(d)]
         d.set("업무", forKey: Pref.namePrefix); d.set("number", forKey: Pref.nameStamp)

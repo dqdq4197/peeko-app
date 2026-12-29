@@ -236,7 +236,7 @@ enum EditorTest {
         check("복제 한 번에 취소", editor.drawing == kept, "\(editor.drawing.marks.count)/\(kept.marks.count) 다른 표시: \(zip(editor.drawing.marks, kept.marks).filter { $0 != $1 }.map { "\($0) ← \($1)" })")
 
         // 도구마다 색과 크기를 기억하고 다음에 열 때 이어진다.
-        let suite = "peeko-editor-test-\(getpid())", store = UserDefaults(suiteName: suite)!
+        let suite = "peeko-editor-test-\(getpid())".box, store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         let first = Editor(image: base, scale: 2, defaults: store)
         first.tool = .highlight

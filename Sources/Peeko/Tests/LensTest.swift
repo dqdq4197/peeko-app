@@ -83,7 +83,7 @@ enum LensTest {
                 if let i = Renderer(image).export(d) { try? Library.writePNG(i, to: dir.appendingPathComponent("lens-\(name)-\(kind).png"), scale: 1) }
             }
         }
-        let suite = "lens-test-\(getpid())", store = UserDefaults(suiteName: suite)!
+        let suite = "lens-test-\(getpid())".box, store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         let e = Editor(image: real.first?.1 ?? dot, scale: 2, defaults: store), c = CanvasView(editor: e), size = CGSize(width: 1040, height: 720)
         let w = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable], backing: .buffered, defer: false)

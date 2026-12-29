@@ -1273,6 +1273,9 @@ final class CanvasView: NSView, NSTextViewDelegate {
 
 /// 그림 위에서 바로 쓰는 입력 칸. 여러 줄을 쓸 수 있고 상자 모양이면 상자도 그린다.
 final class TextEntry: NSTextView {
+    /// 쓰던 글만 되돌린다. 창의 것을 함께 쓰면 사라진 글 칸의 일까지 되돌리려 한다.
+    private let steps = UndoManager()
+    override var undoManager: UndoManager? { steps }
     var hint = ""
     private var held = false
     /// 방금 누른 이미지 속 글로 열렸는지. 이어진 두 번째 클릭은 골라 둔 낱말을 흩뜨리지 않는다.
@@ -1303,7 +1306,7 @@ final class TextEntry: NSTextView {
         textContainerInset = .zero
         textContainer?.lineFragmentPadding = 0
         textContainer?.widthTracksTextView = true
-        clipsToBounds = false
+        clipsToBounds = false; allowsUndo = true
         setAccessibilityLabel("텍스트")
     }
     @MainActor func style(_ m: Mark, zoom k: CGFloat) {

@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 enum WelcomeTest {
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
-        let suite = "peeko-welcome-\(getpid())", d = UserDefaults(suiteName: suite)!
+        let suite = "peeko-welcome-\(getpid())".box, d = UserDefaults(suiteName: suite)!
         defer { d.removePersistentDomain(forName: suite) }
         let ids = KeySetup.targets.map(\.system)
         var on = Set(ids), stuck = false, turned: [String] = []

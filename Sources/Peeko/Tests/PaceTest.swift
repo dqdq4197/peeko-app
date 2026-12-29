@@ -38,7 +38,7 @@ enum PaceTest {
         check("원본보다 큰 값은 없음", Pace.choices(source: 120) == [120, 60, 30] && Pace.choices(source: 60) == [60, 30] && Pace.choices(source: 30) == [30] && Pace.choices(source: 24) == [24], "")
         check("바짝 붙은 장면에 속지 않음", Pace.pick([0.002] + Array(repeating: 1.0 / 60, count: 40)) == 60 && Pace.pick([1.0 / 60, 1.0 / 60, 1.0 / 60, 4, 3]) == 60 && Pace.pick([]) == nil, "")
 
-        let suite = "peeko.pace.\(getpid())", store = UserDefaults(suiteName: suite)!
+        let suite = "peeko.pace.\(getpid())".box, store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
         let bar = RecordBarModel(defaults: store, microphones: [], cameras: { [] })
         let first = bar.rate == 60 && RecordOptions.load(store).rate == 60; bar.hertz = 120; bar.rate = 120; let fast = bar.rate, kept = RecordOptions.load(store).rate; bar.hertz = 60

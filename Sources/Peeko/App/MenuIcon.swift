@@ -8,7 +8,7 @@ enum MenuIcon {
         "capture-window": "macwindow", "capture-fullscreen": "display", "scrolling-capture": "arrow.up.and.down.text.horizontal",
         "capture-text": "text.viewfinder", "capture-text-line": "text.append", "record-area": "record.circle", "record-screen": "menubar.dock.rectangle.badge.record",
         "toggle-desktop-icons": "eye.slash", "restore-last-capture": "rectangle.stack", "toggle-shelf": "tray.full", "open-history": "clock.arrow.circlepath",
-        "edit-clipboard": "doc.on.clipboard", "open-image": "square.and.pencil", "pins": "pin", "pin-lock": "lock", "pin-unlock": "lock.open", "pin-close": "pin.slash", "toggle-pins": "pin", "settings": "gearshape", "about": "info.circle", "update": "arrow.down.circle",
+        "edit-clipboard": "doc.on.clipboard", "open-image": "square.and.pencil", "recent": "clock", "pins": "pin", "pin-lock": "lock", "pin-unlock": "lock.open", "pin-close": "pin.slash", "toggle-pins": "pin", "settings": "gearshape", "about": "info.circle", "update": "arrow.down.circle",
         "stop": "stop.circle", "scrolling-done": "checkmark.circle", "show-desktop-icons": "eye",
     ]
     /// 새 버전이 있을 때 오른쪽 위에 점을 찍은 메뉴 막대 아이콘. 메뉴 막대의 밝기를 따르도록 색은 넣지 않는다.

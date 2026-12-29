@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 enum PermissionTest {
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
-        let suite = "peeko-permission-\(getpid())", d = UserDefaults(suiteName: suite)!
+        let suite = "peeko-permission-\(getpid())".box, d = UserDefaults(suiteName: suite)!
         defer { d.removePersistentDomain(forName: suite) }
         var allowed = false, id = "v1", works = true, log: [String] = []
         let s = PermissionModel.System(allowed: { allowed }, request: { log.append("요청") }, reset: { log.append("지움"); return works },

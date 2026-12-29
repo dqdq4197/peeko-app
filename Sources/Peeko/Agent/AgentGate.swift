@@ -66,8 +66,7 @@ final class AgentGate {
         let all = waiting.removeValue(forKey: key) ?? [:]
         func go() { all.values.forEach { $0.resume(returning: answer) }; if panel == nil, !line.isEmpty { present() } }
         guard i == 0, let p = panel else { go(); return }
-        panel = nil; p.ignoresMouseEvents = true
-        Motion.move(p, to: p.frame, alpha: 0, seconds: 0.14, curve: Motion.leave) { p.close(); go() }
+        panel = nil; GateLook.hide(p, then: go)
     }
     /// 맡기기를 껐다. 묻던 것은 답하지 않은 것으로 둔다.
     func clear() {
@@ -78,16 +77,8 @@ final class AgentGate {
 
     private func present() {
         guard let a = line.first else { return }
-        let host = NSHostingView(rootView: AgentGateView(ask: a) { [weak self] in self?.press($0) }), size = host.fittingSize
-        let screen = NSScreen.main ?? NSScreen.screens.first, area = screen?.visibleFrame ?? .zero
-        var at = CGRect(x: area.midX - size.width / 2, y: area.minY + (area.height - size.height) * 0.62, width: size.width, height: size.height)
-        if hidden { at.origin = CGPoint(x: -20000, y: -20000) }
-        let p = KeyPanel.overlay(frame: at.offsetBy(dx: 0, dy: -10), level: .modalPanel)
-        p.title = a.title; p.hasShadow = true; p.contentView = host; p.alphaValue = 0
-        panel = p; shown = Moment.now
-        p.orderFrontRegardless()   // 쓰던 앱의 입력을 빼앗지 않는다. 치던 글자나 엔터로 답하게 되는 일이 없다.
-        Motion.move(p, to: at, alpha: 1, seconds: 0.26, curve: Motion.smooth)
-        if !hidden { NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: a.title, .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
+        panel = GateLook.show(AgentGateView(ask: a) { [weak self] in self?.press($0) }, title: a.title, hidden: hidden)
+        shown = Moment.now
     }
 
     /// 하려는 일을 사람 말로.
@@ -121,7 +112,6 @@ extension AgentGate.Ask {
 
 /// macOS가 권한을 물을 때의 모양을 따른다. 아이콘 하나, 굵은 한 문장, 조용한 설명, 나란한 단추 둘.
 struct AgentGateView: View {
-    static let radius: CGFloat = 26
     let ask: AgentGate.Ask
     /// 뒤가 비치지 않게 그린다. 그림으로 떠서 볼 때 쓴다.
     var solid = false
@@ -133,7 +123,7 @@ struct AgentGateView: View {
             Text(ask.title).font(.system(size: 15, weight: .bold)).lineSpacing(2).fixedSize(horizontal: false, vertical: true).padding(.top, 14)
             Text(ask.sure ? "화면을 찍고 녹화하고 편집할 수 있게 됩니다. 찍은 화면은 그 AI 서비스로 전해집니다."
                  : "직접 시킨 일이 아니라면 허용하지 마세요. 허용하면 화면을 찍고 녹화할 수 있습니다.")
-                .font(.system(size: 12.5)).foregroundStyle(Self.quiet).lineSpacing(2.5).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+                .font(.system(size: 12.5)).foregroundStyle(GateLook.quiet).lineSpacing(2.5).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
             VStack(alignment: .leading, spacing: 9) {
                 line("지금 하려는 일", ask.work)
                 if let maker = ask.who.maker { line("개발자", maker, mark: true) } else {
@@ -143,18 +133,12 @@ struct AgentGateView: View {
             }.padding(.top, 14)
             // 자리는 늘 같고, 권하는 쪽만 파랗다.
             HStack(spacing: 8) {
-                Button("허용 안 함") { answer(false) }.buttonStyle(Choice(main: !ask.sure)).keyboardShortcut(.cancelAction)
-                Button("허용") { answer(true) }.buttonStyle(Choice(main: ask.sure))
+                Button("허용 안 함") { answer(false) }.buttonStyle(GateChoice(main: !ask.sure)).keyboardShortcut(.cancelAction)
+                Button("허용") { answer(true) }.buttonStyle(GateChoice(main: ask.sure))
             }.padding(.top, 18)
         }
-        .padding(.init(top: 20, leading: 20, bottom: 18, trailing: 20)).frame(width: 320)
-        .background { if solid { Color(nsColor: .windowBackgroundColor) } else { Pane() } }
-        .clipShape(shape).overlay(shape.strokeBorder(.primary.opacity(0.08)))
-        .accessibilityElement(children: .contain).accessibilityLabel(ask.title)
+        .modifier(GateLook.Frame(title: ask.title, solid: solid))
     }
-    /// 보조 글자. macOS의 옅은 회색은 작은 글자로 읽기에 흐려 조금 진하게 쓴다.
-    private static let quiet = Color.primary.opacity(0.66)
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Self.radius, style: .continuous) }
 
     /// 부른 프로그램의 아이콘에 Peeko를 작게 얹는다.
     private var face: some View {
@@ -170,38 +154,11 @@ struct AgentGateView: View {
     }
     private func line(_ name: String, _ value: String, mark: Bool = false, rows: Int = 1) -> some View {
         VStack(alignment: .leading, spacing: 1.5) {
-            Text(name).font(.system(size: 11)).foregroundStyle(Self.quiet)
+            Text(name).font(.system(size: 11)).foregroundStyle(GateLook.quiet)
             HStack(spacing: 4) {
                 Text(value).font(.system(size: 13, weight: .medium)).lineLimit(rows).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
                 if mark { Image(systemName: "checkmark.seal.fill").font(.system(size: 11)).foregroundStyle(.white, Color(nsColor: .controlAccentColor)).help("서명을 확인했습니다").accessibilityLabel("서명 확인됨") }
             }
         }.accessibilityElement(children: .combine)
-    }
-    private struct Choice: ButtonStyle {
-        let main: Bool
-        func makeBody(configuration c: Configuration) -> some View { Face(main: main, c: c) }
-    }
-    private struct Face: View {
-        let main: Bool, c: ButtonStyleConfiguration
-        @LocalState private var over = false
-        @Still private var still
-        var body: some View {
-            c.label.font(.system(size: 13, weight: .medium)).foregroundStyle(main ? Color.white : .primary)
-                .frame(maxWidth: .infinity).frame(height: 32)
-                .background(main ? AnyShapeStyle(Color(nsColor: .controlAccentColor)) : AnyShapeStyle(.primary.opacity(c.isPressed ? 0.19 : over ? 0.14 : 0.1)), in: .capsule)
-                .brightness(!main ? 0 : c.isPressed ? -0.1 : over ? 0.06 : 0).contentShape(.capsule)
-                .onHover { over = $0 }.animation(still ? nil : .easeOut(duration: 0.12), value: over)
-        }
-    }
-    /// 뒤가 은은하게 비치는 바탕. 투명도를 줄였으면 macOS가 단색으로 바꾼다.
-    private struct Pane: NSViewRepresentable {
-        func makeNSView(context: Context) -> NSVisualEffectView {
-            let v = NSVisualEffectView(), r = AgentGateView.radius
-            v.material = .popover; v.blendingMode = .behindWindow; v.state = .active
-            let m = NSImage(size: CGSize(width: r * 2 + 1, height: r * 2 + 1), flipped: false) { NSBezierPath(roundedRect: $0, xRadius: r, yRadius: r).fill(); return true }
-            m.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r); m.resizingMode = .stretch; v.maskImage = m
-            return v
-        }
-        func updateNSView(_ v: NSVisualEffectView, context: Context) {}
     }
 }

@@ -294,7 +294,7 @@ final class NotePen: NSTextView {
     }
     override func didChangeText() { super.didChangeText(); needsDisplay = true }
     override func paste(_ sender: Any?) { pasteAsPlainText(sender) }
-    /// 이 앱에는 편집 메뉴가 없어 직접 받는다. 쓰는 동안에는 편집 창의 단축키로 새어 나가지 않는다.
+    /// 누른 키를 편집 창의 한 글자 단축키보다 먼저 받는다. 쓰는 동안에는 편집 창의 단축키로 새어 나가지 않는다.
     func take(_ e: NSEvent) -> Bool {
         typed(e) { self.model?.finishWriting() }
     }

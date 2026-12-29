@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 enum SettingsTest {
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
-        let suite = "peeko-test-\(getpid())", defaults = UserDefaults(suiteName: suite)!
+        let suite = "peeko-test-\(getpid())".box, defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         var live: [KeyCombo] = [], taken: KeyCombo?
         func store() -> Shortcuts {
@@ -70,11 +70,11 @@ enum SettingsTest {
         check("메뉴 아이콘", icons.allSatisfy { $0.1?.size == CGSize(width: 20, height: 16) && $0.1?.isTemplate == true }, icons.filter { $0.1 == nil }.map(\.0).joined(separator: ", "))
         check("닫은 카드 복원 순서", popped == [u[0], u[1], nil], "")
 
-        let sd = UserDefaults(suiteName: "peeko-style-\(getpid())")!
+        let sd = UserDefaults(suiteName: "peeko-style-\(getpid())".box)!
         let fresh = IslandStyle.load(sd)
         sd.set(false, forKey: "notch"); let old = IslandStyle.load(sd)
         sd.set("island", forKey: Pref.islandStyle); let chosen = IslandStyle.load(sd)
-        sd.removePersistentDomain(forName: "peeko-style-\(getpid())")
+        sd.removePersistentDomain(forName: "peeko-style-\(getpid())".box)
         check("녹화 표시 설정", fresh == .auto && old == .bar && chosen == .island && fresh.usesIsland(notch: true) && !fresh.usesIsland(notch: false)
               && chosen.usesIsland(notch: false) && !old.usesIsland(notch: true), "")
 

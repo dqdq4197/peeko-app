@@ -58,7 +58,7 @@ enum Library {
     private static let frameNote = "Peeko window frame"
     static func isFramed(_ url: URL) -> Bool {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil), let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return false }
-        return ((props[kCGImagePropertyPNGDictionary] as? [CFString: Any])?[kCGImagePropertyPNGDescription] as? String).map { $0 == frameNote || $0 == Handover.oldName + " window frame" } ?? false
+        return ((props[kCGImagePropertyPNGDictionary] as? [CFString: Any])?[kCGImagePropertyPNGDescription] as? String) == frameNote
     }
 
     /// 파일로 남기지 않고 이미지만 클립보드에 넣는다.
@@ -73,10 +73,20 @@ enum Library {
 
     static func loadImage(_ url: URL) -> (image: CGImage, scale: CGFloat)? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+              let raw = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
         let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
         let dpi = props?[kCGImagePropertyDPIWidth] as? CGFloat ?? 72
-        return (image, max(1, (dpi / 72).rounded()))
+        // 휴대폰 사진은 누운 채 저장하고 바로 세울 방향을 따로 적어 둔다.
+        let turned = (props?[kCGImagePropertyOrientation] as? Int ?? 1) == 1 ? raw : CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: max(raw.width, raw.height)] as CFDictionary) ?? raw
+        return (plain(turned), dpi.isFinite ? min(4, max(1, (dpi / 72).rounded())) : 1)
+    }
+    /// 인쇄용 색(CMYK), 흑백, 색을 표로 적은 그림은 편집기가 다루는 색으로 바꾼다.
+    private static func plain(_ image: CGImage) -> CGImage {
+        guard image.colorSpace?.model != .rgb, let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return ctx.makeImage() ?? image
     }
 
     static func recent(_ limit: Int = 15) -> [URL] {

@@ -4,6 +4,23 @@ import AppKit
 @MainActor
 enum AppWindows {
     private static var open: Set<ObjectIdentifier> = []
+    /// 화면 가운데에 놓되, 먼저 연 창과 똑같이 겹치면 조금씩 비켜 놓는다.
+    static func place(_ window: NSWindow) {
+        window.center()
+        guard let area = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
+        let f = window.frame, step: CGFloat = 24
+        let taken = NSApp.windows.filter { $0 !== window && $0.isVisible && $0.styleMask.contains(.titled) }.map { CGPoint(x: $0.frame.minX, y: $0.frame.maxY) }
+        window.setFrameOrigin(spot(f, in: area, step: step, taken: taken))
+    }
+    nonisolated static func spot(_ f: CGRect, in area: CGRect, step: CGFloat, taken: [CGPoint]) -> CGPoint {
+        // 아래 오른쪽으로 비키다가 화면 끝에 닿으면 위 왼쪽에서 이어 간다.
+        for i in Array(0...20) + (1...20).map({ -$0 }) {
+            let r = f.offsetBy(dx: CGFloat(i) * step, dy: -CGFloat(i) * step)
+            guard i == 0 || area.contains(r) else { continue }
+            if !taken.contains(where: { abs($0.x - r.minX) < step / 2 && abs($0.y - r.maxY) < step / 2 }) { return r.origin }
+        }
+        return f.origin
+    }
     static func present(_ window: NSWindow) {
         open.insert(ObjectIdentifier(window))
         let fresh = NSApp.activationPolicy() != .regular

@@ -146,7 +146,7 @@ enum StretchTest {
         // 가장 많이 늘리고 밝은 창과 좁은 창
         await nap(400); m.seek(5.3); await nap(200); m.stretch(to: 1e6, at: m.ruler(all).x(5.3), all); await nap(900); snap("most"); w.appearance = NSAppearance(named: .aqua); m.stretch(to: 3, at: 300, all); await nap(600); snap("light")
         let k = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "0", charactersIgnoringModifiers: "0", isARepeat: false, keyCode: 29)!
-        _ = w.performKeyEquivalent(with: k); await nap(400); check("⌘0이면 전체", !m.reach.stretched, "")
+        _ = w.press(k); await nap(400); check("⌘0이면 전체", !m.reach.stretched, "")
         w.setContentSize(CGSize(width: MovieEditor.narrowest, height: 560)); m.stretch(to: 4, at: 200, m.stripWidth); await nap(700); snap("narrow")
         // 처음 열리는 크기
         let mac = CGSize(width: 1710, height: 1073), air = CGSize(width: 1440, height: 860), full = MovieEditor.opening(CGSize(width: 3420, height: 2224), in: mac, kept: nil), low = MovieEditor.opening(CGSize(width: 3420, height: 2224), in: air, kept: nil)

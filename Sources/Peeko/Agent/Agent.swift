@@ -91,7 +91,7 @@ enum Agent {
     }
     private static func show(_ u: URL) async throws -> AgentReply {
         let had = Set(AnnotateWindow.front.map(\.tag))
-        guard AnnotateWindow.open(u), let w = AnnotateWindow.front.first(where: { !had.contains($0.tag) }) else { throw AgentDesk.Problem(text: "이미지를 열 수 없다") }
+        guard AnnotateWindow.open(u), let w = AnnotateWindow.front.first(where: { !had.contains($0.tag) }) ?? AnnotateWindow.holding(u) else { throw AgentDesk.Problem(text: "이미지를 열 수 없다") }
         return await named(w, w.desk.look())
     }
 

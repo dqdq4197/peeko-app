@@ -152,7 +152,7 @@ enum ShapeTest {
 
         // 막대에서 고르기
         let c = CGContext(data: nil, width: 600, height: 400, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        let name = "peeko.shape.\(UUID().uuidString)", box = UserDefaults(suiteName: name)!
+        let name = "peeko.shape.\(UUID().uuidString)".box, box = UserDefaults(suiteName: name)!
         defer { box.removePersistentDomain(forName: name) }
         let e = Editor(image: c.makeImage()!, scale: 1, defaults: box)
         e.tool = .rect; e.pickFill(1); e.style = 1

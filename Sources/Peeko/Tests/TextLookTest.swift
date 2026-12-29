@@ -10,7 +10,7 @@ enum TextLookTest {
         let paper = CGContext(data: nil, width: 900, height: 600, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         paper.setFillColor(CGColor(srgbRed: 0.8, green: 0.88, blue: 0.95, alpha: 1)); paper.fill(CGRect(x: 0, y: 0, width: 900, height: 600))
         paper.setFillColor(CGColor(gray: 0.2, alpha: 1)); for y in stride(from: 10, to: 600, by: 40) { paper.fill(CGRect(x: 0, y: y, width: 900, height: 3)) }
-        let base = paper.makeImage()!, store = UserDefaults(suiteName: "textlook-\(UUID().uuidString)")!
+        let base = paper.makeImage()!, store = UserDefaults(suiteName: "textlook-\(UUID().uuidString)".box)!
         let e = Editor(image: base, scale: 1, defaults: store), c = CanvasView(editor: e), size = CGSize(width: 1040, height: 720)
         let w = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: .aqua)

@@ -39,13 +39,23 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>UTTypeIdentifier</key><string>io.github.dqdq4197.peeko.project</string>
 <key>UTTypeDescription</key><string>Peeko 프로젝트</string>
 <key>UTTypeConformsTo</key><array><string>public.data</string></array>
-<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>peeko</string><string>softshot</string></array></dict>
+<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>peeko</string></array></dict>
 </dict></array>
 <key>CFBundleDocumentTypes</key><array><dict>
 <key>CFBundleTypeName</key><string>Peeko 프로젝트</string>
 <key>CFBundleTypeRole</key><string>Editor</string>
 <key>LSHandlerRank</key><string>Owner</string>
 <key>LSItemContentTypes</key><array><string>io.github.dqdq4197.peeko.project</string></array>
+</dict><dict>
+<key>CFBundleTypeName</key><string>이미지</string>
+<key>CFBundleTypeRole</key><string>Editor</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+<key>LSItemContentTypes</key><array><string>public.png</string><string>public.jpeg</string><string>public.heic</string><string>public.heif</string><string>public.tiff</string><string>public.avif</string><string>org.webmproject.webp</string><string>com.microsoft.bmp</string></array>
+</dict><dict>
+<key>CFBundleTypeName</key><string>동영상</string>
+<key>CFBundleTypeRole</key><string>Editor</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+<key>LSItemContentTypes</key><array><string>com.apple.quicktime-movie</string><string>public.mpeg-4</string><string>com.apple.m4v-video</string></array>
 </dict></array>
 </dict></plist>
 P
