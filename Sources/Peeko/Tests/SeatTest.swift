@@ -72,6 +72,12 @@ enum SeatTest {
         let clean = many.cuts.dropLast().allSatisfy { let y = ($0.upperBound * 9000).truncatingRemainder(dividingBy: 40); return y <= 10.5 || y >= 33.5 }
         let joined = many.cuts.first?.lowerBound == 0 && many.cuts.last?.upperBound == 1 && zip(many.cuts, many.cuts.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound }, fits = many.cuts.allSatisfy { ($0.upperBound - $0.lowerBound) * 9000 * many.scale <= room.height + 0.01 }
         check("긴 이미지는 글 줄 사이에서 나눔", many.cuts.count >= 7 && clean && joined && fits, "\(many)")
+        // 옅고 고른 그림도 가운데를 자르지 않는다. 100점마다 70점은 그림, 30점은 빈 곳.
+        let g = Renderer.bitmap(400, 3000)!
+        g.setFillColor(CGColor(gray: 1, alpha: 1)); g.fill(CGRect(x: 0, y: 0, width: 400, height: 3000)); g.setFillColor(CGColor(srgbRed: 0.95, green: 0.84, blue: 0.93, alpha: 1))
+        for y in stride(from: 0, to: 3000, by: 100) { g.fill(CGRect(x: 30, y: 3000 - y - 70, width: 340, height: 70)) }
+        let soft = PrintSheet.plan(CGSize(width: 400, height: 3000), room, PrintSheet.rows(g.makeImage()!)).cuts.dropLast().map { ($0.upperBound * 3000).truncatingRemainder(dividingBy: 100) }
+        check("옅은 그림도 가운데를 자르지 않음", !soft.isEmpty && soft.allSatisfy { $0 >= 69.5 || $0 < 0.5 }, "\(soft)")
         // 진짜 인쇄 일을 PDF로 받아 본다.
         func pdf(_ name: String, _ i: CGImage) -> PDFDocument? {
             let u = dir.appendingPathComponent("print-\(name).pdf"); try? FileManager.default.removeItem(at: u)

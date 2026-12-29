@@ -45,7 +45,7 @@ final class PrintSheet: NSView {
         guard a <= b, let least = busy[a...b].min(), let i = (a...b).last(where: { busy[$0] <= least + 0.4 }) else { return to }
         return min(to, max(from, (CGFloat(i) + 0.5) / n))
     }
-    /// 줄마다 옆 점과 얼마나 다른지.
+    /// 줄마다 비어 있지 않은 정도. 옆 점과의 차이로 글을, 가장 밝은 점과 어두운 점의 차이로 부드러운 그림을 알아본다.
     static func rows(_ image: CGImage) -> [Double] {
         let w = min(400, image.width), h = min(8000, image.height)
         var px = [UInt8](repeating: 255, count: w * h)
@@ -54,8 +54,9 @@ final class PrintSheet: NSView {
             c.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         }
         return (0..<h).map { y in
-            var s = 0; for x in 1..<max(2, w) where x < w { s += abs(Int(px[y * w + x]) - Int(px[y * w + x - 1])) }
-            return Double(s) / Double(w)
+            let line = px[y * w..<(y + 1) * w]
+            var s = 0; for x in line.indices.dropFirst() { s += abs(Int(line[x]) - Int(line[x - 1])) }
+            return Double(s) / Double(w) + Double(line.max()! - line.min()!) * 0.1
         }
     }
 
