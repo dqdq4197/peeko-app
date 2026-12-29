@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 enum CueTest {
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
-        let suite = "peeko-cue-\(getpid())".box, store = UserDefaults(suiteName: suite)!, was = (Cue.defaults, Cue.silent)
+        let suite = "peeko-cue-\(getpid())", store = UserDefaults.box(suite), was = (Cue.defaults, Cue.silent)
         Cue.defaults = store; Cue.silent = true
         defer { (Cue.defaults, Cue.silent) = was; store.removePersistentDomain(forName: suite) }
 

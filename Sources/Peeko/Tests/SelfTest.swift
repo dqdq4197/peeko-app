@@ -78,7 +78,7 @@ enum SelfTest {
         Library.apart = dir.appendingPathComponent("home-\(getpid())", isDirectory: true)
         // 어느 점검부터 돌려도 앱이 준비되어 있게 한다.
         await MainActor.run { _ = NSApplication.shared; MovieModel.defaults = nil; Cue.silent = true; OpenedFiles.trial = []
-            let own = "peeko-url-own-\(getpid())".box; UrlBook.shared = UrlBook(UserDefaults(suiteName: own)!) }
+            let own = "peeko-url-own-\(getpid())"; UrlBook.shared = UrlBook(UserDefaults.box(own)) }
         check("점검은 사용자의 보관함을 쓰지 않음", [Library.home, Vault.home, Library.folder, RawStore.folder, MusicStore.folder, Joined.folder].allSatisfy { $0.real.path.hasPrefix(dir.path) }, Library.folder.path)
         // 편집 정보도 사용자의 것과 섞이지 않게 점검 폴더에 둔다.
         Ties.folder = dir.appendingPathComponent("notes-\(getpid())", isDirectory: true); Draft.folder = dir.appendingPathComponent("drafts-\(getpid())", isDirectory: true)
@@ -260,6 +260,7 @@ enum SelfTest {
             ("crop", { await CropEscTest.run(dir: dir, check: check) }),
             ("menu", { await MenuTest.run(dir: dir, check: check) }),
             ("open", { await OpenTest.run(dir: dir, check: check) }),
+            ("store", { await StoreTest.run(check: check) }),
             ("seat", { await SeatTest.run(dir: dir, check: check) }),
             ("intent", { await IntentTest.run(dir: dir, check: check) }),
             ("url", { await UrlGateTest.run(dir: dir, check: check) }),
@@ -296,7 +297,7 @@ enum SelfTest {
         // 뒤의 몇 가지는 여기서 만든 그림과 영상을 쓴다.
         if mine.count > 1 || ["movie", "card", "shelf", "history"].contains(asked) { await timed("opening", opening) }
         let probe = await StoreProbe()
-        for s in suites where mine.contains(s.name) { await StoreProbe.now(s.name); await timed(s.name, s.run) }
+        for s in suites where mine.contains(s.name) { await timed(s.name, s.run) }
         await probe.end()
 
         print(failures == 0 ? "모두 통과" : "\(failures)개 실패")

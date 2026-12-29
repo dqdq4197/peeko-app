@@ -15,7 +15,7 @@ enum IntentTest {
         check("목록의 이름으로 코드를 찾음", !acts.isEmpty && lost.isEmpty, "\(lost)")
 
         // 허용을 기다리는 일은 어떤 길로 끝나도 답을 받는다. 답이 없으면 단축어가 멈춘 채 남는다.
-        let suite = "peeko-intent-\(getpid())".box, d = UserDefaults(suiteName: suite)!; defer { d.removePersistentDomain(forName: suite) }
+        let suite = "peeko-intent-\(getpid())", d = UserDefaults.box(suite); defer { d.removePersistentDomain(forName: suite) }
         let book = UrlBook(d), gate = UrlGate(book: book, hidden: true, recording: { false }), c = AppDelegate.Command(title: "전체 화면 캡처", url: "capture-fullscreen", key: nil, run: {})
         func until(_ ok: () -> Bool) async { for _ in 0..<200 where !ok() { await Moment.pass(16) } }
         func asked(_ act: () async -> Void) async -> Bool? {

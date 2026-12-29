@@ -46,7 +46,7 @@ enum TiltTest {
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
         shape(check)
         marks(check)
-        let suite = "tilt-test-\(getpid())".box, store = UserDefaults(suiteName: suite)!
+        let suite = "tilt-test-\(getpid())", store = UserDefaults.box(suite)
         defer { store.removePersistentDomain(forName: suite) }
         editing(dir, store, check)
         await finding(store, check)

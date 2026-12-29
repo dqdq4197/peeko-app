@@ -134,7 +134,7 @@ enum TailTest {
             check("흰 테두리 저장", try PropertyListDecoder().decode(Mark.self, from: data).rim, "")
         } catch { check("흰 테두리 저장", false, "\(error)") }
         // 새 값이 없던 때 저장한 도구 설정을 잃지 않는지
-        let name = "rim-test-\(getpid())".box, box = UserDefaults(suiteName: name)!
+        let name = "rim-test-\(getpid())", box = UserDefaults.box(name)
         defer { box.removePersistentDomain(forName: name) }
         box.set(Data(#"{"tool":"counter","color":[0.1,0.2,0.9],"highlight":[1,0.84,0.1],"widths":{},"filled":false,"styles":{"counter":2},"font":0,"shadow":true,"strength":0}"#.utf8), forKey: "editorStyle")
         let kept = Editor(image: base, scale: 1, defaults: box), was = kept.tool == .counter && kept.style == 2 && kept.shadow && !kept.rim

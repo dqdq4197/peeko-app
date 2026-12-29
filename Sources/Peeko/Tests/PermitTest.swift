@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 enum PermitTest {
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
-        let suite = "peeko-permit-\(getpid())".box, d = UserDefaults(suiteName: suite)!, was = PermitCard.world
+        let suite = "peeko-permit-\(getpid())", d = UserDefaults.box(suite), was = PermitCard.world
         defer { PermitCard.current?.close(); PermitCard.world = was; d.removePersistentDomain(forName: suite) }
         places(check); faces(dir, check)
 

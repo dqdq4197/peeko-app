@@ -49,7 +49,7 @@ enum HistoryTest {
         // 배치: 비율을 지키고, 줄이 넘치지 않고, 서로 겹치지 않는다.
         check("썸네일 폭", HistoryLayout.width(ratio: 1.6, height: 100, room: 800) == 160 && HistoryLayout.width(ratio: 0.1, height: 100, room: 800) == 50
               && HistoryLayout.width(ratio: 9, height: 100, room: 800) == 260 && HistoryLayout.width(ratio: 9, height: 280, room: 500) == 500, "")
-        let name = "history-test-\(getpid())".box, defaults = UserDefaults(suiteName: name)!
+        let name = "history-test-\(getpid())", defaults = UserDefaults.box(name)
         defer { defaults.removePersistentDomain(forName: name) }
         let c = HistoryController(model: model, defaults: defaults), host = c.view
         let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 900, height: 620), styleMask: [.titled], backing: .buffered, defer: false)

@@ -6,7 +6,7 @@ import PDFKit
 @MainActor
 enum SeatTest {
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
-        let suite = "peeko-seat-\(getpid())".box, d = UserDefaults(suiteName: suite)!, was = Editor.store
+        let suite = "peeko-seat-\(getpid())", d = UserDefaults.box(suite), was = Editor.store
         Editor.store = d; defer { Editor.store = was; d.removePersistentDomain(forName: suite) }
         sums(check); await watch(d, check); await real(dir, check, "")
         // 도구 줄이 겨우 들어가는 작은 화면. 스테이지 매니저가 왼쪽 끝의 창을 밀어내므로 오른쪽에 둔다.

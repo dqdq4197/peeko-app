@@ -19,7 +19,7 @@ enum ClipTest {
     }
 
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
-        let suite = "clip-test-\(getpid())".box, store = UserDefaults(suiteName: suite)!, pb = NSPasteboard(name: .init("peeko-clip-\(getpid())"))
+        let suite = "clip-test-\(getpid())", store = UserDefaults.box(suite), pb = NSPasteboard(name: .init("peeko-clip-\(getpid())"))
         defer { store.removePersistentDomain(forName: suite); pb.releaseGlobally(); MarkClip.current = nil }
         func editor(_ w: Int, _ h: Int, _ scale: CGFloat = 1) -> Editor { let e = Editor(image: TurnTest.picture(w, h), scale: scale, defaults: store); e.tool = .select; return e }
         func copy(_ e: Editor) { pb.clearContents(); pb.setData(Project.png(e.renderer.export(e.drawing)!)!, forType: .png); MarkClip.put(e.pickedMarks, from: e, on: pb) }
@@ -90,7 +90,7 @@ enum ClipTest {
     /// 창 두 개를 띄우고 실제 단축키로 옮긴다.
     static func live(dir: URL, check: (String, Bool, String) -> Void) async {
         func nap(_ ms: Int) async { await Moment.pass(ms) }
-        let suite = "clip-live-\(getpid())".box, store = UserDefaults(suiteName: suite)!, pb = NSPasteboard(name: .init("peeko-clip-live-\(getpid())"))
+        let suite = "clip-live-\(getpid())", store = UserDefaults.box(suite), pb = NSPasteboard(name: .init("peeko-clip-live-\(getpid())"))
         defer { store.removePersistentDomain(forName: suite); pb.releaseGlobally(); MarkClip.current = nil }
         func open(_ w: Int, _ h: Int) -> (Editor, CanvasView, NSWindow) {
             let e = Editor(image: TurnTest.picture(w, h), scale: 1, defaults: store), c = CanvasView(editor: e), bar = TitleBar()

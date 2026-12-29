@@ -20,7 +20,7 @@ enum CameraTest {
     private static func green(_ p: [Int]) -> Bool { p[1] > 60 && p[0] < p[1] * 2 / 3 && p[2] < p[1] * 2 / 3 }
 
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
-        let suite = "peeko.camera.\(getpid())".box, store = UserDefaults(suiteName: suite)!, was = FaceCam.defaults
+        let suite = "peeko.camera.\(getpid())", store = UserDefaults.box(suite), was = FaceCam.defaults
         store.removePersistentDomain(forName: suite)
         FaceCam.defaults = store; CameraFeed.fake = colors; CameraAccess.forced = false
         defer { FaceCam.end(); store.removePersistentDomain(forName: suite); FaceCam.defaults = was; CameraFeed.fake = nil; CameraAccess.forced = nil }
@@ -78,7 +78,7 @@ enum CameraTest {
     static func live(dir: URL) async {
         var lines: [String] = []
         func check(_ name: String, _ ok: Bool, _ note: String) { lines.append("\(ok ? "PASS" : "FAIL")  \(name)  \(note)"); try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("camera.txt"), atomically: true, encoding: .utf8) }
-        let suite = "peeko.camera.live.\(getpid())".box, store = UserDefaults(suiteName: suite)!
+        let suite = "peeko.camera.live.\(getpid())", store = UserDefaults.box(suite)
         defer { store.removePersistentDomain(forName: suite) }
         store.set(false, forKey: Pref.cameraMirror); store.set(true, forKey: Pref.cameraMoved)
         FaceCam.defaults = store; CameraFeed.fake = colors; CameraAccess.forced = true; MovieModel.defaults = nil
@@ -126,7 +126,7 @@ enum CameraTest {
 
     /// 영역을 고르는 화면에서 얼굴과 막대, 팝업이 함께 보이는 모습: --camera-look-test <폴더>
     static func look(dir: URL) async {
-        let suite = "peeko.camera.look.\(getpid())".box, store = UserDefaults(suiteName: suite)!; defer { store.removePersistentDomain(forName: suite) }
+        let suite = "peeko.camera.look.\(getpid())", store = UserDefaults.box(suite); defer { store.removePersistentDomain(forName: suite) }
         FaceCam.defaults = store; CameraAccess.forced = true
         store.set(true, forKey: Pref.camera); store.set("face", forKey: Pref.cameraID)
         CameraFeed.fake = { t in FaceTest.picture { FaceTest.draw($0, t) } }

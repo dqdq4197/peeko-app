@@ -261,7 +261,7 @@ enum CombineTest {
         check("크기와 해상도", png?.2 == 144 && half?.0.width == 200 && half?.0.height == 100 && half?.2 == 72 && wide?.0.width == 100 && wide?.0.height == 50, "\(png?.2 ?? 0) \(half?.2 ?? 0)")
         let fine = read(ExportOptions(format: .jpeg, quality: 0.95), base)?.1 ?? 0, rough2 = read(ExportOptions(format: .jpeg, quality: 0.4), base)?.1 ?? 0
         check("품질에 따른 파일 크기", rough2 > 0 && rough2 < fine * 3 / 4, "\(fine) → \(rough2)")
-        let suite = "peeko-export-\(getpid())".box, defaults = UserDefaults(suiteName: suite)!
+        let suite = "peeko-export-\(getpid())", defaults = UserDefaults.box(suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         let x = Exporter(defaults: defaults)
         let first = x.summary
