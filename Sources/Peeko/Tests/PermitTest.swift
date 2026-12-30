@@ -12,8 +12,8 @@ enum PermitTest {
         places(check); faces(dir, check)
 
         let area = CGRect(x: -22000, y: -22000, width: 1600, height: 1000), row = CGRect(x: -20900, y: -21500, width: 344, height: 64)
-        var on = false, pane: CGRect?, front = false, asking = false, opened: [Permit] = [], told = 0
-        PermitCard.world = .init(allowed: { _ in on }, pane: { pane }, front: { front }, asking: { asking }, open: { opened.append($0) }, defaults: d, level: .normal, area: { _ in area })
+        var on = false, pane: CGRect?, front = false, asking = false, opened: [Permit] = [], asked: [Permit] = [], told = 0
+        PermitCard.world = .init(allowed: { _ in on }, pane: { pane }, front: { front }, asking: { asking }, open: { opened.append($0) }, ask: { asked.append($0); return $0 == .keys }, defaults: d, level: .normal, area: { _ in area })
         func card() -> CGRect { PermitCard.current?.panel.frame ?? .null }
         func near(_ a: CGRect, _ b: CGRect) -> Bool { abs(a.minX - b.minX) < 1 && abs(a.minY - b.minY) < 1 && abs(a.width - b.width) < 1 && abs(a.height - b.height) < 1 }
         func seat(_ p: Permit = .screen) -> CGRect { PermitCard.seat(PermitCard.size(.guide, p), by: pane!, in: area) }
@@ -74,6 +74,23 @@ enum PermitTest {
         let shut = PermitCard.current == nil
         PermitCard.offer(.speech); await Moment.pass(100); Moment.stall(21); await SelfTest.until(1000) { PermitCard.current == nil }
         check("닫거나 그냥 두면 사라짐", shut && PermitCard.current == nil && told == 2, "\(shut) \(told)")
+
+        // 녹화에 담지 못한 것은 끝난 뒤 하나씩, 한 번만 권한다.
+        let kept0 = RecordLack.offered; RecordLack.offered = []; defer { RecordLack.offered = kept0 }
+        on = false; front = false; pane = nil; opened = []; asked = []
+        RecordLack.offer([]); let none = PermitCard.current == nil
+        RecordLack.offer([.mic, .keys]); let c1 = PermitCard.current?.look
+        let mic = c1?.permit == .mic && c1?.face == .offer && c1?.note == RecordLack.note && opened.isEmpty
+        on = true; await SelfTest.until(3000) { PermitCard.current == nil }; let rest = RecordLack.offered == [.mic]
+        on = false; RecordLack.offer([.mic, .keys]); let keys = PermitCard.current?.look.permit == .keys
+        PermitCard.current?.press(.open); let first = asked == [.keys] && opened.isEmpty
+        await SelfTest.until(3000) { !opened.isEmpty }; let opens = opened == [.keys]
+        PermitCard.current?.close(); RecordLack.offer([.mic, .keys]); let again2 = PermitCard.current == nil
+        check("담지 못한 것은 녹화 뒤에 한 번만 권함", none && mic && rest && keys && first && opens && again2, "\(none) \(mic) \(rest) \(keys) \(first) \(opens) \(again2)")
+        RecordLack.offered = []; RecordLack.offer([.mic, .camera]); on = false
+        await Moment.pass(100); PermitCard.current?.press(.close); await SelfTest.until(2000) { PermitCard.current == nil }
+        await Moment.pass(300); check("닫으면 다음 것을 권하지 않음", PermitCard.current == nil && RecordLack.offered == [.mic], "\(RecordLack.offered)")
+        check("담지 못하는 것을 한 번에 알림", RecordLack.told([]) == nil && RecordLack.told([.mic]) == "마이크 권한이 없어 목소리 없이 녹화합니다" && RecordLack.told([.mic, .camera, .keys]) == "마이크, 카메라, 입력 모니터링 권한이 없어 목소리, 내 모습, 누른 키 없이 녹화합니다", "")
         await line(dir, check)
     }
 
@@ -112,6 +129,12 @@ enum PermitTest {
                 EditorTest.snapshot(v, dir.appendingPathComponent("permit-\(p)-\(f)\(adding ? "-add" : "")\(e == .classic ? "" : "-\(e)")-\(dark ? "dark" : "light").png"))
             }
         } }
+        // 녹화 뒤에 권하는 카드. 이름과 까닭이 잘리지 않아야 한다.
+        let missed = PermitCard.Look(.keys, .offer), room = PermitCard.size(.offer, .keys); missed.note = RecordLack.note
+        for dark in [false, true] {
+            let v = NSHostingView(rootView: PermitCardView(look: missed, act: { _ in }, plain: true)); v.sizingOptions = []; v.frame = CGRect(origin: .zero, size: room); v.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            EditorTest.snapshot(v, dir.appendingPathComponent("permit-missed-\(dark ? "dark" : "light").png"))
+        }
         // 날아가는 도중의 모습
         for (i, mix) in [0.2, 0.5, 0.8].enumerated() {
             let look = PermitCard.Look(.screen, .guide), r = PermitCard.along(CGRect(x: 0, y: 0, width: 344, height: 64), CGRect(origin: CGPoint(x: 600, y: 200), size: PermitCard.size(.guide, .screen)), mix * 0.42)

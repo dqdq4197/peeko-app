@@ -265,7 +265,9 @@ final class KeyEar {
 /// 다른 앱에서 누른 키를 보려면 입력 모니터링 권한이 필요하다. 전에 손쉬운 사용을 켜 두었으면 그것으로도 된다.
 enum KeyAccess {
     static var listens: Bool { CGPreflightListenEventAccess() }
-    static var allowed: Bool { listens || ControlAccess.scope == .all }
+    /// 점검할 때만 정한다.
+    nonisolated(unsafe) static var forced: Bool?
+    static var allowed: Bool { forced ?? (listens || ControlAccess.scope == .all) }
     /// 서명이 바뀌기 전의 앱에 준 권한은 목록에 켜져 있어도 적용되지 않는다. 앱에서는 두 경우를 구분할 수 없다.
     static let hint = "이미 켜져 있다면 목록에서 Peeko를 지우고 다시 허용하세요."
     static func request() {

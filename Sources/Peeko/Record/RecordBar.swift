@@ -64,8 +64,18 @@ final class RecordBarModel: ObservableObject {
         if full != isFull { isFull = full }
     }
     func place(_ p: PopupPlace) { if p != popupPlace { popupPlace = p } }
+    /// 켜 두었지만 권한이 꺼져 있어 담기지 않는 것.
+    func blocked(_ i: Item) -> Bool {
+        switch i {
+        case .camera: camera != nil && CameraAccess.denied
+        case .microphone: microphone != nil && MicAccess.denied
+        case .keys: keys != .off && !KeyAccess.allowed
+        default: false
+        }
+    }
     /// 마우스를 올렸을 때 보여 줄 이름과 지금 상태.
-    func label(_ i: Item) -> String {
+    func label(_ i: Item) -> String { blocked(i) ? "\(i == .camera ? "카메라" : i == .microphone ? "마이크" : "입력 모니터링") 권한이 꺼져 있어 담기지 않음" : state(i) }
+    private func state(_ i: Item) -> String {
         switch i {
         case .close: "취소  Esc"
         case .area: "창을 따라가지 않고 이 자리를 녹화"
@@ -209,7 +219,14 @@ struct RecordBar: View {
             HStack(spacing: 3) {
                 Group {
                     if let text { Text(text).font(.system(size: 11, weight: .bold)).monospacedDigit() }
-                    else { Image(systemName: symbol).contentTransition(.symbolEffect(.replace)) }
+                    else {
+                        Image(systemName: symbol).contentTransition(.symbolEffect(.replace)).overlay(alignment: .topTrailing) {
+                            if model.blocked(item) {
+                                Text("!").font(.system(size: 8.5, weight: .black)).foregroundStyle(.black).frame(width: 11, height: 11).background(Color(red: 1, green: 0.66, blue: 0.16), in: Circle())
+                                    .padding(1.5).background(Color(white: 0.3), in: Circle()).offset(x: 7, y: -6)
+                            }
+                        }
+                    }
                 }.frame(width: open == .ratio ? 28 : 20)
                 if open != nil {
                     Image(systemName: "chevron.down").font(.system(size: 7, weight: .black)).opacity(0.55).rotationEffect(.degrees(opened ? 180 : 0))
