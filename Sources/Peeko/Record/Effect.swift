@@ -66,10 +66,10 @@ enum Listen {
 }
 
 extension MovieModel {
-    enum Mark { case zoom, clip, tune, effect, span, note, say, caption }
+    enum Mark { case zoom, clip, tune, effect, span, note, sign, say, caption }
     /// 한 번에 하나만 고른다.
     func alone(_ m: Mark) {
-        switch m { case .zoom: unfold(.zoom); case .tune: unfold(.music); case .effect: unfold(.effect); case .span: unfold(.face); case .say: unfold(.say); case .caption: unfold(.caption); case .note: unfold(.note); case .clip: break }
+        switch m { case .zoom: unfold(.zoom); case .tune: unfold(.music); case .effect: unfold(.effect); case .span: unfold(.face); case .say: unfold(.say); case .caption: unfold(.caption); case .note: unfold(.note); case .sign: unfold(.sign); case .clip: break }
         if m != .zoom, picked != nil { picked = nil }
         if m != .clip, pickedClip != nil { pickedClip = nil }
         if m != .tune, pickedTune != nil { pickedTune = nil }
@@ -77,6 +77,7 @@ extension MovieModel {
         if m != .span, pickedSpan != nil { pickedSpan = nil }
         if m != .say, pickedSay != nil { pickedSay = nil }
         if m != .caption, pickedCaption != nil { pickedCaption = nil }
+        if m != .sign, pickedSign != nil { pickedSign = nil }
         if m != .note, pickedNote != nil { pickedNote = nil }
     }
     /// 이은 때에서 효과음이 울리는 자리. 잘라 낸 장면의 것은 없다.

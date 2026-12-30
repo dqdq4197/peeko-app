@@ -39,6 +39,7 @@ struct FilmDesk {
             "notes": m.notes.map { n in
                 with(span(n.start, n.end), ["id": Self.name(n), "style": n.style.rawValue, "text": n.text]).merging(n.tip.map { ["at": seen($0.x, $0.y)] } ?? [:]) { $1 }
             },
+            "marks": m.signs.map { s in let r = s.rect; return with(span(s.start, s.end), ["kind": s.kind.rawValue, "box": s.kind == .arrow ? seen(s.ax, s.ay) + seen(s.bx, s.by) : seen(r.minX, r.minY) + seen(r.width, r.height)]) },
             "captions": m.shownCaptions.prefix(300).map { c in with(span(r.source(c.start), r.source(c.end, before: true)), ["id": Self.name(c), "text": c.text]) },
         ]
         // 화면을 잘랐으면 남긴 곳을 알린다. 자리는 자르기 전의 화면에서 그대로 잰다.

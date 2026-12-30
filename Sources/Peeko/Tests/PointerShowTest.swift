@@ -150,9 +150,9 @@ enum PointerShowTest {
         var opened: [MovieModel.Side?] = []; for i in all.indices { await click(spot(i)); opened.append(m.side) }
         await click(spot(all.count - 1)); check("아이콘 줄에서 차례로 열고 다시 누르면 닫힘", opened == all && m.side == nil && !m.changed, "\(opened)")
         check("단추 사이의 틈도 가까운 단추로 침", all.indices.allSatisfy { i in [-27.5, 0, 27.5].allSatisfy { rungs.at(rungs.middle(i) + $0) == i } } && rungs.at(1) == nil && rungs.at(600) == nil, "")
-        // 이름까지 넣어도 가장 낮은 창에 여덟 개가 다 들어간다.
-        let low = SideRail.Rungs(380 - TitleBar.height - 1, 8)
-        check("가장 낮은 창에도 도구가 다 들어감", low.bottom <= 380 - TitleBar.height - 1 && low.cell >= 36 && low.label >= 10, "\(low.bottom)")
+        // 이름까지 넣어도 가장 낮은 창에 모든 도구가 다 들어간다.
+        let low = SideRail.Rungs(380 - TitleBar.height - 1, MovieModel.Side.allCases.count)
+        check("가장 낮은 창에도 도구가 다 들어감", low.bottom <= 380 - TitleBar.height - 1 && low.cell >= 32 && low.label >= 10, "\(low.bottom)")
         // 창을 줄이는 동안에도 넘치거나 갑자기 튀지 않고, 넉넉하면 더 커지지 않는다.
         let slide = stride(from: CGFloat(332), through: 900, by: 1).map { ($0, SideRail.Rungs($0, 8)) }
         check("창 높이를 따라 고르게 넓어짐", slide.allSatisfy { $0.1.bottom <= $0.0 + 0.01 } && zip(slide, slide.dropFirst()).allSatisfy { (0...0.2).contains($1.1.cell - $0.1.cell) } && slide.last!.1.cell == 52 && rungs.cell == 52, "\(slide.last!.1.bottom)")

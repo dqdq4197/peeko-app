@@ -94,6 +94,11 @@ struct Shift: Equatable {
                : parts.last { t >= $0.from - 1e-9 && t < $0.to - 1e-9 } ?? parts.first { abs(t - $0.to) < 1e-6 }
     }
     func time(_ t: Double, before: Bool = false) -> Double? { part(t, before: before).map { $0.at + t - $0.from } }
+    /// 걸친 구간마다 옮긴 때. 이어지는 것은 하나로 잇는다.
+    func all(_ a: Double, _ b: Double) -> [(Double, Double)] {
+        parts.compactMap { p in let lo = max(a, p.from), hi = min(b, p.to); return hi > lo + 1e-6 ? (p.at + lo - p.from, p.at + hi - p.from) : nil }.sorted { $0.0 < $1.0 }
+            .reduce(into: []) { out, r in if let l = out.last, r.0 - l.1 < 1e-6 { out[out.count - 1].1 = r.1 } else { out.append(r) } }
+    }
     /// 가장 많이 걸친 구간을 따라간다. 그 구간 밖으로 걸친 앞뒤는 잘린다.
     func span(_ a: Double, _ b: Double) -> (start: Double, end: Double, by: Double)? {
         var best: (Part, Double)?
@@ -116,6 +121,12 @@ extension MovieNote.Work {
             return z
         }.sorted { $0.start < $1.start }
         notes = notes?.compactMap { n in s.span(n.start, n.end).flatMap { r in r.end - r.start < 0.3 ? nil : { var n = n; n.start = r.start; n.end = r.end; return n }() } }.sorted { $0.start < $1.start }
+        signs = signs?.flatMap { g -> [Sign] in
+            let at = s.time(g.at)
+            // 가림막은 나뉜 곳을 모두 덮어야 한다. 한쪽만 따라가면 다른 쪽에서 가린 것이 드러난다.
+            let all = g.kind == .veil ? s.all(g.start, g.end) : s.span(g.start, g.end).map { [($0.start, $0.end)] } ?? []
+            return all.filter { $0.1 - $0.0 >= (g.kind == .veil ? 0.01 : 0.3) }.enumerated().map { i, r in var g = g; if i > 0 { g.id = UUID() }; g.start = r.0; g.end = r.1; g.at = at ?? r.0; return g }
+        }.sorted { $0.start < $1.start }
         if let spans = face?.spans { face?.spans = spans.compactMap { f in s.span(f.start, f.end).flatMap { r in r.end - r.start < 0.3 ? nil : { var f = f; f.start = r.start; f.end = r.end; return f }() } }.sorted { $0.start < $1.start } }
         if let hands = pan?.hands { pan?.hands = hands.compactMap { h in s.time(h.t).map { var h = h; h.t = $0; return h } }.sorted { $0.t < $1.t } }
         if let t = pan?.spot?.t { pan?.spot?.t = s.time(t) ?? 0 }
@@ -190,11 +201,11 @@ final class Piece: @unchecked Sendable {
     let size: CGSize, seconds: Double, rate: Int, least: Double
     let raw: PointerRaw?, clicks: [ClickSpot]
     /// 화면과 소리를 살펴본 결과. 한 번만 살펴본다.
-    @MainActor var calm: CalmMap?, talk: [Int: [Calm]] = [:], swells: [Int: Swell] = [:], looked = false
+    @MainActor var calm: CalmMap?, glide: Glide, talk: [Int: [Calm]] = [:], swells: [Int: Swell] = [:], looked = false
 
     private init(_ url: URL, _ asset: AVURLAsset, _ video: AVAssetTrack, _ sounds: [AVAssetTrack], _ channels: [Int], _ size: CGSize, _ seconds: Double, _ rate: Int, _ least: Double, _ raw: PointerRaw?) {
         self.url = url; self.asset = asset; self.video = video; self.sounds = sounds; self.channels = channels; self.size = size; self.seconds = seconds; self.rate = rate; self.least = least
-        self.raw = raw; clicks = MovieNote.clicks(url)
+        self.raw = raw; clicks = MovieNote.clicks(url); glide = MovieNote.glide(url)
     }
     /// 이어 붙일 파일은 화면이 있는 데까지만 쓴다. 소리만 남은 끝이 다음 영상 앞에서 검게 보이지 않는다.
     static func load(_ url: URL, joined: Bool = false) async -> Piece? {

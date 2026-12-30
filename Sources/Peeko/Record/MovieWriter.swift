@@ -156,7 +156,7 @@ enum GIF {
     static func delay(_ i: Int, _ fps: Double) -> Double { ((Double(i + 1) * 100 / fps).rounded() - (Double(i) * 100 / fps).rounded()) / 100 }
     static func count(_ seconds: Double, fps: Double = fps) -> Int { max(1, Int(seconds * fps + 0.001)) }
     /// only를 주면 그 차례의 장면만 담는다. 저장할 크기를 어림할 때 쓴다.
-    static func convert(_ movie: URL, to url: URL, fps: Double = GIF.fps, only: [Int]? = nil, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = [], pan: Pan? = nil, plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, face: FaceFilm? = nil, notes: NoteFilm? = nil, footage: Footage? = nil, holes: Holes = Holes()) async throws {
+    static func convert(_ movie: URL, to url: URL, fps: Double = GIF.fps, only: [Int]? = nil, maxWidth: CGFloat = 960, trim: Trim? = nil, zooms: [Zoom] = [], pan: Pan? = nil, plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, face: FaceFilm? = nil, notes: NoteFilm? = nil, signs: SignFilm? = nil, footage: Footage? = nil, holes: Holes = Holes()) async throws {
         try await Task.detached(priority: .userInitiated) {
             var cut: Cut
             if var footage { footage.screens = pointer != nil; cut = try await Reel.open(footage, plan, music: nil) } else { cut = Cut(film: try await Reel.asset(movie, plan, screen: pointer?.screen)) }
@@ -188,6 +188,7 @@ enum GIF {
                     c.draw(image, in: CGRect(x: plate.card.minX - v.minX * w, y: plate.card.minY - (1 - v.maxY) * h, width: w, height: h))
                     let open = holes.at(t, view: v).flatMap { plate.ground?.cut($0) }
                     if let open { c.draw(open, in: CGRect(origin: .zero, size: plate.size)) }
+                    signs?.paint(t, view: v, at: plate.card, c)
                     pointer?.paint(t, view: v, card: plate.card, c); person?.paint(t, view: (pan?.area ?? .unit).part(v), card: plate.card, c); notes?.paint(t, view: v, at: plate.card, c)
                     c.restoreGState()
                     if let open { c.saveGState(); c.addRect(CGRect(origin: .zero, size: plate.size)); c.addRect(plate.card); c.clip(using: .evenOdd); c.draw(open, in: CGRect(origin: .zero, size: plate.size)); c.restoreGState() }
@@ -198,6 +199,13 @@ enum GIF {
                     let w = CGFloat(image.width), h = CGFloat(image.height), k = min(1, maxWidth / w), v = zooms.view(t)
                     let size = CGSize(width: (w * k).rounded(), height: (h * k).rounded()), r = CGRect(x: v.minX * w, y: v.minY * h, width: v.width * w, height: v.height * h)
                     guard let made = painter.createCGImage(ZoomPainter.picture(CIImage(cgImage: image), r, to: size), from: CGRect(origin: .zero, size: size)) else { throw CaptureError("확대한 화면을 만들지 못했습니다.") }
+                    image = made
+                }
+                if plate == nil, let signs, !signs.shown(t, view: zooms.view(t), ahead: 1e-3).isEmpty {
+                    guard let c = Renderer.bitmap(image.width, image.height) else { throw CaptureError("표시를 그리지 못했습니다.") }
+                    let all = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+                    c.draw(image, in: all); signs.paint(t, view: zooms.view(t), at: all, c)
+                    guard let made = c.makeImage() else { throw CaptureError("표시를 그리지 못했습니다.") }
                     image = made
                 }
                 if plate == nil, let pointer {

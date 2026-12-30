@@ -95,6 +95,7 @@ extension MovieModel {
             guard let n = try URL(fileURLWithPath: temp.path).resourceValues(forKeys: [.fileSizeKey]).fileSize, n > 0 else { throw CaptureError("크기를 재지 못했습니다.") }
             return Double(n)
         }
+        try await glided()
         switch k {
         case .movie(let q, let r):
             let spots = SizeGuess.spots(trim), run = recipe(q, rate: r, spots: spots)

@@ -34,6 +34,7 @@ extension MovieModel {
         else if let z = joinedZooms.first(where: { $0.id == picked }) { r = (z.start, z.end) }
         else if let s = joinedSpans.first(where: { $0.id == pickedSpan }) { r = (s.start, s.end) }
         else if let n = joinedNotes.first(where: { $0.id == pickedNote }) { r = (n.start, n.end) }
+        else if let s = pickedMark { r = joined(s) }
         else if let c = pickedLine { r = (c.start, c.end) }
         else if let s = spoken.first(where: { $0.say.id == pickedSay }) { r = (s.at, s.at + s.length) }
         else if let e = effects.first(where: { $0.id == pickedEffect }), let p = place(e) { r = (p.at, p.at + p.length) }

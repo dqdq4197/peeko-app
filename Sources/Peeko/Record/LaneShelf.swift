@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// 필름 아래에 놓이는 줄. 위에서부터 이 차례로 놓인다.
-enum LaneKind: CaseIterable { case face, zoom, note, caption, say, music, effect }
+enum LaneKind: CaseIterable { case face, zoom, note, sign, caption, say, music, effect }
 
 extension MovieModel {
     private static let roomyKey = "movieLanesOpen"
@@ -16,6 +16,7 @@ extension MovieModel {
             case .face: showsSpans
             case .zoom: zoomOn
             case .note: showsNotes
+            case .sign: showsSigns
             case .caption: scribing != nil || !captions.isEmpty
             case .say: take != nil || !says.isEmpty
             case .music: tune != nil || incoming != nil && landing == nil
@@ -54,6 +55,7 @@ extension MovieModel {
         switch l {
         case .face: return face.spans.map(joined).filter { $0.length >= 0.3 }.compactMap { at($0.start, $0.end) }
         case .zoom: return laidZooms.compactMap { at($0.start, $0.end) }
+        case .sign: return signs.map(joined).filter { $0.end - $0.start >= 0.2 }.compactMap { at($0.start, $0.end) }
         case .note: return joinedNotes.compactMap { at($0.start, $0.end) }
         case .caption: return Crowd.join(shownCaptions.compactMap { at($0.start, $0.end, $0.end <= t.start + 0.02 || $0.start >= t.end - 0.02) })
         case .say: return spoken.compactMap { at($0.at, $0.at + $0.length, $0.at + $0.length <= t.start || $0.at >= t.end) }
@@ -81,11 +83,13 @@ struct LaneShelf: View {
     static let gap: CGFloat = 8, full: CGFloat = 26 + gap, bar: CGFloat = 8, thin: CGFloat = 13
 
     /// 그 높이에 있는 줄.
-    static func lane(at y: CGFloat, _ all: [LaneKind], open: LaneKind?, folds: Bool) -> LaneKind? {
+    static func lane(at y: CGFloat, _ all: [LaneKind], open: LaneKind?, folds: Bool, tall: (LaneKind) -> CGFloat = { _ in full }) -> LaneKind? {
         var top: CGFloat = 0
-        for l in all { top += !folds || l == open ? full : thin; if y < top { return y < 0 ? nil : l } }
+        for l in all { top += !folds || l == open ? tall(l) : thin; if y < top { return y < 0 ? nil : l } }
         return nil
     }
+    /// 제 높이로 볼 때의 높이. 겹친 표시가 있는 줄만 더 높다.
+    static func tall(_ m: MovieModel) -> (LaneKind) -> CGFloat { { l in l == .sign ? SignLane.height(m.signTiers) + gap : full } }
     static func height(_ n: Int, folds: Bool) -> CGFloat { folds ? full + thin * CGFloat(n - 1) : full * CGFloat(n) }
 
     var body: some View {
@@ -93,7 +97,7 @@ struct LaneShelf: View {
         VStack(spacing: 0) {
             ForEach(all, id: \.self) { l in
                 let seated = !folds || l == open, up = !seated && (hot == l || model.lifted == l)
-                seat(l, seated: seated, up: up).frame(height: seated ? Self.full : Self.thin).zIndex(up ? 2 : seated ? 1 : 0)
+                seat(l, seated: seated, up: up).frame(height: seated ? Self.tall(model)(l) : Self.thin).zIndex(up ? 2 : seated ? 1 : 0)
                     .transition(.opacity.combined(with: .offset(y: still ? 0 : -8)))
             }
         }
@@ -113,14 +117,15 @@ struct LaneShelf: View {
             RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .windowBackgroundColor)).shadow(color: .black.opacity(0.35), radius: 5, y: 1)
                 .padding(.horizontal, grip - 3).frame(height: 32).opacity(up ? 1 : 0).allowsHitTesting(false)
             if !whole { ThinLane(model: model, kind: l, grip: grip).frame(height: Self.bar).transition(.opacity).allowsHitTesting(false).accessibilityHidden(true) }
-            lane(l).scaleEffect(y: whole || still ? 1 : Self.bar / 26).opacity(whole ? 1 : 0.001).contentShape(Grasp(all: seated || model.lifted == l ? nil : { model.bars(l, model.ruler($0)) }))
+            lane(l, flat: !seated).scaleEffect(y: whole || still ? 1 : Self.bar / 26).opacity(whole ? 1 : 0.001).contentShape(Grasp(all: seated || model.lifted == l ? nil : { model.bars(l, model.ruler($0)) }))
         }
     }
-    @ViewBuilder private func lane(_ l: LaneKind) -> some View {
+    @ViewBuilder private func lane(_ l: LaneKind, flat: Bool) -> some View {
         switch l {
         case .face: FaceLane(model: model, grip: grip)
         case .zoom: ZoomLane(model: model, grip: grip)
         case .note: NoteLane(model: model, grip: grip)
+        case .sign: SignLane(model: model, grip: grip, flat: flat)
         case .caption: CaptionLane(model: model, grip: grip)
         case .say: SayLane(model: model, grip: grip)
         case .music: MusicLane(model: model, grip: grip)
@@ -137,7 +142,7 @@ struct LaneShelf: View {
             return bars.isEmpty ? Path(band) : Path { p in for b in bars { p.addRect(CGRect(x: b.x - 3, y: band.minY, width: b.w + 6, height: band.height)) } }
         }
     }
-    private func find(_ p: CGPoint) -> LaneKind? { Self.lane(at: p.y, model.lanes, open: model.openLane, folds: model.folds) }
+    private func find(_ p: CGPoint) -> LaneKind? { Self.lane(at: p.y, model.lanes, open: model.openLane, folds: model.folds, tall: Self.tall(model)) }
     private func point(_ p: CGPoint) {
         let l = model.folds && model.progress == nil ? find(p) : nil
         if hot != l { hot = l }

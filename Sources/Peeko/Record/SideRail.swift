@@ -12,7 +12,7 @@ struct SideRail: View {
         /// 0이면 가장 좁게, 1이면 가장 여유 있게.
         private init(ease k: CGFloat, _ n: Int) {
             func between(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * k }
-            cell = between(36, 52); gap = between(2, 4); top = between(6, 10); rule = between(7, 13); space = between(1, 4); icon = between(15, 18); label = between(10, 11); count = n
+            cell = between(32, 52); gap = between(2, 4); top = between(6, 10); rule = between(7, 13); space = between(1, 4); icon = between(14, 18); label = between(10, 11); count = n
         }
         init(_ height: CGFloat, _ n: Int) {
             let least = Rungs(ease: 0, n).bottom, most = Rungs(ease: 1, n).bottom

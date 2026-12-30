@@ -25,6 +25,8 @@ struct Tie: Equatable {
     var image: URL { folder.appendingPathComponent("image").appendingPathExtension(Project.ext) }
     var work: URL { folder.appendingPathComponent("work.json") }
     var clicks: URL { folder.appendingPathComponent("clicks.json") }
+    /// 스크롤을 살펴본 기록. 언제든 다시 만들 수 있다.
+    var glide: URL { folder.appendingPathComponent("glides.json") }
     /// 배경 사진의 사본. 다른 Mac에서 온 것에만 있다.
     var picture: URL { folder.appendingPathComponent("picture.jpg") }
     var hasImage: Bool { FileManager.default.fileExists(atPath: image.path) }

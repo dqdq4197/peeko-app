@@ -131,7 +131,7 @@ extension [Zoom] {
 
 /// 동영상의 편집 정보. 이름을 바꾸거나 복사해도 따라가고, 동영상 파일은 건드리지 않는다.
 enum MovieNote {
-    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook?, sound: [Double]?, tunes: [Tune]?, effects: [Effect]?, effectLevel: Double?, face: FaceWork?, pan: PanWork?, notes: [Note]?, captions: [Caption]?, captionLook: CaptionLook?, says: [Say]?, sayLevel: Double?, raw: Bool?, crop: CGRect?, stock: [Splice]? }
+    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook?, sound: [Double]?, tunes: [Tune]?, effects: [Effect]?, effectLevel: Double?, face: FaceWork?, pan: PanWork?, notes: [Note]?, captions: [Caption]?, captionLook: CaptionLook?, says: [Say]?, sayLevel: Double?, raw: Bool?, crop: CGRect?, stock: [Splice]?, signs: [Sign]? }
 
     static func clicks(_ url: URL) -> [ClickSpot] { read(url, \.clicks) ?? [] }
     static func setClicks(_ v: [ClickSpot], _ url: URL) { if !v.isEmpty { write(url, \.clicks, v) } }
@@ -151,6 +151,7 @@ enum MovieNote {
         w.pan = w.pan?.checked(duration)
         w.crop = w.crop.flatMap(MovieModel.checked)
         w.notes = w.notes.map { Note.checked($0, duration) }
+        w.signs = w.signs.map { Sign.checked($0, duration) }
         w.captions = w.captions?.compactMap { $0.checked(duration) }; w.captionLook = w.captionLook?.checked
         w.tunes = w.tunes?.compactMap { $0.checked() }
         w.says = w.says?.compactMap { $0.checked(duration) }
@@ -249,7 +250,7 @@ final class ZoomPainter: @unchecked Sendable {
             .cropped(to: CGRect(origin: .zero, size: size))
     }
     /// mark는 화면 위에 얹을 그림과 자리(화면의 왼쪽 위 기준), face는 그 위에 얹을 얼굴. 배경 아래, 줌 위에 놓인다.
-    func paint(_ source: CVPixelBuffer, _ r: CGRect, _ mark: (image: CGImage, frame: CGRect)? = nil, face: CIImage? = nil, notes: ((CIImage) -> CIImage)? = nil, hole: CGRect? = nil) -> CVPixelBuffer? {
+    func paint(_ source: CVPixelBuffer, _ r: CGRect, _ mark: (image: CGImage, frame: CGRect)? = nil, face: CIImage? = nil, signs: ((CIImage) -> CIImage)? = nil, notes: ((CIImage) -> CIImage)? = nil, hole: CGRect? = nil) -> CVPixelBuffer? {
         if pool == nil {
             let a: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: CVPixelBufferGetPixelFormatType(source), kCVPixelBufferWidthKey as String: Int(size.width),
                                     kCVPixelBufferHeightKey as String: Int(size.height), kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
@@ -260,7 +261,7 @@ final class ZoomPainter: @unchecked Sendable {
         CVBufferPropagateAttachments(source, out)
         var image = CIImage(cvPixelBuffer: source, options: [.colorSpace: NSNull()])
         func marked(_ i: CIImage) -> CIImage {
-            var i = i
+            var i = signs?(i) ?? i
             if let mark { i = CIImage(cgImage: mark.image, options: [.colorSpace: NSNull()]).transformed(by: CGAffineTransform(translationX: mark.frame.minX, y: card.height - mark.frame.maxY)).composited(over: i) }
             if let face { i = face.composited(over: i) }
             return notes?(i) ?? i
