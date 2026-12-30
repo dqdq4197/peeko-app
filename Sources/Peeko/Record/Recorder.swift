@@ -204,7 +204,7 @@ final class Recorder: ObservableObject {
         var keys = options.keys
         if keys != .off, !KeyAccess.allowed, custom == nil {
             keys = .off
-            HUD.show("손쉬운 사용 권한이 없어 키 입력 없이 녹화합니다")
+            HUD.show("입력 모니터링 권한이 없어 키 입력 없이 녹화합니다")
         }
         if options.pointer.mode != .off || keys != .off {
             overlay = RecordOverlay(rect: rect, scale: screen.backingScaleFactor, pointer: options.pointer, keys: keys)

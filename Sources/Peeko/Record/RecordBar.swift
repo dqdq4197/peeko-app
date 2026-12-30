@@ -373,7 +373,7 @@ struct RecordPopup: View {
                 segments(["끔", "단축키만", "모든 키"], model.keys == .off ? 0 : model.keys == .shortcuts ? 1 : 2) { model.keys = [.off, .shortcuts, .all][$0] }
                 if model.keys == .all { note("입력한 글자가 영상에 그대로 남습니다.") }
                 if model.keys != .off, !allowed {
-                    note("손쉬운 사용 권한이 필요합니다. " + KeyAccess.hint)
+                    note("입력 모니터링 권한이 필요합니다. " + KeyAccess.hint)
                     Button("닫고 허용하기…", action: model.onPermission).controlSize(.small)
                 }
             case .more:
