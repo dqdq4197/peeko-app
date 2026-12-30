@@ -23,7 +23,7 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleExecutable</key><string>Peeko</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.28.0</string>
+<key>CFBundleShortVersionString</key><string>0.29.0</string>
 <key>CFBundleVersion</key><string>35</string>
 <key>LSRequiresNativeExecution</key><true/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
