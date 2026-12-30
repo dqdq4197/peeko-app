@@ -7,10 +7,10 @@ enum AppWindows {
     /// 일반 앱으로 바뀐 뒤 아직 메뉴 막대를 넘겨받지 않았는지. 뒤에 연 창이 있으면 앞으로 부르는 창은 나중에 온다.
     private(set) static var unclaimed = false
     /// 기억한 자리나 화면 가운데에 놓되, 먼저 연 창과 똑같이 겹치면 조금씩 비켜 놓는다.
-    static func place(_ window: NSWindow, at kept: CGRect? = nil) {
-        if let kept { window.setFrame(kept, display: false) } else { window.center() }
-        guard let area = WindowSeat.trial?.first ?? (window.screen ?? NSScreen.main)?.visibleFrame else { return }
-        let f = window.frame, step: CGFloat = 24
+    static func place(_ window: NSWindow, at kept: CGRect?, on area: CGRect) {
+        // 가운데는 macOS처럼 조금 위쪽이다.
+        let s = window.frame.size, f = kept ?? CGRect(x: (area.midX - s.width / 2).rounded(), y: (area.minY + max(0, area.height - s.height) * 2 / 3).rounded(), width: s.width, height: s.height), step: CGFloat = 24
+        if window.frame != f { window.setFrame(f, display: false) }
         let taken = NSApp.windows.filter { $0 !== window && $0.isVisible && $0.styleMask.contains(.titled) }.map { CGPoint(x: $0.frame.minX, y: $0.frame.maxY) }
         window.setFrameOrigin(spot(f, in: area, step: step, taken: taken))
     }

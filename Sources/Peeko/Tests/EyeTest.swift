@@ -81,11 +81,12 @@ enum EyeTest {
         try? await stream.stopCapture(); say("끝"); w.close()
     }
     /// 재생하고 멈추기를 되풀이하며, 흐른 시간보다 한 번에 가장 많이 앞선 만큼.
+    /// 막 떠날 때는 재생기의 때를 읽는 데 0.03초 넘게 걸리기도 한다. 앞의 것을 읽기 전부터 이번 것을 읽은 뒤까지를 흐른 시간으로 봐야 읽느라 걸린 만큼을 튄 것으로 세지 않는다.
     static func leap(_ m: MovieModel, times: Int = 4) async -> Double {
         var worst = 0.0
         for _ in 0..<times {
-            m.togglePlay(); var t = m.player.currentTime().seconds, h = CACurrentMediaTime(); let end = h + 0.35
-            while h < end { await nap(4); let a = m.player.currentTime().seconds, b = CACurrentMediaTime(); worst = max(worst, (a - t) - (b - h)); t = a; h = b }
+            m.togglePlay(); var h = CACurrentMediaTime(), t = m.player.currentTime().seconds; let end = h + 0.35
+            while h < end { await nap(4); let q = CACurrentMediaTime(), a = m.player.currentTime().seconds, b = CACurrentMediaTime(); worst = max(worst, (a - t) - (b - h)); t = a; h = q }
             m.togglePlay(); await nap(150)
         }
         return worst

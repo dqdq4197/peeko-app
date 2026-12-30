@@ -21,8 +21,8 @@ if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] && [ "$(lipo -archs "$AP
 fi
 one() {
     PEEKO_TEST=$1/$PARTS EVEN="$EVEN" perl -e 'alarm shift; $ENV{DYLD_INSERT_LIBRARIES} = $ENV{EVEN} if $ENV{EVEN}; exec @ARGV' "$LIMIT" "$APP" --self-test "$OUT/$1" > "$OUT/$1.log" 2>&1 & local p=$!
-    # 영영 멈추면 끊기 전에 무엇을 기다리는지 남긴다.
-    ( trap 'kill $! 2>/dev/null; exit' TERM; sleep $((LIMIT - 60)) & wait $!; sample "$p" 3 -file "$OUT/$1.stuck" >/dev/null 2>&1 ) & local w=$!
+    # 영영 멈추면 끊기 전에 무엇을 기다리는지 남긴다. 앱이 끊는 신호를 받지 않고 계속 돌 때가 있어, 그래도 남아 있으면 강제로 끝낸다.
+    ( trap 'kill $! 2>/dev/null; exit' TERM; sleep $((LIMIT - 60)) & wait $!; sample "$p" 3 -file "$OUT/$1.stuck" >/dev/null 2>&1; sleep 65 & wait $!; kill -9 "$p" 2>/dev/null ) & local w=$!
     wait "$p"; echo $? > "$OUT/$1.code"; kill "$w" 2>/dev/null
 }
 for n in $PART; do one "$n" & done; wait

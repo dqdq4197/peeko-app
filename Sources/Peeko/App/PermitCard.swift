@@ -10,6 +10,8 @@ final class PermitCard {
         var allowed: (Permit) -> Bool = { $0.allowed }
         var pane: @MainActor () -> CGRect? = { SystemSettings.frame() }
         var front: @MainActor () -> Bool = { SystemSettings.front }
+        /// macOS가 권한을 묻는 창이 떠 있는지.
+        var asking: @MainActor () -> Bool = { SystemSettings.asking }
         var open: (Permit) -> Void = { NSWorkspace.shared.open($0.settings) }
         var defaults = UserDefaults.standard
         /// 점검에서는 화면 밖에 띄운다.
@@ -46,12 +48,19 @@ final class PermitCard {
     // MARK: 부르기
 
     /// 설정이 열리면 from에서 떨어져 나와 따라간다. 켜지면 home으로 돌아가고 then을 부른다. home이 없으면 그 자리에서 사라진다.
+    /// open이 false면 macOS에 물어보라고 한 뒤다. 전에 물은 권한이면 macOS가 다시 묻지 않을 때가 있으므로, 묻는 창이 뜨지 않으면 설정을 바로 연다.
     static func lead(_ p: Permit, from: CGRect? = nil, face: Face = .blank, open: Bool = true, home: @escaping () -> CGRect? = { nil }, then: @escaping () -> Void = {}) {
         current?.close()
         if world.allowed(p) { then(); return }
         current = PermitCard(p, face, from ?? touch, home, then)
-        if open { world.open(p) }
+        if open { world.open(p); return }
+        Moment.after(asks) { [weak c = current] in
+            guard let c, c === current, !c.out, !world.allowed(p), !world.asking(), !world.front() else { return }
+            world.open(p)
+        }
     }
+    /// 묻는 창이 뜨기를 기다리는 때.
+    static let asks = 0.8
     /// 거절해 둔 권한이 필요할 때 먼저 권한다. 누르기 전에는 설정을 열지 않는다.
     static func offer(_ p: Permit, then: @escaping () -> Void = {}) {
         guard current?.look.permit != p, !world.allowed(p) else { return }
@@ -104,7 +113,7 @@ final class PermitCard {
     static func size(_ f: Face, _ p: Permit, adding: Bool = false) -> CGSize {
         switch f {
         case .done: CGSize(width: 184, height: 62)
-        case .guide: CGSize(width: 268, height: 56 + CGFloat(p.steps.count) * 40 + (!p.addable ? 0 : adding ? 118 : 24))
+        case .guide: CGSize(width: p.silent ? 312 : 268, height: 56 + CGFloat(p.steps.count) * 40 + (!p.addable ? 0 : adding ? 118 : 24) + (p.aside == nil ? 0 : 40))
         default: CGSize(width: 344, height: 64)
         }
     }
@@ -267,7 +276,7 @@ struct PermitRowFace: View {
         HStack(spacing: 12) {
             PermitBadge(symbol: on ? "checkmark" : permit.symbol, color: on ? .green : .accentColor)
             VStack(alignment: .leading, spacing: 1) {
-                Text(permit.name).font(.system(size: 13.5, weight: .semibold))
+                Text(permit.name).font(.system(size: 13.5, weight: .semibold)).minimumScaleFactor(0.75)
                 Text(on ? "켜짐" : note ?? permit.why).font(.system(size: 12)).foregroundStyle(GateLook.quiet)
             }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             if let action, !on { Button(action.title, action: action.run).buttonStyle(PermitButton()).keyboardShortcut(.defaultAction).disabled(busy) }
@@ -338,7 +347,7 @@ struct PermitCardView: View {
     }
     private var guide: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack { Text("\(look.permit.name) 켜기").font(.system(size: 13.5, weight: .semibold)); Spacer(); cross }.frame(height: 24).padding(.leading, 4).padding(.bottom, 8)
+            HStack { Text("\(look.permit.name) 켜기").font(.system(size: 13.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85); Spacer(minLength: 6); cross }.frame(height: 24).padding(.leading, 4).padding(.bottom, 8)
             if look.adding {
                 VStack(spacing: 4) {
                     AppTile().frame(width: 48, height: 48)
@@ -355,6 +364,7 @@ struct PermitCardView: View {
                 .padding(.horizontal, 9).frame(height: 38).background(i == 0 ? Color.accentColor.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous)).padding(.bottom, 2)
                 .accessibilityElement(children: .combine)
             }
+            if let a = look.permit.aside { Text(a).font(.system(size: 11.5)).foregroundStyle(GateLook.quiet).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 9).frame(height: 40, alignment: .center) }
             if look.permit.addable {
                 Button(look.adding ? "접기" : "목록에 Peeko가 없나요?") { act(.add) }.buttonStyle(.link).font(.system(size: 11.5)).frame(height: 22).padding(.leading, 9)
             }

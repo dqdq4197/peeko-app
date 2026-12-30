@@ -276,10 +276,9 @@ final class ScrollCapture: ObservableObject {
 
     func toggleAuto() {
         if auto { stopAuto(.joining); return }
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        guard AXIsProcessTrustedWithOptions(options) else {
+        guard Permit.control.allowed else {
             phase = .permission
-            PermitCard.lead(.control, open: false) { [weak self] in guard let self, phase == .permission else { return }; phase = pixels <= first ? .ready : .joining }
+            ControlAccess.ask { [weak self] in guard let self, phase == .permission else { return }; phase = pixels <= first ? .ready : .joining }
             return
         }
         let primary = NSScreen.screens[0].frame.maxY
@@ -381,7 +380,7 @@ struct ScrollPanel: View {
         case .waiting: ("ellipsis", "끝인지 확인하는 중", "더 불러오면 이어서 찍습니다")
         case .stuck: ("exclamationmark.triangle", "스크롤되지 않는 곳입니다", "스크롤되는 부분을 골라 다시 찍어 보세요")
         case .end: (up ? "arrow.up.to.line" : "arrow.down.to.line", up ? "더 올라갈 곳이 없습니다" : "더 내려갈 곳이 없습니다", "반대로 스크롤하면 방향이 바뀝니다")
-        case .permission: ("lock.fill", "손쉬운 사용 권한이 필요합니다", "켠 뒤 자동을 다시 누르세요")
+        case .permission: ("lock.fill", ControlAccess.scope == .some ? "모든 앱을 허용해야 합니다" : "자동 스크롤을 허용해 주세요", "켠 뒤 자동을 다시 누르세요")
         case .full: ("exclamationmark.triangle", "가득 찼습니다", "여기까지 저장합니다. esc로 취소")
         case .saving: ("square.and.arrow.down", "저장하는 중", "긴 그림이라 조금 걸립니다")
         }

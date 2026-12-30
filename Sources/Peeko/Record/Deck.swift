@@ -40,7 +40,17 @@ final class Deck {
 
     var rolling: Bool { phase == .rolling }
     /// 다른 자리에서 떠나라고 해 두면, 떠날 때까지 재생기가 옛 자리를 알릴 때가 있다. 그동안은 떠날 자리가 지금이다.
-    var now: Double { rolling && !waiting ? max(0, player.currentTime().seconds) : at }
+    /// 재생기의 시계는 떠난 직후 소리 장치에 맞추느라 몇 ms 물러날 때가 있다. 그때는 따라올 때까지 기다려, 가던 쪽과 반대로 가지 않는다.
+    var now: Double {
+        guard rolling, !waiting else { return at }
+        return reach()
+    }
+    private func reach() -> Double {
+        let t = max(0, player.currentTime().seconds)
+        far = pace < 0 ? min(far, t) : max(far, t); return far
+    }
+    /// 이번에 떠난 뒤로 가장 멀리 간 자리.
+    private var far = 0.0
     private var waiting: Bool { Self.clock < begins }
     var item: AVPlayerItem? { player.currentItem }
     var hasFace: Bool { face != nil }
@@ -84,7 +94,7 @@ final class Deck {
     /// 멈추고, 멈춘 자리에서 다음 재생을 준비한다.
     func stop() {
         guard wants || rolling else { return }
-        if rolling { let left = !waiting; halt(); if left { at = max(0, player.currentTime().seconds) }; moved(at); prepare() }
+        if rolling { let left = !waiting; halt(); if left { at = reach() }; moved(at); prepare() }
         wants = false
     }
     func close() { drop(); unwatch(); closed = true }
@@ -102,7 +112,7 @@ final class Deck {
         if let u { at = u }
         player.automaticallyWaitsToMinimizeStalling = false
         let h = CMTime(seconds: host, preferredTimescale: 1_000_000_000)
-        begins = host; phase = .rolling; wants = true
+        begins = host; far = at; phase = .rolling; wants = true
         // 준비해 둔 자리에서 떠날 때는 때를 다시 적지 않는다. 적으면 이미 준비한 것을 버린다.
         player.setRate(Float(pace), time: u.map(Self.time) ?? .invalid, atHostTime: h)
         if let f = face, reaches(f, at) { paired = host; f.setRate(Float(pace), time: Self.time(at), atHostTime: h) }

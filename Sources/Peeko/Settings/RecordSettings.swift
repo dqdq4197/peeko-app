@@ -59,7 +59,7 @@ struct RecordSettings: View {
                 }
                 .background(PermitMark(spot: spot))
                 if keys != RecordOptions.Keys.off.rawValue, !allowed {
-                    PageLine("손쉬운 사용 권한이 필요합니다", note: KeyAccess.hint) { Button("허용…") { KeyAccess.ask(home: { [spot] in spot.rect }) { allowed = KeyAccess.allowed } } }
+                    PageLine("입력 모니터링 권한이 필요합니다", note: KeyAccess.hint) { Button("허용…") { KeyAccess.ask(home: { [spot] in spot.rect }) { allowed = KeyAccess.allowed } } }
                 }
             }
             PageGroup("편집") {

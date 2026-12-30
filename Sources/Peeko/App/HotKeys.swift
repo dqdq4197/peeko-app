@@ -73,7 +73,11 @@ struct KeyCombo: Equatable {
 final class HotKeys {
     static let shared = HotKeys()
     private var actions: [UInt32: () -> Void] = [:]
-    private var refs: [EventHotKeyRef] = []
+    private var refs: [EventHotKeyRef] = [], combos: [KeyCombo] = []
+    /// Peeko가 받고 있는 키인지.
+    func owns(_ c: KeyCombo) -> Bool {
+        combos.contains(c) || escape != nil && c == KeyCombo(kVK_Escape, []) || enter != nil && [KeyCombo(kVK_Return, []), KeyCombo(kVK_ANSI_KeypadEnter, [])].contains(c)
+    }
 
     private init() {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
@@ -95,7 +99,7 @@ final class HotKeys {
             EventHotKeyID(signature: 0x53465348, id: id), GetApplicationEventTarget(), 0, &ref)
         guard status == noErr, let ref else { return false }
         actions[id] = action
-        refs.append(ref)
+        refs.append(ref); combos.append(combo)
         return true
     }
     /// 잠깐 동안만 어느 앱에서든 Esc를 받는다. 다 쓰면 바로 놓아 주어야 다른 앱의 Esc가 동작한다.
@@ -134,7 +138,7 @@ final class HotKeys {
     }
     func removeAll() {
         refs.forEach { UnregisterEventHotKey($0) }
-        refs = []; actions = [:]
+        refs = []; actions = [:]; combos = []
     }
 }
 

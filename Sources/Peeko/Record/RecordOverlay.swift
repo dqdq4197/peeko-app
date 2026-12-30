@@ -63,7 +63,7 @@ final class RecordOverlay {
     private(set) var pointerWindow: CGWindowID?, keysWindow: CGWindowID?
     /// 따라가던 창이 숨어 있는 동안에는 강조하지 않는다.
     var asleep = false
-    private var monitors: [Any] = []
+    private var monitors: [Any] = [], ear: KeyEar?
     private(set) var pointer: PointerMark?
     private var ticker: FrameTicker?
     /// 포인터가 있는 곳. 점검에서는 정해 둔 길을 따라가게 한다.
@@ -93,10 +93,10 @@ final class RecordOverlay {
             let v = lay(root)
             keysWindow = panels.last.map { CGWindowID($0.windowNumber) }
             if ticker == nil { ticker = FrameTicker(v) { [weak self] in self?.nudge() } }
-            watch(.keyDown) { me, e in
+            ear = KeyEar { [weak self] e in
                 // 비밀번호 칸처럼 보안 입력 중일 때는 어떤 키도 보여 주지 않는다.
                 guard !e.isARepeat, !IsSecureEventInputEnabled() else { return }
-                me.key(KeyCombo(Int(e.keyCode), e.modifierFlags), characters: e.characters)
+                self?.key(KeyCombo(Int(e.keyCode), e.modifierFlags), characters: e.characters)
             }
         }
     }
@@ -132,6 +132,7 @@ final class RecordOverlay {
     func close() {
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
+        ear?.close(); ear = nil
         ticker?.stop(); ticker = nil
         hide?.cancel()
         for p in panels { Capture.visibleWindows.remove(CGWindowID(p.windowNumber)); p.close() }
@@ -220,16 +221,54 @@ func makeDimPanel(around rect: CGRect, on screen: NSScreen) -> KeyPanel? {
     return p
 }
 
-/// 다른 앱에서 누른 키를 보려면 손쉬운 사용 권한이 필요하다.
+/// 다른 앱에서 누른 키를 듣기만 한다. 막거나 대신 누르지 않으므로 '입력 모니터링'이면 된다.
+@MainActor
+final class KeyEar {
+    private var port: CFMachPort?, source: CFRunLoopSource?, monitor: Any?
+    private let heard: (NSEvent) -> Void
+
+    init(_ heard: @escaping (NSEvent) -> Void) {
+        self.heard = heard
+        guard KeyAccess.allowed else { return }
+        // 입력 모니터링 없이 만들면 녹화하는 중에 macOS가 묻는 창을 띄운다. 손쉬운 사용만 켜 두었으면 전에 쓰던 길로 듣는다.
+        if KeyAccess.listens { port = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap, place: .tailAppendEventTap, options: .listenOnly, eventsOfInterest: CGEventMask(1 << CGEventType.keyDown.rawValue), callback: { _, type, e, me in
+            if let me { let ear = Unmanaged<KeyEar>.fromOpaque(me).takeUnretainedValue(); MainActor.assumeIsolated { ear.take(type, e) } }
+            return Unmanaged.passUnretained(e)
+        }, userInfo: Unmanaged.passUnretained(self).toOpaque()) }
+        if let port {
+            source = CFMachPortCreateRunLoopSource(nil, port, 0)
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        } else {
+            monitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { e in MainActor.assumeIsolated { heard(e) } }
+        }
+    }
+    func take(_ type: CGEventType, _ e: CGEvent) {
+        // 앱이 잠깐 바쁘면 macOS가 듣기를 끈다.
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput { if let port { CGEvent.tapEnable(tap: port, enable: true) }; return }
+        guard type == .keyDown, let n = NSEvent(cgEvent: e), Self.outside(KeyCombo(Int(n.keyCode), n.modifierFlags), to: pid_t(e.getIntegerValueField(.eventTargetUnixProcessID))) else { return }
+        heard(n)
+    }
+    /// 다른 앱에 누른 키인지. Peeko의 창에 쓴 글과 녹화를 멈추는 단축키는 영상에 나오지 않아야 한다.
+    static func outside(_ c: KeyCombo, to pid: pid_t) -> Bool { pid != getpid() && !HotKeys.shared.owns(c) }
+    func close() {
+        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
+        if let port { CGEvent.tapEnable(tap: port, enable: false); CFMachPortInvalidate(port) }
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        port = nil; source = nil; monitor = nil
+    }
+}
+
+/// 다른 앱에서 누른 키를 보려면 입력 모니터링 권한이 필요하다. 전에 손쉬운 사용을 켜 두었으면 그것으로도 된다.
 enum KeyAccess {
-    static var allowed: Bool { AXIsProcessTrusted() }
+    static var listens: Bool { CGPreflightListenEventAccess() }
+    static var allowed: Bool { listens || ControlAccess.scope == .all }
     /// 서명이 바뀌기 전의 앱에 준 권한은 목록에 켜져 있어도 적용되지 않는다. 앱에서는 두 경우를 구분할 수 없다.
     static let hint = "이미 켜져 있다면 목록에서 Peeko를 지우고 다시 허용하세요."
     static func request() {
-        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        _ = CGRequestListenEventAccess()
     }
     /// macOS가 묻고, 설정이 열리면 안내가 따라간다.
     @MainActor static func ask(home: @escaping () -> CGRect? = { nil }, then: @escaping () -> Void = {}) {
-        request(); PermitCard.lead(.control, open: false, home: home, then: then)
+        request(); PermitCard.lead(.keys, open: false, home: home, then: then)
     }
 }

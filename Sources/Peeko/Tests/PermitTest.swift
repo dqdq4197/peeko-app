@@ -1,5 +1,6 @@
 @testable import PeekoCore
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 
 /// 권한 안내 카드. 이 Mac의 권한과 시스템 설정은 건드리지 않고, 가짜 설정 창과 가짜 권한으로 본다.
@@ -11,8 +12,8 @@ enum PermitTest {
         places(check); faces(dir, check)
 
         let area = CGRect(x: -22000, y: -22000, width: 1600, height: 1000), row = CGRect(x: -20900, y: -21500, width: 344, height: 64)
-        var on = false, pane: CGRect?, front = false, opened: [Permit] = [], told = 0
-        PermitCard.world = .init(allowed: { _ in on }, pane: { pane }, front: { front }, open: { opened.append($0) }, defaults: d, level: .normal, area: { _ in area })
+        var on = false, pane: CGRect?, front = false, asking = false, opened: [Permit] = [], told = 0
+        PermitCard.world = .init(allowed: { _ in on }, pane: { pane }, front: { front }, asking: { asking }, open: { opened.append($0) }, defaults: d, level: .normal, area: { _ in area })
         func card() -> CGRect { PermitCard.current?.panel.frame ?? .null }
         func near(_ a: CGRect, _ b: CGRect) -> Bool { abs(a.minX - b.minX) < 1 && abs(a.minY - b.minY) < 1 && abs(a.width - b.width) < 1 && abs(a.height - b.height) < 1 }
         func seat(_ p: Permit = .screen) -> CGRect { PermitCard.seat(PermitCard.size(.guide, p), by: pane!, in: area) }
@@ -43,6 +44,16 @@ enum PermitTest {
         // 이미 켜져 있으면 아무것도 띄우지 않는다.
         opened = []; PermitCard.lead(.control) { told += 1 }
         check("이미 켜져 있으면 바로 이어 감", told == 2 && opened.isEmpty && PermitCard.current == nil, "\(told) \(opened)")
+
+        // macOS에 물어보라고 했는데 묻는 창이 뜨지 않으면 설정을 바로 연다.
+        let shown = pane; on = false; front = false; pane = nil
+        PermitCard.lead(.control, open: false); await Moment.pass(400); let patient = opened.isEmpty
+        await SelfTest.until(3000) { !opened.isEmpty }; let direct = opened == [.control]; await Moment.pass(1000); let single = opened.count == 1
+        opened = []; asking = true; PermitCard.lead(.control, open: false); await Moment.pass(1300); let left1 = opened.isEmpty
+        asking = false; front = true; PermitCard.lead(.control, open: false); await Moment.pass(1300); let left2 = opened.isEmpty
+        front = false; PermitCard.lead(.control, open: false); PermitCard.current?.close(); await Moment.pass(1300); let left3 = opened.isEmpty
+        check("macOS가 묻지 않으면 설정을 바로 엶", patient && direct && single && left1 && left2 && left3, "\(patient) \(direct) \(single) \(left1) \(left2) \(left3)")
+        on = true; pane = shown
 
         // 앱이 다시 열렸을 때
         d.set(kept, forKey: Pref.permitSeat); let old = NSRectFromString(kept?["frame"] as? String ?? "")
@@ -77,22 +88,30 @@ enum PermitTest {
         check("시스템 설정 창 고르기", got == CGRect(x: 100, y: 250, width: 720, height: 600) && none == nil, "\(String(describing: got))")
         let a = CGRect(x: 0, y: 0, width: 344, height: 64), b = CGRect(x: 600, y: 300, width: 268, height: 160), path = (0...20).map { PermitCard.along(a, b, Double($0) / 20) }
         check("날아가는 길", path.first == a && path.last.map { abs($0.minX - 600) < 0.01 && abs($0.minY - 300) < 0.01 && abs($0.width - 268) < 0.01 } == true && zip(path, path.dropFirst()).allSatisfy { $0.minX <= $1.minX + 0.01 } && path[4].minX > 200, "\(path[4])")
-        check("권한마다 설정의 제 목록을 엶", Set(Permit.allCases.map(\.settings)).count == 5 && Permit.allCases.allSatisfy { $0.settings.absoluteString.contains("Privacy_") } && Permit.screen.steps.count == 2 && Permit.control.steps.count == 1, "")
+        check("권한마다 설정의 제 목록을 엶", Set(Permit.allCases.map(\.settings)).count == 6 && Permit.allCases.allSatisfy { $0.settings.absoluteString.contains("Privacy_") } && Permit.screen.steps.count == 2 && Permit.keys.steps.count == 2, "")
+        func v(_ a: Int, _ b: Int) -> Era { Era.of(OperatingSystemVersion(majorVersion: a, minorVersion: b, patchVersion: 0)) }
+        let eras = [v(14, 0), v(26, 4), v(27, 0), v(27, 2), v(27, 3), v(28, 0)] == [.classic, .classic, .renamed, .renamed, .split, .split]
+        let seen = Era.allCases.map { e -> (String, Int, Bool, Bool) in Era.forced = e; defer { Era.forced = nil }; return (Permit.control.name, Permit.control.steps.count, Permit.control.addable, Permit.control.silent) }
+        check("macOS마다 맞는 이름과 차례로 안내", eras && Set(seen.map(\.0)).count == 3 && seen.map(\.1) == [1, 1, 3] && seen.map(\.2) == [true, true, false] && seen.map(\.3) == [false, false, true], "\(eras) \(seen)")
+        let hot = KeyCombo(kVK_F19, [.control, .option, .shift, .command]), plain = KeyCombo(0, .command), me = getpid()
+        let before = KeyEar.outside(hot, to: 1), held = HotKeys.shared.register(hot) {}, kept = KeyEar.outside(hot, to: 1), others = KeyEar.outside(plain, to: 1), mine = KeyEar.outside(plain, to: me)
+        HotKeys.shared.removeAll(); let after = KeyEar.outside(hot, to: 1)
+        check("Peeko에 누른 키와 Peeko의 단축키는 보여 주지 않음", before && held && !kept && others && !mine && after, "\(before) \(held) \(kept) \(others) \(mine) \(after)")
     }
 
     /// 카드의 모든 모습. 글이 카드 밖으로 넘치지 않는지도 본다.
     private static func faces(_ dir: URL, _ check: (String, Bool, String) -> Void) {
         var over: [String] = []
         let all: [(Permit, PermitCard.Face, Bool)] = Permit.allCases.flatMap { [($0, .offer, false), ($0, .guide, false), ($0, .row, false)] } + [(.screen, .guide, true), (.control, .guide, true), (.screen, .done, false)]
-        for (p, f, adding) in all {
+        for e in Era.allCases { Era.forced = e; defer { Era.forced = nil }; for (p, f, adding) in all where e == .classic || p == .control && !(adding && !p.addable) {
             let look = PermitCard.Look(p, f), size = PermitCard.size(f, p, adding: adding); look.adding = adding
             let need = NSHostingView(rootView: PermitCardView(look: look, act: { _ in }, plain: true).content(f).frame(width: size.width).fixedSize()).fittingSize
             if need.width > size.width + 0.5 || need.height > size.height + 0.5 || need.height < size.height - 10 { over.append("\(p) \(f) \(adding) \(need) \(size)") }
             for dark in [false, true] where f != .row {
                 let v = NSHostingView(rootView: PermitCardView(look: look, act: { _ in }, plain: true)); v.sizingOptions = []; v.frame = CGRect(origin: .zero, size: size); v.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                EditorTest.snapshot(v, dir.appendingPathComponent("permit-\(p)-\(f)\(adding ? "-add" : "")-\(dark ? "dark" : "light").png"))
+                EditorTest.snapshot(v, dir.appendingPathComponent("permit-\(p)-\(f)\(adding ? "-add" : "")\(e == .classic ? "" : "-\(e)")-\(dark ? "dark" : "light").png"))
             }
-        }
+        } }
         // 날아가는 도중의 모습
         for (i, mix) in [0.2, 0.5, 0.8].enumerated() {
             let look = PermitCard.Look(.screen, .guide), r = PermitCard.along(CGRect(x: 0, y: 0, width: 344, height: 64), CGRect(origin: CGPoint(x: 600, y: 200), size: PermitCard.size(.guide, .screen)), mix * 0.42)
