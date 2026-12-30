@@ -23,19 +23,21 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     private static func stamp(_ url: URL) -> Date? { (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date }
     /// 이 파일을 이미 열어 둔 창.
     static func holding(_ url: URL) -> AnnotateWindow? { open.first { $0.source?.standardizedFileURL == url.standardizedFileURL && $0.stamp == stamp(url) } }
-    private let window: NSWindow
+    let window: NSWindow
     private let editor: Editor
     private let canvas: CanvasView, sharer: Sharer
     private let room = PanelRoom(), bar = TitleBar()
     private var seat: WindowSeat?
     /// 마지막으로 저장한 모습. 저장한 적 없이 되살린 것이면 없다.
     private var saved: Drawing?
+    /// 파일을 열었을 때의 모습. 그대로면 파일만 다시 열어도 같다.
+    private var first: Drawing?
     private var draft: Draft!
     private lazy var original = Project.png(editor.renderer.base)
 
     private static func add(_ w: AnnotateWindow, _ url: URL) { w.source = url; w.stamp = stamp(url); open.insert(w) }
     @discardableResult
-    static func open(_ url: URL) -> Bool {
+    static func open(_ url: URL, _ card: Comeback.Card? = nil, _ how: AppWindows.Arrival = .front) -> Bool {
         if FilmPack.isFilm(url) { MovieEditor.unpack(url); return true }
         if let w = holding(url) { AppWindows.present(w.window); return true }
         // 전에 편집해서 저장한 것이면 표시를 고칠 수 있는 상태로 연다.
@@ -43,7 +45,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         if let file = Project.opens(url) ? url : side {
             do {
                 let p = try Project.load(file)
-                add(AnnotateWindow(image: p.image, scale: p.scale, title: url.lastPathComponent, drawing: p.drawing, fresh: p.untouched && !Library.isFramed(url)), url)
+                add(AnnotateWindow(image: p.image, scale: p.scale, title: url.lastPathComponent, drawing: p.drawing, fresh: p.untouched && !Library.isFramed(url), card: card, how: how), url)
                 return true
             } catch where side == nil {
                 HUD.show("프로젝트를 열 수 없습니다: \((error as? CaptureError)?.localizedDescription ?? "Peeko 파일이 아니거나 손상되었습니다")")
@@ -51,28 +53,43 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
             } catch { HUD.show("편집 정보를 읽지 못해 이미지만 엽니다") }
         }
         guard let (image, scale) = Library.loadImage(url) else { HUD.show("이미지를 열 수 없습니다"); return false }
-        add(AnnotateWindow(image: image, scale: scale, title: url.lastPathComponent, fresh: !Library.isFramed(url)), url)
+        add(AnnotateWindow(image: image, scale: scale, title: url.lastPathComponent, fresh: !Library.isFramed(url), card: card, how: how), url)
         return true
     }
 
     /// 앱이 꺼질 때 저장하지 않은 편집을 다시 연다.
-    static func reopen() {
-        var n = 0
-        for d in Draft.left() {
-            guard let p = try? Draft.load(d.place) else { continue }
-            open.insert(AnnotateWindow(image: p.image, scale: p.scale, title: d.title, drawing: p.drawing, draft: d.place)); n += 1
-        }
+    static func reopen(_ left: [Draft.Left]? = nil) {
+        let n = (left ?? Draft.left()).filter { reopen($0) != nil }.count
         if n > 0 { HUD.show(n == 1 ? "편집하던 이미지를 이어서 엽니다" : "편집하던 이미지 \(n)개를 이어서 엽니다") }
     }
+    @discardableResult
+    static func reopen(_ d: Draft.Left, _ card: Comeback.Card? = nil, _ how: AppWindows.Arrival = .front) -> AnnotateWindow? {
+        guard let p = try? Draft.load(d.place) else { return nil }
+        let w = AnnotateWindow(image: p.image, scale: p.scale, title: d.title, drawing: p.drawing, draft: d, card: card, how: how)
+        // 그사이 바뀌지 않은 파일이면 그 파일의 창이다.
+        if let u = card?.path.map(URL.init(fileURLWithPath:)), let s = card?.stamp, s == stamp(u) { w.source = u; w.stamp = s }
+        open.insert(w)
+        return w
+    }
+    /// 고치지 않은 창은 파일을 다시 연다.
+    static func reopen(_ url: URL, _ card: Comeback.Card, _ how: AppWindows.Arrival) -> AnnotateWindow? { holding(url) ?? (open(url, card, how) ? holding(url) : nil) }
+    func forward() { AppWindows.present(window) }
+    /// 다시 켜질 때 그대로 열 수 있게 적는다. 파일만으로 되살릴 수 없으면 그림과 편집을 남긴다.
+    func card() -> Comeback.Card {
+        settle()
+        var c = Comeback.Card(title: title, path: source?.path, stamp: stamp, frame: Comeback.frame(window, room), small: window.isMiniaturized)
+        if source == nil || first != editor.drawing || stamp != source.flatMap(Self.stamp) { draft.keep(all: true); c.draft = draft.place.lastPathComponent }
+        return c
+    }
     /// 앱을 끄기 전에 쓰던 글까지 남긴다.
-    static func keepAll() { for w in open { w.settle(); w.draft.keep() }; Draft.leaving = true; Draft.flush() }
+    static func keepAll() { for w in open { w.settle(); w.draft.leave() }; Draft.leaving = true; Draft.flush() }
 
-    private init(image: CGImage, scale: CGFloat, title: String, drawing: Drawing = Drawing(), fresh: Bool = false, draft place: URL? = nil) {
+    private init(image: CGImage, scale: CGFloat, title: String, drawing: Drawing = Drawing(), fresh: Bool = false, draft left: Draft.Left? = nil, card: Comeback.Card? = nil, how: AppWindows.Arrival = .front) {
         editor = Editor(image: image, scale: scale, defaults: Editor.store)
         editor.drawing = drawing
         // 처음 여는 이미지에는 정해 둔 배경을 입힌다. 직접 바꾼 것이 아니므로 닫을 때 저장할지 묻지 않는다.
         if fresh, let auto = editor.presets.auto { editor.drawing.stage = auto.stage }
-        saved = place == nil ? editor.drawing : nil
+        saved = left?.clean != false ? editor.drawing : nil; first = left == nil ? editor.drawing : nil
         if drawing.marks.contains(where: { $0.tool != .pointer }) { editor.tool = .select }
         canvas = CanvasView(editor: editor)
         sharer = Sharer(exporter: editor.exporter)
@@ -86,7 +103,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
             guard let png = self?.original else { return nil }
             return Sharer.temp(name, Project.ext) { try Project(scale: e.scale, png: png, drawing: e.drawing).write(to: $0) }
         }
-        draft = Draft(editor, title: title, at: place) { [weak self] in $0 == self?.saved }
+        draft = Draft(editor, title: title, at: left?.place, clean: left?.clean == true) { [weak self] in $0 == self?.saved }
         window.title = title
         window.isReleasedWhenClosed = false
         window.delegate = self
@@ -103,7 +120,10 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         room.window = window
         room.canvas = canvas
         seat = WindowSeat(window, room, Self.seatKey, Editor.store)
-        AppWindows.present(window)
+        if let card { Comeback.place(window, card) }
+        AppWindows.present(window, how)
+        // 스테이지 매니저를 켠 Mac에서는 처음 띄울 때 화면 안으로 들인다. 뜬 뒤에는 그대로 둔다.
+        if let card, how != .dock { Comeback.place(window, card) }
         window.makeFirstResponder(canvas)
     }
 
@@ -128,6 +148,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
             do { try Project(scale: editor.scale, png: png, drawing: editor.drawing).write(to: Ties.make(url).image) }
             catch { NSLog("편집 정보를 저장하지 못했습니다: %@", error.localizedDescription) }
         }
+        if let source, source != url, !Project.opens(source) { try? Ties.link(url, from: source) }
         return url
     }
     /// 쓰던 글과 맞추던 자르기를 그림에 넣는다.
@@ -158,6 +179,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         // 보관함에는 고른 형식의 한 벌만 보이게 하고, 다시 고칠 때 쓸 PNG는 Peeko 안에 둔다.
         let other = editor.exporter.summary != nil
         guard let u = export(aside: Vault.isSet && other) else { return }
+        Ties.keep(u)
         if Vault.isSet, !other { HUD.show("보관함에 저장했습니다"); return }
         do {
             guard let (data, note) = encoded(u) else { throw CaptureError("이미지를 만들지 못했습니다.") }
@@ -182,6 +204,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         panel.allowedContentTypes = [editor.exporter.options.format.type]
         panel.nameFieldStringValue = (window.title as NSString).deletingPathExtension + "." + editor.exporter.options.format.ext
         guard panel.runModal() == .OK, let url = panel.url, let u = export() else { return }
+        Ties.keep(u)
         do {
             guard let (data, note) = encoded(u) else { throw CaptureError("이미지를 만들지 못했습니다.") }
             try data.write(to: url, options: .atomic)
@@ -195,9 +218,10 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     }
     private func pin() { if let u = export() { PinWindow.show(u) } }
 
+    var isSaved: Bool { editor.drawing == saved }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         settle()
-        guard editor.drawing != saved else { return true }
+        guard !isSaved else { return true }
         let alert = NSAlert()
         alert.messageText = "편집한 내용을 저장할까요?"
         alert.addButton(withTitle: "저장")

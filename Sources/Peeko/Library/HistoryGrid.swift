@@ -112,6 +112,7 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
         kinds.selectedSegment = 0; kinds.target = self; kinds.action = #selector(pickKind); kinds.setAccessibilityLabel("종류")
         slider.doubleValue = Double(layout.height); slider.target = self; slider.action = #selector(slide); slider.controlSize = .small; slider.setAccessibilityLabel("썸네일 크기")
         model.$items.combineLatest(model.$kind).dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.update() }.store(in: &watch)
+        model.$roles.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.refresh() }.store(in: &watch)
         model.$facts.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.layout.invalidateLayout(); self?.refresh() }.store(in: &watch)
         for n in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             NotificationCenter.default.publisher(for: n).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.refresh() }.store(in: &watch)
@@ -136,7 +137,7 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
         guard let item = items[url] else { return }
         let f = cell.face
         cell.show(item, facts: facts(url), height: layout.height, scale: view.window?.backingScaleFactor ?? 2,
-                  marks: model.query.isEmpty ? [] : model.text.boxes(url, model.query))
+                  marks: model.query.isEmpty ? [] : model.text.boxes(url, model.query), role: model.roles[url])
         f.active = active
         f.copy = { [weak self] in self?.copy([url]) }
         f.open = { [weak self] in self?.open(url) }
@@ -180,6 +181,15 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
 
     var selected: [URL] { grid.selectionIndexPaths.sorted().compactMap(source.itemIdentifier) }
     private func pick(_ u: URL) { if let p = source.indexPath(for: u) { select([p]) } }
+    /// 거르거나 찾던 것을 풀고 골라 보여 준다. 여기에 없는 것이면 아무것도 하지 않는다.
+    @discardableResult func reveal(_ urls: [URL]) -> Bool {
+        let paths = Set(urls.map(\.path)), held = model.items.map(\.url).filter { paths.contains($0.path) }
+        guard !held.isEmpty else { return false }
+        if !model.query.isEmpty { endSearch() }
+        if model.kind != .all { pick(HistoryModel.Kind.all) }
+        update(); select(held.compactMap(source.indexPath).sorted())
+        return true
+    }
     func anchor(_ p: IndexPath) { start = p; lead = p }
     func select(_ list: [IndexPath], scroll: Bool = true) {
         grid.selectionIndexPaths = Set(list)
@@ -264,7 +274,7 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
     private func open(_ u: URL) {
         guard let i = items[u] else { return }
         if looking { QLPreviewPanel.shared().orderOut(nil) }
-        if i.isImage { AnnotateWindow.open(u) } else if i.isMovie { MovieEditor.open(u) } else { NSWorkspace.shared.open(u) }
+        if i.isImage { AnnotateWindow.open(u) } else if i.isMovie { MovieEditor.open(u, flat: false) } else { NSWorkspace.shared.open(u) }
     }
     private func copy(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
@@ -315,7 +325,9 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
         }
         m.addItem(RunItem("크게 보기", "eye", key: " ") { [weak self] in self?.look() })
         if urls.count == 1 {
-            m.addItem(RunItem(i.opens, i.isImage || i.isMovie ? "pencil" : "arrow.up.forward.app", key: "\r") { [weak self] in self?.open(u) })
+            let role = model.roles[u]
+            m.addItem(RunItem(role == .film ? "이어서 편집" : i.opens, i.isImage || i.isMovie ? "pencil" : "arrow.up.forward.app", key: "\r") { [weak self] in self?.open(u) })
+            RoleMenu.items(u, role, flat: { MovieEditor.open($0, flat: true) }, reveal: { [weak self] in if self?.reveal($0) != true { HistoryWindow.reveal($0) } }).forEach(m.addItem)
             if i.isMovie { m.addItem(RunItem("재생", "play") { NSWorkspace.shared.open(u) }) }
             if i.isImage { m.addItem(RunItem("화면에 고정", "pin") { PinWindow.show(u) }) }
         }

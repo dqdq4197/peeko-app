@@ -119,10 +119,13 @@ enum Library {
     static var shelf: URL { Vault.isSet ? folder : FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0] }
     /// 보관함을 고른 뒤에는 찍은 것이 이미 거기에 있으므로 한 벌 더 만들지 않는다.
     static func keep(_ url: URL) throws -> URL {
+        Ties.keep(url)
         if Vault.isSet, Vault.owns(url) { return url }
         let target = unique(shelf.appendingPathComponent(url.lastPathComponent))
         if Vault.isSet { Vault.claim(target) }
         try FileManager.default.copyItem(at: url, to: target)
+        // 보관함의 것을 지워도 꺼내 둔 완성본에서 이어 편집할 수 있게 따로 적는다.
+        if url.pathExtension == "mov", Ties.find(url)?.card.from != nil { _ = try? Ties.make(target) }
         return target
     }
 }

@@ -3,18 +3,18 @@ import SwiftUI
 
 /// 화면 위 메뉴와 ⌘ 단축키로 앞의 창에 시키는 일.
 enum MenuAct: String, CaseIterable {
-    case undo, redo, copy, paste, save, saveAs, saveWork, print, larger, smaller, whole, real
+    case undo, redo, copy, paste, save, saveAs, saveWork, turn, print, larger, smaller, whole, real
 
     var title: String {
         switch self {
         case .undo: "실행 취소"; case .redo: "다시 실행"; case .copy: "복사"; case .paste: "붙여넣기"
-        case .save: "저장"; case .saveAs: "다른 이름으로 저장…"; case .saveWork: "이어서 편집할 파일로 저장…"; case .print: "인쇄…"
+        case .save: "저장"; case .saveAs: "다른 이름으로 저장…"; case .saveWork: "이어서 편집할 파일로 저장…"; case .turn: "완성본으로 열기"; case .print: "인쇄…"
         case .larger: "확대"; case .smaller: "축소"; case .whole: "전체 보기"; case .real: "실제 크기"
         }
     }
     var key: String {
         switch self {
-        case .undo, .redo: "z"; case .copy: "c"; case .paste: "v"; case .save, .saveWork: "s"; case .saveAs: ""; case .print: "p"
+        case .undo, .redo: "z"; case .copy: "c"; case .paste: "v"; case .save, .saveWork: "s"; case .saveAs, .turn: ""; case .print: "p"
         case .larger: "+"; case .smaller: "-"; case .whole: "0"; case .real: "1"
         }
     }
@@ -26,6 +26,8 @@ struct Desk {
     /// 글 칸에서 되돌리기를 누르면 글 칸이 먼저 받는다. 편집 창의 숫자 칸에서는 창이 받아, 방금 바꾼 값을 되돌린다.
     var fieldUndo = false
     let can: @MainActor (MenuAct) -> Bool, run: @MainActor (MenuAct) -> Void
+    /// 창에 따라 달라지는 이름.
+    var name: @MainActor (MenuAct) -> String? = { _ in nil }
 }
 
 /// 단축키를 단추에 달아 두면 글을 쓰는 중에도 단추가 먼저 가져간다. 메뉴가 한 곳에서 받아, 고른 글자가 있으면 글에 먼저 맡긴다.
@@ -88,6 +90,7 @@ extension EditorView {
             case .undo: editor.canUndo
             case .redo: editor.canRedo
             case .paste: canvas.pastes
+            case .turn: false
             default: true
             }
         }, run: { [editor, canvas, copy, save, saveAs, saveProject, printOut] a in
@@ -100,6 +103,7 @@ extension EditorView {
             case .saveAs: saveAs()
             case .saveWork: saveProject()
             case .print: printOut()
+            case .turn: break
             case .larger: canvas.zoomStep(1)
             case .smaller: canvas.zoomStep(-1)
             case .whole: canvas.zoomToFit()
@@ -118,6 +122,7 @@ extension MovieModel {
             case .undo: return m.canUndo
             case .redo: return m.canRedo
             case .saveAs, .real, .print: return false
+            case .turn: return m.progress == nil && m.turn != .plain
             case .paste: return m.progress == nil && m.pastes
             default: return m.progress == nil
             }
@@ -134,9 +139,10 @@ extension MovieModel {
             case .larger: m.stretchMore()
             case .smaller: m.stretchLess()
             case .whole: m.stretchNone()
+            case .turn: m.turnOver()
             case .saveAs, .real, .print: break
             }
-        })
+        }, name: { [weak self] a in a == .turn ? self?.turn.offer : nil })
     }
 }
 

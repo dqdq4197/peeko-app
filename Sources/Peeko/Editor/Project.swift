@@ -48,6 +48,11 @@ struct Project: Codable {
         if drawing.tilt != 0 || drawing.marks.contains(where: { ($0.patch?.tilt ?? 0) != 0 }) { p.version = 4 }   // 기울기를 모르면 표시가 어긋난다.
         try e.encode(p).write(to: url, options: .atomic)
     }
+    /// 찍은 그대로 아직 고치지 않은 것인지.
+    static func isUntouched(_ url: URL) -> Bool {
+        struct Flag: Decodable { var untouched: Bool? }
+        return (try? Data(contentsOf: url)).flatMap { try? PropertyListDecoder().decode(Flag.self, from: $0) }?.untouched == true
+    }
     /// base를 주면 원본 그림을 거기서 읽는다.
     static func load(_ url: URL, base: Data? = nil) throws -> (image: CGImage, scale: CGFloat, drawing: Drawing, untouched: Bool) {
         let p = try PropertyListDecoder().decode(Project.self, from: Data(contentsOf: url))

@@ -42,11 +42,18 @@ final class PanelRoom {
     func restore() {
         DispatchQueue.main.async { [self] in
             defer { open = false; before = nil; target = nil }
-            guard open, untouched, let window, let before, let target, !window.styleMask.contains(.fullScreen) else { return }
-            let here = goal != nil || window.frame.origin == target.origin
-            move(window, to: here ? before : CGRect(x: window.frame.minX, y: window.frame.maxY - before.height, width: before.width, height: before.height), panel: 0)
+            guard let window, let shut, !window.styleMask.contains(.fullScreen) else { return }
+            move(window, to: shut, panel: 0)
         }
     }
+    /// 패널이 넓혔다면 접었을 때의 자리.
+    private var shut: CGRect? {
+        guard open, untouched, let window, let before, let target else { return nil }
+        let here = goal != nil || window.frame.origin == target.origin
+        return here ? before : CGRect(x: window.frame.minX, y: window.frame.maxY - before.height, width: before.width, height: before.height)
+    }
+    /// 패널에 내준 것을 뺀 창의 자리.
+    var own: CGRect? { shut ?? window.map { CGRect(x: $0.frame.minX, y: $0.frame.minY, width: $0.frame.width - lent, height: $0.frame.height) } }
     private var untouched: Bool {
         guard let window, let target else { return true }
         return goal != nil || (abs(window.frame.width - target.width) < 1 && abs(window.frame.height - target.height) < 1)

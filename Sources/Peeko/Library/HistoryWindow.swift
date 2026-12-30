@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import Combine
 import ImageIO
 import SwiftUI
 
@@ -8,6 +9,14 @@ import SwiftUI
 enum HistoryWindow {
     private static let single = SingleWindow { make(folder: Library.folder) }
     static func show() { shown = Library.folder; single.show() }
+    private static weak var grid: HistoryController?
+    /// 이것들을 골라 보여 준다. 보관함 밖에 있으면 Finder에서 보여 준다.
+    static func reveal(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        let held = urls.filter(Vault.owns)
+        guard !held.isEmpty else { NSWorkspace.shared.activateFileViewerSelecting(urls); return }
+        show(); grid?.reveal(held)
+    }
     private static var shown: URL?
     /// 보관함이 바뀌면 열려 있던 창도 새 보관함을 보여 준다.
     static func follow() { if single.isOpen, shown != Library.folder { shown = Library.folder; single.remake() } }
@@ -16,6 +25,7 @@ enum HistoryWindow {
         let w = type.init(contentRect: CGRect(x: 0, y: 0, width: 900, height: 620),
                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         let c = HistoryController(model: HistoryModel(folder: folder))
+        grid = c
         w.title = "캡처 기록"
         w.contentViewController = c
         w.setContentSize(CGSize(width: 900, height: 620))
@@ -59,6 +69,17 @@ final class HistoryModel: ObservableObject {
     private var pending: Task<Void, Never>?
     @Published private(set) var facts: [URL: HistoryFacts] = [:]
     private var known: [URL: Date] = [:]
+    /// 원본인지 완성본인지. 지문을 읽어야 하므로 뒤에서 찾는다.
+    @Published private(set) var roles: [URL: Role] = [:]
+    private var casting: Task<Void, Never>?, tied: Any?
+    private func cast() {
+        let movies = items.filter(\.isMovie).map(\.url)
+        casting?.cancel()
+        casting = Task { [weak self] in
+            let found = await Task.detached(priority: .userInitiated) { Ties.roles(movies) }.value
+            if !Task.isCancelled, let self, found != self.roles { self.roles = found }
+        }
+    }
     /// ⌘Z로 되돌릴 수 있게 휴지통에 넣은 자리를 기억한다.
     private(set) var trashed: [[(from: URL, trash: URL)]] = []
 
@@ -69,6 +90,7 @@ final class HistoryModel: ObservableObject {
         text = .beside(places.last!)
         reload()
         places.forEach(watch)
+        tied = NotificationCenter.default.publisher(for: Ties.changed).sink { [weak self] _ in MainActor.assumeIsolated { self?.cast() } }
     }
     private func watch(_ folder: URL) {
         // 창이 열려 있는 동안 새로 찍거나 지운 것을 바로 반영한다.
@@ -101,7 +123,7 @@ final class HistoryModel: ObservableObject {
         // 같은 때에 찍힌 것은 이름순으로 두어 자리가 흔들리지 않게 한다.
         found.sort { (a: HistoryItem, b: HistoryItem) -> Bool in a.date == b.date ? a.url.path < b.url.path : a.date > b.date }
         if let limit { found = Array(found.prefix(limit)) }
-        if found != items { measure(found); items = found }
+        if found != items { measure(found); items = found; cast() }
     }
     /// 그림은 머리말만 읽으면 되므로 바로, 동영상은 뒤에서 읽는다.
     private func measure(_ list: [HistoryItem]) {
@@ -147,13 +169,11 @@ final class HistoryModel: ObservableObject {
         guard !list.isEmpty else { return }
         // 가리기 전 원본이 남지 않도록 편집 정보도 함께 옮긴다.
         let sides = Ties.leaving(list.map(\.url))
-        NSWorkspace.shared.recycle(list.map(\.url) + sides) { moved, error in
-            Task { @MainActor in
-                if !moved.isEmpty { self.trashed.append(moved.map { (from: $0.key, trash: $0.value) }) }
-                self.reload()
-                if let error { HUD.show("휴지통으로 옮기지 못했습니다: \(error.localizedDescription)") }
-                else { HUD.show(list.count == 1 ? "휴지통으로 옮겼습니다. ⌘Z로 되돌립니다" : "\(list.count)개를 휴지통으로 옮겼습니다. ⌘Z로 되돌립니다") }
-            }
+        Trash.put(list.map(\.url) + sides) { moved, error in
+            if !moved.isEmpty { self.trashed.append(moved.map { (from: $0.key, trash: $0.value) }) }
+            self.reload()
+            if let error { HUD.show("휴지통으로 옮기지 못했습니다: \(error.localizedDescription)") }
+            else { HUD.show(list.count == 1 ? "휴지통으로 옮겼습니다. ⌘Z로 되돌립니다" : "\(list.count)개를 휴지통으로 옮겼습니다. ⌘Z로 되돌립니다") }
         }
     }
     /// 마지막에 버린 것을 제자리로 돌려놓고, 돌아온 파일을 알려 준다. 그사이 같은 이름이 생겼으면 덮어쓰지 않는다.

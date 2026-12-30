@@ -86,7 +86,7 @@ struct JoinMenu: View {
             Choose { close(); model.chooseMovie() }
         }
         .padding(8).frame(width: 264)
-        .task { if ready == nil { found = await Recent.load(but: model.url) } }
+        .task { if ready == nil { found = await Recent.load(but: model.film ?? model.url) } }
     }
     private struct Row: View {
         let recent: Recent, run: () -> Void

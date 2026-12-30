@@ -4,6 +4,8 @@ import AppKit
 @MainActor
 enum AppWindows {
     private static var open: Set<ObjectIdentifier> = []
+    /// 일반 앱으로 바뀐 뒤 아직 메뉴 막대를 넘겨받지 않았는지. 뒤에 연 창이 있으면 앞으로 부르는 창은 나중에 온다.
+    private(set) static var unclaimed = false
     /// 기억한 자리나 화면 가운데에 놓되, 먼저 연 창과 똑같이 겹치면 조금씩 비켜 놓는다.
     static func place(_ window: NSWindow, at kept: CGRect? = nil) {
         if let kept { window.setFrame(kept, display: false) } else { window.center() }
@@ -23,25 +25,39 @@ enum AppWindows {
         }
         return f.origin
     }
-    static func present(_ window: NSWindow) {
+    /// 앞으로 부르기, 쓰던 앱과 창을 가리지 않고 열기, Dock에 내려 두기.
+    enum Arrival { case front, behind, dock }
+    /// 마지막으로 앞으로 부른 창.
+    private static weak var latest: NSWindow?
+    static func present(_ window: NSWindow, _ how: Arrival = .front) {
         open.insert(ObjectIdentifier(window))
-        let fresh = NSApp.activationPolicy() != .regular
+        if NSApp.activationPolicy() != .regular { unclaimed = true }
         NSApp.setActivationPolicy(.regular)
+        switch how {
+        case .front: break
+        case .behind: window.orderFront(nil); return
+        case .dock: window.miniaturize(nil); return
+        }
+        latest = window
+        if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-        if fresh { Moment.after(0.15) { claimMenuBar(window) } }
+        if unclaimed { unclaimed = false; Moment.after(0.15) { claimMenuBar(window) } }
     }
+    /// 앞에 나왔는데도 메뉴 막대가 다른 앱의 것인지. 그새 다른 앱으로 옮겨 갔으면 끌어오지 않는다. 점검에서는 넘겨받아야 하는 때를 흉내 낸다.
+    static var lacks: () -> Bool = { NSApp.isActive && NSWorkspace.shared.menuBarOwningApplication != .current }
     /// 메뉴 막대 앱에서 일반 앱으로 바뀌며 나오면 메뉴 막대에 앞 앱의 메뉴가 남는다. 다시 앞으로 불러도 그대로라, Dock에 잠깐 넘겼다가 돌려받는다.
     private static func claimMenuBar(_ window: NSWindow) {
-        // 그새 다른 앱으로 옮겨 갔으면 끌어오지 않는다.
-        guard window.isVisible, NSApp.isActive, NSWorkspace.shared.menuBarOwningApplication != .current,
+        guard window.isVisible, lacks(),
               let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return }
-        let key = NSApp.keyWindow ?? window
+        let called = latest, key = NSApp.keyWindow ?? called ?? window
         dock.activate()
         Moment.after(0.05) {
-            guard window.isVisible else { return }
+            // 돌려받는 사이에 새로 부른 창이 있으면 그것이 앞이다.
+            let top = latest === called ? key : latest ?? key
+            guard top.isVisible else { return }
             NSApp.activate(ignoringOtherApps: true)
-            key.makeKeyAndOrderFront(nil)
+            top.makeKeyAndOrderFront(nil)
         }
     }
     static func closed(_ window: NSWindow) {

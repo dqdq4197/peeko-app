@@ -32,6 +32,7 @@ extension AppDelegate: NSMenuDelegate, NSMenuItemValidation {
         mine(file, "클립보드 이미지 편집", #selector(editClipboard), "n")
         file.addItem(.separator()); system(file, "닫기", #selector(NSWindow.performClose(_:)), "w")
         [.save, .saveAs, .saveWork].forEach { act(file, $0) }
+        file.addItem(.separator()); act(file, .turn)
         file.addItem(.separator()); act(file, .print)
 
         act(edit, .undo); act(edit, .redo)
@@ -59,7 +60,7 @@ extension AppDelegate: NSMenuDelegate, NSMenuItemValidation {
     @objc private func editClipboard() { ClipboardImage.edit() }
     @objc private func openGuide() { NSWorkspace.shared.open(AboutInfo.home.appendingPathComponent("blob/main/GUIDE.md")) }
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        if let a = (item.representedObject as? String).flatMap(MenuAct.init) { return Desks.job(a, in: NSApp.keyWindow) != nil }
+        if let a = (item.representedObject as? String).flatMap(MenuAct.init) { item.title = Desks.of(NSApp.keyWindow)?.name(a) ?? a.title; return Desks.job(a, in: NSApp.keyWindow) != nil }
         if item.action == #selector(editClipboard) { return ClipboardImage.available() && NSApp.modalWindow == nil }
         return item.action != #selector(openImage) || NSApp.modalWindow == nil
     }

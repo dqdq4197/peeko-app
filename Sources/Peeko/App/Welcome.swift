@@ -106,10 +106,12 @@ enum WelcomeWindow {
 
     /// 화면 기록 권한은 앱을 다시 열어야 적용된다.
     static func relaunch() {
+        // 새 앱이 먼저 켜지므로, 기다릴 것이 있다고 미리 적어 둔다.
+        Comeback.due = true; Comeback.save()
         let c = NSWorkspace.OpenConfiguration()
         c.createsNewApplicationInstance = true
         NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: c) { app, _ in
-            if app != nil { DispatchQueue.main.async { NSApp.terminate(nil) } }
+            DispatchQueue.main.async { if app != nil { NSApp.terminate(nil) } else { Comeback.due = false; Comeback.drop() } }
         }
     }
 }

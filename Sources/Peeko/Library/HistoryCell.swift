@@ -12,7 +12,8 @@ final class HistoryCell: NSCollectionViewItem {
     override var highlightState: NSCollectionViewItem.HighlightState { didSet { face.lit = highlightState == .forSelection } }
     override func prepareForReuse() { super.prepareForReuse(); task?.cancel(); showing = ""; face.reset() }
 
-    func show(_ item: HistoryItem, facts: HistoryFacts, height: CGFloat, scale: CGFloat, marks: [CGRect] = []) {
+    func show(_ item: HistoryItem, facts: HistoryFacts, height: CGFloat, scale: CGFloat, marks: [CGRect] = [], role: Role? = nil) {
+        face.role = role
         face.marks = marks
         face.show(item, facts: facts)
         let aspect = facts.pixels.width / max(1, facts.pixels.height)
@@ -58,6 +59,12 @@ final class HistoryCellView: NSView {
     var picture: NSImage? { didSet { needsLayout = true; thumb.layer?.contents = picture; fit() } }
     var copy: () -> Void = {}, open: () -> Void = {}, more: (NSView) -> Void = { _ in }, trash: () -> Void = {}, look: () -> Void = {}
     private var name = "", item: HistoryItem?
+    /// 완성본인지, 완성본이 있는 원본인지. 시각 옆에 적는다.
+    var role: Role? { didSet { if role != oldValue { chip.stringValue = role?.name ?? ""; chip.sizeToFit(); describe(); needsLayout = true; needsDisplay = true } } }
+    private var named: Role?
+    private let chip = NSTextField(labelWithString: ""), chipBack = CALayer()
+    /// 좁은 칸에서는 꼬리표가 옆 칸을 덮으므로 감춘다. 이름은 마우스를 올리면 나온다.
+    var chipShown: Bool { role != nil && label.frame.width + 8 + chip.frame.width + 12 <= bounds.width }
     /// 시각 대신 보여 줄 말.
     var caption: String?
     var canTrash = true
@@ -71,6 +78,8 @@ final class HistoryCellView: NSView {
         layer?.addSublayer(ring); layer?.addSublayer(pill)
         ring.cornerRadius = 12; ring.cornerCurve = .continuous; ring.borderWidth = 3
         pill.cornerRadius = 4
+        chipBack.cornerRadius = 4; chipBack.cornerCurve = .continuous; layer?.addSublayer(chipBack)
+        chip.font = .systemFont(ofSize: 10, weight: .semibold)
         thumb.wantsLayer = true
         thumb.layer?.cornerRadius = 8; thumb.layer?.cornerCurve = .continuous; thumb.layer?.masksToBounds = true; thumb.layer?.borderWidth = 1
         thumb.layer?.addSublayer(ink)
@@ -82,7 +91,7 @@ final class HistoryCellView: NSView {
         tick.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 9, weight: .bold))
         tick.contentTintColor = .white; tick.wantsLayer = true; tick.isHidden = true
         tick.layer?.cornerRadius = 9; tick.layer?.backgroundColor = NSColor.systemGreen.cgColor
-        for v in [thumb, label, badgeBack, tick, buttons] { addSubview(v) }
+        for v in [thumb, label, chip, badgeBack, tick, buttons] { addSubview(v) }
         setAccessibilityElement(true); setAccessibilityRole(.button)
     }
     required init?(coder: NSCoder) { nil }
@@ -116,21 +125,22 @@ final class HistoryCellView: NSView {
         badge.stringValue = item.isImage ? "" : item.isMovie ? "▶ " + (facts.length ?? "") : "GIF"
         badge.sizeToFit(); badgeBack.isHidden = item.isImage
         let size = ByteCountFormatter.string(fromByteCount: Int64(item.bytes), countStyle: .file)
-        toolTip = "\(item.url.lastPathComponent)\n\(Int(pixels.width)) × \(Int(pixels.height)), \(size)"
-        if buttons.arrangedSubviews.isEmpty || buttons.arrangedSubviews.count != (item.isImage || item.isMovie ? 3 : 2) {
+        toolTip = "\(item.url.lastPathComponent)\n\(Int(pixels.width)) × \(Int(pixels.height)), \(size)" + (role.map { "\n\($0.note)" } ?? "")
+        if buttons.arrangedSubviews.isEmpty || buttons.arrangedSubviews.count != (item.isImage || item.isMovie ? 3 : 2) || named != role {
+            named = role
             buttons.arrangedSubviews.forEach { $0.removeFromSuperview() }
             buttons.addArrangedSubview(RoundButton("doc.on.doc", "복사") { [weak self] _ in self?.copy() })
-            if item.isImage || item.isMovie { buttons.addArrangedSubview(RoundButton("pencil", "편집") { [weak self] _ in self?.open() }) }
+            if item.isImage || item.isMovie { buttons.addArrangedSubview(RoundButton("pencil", role == .film ? "이어서 편집" : "편집") { [weak self] _ in self?.open() }) }
             buttons.addArrangedSubview(RoundButton("ellipsis", "더 보기") { [weak self] b in self?.more(b) })
         }
-        let actions: [NSAccessibilityCustomAction] = [.init(name: "크게 보기") { [weak self] in self?.look(); return true }, .init(name: item.opens) { [weak self] in self?.open(); return true },
+        let actions: [NSAccessibilityCustomAction] = [.init(name: "크게 보기") { [weak self] in self?.look(); return true }, .init(name: role == .film ? "이어서 편집" : item.opens) { [weak self] in self?.open(); return true },
                                        .init(name: "복사") { [weak self] in self?.copy(); return true }, .init(name: "휴지통으로 옮기기") { [weak self] in self?.trash(); return true }]
         setAccessibilityCustomActions(canTrash ? actions : Array(actions.dropLast()))
         describe(); needsLayout = true; needsDisplay = true
     }
     private func describe() {
         guard let item else { return }
-        setAccessibilityLabel("\(item.isImage ? "이미지" : item.isMovie ? "동영상" : "GIF"), \(name)\(selected ? ", 선택됨" : "")\(sent ? ", 끌어다 놓음" : "")")
+        setAccessibilityLabel("\(item.isImage ? "이미지" : item.isMovie ? "동영상" : "GIF"), \(name)\(role.map { ", " + $0.name } ?? "")\(selected ? ", 선택됨" : "")\(sent ? ", 끌어다 놓음" : "")")
     }
     override func accessibilityPerformPress() -> Bool { look(); return true }
 
@@ -148,6 +158,10 @@ final class HistoryCellView: NSView {
         ring.frame = thumb.frame.insetBy(dx: -5, dy: -5)
         label.setFrameOrigin(CGPoint(x: r + (selected || lit ? 4 : -2), y: thumb.frame.maxY + 8))
         pill.frame = CGRect(x: r, y: label.frame.minY - 1, width: label.frame.width + 8, height: label.frame.height + 2)
+        let shows = chipShown
+        chip.isHidden = !shows; chipBack.isHidden = !shows
+        chipBack.frame = CGRect(x: label.frame.maxX + (selected || lit ? 6 : 5), y: pill.frame.minY, width: chip.frame.width + 6, height: pill.frame.height)
+        chip.setFrameOrigin(CGPoint(x: chipBack.frame.minX + 3, y: chipBack.frame.midY - chip.frame.height / 2))
         CATransaction.commit()
         if !marks.isEmpty { paint() }
         let b = CGSize(width: badge.frame.width + 12, height: 18)
@@ -167,7 +181,10 @@ final class HistoryCellView: NSView {
         pill.backgroundColor = on ? (active ? NSColor.controlAccentColor : .unemphasizedSelectedContentBackgroundColor).cgColor : NSColor.clear.cgColor
         thumb.layer?.borderColor = (dark ? NSColor.white.withAlphaComponent(0.14) : .black.withAlphaComponent(0.12)).cgColor
         thumb.layer?.backgroundColor = (dark ? NSColor.white.withAlphaComponent(0.06) : .black.withAlphaComponent(0.04)).cgColor
+        let film = role == .film, green = dark ? NSColor(srgbRed: 0.45, green: 0.86, blue: 0.58, alpha: 1) : NSColor(srgbRed: 0.05, green: 0.42, blue: 0.2, alpha: 1)
+        chipBack.backgroundColor = (film ? green.withAlphaComponent(dark ? 0.2 : 0.13) : dark ? NSColor.white.withAlphaComponent(0.13) : .black.withAlphaComponent(0.075)).cgColor
         CATransaction.commit()
+        chip.textColor = film ? green : .secondaryLabelColor
         label.textColor = on ? (active ? .white : .labelColor) : .secondaryLabelColor
         needsLayout = true
     }

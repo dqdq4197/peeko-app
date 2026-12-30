@@ -26,6 +26,14 @@ enum PictureStore {
         lock.lock(); defer { lock.unlock() }
         return embedded[name] ?? (try? Data(contentsOf: file(name)))
     }
+    /// 이 사진이 든 파일. 목록에서 뺐으면 편집 정보 곁의 사본을 찾고, 기억에만 있으면 잠깐 쓸 파일로 만든다.
+    static func place(_ name: String, or beside: [URL]) -> URL? {
+        guard valid(name) else { return nil }
+        if let u = ([file(name)] + beside).first(where: { (try? Data(contentsOf: $0)).map(Self.name) == name }) { return u }
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(name).jpg")
+        guard let d = data(name), (try? d.write(to: u, options: .atomic)) != nil else { return nil }
+        return u
+    }
     static func image(_ name: String) -> CGImage? {
         lock.lock()
         let had = loaded[name]
@@ -61,7 +69,7 @@ enum PictureStore {
     static func remove(_ name: String) {
         guard valid(name) else { return }
         if let d = data(name) { lock.lock(); embedded[name] = d; lock.unlock() }
-        try? FileManager.default.trashItem(at: file(name), resultingItemURL: nil)
+        try? Trash.put(file(name))
     }
     /// 기억해 둔 사진을 비운다. 앱을 새로 켠 상태를 점검할 때 쓴다.
     static func forget() { lock.lock(); loaded = [:]; embedded = [:]; lock.unlock() }

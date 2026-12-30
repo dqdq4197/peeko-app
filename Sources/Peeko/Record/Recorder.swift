@@ -516,7 +516,7 @@ final class Recorder: ObservableObject {
             return url
         } catch {
             dropRaw()
-            defer { sink.map { s in MovieNote.setClicks(s.queue.sync { s.clicks }, url) } }
+            defer { sink.map { s in MovieNote.setClicks(s.queue.sync { s.clicks }, url) }; if custom == nil { Ties.shot(url) } }
             // 마무리하지 못했어도 그때까지 적힌 만큼은 살린다.
             guard let s = await Rescue.repair(url) else { HUD.show("녹화 저장 실패: \(error.localizedDescription)"); return nil }
             if custom == nil { QuickAccess.shared.show(url) }
@@ -548,7 +548,7 @@ final class Recorder: ObservableObject {
         dropRaw()
         if custom != nil { try? FileManager.default.removeItem(at: url) }
         else if FileManager.default.fileExists(atPath: url.path) {
-            do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
+            do { try Trash.put(url) }
             catch { HUD.show("휴지통으로 옮기지 못해 캡처 기록에 남겨 두었습니다") }
         }
         if restart {
@@ -584,6 +584,7 @@ final class Recorder: ObservableObject {
         if filmed, faced, let raw, let look { try? PropertyListEncoder().encode(look).write(to: raw.faceLook, options: .atomic) }
         if await copied, whole, !filmed || faced, let raw, let track, !track.spots.isEmpty, (try? RawStore.seal(raw, track, to: url)) != nil { if custom == nil { RawSlim.shrink(raw) } } else { dropRaw() }
         MovieNote.setClicks(sink.queue.sync { sink.clicks }, url)
+        if custom == nil, !options.gif { Ties.shot(url) }
     }
 
     private func close() {

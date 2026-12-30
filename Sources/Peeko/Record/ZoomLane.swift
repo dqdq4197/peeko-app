@@ -41,7 +41,7 @@ extension MovieModel {
     }
     func paced(_ z: Zoom) -> Zoom { paced.first { $0.id == z.id } ?? z }
     var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips, stage: stage == Stage() ? nil : stage, pointer: look, sound: levels.contains { $0 != 1 } ? levels : nil, tunes: tunes.isEmpty ? nil : tunes, effects: effects.isEmpty ? nil : effects, effectLevel: effectLevel == 1 ? nil : effectLevel, face: face == faceBase ? nil : face, pan: panWork == PanWork() ? nil : panWork, notes: notes.isEmpty ? nil : notes, captions: captions.isEmpty ? nil : captions, captionLook: captions.isEmpty ? nil : captionLook, says: says.isEmpty ? nil : says, sayLevel: sayLevel == 1 ? nil : sayLevel, raw: polished ? nil : true, crop: crop, stock: stock.isPlain ? nil : stock.all) }
-    func keep() { MovieNote.setWork(now, url) }
+    func keep() { note(now) }
     var pickedZoom: Zoom? { zoomOn ? zooms.first { $0.id == picked } : nil }
     /// 미리보기를 끌어 보여 줄 곳을 맞출 수 있는지.
     var canAim: Bool { !playing && progress == nil && !cropping && pickedZoom.map { time >= $0.start && time <= $0.end } == true }
@@ -59,7 +59,7 @@ extension MovieModel {
         let now = now
         guard b != now else { return }
         undone = []; done.append(b)
-        MovieNote.setWork(now, url)
+        note(now)
         if b.clips != now.clips || b.stock != now.stock { settle() } else if b.tunes != now.tunes || b.effects != now.effects || b.says != now.says || b.raw != now.raw || b.sayLevel != now.sayLevel, refresh() { seek(time) } else if remakes, !clean { renew() }
     }
     /// 조각이 바뀐 뒤 재생할 동영상과 위치를 맞춘다.
@@ -82,7 +82,7 @@ extension MovieModel {
         if pickedPart == nil { pickedSpan = nil }
         if pickedWords == nil { pickedNote = nil }
         if pickedLine == nil { pickedCaption = nil }; askedWord = nil
-        MovieNote.setWork(w, url)
+        note(w)
     }
 
     /// 처음 켜면 클릭한 곳에 줌을 놓는다. 끄면 고친 것은 그대로 두고 쓰지만 않는다.
