@@ -30,9 +30,10 @@ final class WindowSeat {
         if let trial { return trial.first { $0.contains(p) } ?? trial.first ?? .zero }
         return (NSScreen.screens.first { NSMouseInRect(p, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? .zero
     }
-    nonisolated static func holder(_ c: CGPoint, _ areas: [CGRect]) -> CGRect? {
-        // 창이 화면 왼쪽이나 아래로 조금 나가 있어도 제목 막대가 보이면 그 화면이다.
-        areas.first { $0.intersects(CGRect(x: c.x, y: c.y - 30, width: 160, height: 30)) }
+    /// 창이 있는 화면. 조금 나가 있어도 제목 막대가 보이면 그 화면이고, 둘에 걸쳤으면 제목 막대가 더 많이 있는 쪽이다.
+    nonisolated static func holder(_ c: CGPoint, _ width: CGFloat, _ areas: [CGRect]) -> CGRect? {
+        func seen(_ a: CGRect) -> CGFloat { let s = a.intersection(CGRect(x: c.x, y: c.y - 30, width: width, height: 30)); return s.isNull ? 0 : s.width * s.height }
+        return areas.max { seen($0) < seen($1) }.flatMap { seen($0) > 0 ? $0 : nil }
     }
     /// 제목 막대가 잡아서 옮길 만큼 보이는지.
     nonisolated static func graspable(_ f: CGRect, _ areas: [CGRect]) -> Bool {
@@ -41,7 +42,7 @@ final class WindowSeat {
     /// 기억한 자리에 이 크기로 놓되 화면 안에 다 들어오게 한다. 자리를 모르거나 그 화면이 없으면 nil.
     /// desk를 주면 다른 모니터에서 기억한 자리를 그 모니터의 같은 쪽으로 옮긴다.
     nonisolated static func frame(_ size: CGSize, _ kept: Kept, _ areas: [CGRect], on desk: CGRect? = nil) -> CGRect? {
-        guard var c = kept.corner, var a = holder(c, areas) else { return nil }
+        guard var c = kept.corner, var a = holder(c, size.width, areas) else { return nil }
         if let desk, desk != a {
             c = CGPoint(x: desk.minX + (c.x - a.minX) / a.width * desk.width, y: desk.maxY - (a.maxY - c.y) / a.height * desk.height); a = desk
         }

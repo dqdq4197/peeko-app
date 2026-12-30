@@ -35,6 +35,9 @@ enum SeatTest {
         check("큰 이미지의 창 크기는 한도로 기억함", l(nil, low, wide) == low && l(low, tall, wide) == tall && l(nil, CGSize(width: 1100, height: was.height), wide) == CGSize(width: 1100, height: 0), "")
         check("작은 이미지의 창을 바꿔도 다음 큰 이미지가 작아지지 않음", l(nil, low, tiny) == nil && l(tall, low, tiny) == tall && l(low, tall, CGSize(width: 1300, height: 700)) == tall, "")
         let there = { (x: CGFloat, y: CGFloat, z: CGRect) in WindowSeat.frame(s, K(corner: CGPoint(x: x, y: y)), [a, b], on: z) }
+        // 왼쪽 위 모서리만 a에 있고 거의 b에 있는 창
+        let over = there(1340, 1000, b), less = there(700, 800, b)
+        check("두 모니터에 걸친 창은 더 많이 있던 쪽으로 봄", over == CGRect(x: 1440, y: 400, width: 1000, height: 600) && less.map { $0.minX > 2300 && $0.maxX <= b.maxX } == true, "\(String(describing: over)) \(String(describing: less))")
         check("다른 모니터에서도 같은 쪽에 놓음", there(100, 800, a) == at(100, 800, [a, b]) && there(0, 860, b) == CGRect(x: 1440, y: 550, width: 1000, height: 600) && there(1440 + 960, 100 + 525, a) == CGRect(x: 440, y: 0, width: 1000, height: 600) && there(9000, 0, a) == nil, "\(String(describing: there(0, 860, b))) \(String(describing: there(2400, 625, a)))")
     }
 
