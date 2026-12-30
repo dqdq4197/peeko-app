@@ -15,6 +15,13 @@ enum RecordTest {
         let b = [all.add(KeyCombo(0, []), characters: "a", at: 0), all.add(KeyCombo(1, .shift), characters: "S", at: 0.3),
                  all.add(KeyCombo(36, []), characters: "\r", at: 0.6), all.add(KeyCombo(0, []), characters: "a", at: 9)]
         check("키 표시: 모든 키", b == ["a", "aS", "aS↩", "a"], "\(b)")
+        // ⇧와 함께 누른 Space, 화살표는 단축키로 보이고, 대문자로 글을 쓰는 중의 빈칸은 글로 남는다.
+        let shifted = [RecordOptions.Keys.shortcuts, .all].map { m in
+            var k = KeyCaption(mode: m)
+            return [k.add(KeyCombo(49, .shift), characters: " ", at: 0), k.add(KeyCombo(49, .shift), characters: " ", at: 0.4), k.add(KeyCombo(124, .shift), characters: "\u{F703}", at: 5), k.add(KeyCombo(48, .shift), characters: "\u{19}", at: 9),
+                    k.add(KeyCombo(0, .shift), characters: "A", at: 20), k.add(KeyCombo(49, .shift), characters: " ", at: 20.2), k.add(KeyCombo(11, .shift), characters: "B", at: 20.4), k.add(KeyCombo(49, []), characters: " ", at: 30)]
+        }
+        check("키 표시: ⇧와 함께 누른 키", shifted == [["⇧Space", "⇧Space ×2", "⇧→", "⇧⇥", nil, nil, nil, nil], ["⇧Space", "⇧Space ×2", "⇧→", "⇧⇥", "A", "A ", "A B", "Space"]], "\(shifted)")
         // 입력한 자모를 하나씩 넣었을 때 화면에 남는 글.
         let words = [("ㅇㅏㄴㄴㅕㅇ", "안녕"), ("ㄱㅏㅂㅅㅇㅣ", "값이"), ("ㄷㅏㄹㄱㅏㅅ", "달갓"), ("ㅇㅣㄹㄱㅓ", "일거"), ("ㅇㅣㄹㄱㅇㅓ", "읽어"), ("ㄱㅗㅏㅈㅏ", "과자"),
                      ("ㅇㅢㅅㅏ", "의사"), ("ㅇㅡㅣㅅㅏ", "의사"), ("ㅋㅋㅠㅠ", "ㅋ큐ㅠ"), ("ㅋㅋㅋ", "ㅋㅋㅋ"), ("ㅃㅏㄹㄹㅣ", "빨리"), ("ㅇㅣㅆㄷㅏ", "있다"), ("ㅎㅏㄴhi ㄱㅡㄹ", "한hi 글"), ("ㅇㅏㄴ⌫ㅏ", "안⌫ㅏ")]

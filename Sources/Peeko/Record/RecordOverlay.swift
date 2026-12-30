@@ -32,13 +32,16 @@ struct RecordOptions {
 /// 녹화에 보여 줄 키 글자. 빠르게 이어 친 글자는 한 줄로 모으고, 같은 단축키를 반복하면 횟수를 붙인다.
 struct KeyCaption {
     let mode: RecordOptions.Keys
-    private var last = "", count = 0, typed = "", at = -Double.infinity
+    private var last = "", count = 0, typed = "", at = -Double.infinity, capital = -Double.infinity
     init(mode: RecordOptions.Keys) { self.mode = mode }
 
     /// 보여 줄 글. 표시하지 않는 키라면 nil.
     mutating func add(_ combo: KeyCombo, characters: String?, at time: TimeInterval) -> String? {
         let recent = time - at < 1.5
-        if combo.isAllowed {
+        // ⇧를 누른 채 대문자를 이어 쓰는 중의 빈칸과 지우기는 글을 쓰는 것이다.
+        let writing = time - capital < 1.5 && [kVK_Space, kVK_Delete].contains(combo.code)
+        capital = combo.modifiers == .shift && (writing || characters?.first.map { $0.isASCII && $0.isUppercase } == true) ? time : -Double.infinity
+        if combo.isAllowed || combo.isShifted && !writing {
             guard mode != .off else { return nil }
             count = recent && last == combo.title ? count + 1 : 1
             last = combo.title; typed = ""; at = time
@@ -50,7 +53,8 @@ struct KeyCaption {
         }
         typed = String(((recent ? typed : "") + (plain ?? (combo.code == kVK_Space ? " " : combo.keyName))).suffix(120))
         last = ""; count = 0; at = time
-        return String(Hangul.compose(typed).suffix(24))
+        // 빈칸만 있으면 아무것도 없는 상자로 보인다.
+        return typed.allSatisfy { $0 == " " } ? combo.keyName : String(Hangul.compose(typed).suffix(24))
     }
 }
 
