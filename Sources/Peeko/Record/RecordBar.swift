@@ -186,9 +186,9 @@ struct RecordBar: View {
                 icon(.close, "xmark", on: false, action: cancel)
             }
             HStack(spacing: 4) {
-                icon(.camera, model.camera == nil ? "video.slash.fill" : "video.fill", on: model.camera != nil, open: .camera, wide: true) { model.toggle(.camera) }
+                icon(.camera, model.camera == nil || model.blocked(.camera) ? "video.slash.fill" : "video.fill", on: model.camera != nil, open: .camera, wide: true) { model.toggle(.camera) }
                 if #available(macOS 15, *) {
-                    icon(.microphone, model.microphone == nil ? "mic.slash.fill" : "mic.fill", on: model.microphone != nil, open: .microphone, wide: true) { model.toggle(.microphone) }
+                    icon(.microphone, model.microphone == nil || model.blocked(.microphone) ? "mic.slash.fill" : "mic.fill", on: model.microphone != nil, open: .microphone, wide: true) { model.toggle(.microphone) }
                 }
                 icon(.sound, model.systemAudio ? "speaker.wave.2.fill" : "speaker.slash.fill", on: model.systemAudio, wide: true) { model.systemAudio.toggle() }
                 icon(.pointer, "cursorarrow.click.2", on: model.pointer.mode != .off, open: .pointer, wide: true) { model.toggle(.pointer) }
@@ -227,23 +227,18 @@ struct RecordBar: View {
             .frame(width: 46, height: 28).background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
             .onSubmit { model.onTyped() }.accessibilityLabel(name)
     }
-    /// 켜지면 밝은 배경과 흰 아이콘, 꺼지면 흐린 아이콘. 팝업이 열리는 버튼에는 작은 화살표가 붙는다.
+    /// 켜 두었지만 권한이 없어 담기지 않는 것의 색.
+    static let apricot = Color(red: 1, green: 0.72, blue: 0.3)
+    /// 켜지면 밝은 배경과 흰 아이콘, 꺼지면 흐린 아이콘, 권한이 막으면 살구색. 팝업이 열리는 버튼에는 작은 화살표가 붙는다.
     private func icon(_ item: RecordBarModel.Item, _ symbol: String, text: String? = nil, on: Bool, open: RecordBarModel.Drawer? = nil,
                       wide: Bool = false, action: @escaping () -> Void) -> some View {
-        let opened = open != nil && model.drawer == open
+        let opened = open != nil && model.drawer == open, shut = model.blocked(item)
         return Button(action: action) {
             HStack(spacing: 3) {
                 Group {
                     if let text { Text(text).font(.system(size: 11, weight: .bold)).monospacedDigit() }
-                    else {
-                        Image(systemName: symbol).contentTransition(.symbolEffect(.replace)).overlay(alignment: .topTrailing) {
-                            if model.blocked(item) {
-                                Text("!").font(.system(size: 8.5, weight: .black)).foregroundStyle(.black).frame(width: 11, height: 11).background(Color(red: 1, green: 0.66, blue: 0.16), in: Circle())
-                                    .padding(1.5).background(Color(white: 0.3), in: Circle()).offset(x: 7, y: -6)
-                            }
-                        }
-                    }
-                }.frame(width: open == .ratio ? 28 : 20)
+                    else { Image(systemName: symbol).contentTransition(.symbolEffect(.replace)) }
+                }.foregroundStyle(shut ? Self.apricot : .white.opacity(on || opened ? 1 : 0.6)).frame(width: open == .ratio ? 28 : 20)
                 if open != nil {
                     Image(systemName: "chevron.down").font(.system(size: 7, weight: .black)).opacity(0.55).rotationEffect(.degrees(opened ? 180 : 0))
                 }
@@ -252,8 +247,9 @@ struct RecordBar: View {
             .padding(.horizontal, 5).frame(maxWidth: wide ? .infinity : nil).frame(height: wide ? 34 : 28)
             .contentShape(Rectangle())
         }
-        .buttonStyle(BarButtonStyle(fill: opened ? 0.26 : on ? 0.16 : 0))
+        .buttonStyle(BarButtonStyle(fill: opened ? 0.26 : on ? 0.16 : 0, tint: shut ? Self.apricot : .white))
         .animation(.easeOut(duration: 0.18), value: opened)
+        .animation(.easeOut(duration: 0.18), value: shut)
         .animation(.easeOut(duration: 0.18), value: on)
         .accessibilityLabel(model.label(item)).accessibilityAddTraits(on ? .isSelected : [])
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("bar")) } action: { model.frames[item] = $0 }
@@ -384,7 +380,7 @@ struct RecordPopup: View {
                 if model.cameras.count > 4 { ScrollView { cameras }.frame(height: 135) } else { cameras }
                 if model.refused {
                     note("카메라 권한이 꺼져 있습니다. 시스템 설정에서 Peeko를 켜면 내 모습을 함께 찍을 수 있습니다.")
-                    Button("닫고 시스템 설정 열기…", action: model.onCameraSettings).controlSize(.small)
+                    leave("닫고 시스템 설정 열기…", model.onCameraSettings)
                 } else if !model.cameras.isEmpty {
                     Rectangle().fill(.white.opacity(0.12)).frame(height: 1)
                     Toggle(isOn: Binding(get: { model.mirror }, set: { model.mirror = $0 })) { Text("거울처럼 보기").frame(maxWidth: .infinity, alignment: .leading) }
@@ -395,7 +391,7 @@ struct RecordPopup: View {
                 if model.microphones.count > 5 { ScrollView { microphones }.frame(height: 180) } else { microphones }
                 if MicAccess.denied {
                     note("마이크 권한이 꺼져 있습니다. 시스템 설정에서 Peeko를 켜면 목소리를 함께 담을 수 있습니다.")
-                    Button("닫고 시스템 설정 열기…", action: model.onMicSettings).controlSize(.small)
+                    leave("닫고 시스템 설정 열기…", model.onMicSettings)
                 }
             case .pointer:
                 title("포인터 강조")
@@ -407,7 +403,7 @@ struct RecordPopup: View {
                 if model.keys == .all { note("입력한 글자가 영상에 그대로 남습니다.") }
                 if model.keys != .off, !allowed {
                     note("입력 모니터링 권한이 필요합니다. " + KeyAccess.hint)
-                    Button("닫고 허용하기…", action: model.onPermission).controlSize(.small)
+                    leave("닫고 허용하기…", model.onPermission)
                 }
             case .more:
                 title("카운트다운")
@@ -418,6 +414,11 @@ struct RecordPopup: View {
                     .toggleStyle(.switch).controlSize(.mini).padding(.top, 2)
             }
         }
+    }
+    /// 막대를 닫고 권한을 켜러 간다. macOS 기본 단추는 라이트 모드에서 흰 바탕에 흰 글자가 된다.
+    private func leave(_ name: String, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) { Text(name).font(.system(size: 12, weight: .semibold)).padding(.horizontal, 11).frame(height: 24).contentShape(Rectangle()) }
+            .buttonStyle(BarButtonStyle(fill: 0.16))
     }
     /// 모양과 색, 크기. 고른 색이 모양 그림에도 바로 입혀진다.
     private var looks: some View {

@@ -41,6 +41,8 @@ enum CameraTest {
         // 켜 두었는데 권한이 꺼져 있으면 녹화하기 전에 보인다.
         CameraAccess.forced = false; MicAccess.forced = false; KeyAccess.forced = false; m.microphone = ""; m.keys = .shortcuts; await m.look()
         let marked = [.camera, .microphone, .keys].allSatisfy(m.blocked), words = m.label(.microphone); await nap(300); EditorTest.snapshot(host, dir.appendingPathComponent("camera-blocked.png"))
+        // 스스로 꺼 둔 것과 권한이 막은 것이 나란히 있어도 갈려 보이고, 팝업을 열어도 색이 남는다.
+        m.microphone = nil; m.toggle(.camera); await nap(500); EditorTest.snapshot(host, dir.appendingPathComponent("camera-blocked-open.png")); m.toggle(.keys); await nap(500); EditorTest.snapshot(host, dir.appendingPathComponent("keys-blocked-open.png")); m.toggle(.keys); m.microphone = ""
         m.microphone = nil; m.keys = .off; let idle = !m.blocked(.microphone) && !m.blocked(.keys) && !m.blocked(.sound)
         MicAccess.forced = true; KeyAccess.forced = true; CameraAccess.forced = true; m.microphone = ""; m.keys = .all; await m.look(); let fine = ![.camera, .microphone, .keys].contains(where: m.blocked)
         // 막대를 그리는 동안에는 macOS에 묻지 않으므로, 묻기 전에는 그대로다.
@@ -48,6 +50,10 @@ enum CameraTest {
         check("권한은 따로 물어 적어 둠", still && after, "\(still) \(after)")
         MicAccess.forced = nil; KeyAccess.forced = nil; m.microphone = nil; m.keys = .off
         check("권한이 없는 것은 막대에서 미리 보임", marked && idle && fine && words == "마이크 권한이 꺼져 있어 담기지 않음", "\(marked) \(idle) \(fine) \(words)")
+        // 카메라가 많고 안내까지 나와도 팝업이 제 자리를 넘지 않는다.
+        let few = list; CameraAccess.forced = false; list += [CameraDevice(id: "c3", name: "카메라 3"), CameraDevice(id: "c4", name: "카메라 4")]; m.toggle(.camera); await nap(500)
+        check("카메라가 많아도 안내가 잘리지 않음", m.cameras.count == 4 && m.refused && m.popupFrame.height > 200 && m.popupFrame.height <= RecordPopup.height, "\(m.popupFrame)")
+        m.toggle(.camera); list = few; CameraAccess.forced = true
         list.removeLast(); m.toggle(.camera); check("빠진 카메라 대신 있는 것", m.camera == "face" && m.cameras.count == 1, "\(m.camera ?? "")")
         list = []; m.toggle(.camera); m.toggle(.camera); check("카메라가 하나도 없음", m.camera == nil && m.cameras.isEmpty, ""); await m.pick(camera: nil); check("끄기", RecordOptions.load(store).camera == nil, "")
 
