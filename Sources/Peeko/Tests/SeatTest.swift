@@ -8,7 +8,7 @@ enum SeatTest {
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
         let suite = "peeko-seat-\(getpid())", d = UserDefaults.box(suite), was = Editor.store
         Editor.store = d; defer { Editor.store = was; d.removePersistentDomain(forName: suite) }
-        sums(check); await watch(d, check); await real(dir, check, "")
+        sums(check); await watch(d, check); desks(dir, d, check); await real(dir, check, "")
         // 도구 줄이 겨우 들어가는 작은 화면. 스테이지 매니저가 왼쪽 끝의 창을 밀어내므로 오른쪽에 둔다.
         let v = NSScreen.main!.visibleFrame; d.removeObject(forKey: AnnotateWindow.seatKey)
         WindowSeat.trial = [CGRect(x: v.maxX - min(1024, v.width), y: v.minY, width: min(1024, v.width), height: min(700, v.height))]; await real(dir, check, " (작은 화면)"); WindowSeat.trial = nil
@@ -27,14 +27,43 @@ enum SeatTest {
         check("제목 막대를 잡을 수 있을 때만 그 자리에 둠", g(a.minX - s.width + 200, a.maxY - 100) && !g(a.minX - s.width + 50, a.maxY - 100) && !g(a.minX, a.maxY + 25) && !g(a.maxX + 5, a.maxY) && g(a.minX, a.maxY), "")
         check("없어진 모니터의 자리는 쓰지 않음", at(1600, 1000, [a]) == nil && WindowSeat.frame(s, K(size: s), [a]) == nil, "")
         let auto = AnnotateWindow.opening(CGSize(width: 300, height: 200), in: a.size, kept: nil), own = AnnotateWindow.opening(CGSize(width: 300, height: 200), in: a.size, kept: CGSize(width: 1200, height: 700)), big = AnnotateWindow.opening(CGSize(width: 9000, height: 9000), in: a.size, kept: CGSize(width: 2500, height: 1400))
-        check("이미지 창의 처음 크기", auto == CGSize(width: 1040, height: 520) && own == CGSize(width: 1200, height: 700) && big == a.size, "\(auto) \(own) \(big)")
+        let held = AnnotateWindow.opening(CGSize(width: 9000, height: 9000), in: a.size, kept: CGSize(width: 1200, height: 700)), half = AnnotateWindow.opening(CGSize(width: 9000, height: 9000), in: a.size, kept: CGSize(width: 1200, height: 0))
+        check("이미지 창은 이미지에 맞춰 열고 정한 크기를 넘지 않음", auto == CGSize(width: 1040, height: 520) && own == auto && big == a.size && held == CGSize(width: 1200, height: 700) && half == CGSize(width: 1200, height: 860 * 0.85), "\(auto) \(own) \(big) \(held) \(half)")
+        // 큰 이미지(3000x2000)와 작은 이미지(360x360)의 창을 끌어 바꿨을 때
+        let wide = CGSize(width: 3000, height: 2000), tiny = CGSize(width: 360, height: 360), was = CGSize(width: 1224, height: 731)
+        let l = { (k: CGSize?, now: CGSize, need: CGSize) in WindowSeat.limit(k, from: was, to: now, need: need) }, low = CGSize(width: 1100, height: 600), tall = CGSize(width: 1400, height: 800)
+        check("큰 이미지의 창 크기는 한도로 기억함", l(nil, low, wide) == low && l(low, tall, wide) == tall && l(nil, CGSize(width: 1100, height: was.height), wide) == CGSize(width: 1100, height: 0), "")
+        check("작은 이미지의 창을 바꿔도 다음 큰 이미지가 작아지지 않음", l(nil, low, tiny) == nil && l(tall, low, tiny) == tall && l(low, tall, CGSize(width: 1300, height: 700)) == tall, "")
+        let there = { (x: CGFloat, y: CGFloat, z: CGRect) in WindowSeat.frame(s, K(corner: CGPoint(x: x, y: y)), [a, b], on: z) }
+        check("다른 모니터에서도 같은 쪽에 놓음", there(100, 800, a) == at(100, 800, [a, b]) && there(0, 860, b) == CGRect(x: 1440, y: 550, width: 1000, height: 600) && there(1440 + 960, 100 + 525, a) == CGRect(x: 440, y: 0, width: 1000, height: 600) && there(9000, 0, a) == nil, "\(String(describing: there(0, 860, b))) \(String(describing: there(2400, 625, a)))")
+    }
+
+    /// 모니터가 여럿이면 포인터가 있는 곳에 여는지.
+    private static func desks(_ dir: URL, _ d: UserDefaults, _ check: (String, Bool, String) -> Void) {
+        let look = WindowSeat.locate; defer { WindowSeat.trial = nil; WindowSeat.locate = look; d.removeObject(forKey: AnnotateWindow.seatKey) }
+        let here = WindowSeat.desk, v = NSScreen.main!.visibleFrame, far = CGRect(x: v.maxX + 4000, y: 0, width: 1920, height: 1050); var p = CGPoint(x: far.midX, y: far.midY)
+        check("지금 화면은 모니터 가운데 하나", NSScreen.screens.contains { $0.visibleFrame == here }, "\(here)")
+        WindowSeat.trial = [v, far]; WindowSeat.locate = { p }
+        func spot(_ kept: CGPoint?) -> CGRect {
+            let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 700, height: 420), styleMask: [.titled, .resizable], backing: .buffered, defer: false); w.isReleasedWhenClosed = false
+            if let kept { d.set(WindowSeat.Kept(corner: kept).raw, forKey: "two") } else { d.removeObject(forKey: "two") }
+            let seat = WindowSeat(w, PanelRoom(), "two", d, on: WindowSeat.desk); defer { seat.end(); w.close() }
+            return w.frame
+        }
+        let fresh = spot(nil), moved = spot(CGPoint(x: v.minX, y: v.maxY)); p = CGPoint(x: v.midX, y: v.midY); let back = spot(nil)
+        check("포인터가 있는 모니터에 엶", far.contains(fresh) && abs(fresh.midX - far.midX) < 1 && fresh.midY > far.midY && moved.minX == far.minX && moved.maxY == far.maxY && v.contains(back) && abs(back.midX - v.midX) < 1, "\(fresh) \(moved) \(back)")
+        // 진짜 편집 창: 다른 모니터의 오른쪽에 두었던 자리가 이 화면의 오른쪽으로 온다.
+        let u = dir.appendingPathComponent("desk-\(getpid()).png"); defer { try? FileManager.default.removeItem(at: u) }
+        try? Library.writePNG(page(600, 400), to: u, scale: 2); d.set(WindowSeat.Kept(corner: CGPoint(x: far.maxX - 200, y: far.maxY - 100)).raw, forKey: AnnotateWindow.seatKey)
+        AnnotateWindow.open(u); let w = AnnotateWindow.front.first { $0.title == u.lastPathComponent }?.window
+        check("편집 창도 지금 모니터에 엶", w.map { v.contains($0.frame) && abs($0.frame.maxX - v.maxX) < 1 } == true, "\(String(describing: w?.frame)) \(v)"); w?.close()
     }
 
     /// 사람이 바꾼 것만 담는지.
     private static func watch(_ d: UserDefaults, _ check: (String, Bool, String) -> Void) async {
         let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 700, height: 420), styleMask: [.titled, .resizable], backing: .buffered, defer: false); w.isReleasedWhenClosed = false; w.alphaValue = 0
         let room = PanelRoom(); room.window = w; room.wider = 200
-        let seat = WindowSeat(w, room, "t", d); w.orderFrontRegardless(); defer { seat.end(); w.close() }
+        let seat = WindowSeat(w, room, "t", d, on: WindowSeat.desk); w.orderFrontRegardless(); defer { seat.end(); w.close() }
         let fresh = d.object(forKey: "t") == nil, first = w.frame
         room.fit(content: 520); await SelfTest.until(3000) { abs(w.frame.width - first.width - 200) < 1 && !room.moving }; await Moment.pass(200)
         let grew = w.frame != first, still = d.object(forKey: "t") == nil
@@ -45,6 +74,14 @@ enum SeatTest {
         NotificationCenter.default.post(name: NSWindow.willEnterFullScreenNotification, object: w); w.setFrameOrigin(CGPoint(x: w.frame.minX + 5, y: w.frame.minY))
         let quiet = WindowSeat.kept("t", d) == sized; NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: w); w.setFrameOrigin(CGPoint(x: w.frame.minX + 5, y: w.frame.minY))
         check("전체 화면은 기억하지 않음", quiet && WindowSeat.kept("t", d) != sized, "")
+        // 이미지 창처럼 한도로 기억하는 창
+        var need = CGSize(width: 300, height: 300); let bound = WindowSeat(w, room, "n", d, on: WindowSeat.desk) { need }; defer { bound.end() }
+        func drag(_ s: CGSize) -> CGSize? {
+            NotificationCenter.default.post(name: NSWindow.willStartLiveResizeNotification, object: w); w.setContentSize(s)
+            NotificationCenter.default.post(name: NSWindow.didEndLiveResizeNotification, object: w); return WindowSeat.kept("n", d).size
+        }
+        let easy = drag(CGSize(width: 820, height: 460)); need = CGSize(width: 2000, height: 2000); let tight = drag(CGSize(width: 780, height: 440))
+        check("이미지보다 작게 둔 창만 한도로 기억함", easy == nil && tight == CGSize(width: 580, height: 440), "\(String(describing: easy)) \(String(describing: tight))")
     }
 
     /// 진짜 편집 창을 옮기고 닫았다가 다시 연다.

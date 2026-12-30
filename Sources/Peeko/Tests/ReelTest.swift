@@ -247,7 +247,7 @@ enum ReelTest {
         for _ in 0..<SelfTest.patient(60) where MovieEditor.open[url] == nil { await nap(50) }
         guard let m = MovieEditor.open[url]?.model, let w = NSApp.windows.first(where: { $0.title == url.lastPathComponent }) else { check("편집 창", false, ""); return }
         // 처음 크기와 실제 창에서의 화살표
-        let fit = MovieEditor.opening(m.size, in: NSScreen.main!.visibleFrame.size, kept: MovieEditor.kept), got = w.contentView!.frame.size
+        let fit = MovieEditor.opening(m.size, in: WindowSeat.desk.size, kept: MovieEditor.kept), got = w.contentView!.frame.size
         check("정한 크기로 열림", abs(fit.width - got.width) < 1 && abs(fit.height - got.height) < 1 && w.screen!.visibleFrame.contains(w.frame), "\(got) \(m.size)")
         func arrow(_ code: UInt16, _ c: Int, _ f: NSEvent.ModifierFlags = []) async {
             let c = String(UnicodeScalar(c)!)

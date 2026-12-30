@@ -124,7 +124,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
     }
     private init(_ model: MovieModel, _ key: URL, _ card: Comeback.Card? = nil, _ how: AppWindows.Arrival = .front) {
         self.model = model; self.key = key
-        let first = Self.opening(model.frameSize, in: WindowSeat.area(WindowSeat.kept(Self.keptKey, MovieModel.defaults)).size, kept: Self.kept)
+        let desk = WindowSeat.desk, first = Self.opening(model.frameSize, in: desk.size, kept: Self.kept)
         window = NSWindow(contentRect: CGRect(origin: .zero, size: first),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
@@ -134,7 +134,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         window.contentMinSize = CGSize(width: Self.narrowest, height: 380)
         fill()
         room.window = window; room.wider = PanelSize.width
-        seat = WindowSeat(window, room, Self.keptKey, MovieModel.defaults)
+        seat = WindowSeat(window, room, Self.keptKey, MovieModel.defaults, on: desk)
         if let card { Comeback.place(window, card) }
         AppWindows.present(window, how)
         // 스테이지 매니저를 켠 Mac에서는 처음 띄울 때 화면 안으로 들인다. 뜬 뒤에는 그대로 둔다.

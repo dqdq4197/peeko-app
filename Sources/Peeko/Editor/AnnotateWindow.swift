@@ -94,8 +94,8 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         canvas = CanvasView(editor: editor)
         sharer = Sharer(exporter: editor.exporter)
         let e = editor, name = (title as NSString).deletingPathExtension
-        let kept = WindowSeat.kept(Self.seatKey, Editor.store)
-        window = NSWindow(contentRect: CGRect(origin: .zero, size: Self.opening(CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale), in: WindowSeat.area(kept).size, kept: kept.size)),
+        let desk = WindowSeat.desk, need = { let s = e.renderer.outputRect(e.drawing).size; return CGSize(width: s.width / scale, height: s.height / scale) }
+        window = NSWindow(contentRect: CGRect(origin: .zero, size: Self.opening(need(), in: desk.size, kept: WindowSeat.kept(Self.seatKey, Editor.store).size)),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
         sharer.editable = { [weak self] in
@@ -119,7 +119,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         sharer.shared = { [weak self] in _ = self?.export() }
         room.window = window
         room.canvas = canvas
-        seat = WindowSeat(window, room, Self.seatKey, Editor.store)
+        seat = WindowSeat(window, room, Self.seatKey, Editor.store, on: desk) { Self.roomy(need()) }
         if let card { Comeback.place(window, card) }
         AppWindows.present(window, how)
         // 스테이지 매니저를 켠 Mac에서는 처음 띄울 때 화면 안으로 들인다. 뜬 뒤에는 그대로 둔다.
@@ -128,10 +128,13 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     }
 
     static let seatKey = "imageWindow"
-    /// 이미지가 다 보이는 크기로 연다. 화면이 작아도 도구가 다 들어가는 폭은 지킨다. 직접 바꾼 크기가 있으면 그대로 쓴다.
+    /// 이미지를 줄이지 않고 다 보여 주는 창의 크기.
+    static func roomy(_ image: CGSize) -> CGSize { CGSize(width: image.width + 60, height: image.height + 160) }
+    /// 이미지가 다 보이는 크기로 연다. 화면이 작아도 도구가 다 들어가는 폭은 지킨다. 큰 이미지는 직접 정한 크기까지, 정한 적이 없으면 화면의 85%까지만 커진다.
     static func opening(_ image: CGSize, in screen: CGSize, kept: CGSize?) -> CGSize {
-        if let kept { return CGSize(width: min(screen.width, max(narrowest, kept.width)), height: min(screen.height, max(440, kept.height))) }
-        return CGSize(width: min(screen.width, max(narrowest, min(screen.width * 0.85, image.width + 60))), height: min(screen.height * 0.85, max(520, image.height + 160)))
+        let need = roomy(image), k = kept ?? .zero
+        let most = CGSize(width: k.width > 0 ? k.width : screen.width * 0.85, height: k.height > 0 ? k.height : screen.height * 0.85)
+        return CGSize(width: min(screen.width, max(narrowest, min(most.width, need.width))), height: min(screen.height, max(440, min(most.height, max(520, need.height)))))
     }
 
     /// 열려 있는 이미지들.
