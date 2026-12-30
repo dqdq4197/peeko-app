@@ -13,6 +13,8 @@ final class PermitCard {
         /// macOS가 권한을 묻는 창이 떠 있는지.
         var asking: @MainActor () -> Bool = { SystemSettings.asking }
         var open: (Permit) -> Void = { NSWorkspace.shared.open($0.settings) }
+        /// 한 번 물어야 목록에 Peeko가 생기는 권한이면 묻고 true.
+        var ask: (Permit) -> Bool = { guard $0 == .keys else { return false }; KeyAccess.request(); return true }
         var defaults = UserDefaults.standard
         /// 점검에서는 화면 밖에 띄운다.
         var level = NSWindow.Level.floating
@@ -29,6 +31,8 @@ final class PermitCard {
         @Published var mix = 1.0
         /// 목록에 없을 때 끌어다 놓을 아이콘을 펼쳤는지.
         @Published var adding = false
+        /// 권할 때 이름 아래에 적는 까닭.
+        var note = "꺼져 있습니다"
         init(_ p: Permit, _ f: Face) { permit = p; face = f; last = f }
     }
     /// 지금 자리를 비운 줄. 그 줄이 있던 창이 점선으로 자리를 남긴다.
@@ -53,21 +57,34 @@ final class PermitCard {
         current?.close()
         if world.allowed(p) { then(); return }
         current = PermitCard(p, face, from ?? touch, home, then)
-        if open { world.open(p); return }
-        Moment.after(asks) { [weak c = current] in
-            guard let c, c === current, !c.out, !world.allowed(p), !world.asking(), !world.front() else { return }
-            world.open(p)
-        }
+        if open { world.open(p) } else { current?.wait() }
     }
+    /// macOS가 묻는 창을 띄우는지 보고, 띄우지 않으면 설정을 연다.
+    /// 설정이 이미 앞에 있었으면 다른 화면일 수 있으므로, 제 화면을 열기 전에는 따라가지 않는다.
+    private func wait() {
+        held = Self.world.front()
+        Moment.after(Self.asks) { [weak self] in self?.check() }
+    }
+    private func check() {
+        guard self === Self.current, !ending, !out, !Self.world.allowed(look.permit) else { return }
+        if Self.world.asking() {
+            // 답할 때까지 기다린다.
+            if held { Moment.after(0.4) { [weak self] in self?.check() } }
+            return
+        }
+        guard held || !Self.world.front() else { return }
+        held = false; Self.world.open(look.permit)
+    }
+    private var held = false
     /// 묻는 창이 뜨기를 기다리는 때.
     static let asks = 0.8
     /// 거절해 둔 권한이 필요할 때 먼저 권한다. 누르기 전에는 설정을 열지 않는다.
-    static func offer(_ p: Permit, then: @escaping () -> Void = {}) {
+    static func offer(_ p: Permit, note: String = "꺼져 있습니다", then: @escaping () -> Void = {}) {
         guard current?.look.permit != p, !world.allowed(p) else { return }
         current?.close()
         let size = size(.offer, p), w = NSApp.keyWindow?.frame ?? world.area(touch)
         let c = PermitCard(p, .offer, CGRect(x: w.midX - size.width / 2, y: w.minY + 40, width: size.width, height: size.height), { nil }, then)
-        c.sent = false; current = c; c.appear()
+        c.look.note = note; c.sent = false; current = c; c.appear()
     }
     /// 화면을 떠날 때. 돌아갈 곳이 닫혔으면 함께 닫는다.
     static func drop(_ p: Permit) { if let c = current, c.look.permit == p, !c.out { c.close() } }
@@ -100,7 +117,7 @@ final class PermitCard {
     /// 카드의 단추를 누른다.
     func press(_ a: Act) {
         switch a {
-        case .open: sent = true; begun = Moment.now; Self.world.open(look.permit)
+        case .open: sent = true; begun = Moment.now; if Self.world.ask(look.permit) { wait() } else { Self.world.open(look.permit) }
         case .close: Task { await back(allowed: false) }
         case .add:
             look.adding.toggle()
@@ -144,7 +161,7 @@ final class PermitCard {
         }
         let seen = Self.world.pane()
         guard out else {
-            if sent, let seen, Self.world.front() { pane = seen; depart() }
+            if sent, !held, let seen, Self.world.front() { pane = seen; depart() }
             // 묻는 창에서 거절했거나 다른 일을 하러 갔다.
             else if now - begun > (sent ? 120 : 20) { close() }
             return
@@ -159,7 +176,7 @@ final class PermitCard {
         else if wing == nil { panel.setFrameOrigin(s.origin); keep() }
     }
     /// 설정을 열라고 했는지. 권하기만 한 카드는 눌러야 떠난다.
-    private var sent = true
+    private(set) var sent = true
 
     private func depart() {
         out = true; Self.away.permit = look.permit
@@ -333,7 +350,7 @@ struct PermitCardView: View {
         case .row: PermitRowFace(permit: look.permit)
         case .offer:
             HStack(spacing: 8) {
-                PermitRowFace(permit: look.permit, note: "꺼져 있습니다", action: ("설정 열기…", { act(.open) })).padding(.trailing, -10)
+                PermitRowFace(permit: look.permit, note: look.note, action: ("설정 열기…", { act(.open) })).padding(.trailing, -10)
                 cross.padding(.trailing, 12)
             }
         case .guide: guide

@@ -30,7 +30,7 @@ enum CameraTest {
         var lowered: [Bool] = []; m.onLower = { lowered.append($0) }
         m.toggle(.camera); await m.pick(camera: "phone")
         check("권한이 없으면 켜지 않고 까닭을 보임", m.camera == nil && m.refused && m.drawer == .camera && lowered == [true, false], "\(lowered)")
-        let host = NSHostingView(rootView: VStack(spacing: 8) { RecordBar(model: m, run: { _ in }, cancel: {}); RecordPopup(model: m).frame(width: 336, height: 250) }.padding(16).background(Color(white: 0.35)))
+        let host = NSHostingView(rootView: VStack(spacing: 8) { RecordBar(model: m, run: { _ in }, cancel: {}); RecordPopup(model: m).frame(width: 336, height: RecordPopup.height) }.padding(16).background(Color(white: 0.35)))
         let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 368, height: 440), styleMask: .borderless, backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false; w.contentView = host; w.orderFrontRegardless(); defer { w.close() }
         m.place(.init(x: 0, width: 336, above: false))
@@ -38,6 +38,22 @@ enum CameraTest {
         CameraAccess.forced = true; await m.pick(camera: "phone")
         check("고르면 켜지고 녹화에 전달", m.camera == "phone" && !m.refused && m.drawer == nil && RecordOptions.load(store).camera == "phone" && m.label(.camera) == "내 모습: iPhone 카메라", m.label(.camera))
         m.toggle(.camera); await nap(500); EditorTest.snapshot(host, dir.appendingPathComponent("camera-popup.png")); m.toggle(.camera)
+        // 켜 두었는데 권한이 꺼져 있으면 녹화하기 전에 보인다.
+        CameraAccess.forced = false; MicAccess.forced = false; KeyAccess.forced = false; m.microphone = ""; m.keys = .shortcuts; await m.look()
+        let marked = [.camera, .microphone, .keys].allSatisfy(m.blocked), words = m.label(.microphone); await nap(300); EditorTest.snapshot(host, dir.appendingPathComponent("camera-blocked.png"))
+        // 스스로 꺼 둔 것과 권한이 막은 것이 나란히 있어도 갈려 보이고, 팝업을 열어도 색이 남는다.
+        m.microphone = nil; m.toggle(.camera); await nap(500); EditorTest.snapshot(host, dir.appendingPathComponent("camera-blocked-open.png")); m.toggle(.keys); await nap(500); EditorTest.snapshot(host, dir.appendingPathComponent("keys-blocked-open.png")); m.toggle(.keys); m.microphone = ""
+        m.microphone = nil; m.keys = .off; let idle = !m.blocked(.microphone) && !m.blocked(.keys) && !m.blocked(.sound)
+        MicAccess.forced = true; KeyAccess.forced = true; CameraAccess.forced = true; m.microphone = ""; m.keys = .all; await m.look(); let fine = ![.camera, .microphone, .keys].contains(where: m.blocked)
+        // 막대를 그리는 동안에는 macOS에 묻지 않으므로, 묻기 전에는 그대로다.
+        KeyAccess.forced = false; let still = !m.blocked(.keys); await m.look(); let after = m.blocked(.keys)
+        check("권한은 따로 물어 적어 둠", still && after, "\(still) \(after)")
+        MicAccess.forced = nil; KeyAccess.forced = nil; m.microphone = nil; m.keys = .off
+        check("권한이 없는 것은 막대에서 미리 보임", marked && idle && fine && words == "마이크 권한이 꺼져 있어 담기지 않음", "\(marked) \(idle) \(fine) \(words)")
+        // 카메라가 많고 안내까지 나와도 팝업이 제 자리를 넘지 않는다.
+        let few = list; CameraAccess.forced = false; list += [CameraDevice(id: "c3", name: "카메라 3"), CameraDevice(id: "c4", name: "카메라 4")]; m.toggle(.camera); await nap(500)
+        check("카메라가 많아도 안내가 잘리지 않음", m.cameras.count == 4 && m.refused && m.popupFrame.height > 200 && m.popupFrame.height <= RecordPopup.height, "\(m.popupFrame)")
+        m.toggle(.camera); list = few; CameraAccess.forced = true
         list.removeLast(); m.toggle(.camera); check("빠진 카메라 대신 있는 것", m.camera == "face" && m.cameras.count == 1, "\(m.camera ?? "")")
         list = []; m.toggle(.camera); m.toggle(.camera); check("카메라가 하나도 없음", m.camera == nil && m.cameras.isEmpty, ""); await m.pick(camera: nil); check("끄기", RecordOptions.load(store).camera == nil, "")
 

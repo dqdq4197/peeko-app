@@ -77,6 +77,34 @@ enum ControlAccess {
     }
 }
 
+/// 권한이 없어 담지 못하는 것. 녹화는 그대로 시작하고, 켜는 것은 끝난 뒤에 권한다.
+/// 녹화하는 중에 시스템 설정을 열면 그 화면이 영상에 담기고, 입력 모니터링은 앱을 다시 열어야 켜지기 때문이다.
+@MainActor
+enum RecordLack {
+    /// 이번에 켜 둔 동안 이미 권한 것. 녹화할 때마다 되풀이해 묻지 않는다.
+    static var offered: Set<Permit> = []
+    static let note = "꺼져 있어 담지 못했습니다"
+    static func told(_ all: [Permit]) -> String? {
+        guard !all.isEmpty else { return nil }
+        let what = all.map { switch $0 { case .mic: "목소리"; case .camera: "내 모습"; case .keys: "누른 키"; default: $0.name } }
+        return "\(all.map(\.name).joined(separator: ", ")) 권한이 없어 \(what.joined(separator: ", ")) 없이 녹화합니다"
+    }
+    /// 녹화하는 중인지. 점검할 때만 바꾼다.
+    static var busy: () -> Bool = { Recorder.current != nil }
+    /// 녹화를 시작하면 아직 누르지 않은 권유를 거둔다. 끝난 뒤에 다시 권할 수 있다.
+    static func withdraw() {
+        guard let c = PermitCard.current, c.look.face == .offer, c.look.note == note, !c.sent else { return }
+        offered.remove(c.look.permit); c.close()
+    }
+    /// 하나씩 권한다. 켜면 다음 것을 권하고, 닫으면 거기서 그친다.
+    static func offer(_ all: [Permit]) {
+        // 그사이 다음 녹화가 시작됐으면 그 녹화가 끝난 뒤로 미룬다.
+        guard !busy(), let p = all.first(where: { !offered.contains($0) && !PermitCard.world.allowed($0) }) else { return }
+        offered.insert(p)
+        PermitCard.offer(p, note: note) { offer(all) }
+    }
+}
+
 enum MicAccess {
     /// 점검할 때만 정한다.
     nonisolated(unsafe) static var forced: Bool?

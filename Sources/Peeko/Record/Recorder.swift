@@ -118,6 +118,8 @@ final class Recorder: ObservableObject {
     private var warned = false, nextLook = 5
     /// 마이크도 함께 녹음하는지. 그러면 안내 소리가 잦아든 뒤에 녹화를 잇는다.
     private var hears = false, waking: Task<Void, Never>?
+    /// 켜 두었지만 권한이 없어 담지 못하는 것.
+    private var lacks: [Permit] = []
     /// 멈추고 이을 수 있는지. 녹화가 시작된 뒤부터 끝내기 전까지다.
     private var live = false
     private var watch: [Any] = [], pressed: CGPoint?
@@ -151,10 +153,11 @@ final class Recorder: ObservableObject {
         let r = Recorder(rect: rect, screen: screen, options: options, custom: url, target: window)
         current = r
         onChange?()
+        RecordLack.withdraw()
         // 권한 창이 녹화가 시작된 뒤에 뜨지 않도록 카운트다운보다 먼저 묻는다.
         if #available(macOS 15, *), options.microphone != nil, !options.gif { _ = await AVCaptureDevice.requestAccess(for: .audio) }
         if let id = options.camera, FaceCam.usable {
-            if await CameraAccess.request() { FaceCam.record(rect, camera: id) } else { HUD.show("카메라 권한이 없어 내 모습 없이 녹화합니다") }
+            if await CameraAccess.request() { FaceCam.record(rect, camera: id) } else { r.lacks.append(.camera) }
         }
         // 셋을 세는 동안 창을 옮기거나 탭을 바꿀 수 있으므로 고른 때부터 따라간다.
         if let window, let w = WindowWatch(window) { r.follow = w; w.onTurn = { [weak r] in r?.target = $0 }; w.start() }
@@ -186,7 +189,7 @@ final class Recorder: ObservableObject {
         var microphone = false
         if #available(macOS 15, *), options.microphone != nil, !options.gif {
             microphone = await AVCaptureDevice.requestAccess(for: .audio)
-            if !microphone { HUD.show("마이크 권한이 없어 마이크 없이 녹화합니다") }
+            if !microphone { lacks.insert(.mic, at: 0) }
         }
         if target != nil {
             for _ in 0..<20 where follow?.passing == true { try await Task.sleep(for: .milliseconds(20)) }
@@ -204,8 +207,9 @@ final class Recorder: ObservableObject {
         var keys = options.keys
         if keys != .off, !KeyAccess.allowed, custom == nil {
             keys = .off
-            HUD.show("입력 모니터링 권한이 없어 키 입력 없이 녹화합니다")
+            lacks.append(.keys)
         }
+        if let t = RecordLack.told(lacks) { HUD.show(t) }
         if options.pointer.mode != .off || keys != .off {
             overlay = RecordOverlay(rect: rect, scale: screen.backingScaleFactor, pointer: options.pointer, keys: keys)
             if follow != nil { carry(to: rect) }
@@ -509,6 +513,7 @@ final class Recorder: ObservableObject {
     @discardableResult
     func stop() async -> URL? {
         guard halt != nil else { _ = Countdown.cancel(); return nil }
+        defer { if custom == nil { RecordLack.offer(lacks) } }
         do {
             try await finish()
             if options.gif { return await makeGIF() }

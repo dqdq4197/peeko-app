@@ -29,6 +29,9 @@ struct KeyCombo: Equatable {
     /// 글자 입력을 가로채지 않도록 ⌘⌃⌥ 중 하나가 필요하다. 기능 키는 혼자서도 된다.
     var isAllowed: Bool { functionIndex != nil || !modifiers.isDisjoint(with: [.command, .control, .option]) }
 
+    /// ⇧Space, ⇧⇥처럼 글자가 아닌 키를 ⇧와 함께 눌렀는지.
+    var isShifted: Bool { modifiers == .shift && Self.names[code] != nil }
+
     var carbonModifiers: UInt32 {
         var m = 0
         if modifiers.contains(.command) { m |= cmdKey }
