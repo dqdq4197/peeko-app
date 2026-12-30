@@ -229,17 +229,16 @@ final class KeyEar {
 
     init(_ heard: @escaping (NSEvent) -> Void) {
         self.heard = heard
-        // 권한 없이 만들면 녹화하는 중에 macOS가 묻는 창을 띄운다.
         guard KeyAccess.allowed else { return }
-        port = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap, place: .tailAppendEventTap, options: .listenOnly, eventsOfInterest: CGEventMask(1 << CGEventType.keyDown.rawValue), callback: { _, type, e, me in
+        // 입력 모니터링 없이 만들면 녹화하는 중에 macOS가 묻는 창을 띄운다. 손쉬운 사용만 켜 두었으면 전에 쓰던 길로 듣는다.
+        if KeyAccess.listens { port = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap, place: .tailAppendEventTap, options: .listenOnly, eventsOfInterest: CGEventMask(1 << CGEventType.keyDown.rawValue), callback: { _, type, e, me in
             if let me { let ear = Unmanaged<KeyEar>.fromOpaque(me).takeUnretainedValue(); MainActor.assumeIsolated { ear.take(type, e) } }
             return Unmanaged.passUnretained(e)
-        }, userInfo: Unmanaged.passUnretained(self).toOpaque())
+        }, userInfo: Unmanaged.passUnretained(self).toOpaque()) }
         if let port {
             source = CFMachPortCreateRunLoopSource(nil, port, 0)
             CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         } else {
-            // 손쉬운 사용만 켜 둔 macOS에서 듣는 길이 막혀 있으면 전에 쓰던 길로 듣는다.
             monitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { e in MainActor.assumeIsolated { heard(e) } }
         }
     }
@@ -261,7 +260,8 @@ final class KeyEar {
 
 /// 다른 앱에서 누른 키를 보려면 입력 모니터링 권한이 필요하다. 전에 손쉬운 사용을 켜 두었으면 그것으로도 된다.
 enum KeyAccess {
-    static var allowed: Bool { CGPreflightListenEventAccess() || ControlAccess.scope == .all }
+    static var listens: Bool { CGPreflightListenEventAccess() }
+    static var allowed: Bool { listens || ControlAccess.scope == .all }
     /// 서명이 바뀌기 전의 앱에 준 권한은 목록에 켜져 있어도 적용되지 않는다. 앱에서는 두 경우를 구분할 수 없다.
     static let hint = "이미 켜져 있다면 목록에서 Peeko를 지우고 다시 허용하세요."
     static func request() {

@@ -64,6 +64,8 @@ enum DeckTest {
                 if was, d.rolling, load == d.loads, pace == d.pace, !loops { let p = pace < 0 ? -1.0 : 1, far = (a - t) * p, k = abs(pace); hold(far < (b - h) * k + 0.03 * k && far >= -0.001 * k, String(format: "재생 중 %.3f초 튐", (a - t) - (b - h))) }
                 t = a; h = q; load = d.loads; was = d.rolling; pace = d.pace; loops = d.over != nil
             }
+            // 멈춘 자리는 마지막으로 보인 자리보다 뒤가 아니다.
+            if d.rolling, d.over == nil, Int.random(in: 0..<3, using: &dice) == 0 { let p = d.pace < 0 ? -1.0 : 1, u = d.now; m.togglePlay(); hold((d.at - u) * p >= -0.0001, String(format: "멈추며 %.4f초 물러남", d.at - u)) }
             if Int.random(in: 0..<2, using: &dice) == 0 {
                 hold(await settle(), "준비가 끝나지 않음")
                 hold(d.wants == d.rolling, "뜻과 하는 일이 다름"); hold(m.playing == d.rolling, "단추와 하는 일이 다름")

@@ -43,6 +43,9 @@ final class Deck {
     /// 재생기의 시계는 떠난 직후 소리 장치에 맞추느라 몇 ms 물러날 때가 있다. 그때는 따라올 때까지 기다려, 가던 쪽과 반대로 가지 않는다.
     var now: Double {
         guard rolling, !waiting else { return at }
+        return reach()
+    }
+    private func reach() -> Double {
         let t = max(0, player.currentTime().seconds)
         far = pace < 0 ? min(far, t) : max(far, t); return far
     }
@@ -91,7 +94,7 @@ final class Deck {
     /// 멈추고, 멈춘 자리에서 다음 재생을 준비한다.
     func stop() {
         guard wants || rolling else { return }
-        if rolling { let left = !waiting; halt(); if left { at = max(0, player.currentTime().seconds) }; moved(at); prepare() }
+        if rolling { let left = !waiting; halt(); if left { at = reach() }; moved(at); prepare() }
         wants = false
     }
     func close() { drop(); unwatch(); closed = true }

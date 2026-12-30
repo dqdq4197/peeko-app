@@ -37,7 +37,7 @@ enum Permit: String, CaseIterable, Identifiable {
     /// macOS가 묻는 창을 띄우지 않아 설정을 바로 열어야 하는지.
     var silent: Bool { self == .control && Era.now == .split }
     /// 넓은 권한이라 어디에 쓰는지 안내에서도 밝힌다.
-    var aside: String? { silent ? "자동 스크롤에만 씁니다. 캡처와 녹화는 켜지 않아도 됩니다." : nil }
+    var aside: String? { silent ? "이미 목록에 있으면 −로 지우고 다시 넣으세요.\n자동 스크롤에만 쓰며, 캡처와 녹화에는 필요 없습니다." : nil }
 
     /// 시스템 설정에서 할 일. 켠 뒤 앱을 다시 열어야 하는 것은 macOS가 그때 묻는다.
     var steps: [String] {
