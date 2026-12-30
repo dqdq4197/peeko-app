@@ -317,7 +317,7 @@ struct BarButtonStyle: ButtonStyle {
 
 /// 버튼에서 펼쳐지는 팝업. 다른 버튼을 누르면 닫혔다 열리지 않고 그 자리로 옮겨 가며 크기가 바뀐다.
 struct RecordPopup: View {
-    static let height: CGFloat = 250
+    static let height: CGFloat = 256
     @ObservedObject var model: RecordBarModel
     @Still private var still
     @LocalState private var allowed = KeyAccess.allowed
@@ -415,9 +415,9 @@ struct RecordPopup: View {
             }
         }
     }
-    /// 막대를 닫고 권한을 켜러 간다. macOS 기본 단추는 라이트 모드에서 흰 바탕에 흰 글자가 된다.
+    /// 막대를 닫고 권한을 켜러 간다. 막대의 녹화 단추처럼 폭을 채운다. macOS 기본 단추는 라이트 모드에서 흰 바탕에 흰 글자가 된다.
     private func leave(_ name: String, _ go: @escaping () -> Void) -> some View {
-        Button(action: go) { Text(name).font(.system(size: 12, weight: .semibold)).padding(.horizontal, 11).frame(height: 24).contentShape(Rectangle()) }
+        Button(action: go) { Text(name).font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 28).contentShape(Rectangle()) }
             .buttonStyle(BarButtonStyle(fill: 0.16))
     }
     /// 모양과 색, 크기. 고른 색이 모양 그림에도 바로 입혀진다.

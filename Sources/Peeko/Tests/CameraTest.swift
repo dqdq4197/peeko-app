@@ -30,7 +30,7 @@ enum CameraTest {
         var lowered: [Bool] = []; m.onLower = { lowered.append($0) }
         m.toggle(.camera); await m.pick(camera: "phone")
         check("권한이 없으면 켜지 않고 까닭을 보임", m.camera == nil && m.refused && m.drawer == .camera && lowered == [true, false], "\(lowered)")
-        let host = NSHostingView(rootView: VStack(spacing: 8) { RecordBar(model: m, run: { _ in }, cancel: {}); RecordPopup(model: m).frame(width: 336, height: 250) }.padding(16).background(Color(white: 0.35)))
+        let host = NSHostingView(rootView: VStack(spacing: 8) { RecordBar(model: m, run: { _ in }, cancel: {}); RecordPopup(model: m).frame(width: 336, height: RecordPopup.height) }.padding(16).background(Color(white: 0.35)))
         let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 368, height: 440), styleMask: .borderless, backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false; w.contentView = host; w.orderFrontRegardless(); defer { w.close() }
         m.place(.init(x: 0, width: 336, above: false))
