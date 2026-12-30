@@ -60,12 +60,22 @@ final class PermitCard {
         if open { world.open(p) } else { current?.wait() }
     }
     /// macOS가 묻는 창을 띄우는지 보고, 띄우지 않으면 설정을 연다.
+    /// 설정이 이미 앞에 있었으면 다른 화면일 수 있으므로, 제 화면을 열기 전에는 따라가지 않는다.
     private func wait() {
-        Moment.after(Self.asks) { [weak self] in
-            guard let self, self === Self.current, !out, !Self.world.allowed(look.permit), !Self.world.asking(), !Self.world.front() else { return }
-            Self.world.open(look.permit)
-        }
+        held = Self.world.front()
+        Moment.after(Self.asks) { [weak self] in self?.check() }
     }
+    private func check() {
+        guard self === Self.current, !ending, !out, !Self.world.allowed(look.permit) else { return }
+        if Self.world.asking() {
+            // 답할 때까지 기다린다.
+            if held { Moment.after(0.4) { [weak self] in self?.check() } }
+            return
+        }
+        guard held || !Self.world.front() else { return }
+        held = false; Self.world.open(look.permit)
+    }
+    private var held = false
     /// 묻는 창이 뜨기를 기다리는 때.
     static let asks = 0.8
     /// 거절해 둔 권한이 필요할 때 먼저 권한다. 누르기 전에는 설정을 열지 않는다.
@@ -151,7 +161,7 @@ final class PermitCard {
         }
         let seen = Self.world.pane()
         guard out else {
-            if sent, let seen, Self.world.front() { pane = seen; depart() }
+            if sent, !held, let seen, Self.world.front() { pane = seen; depart() }
             // 묻는 창에서 거절했거나 다른 일을 하러 갔다.
             else if now - begun > (sent ? 120 : 20) { close() }
             return
@@ -166,7 +176,7 @@ final class PermitCard {
         else if wing == nil { panel.setFrameOrigin(s.origin); keep() }
     }
     /// 설정을 열라고 했는지. 권하기만 한 카드는 눌러야 떠난다.
-    private var sent = true
+    private(set) var sent = true
 
     private func depart() {
         out = true; Self.away.permit = look.permit

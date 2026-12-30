@@ -57,6 +57,7 @@ final class RecordBarModel: ObservableObject {
 
     init(defaults: UserDefaults = .standard, microphones: [Microphone] = Microphone.all(), cameras: @escaping () -> [CameraDevice] = CameraDevice.all) {
         self.defaults = defaults; self.microphones = microphones; findCameras = cameras; self.cameras = cameras()
+        Task { [weak self] in await self?.look() }
     }
     func show(_ r: CGRect, full: Bool) {
         if Int(r.width) != width { width = Int(r.width) }
@@ -67,11 +68,25 @@ final class RecordBarModel: ObservableObject {
     /// 켜 두었지만 권한이 꺼져 있어 담기지 않는 것.
     func blocked(_ i: Item) -> Bool {
         switch i {
-        case .camera: camera != nil && CameraAccess.denied
-        case .microphone: microphone != nil && MicAccess.denied
-        case .keys: keys != .off && !KeyAccess.allowed
+        case .camera: camera != nil && shut.contains(i)
+        case .microphone: microphone != nil && shut.contains(i)
+        case .keys: keys != .off && shut.contains(i)
         default: false
         }
+    }
+    /// 권한이 꺼져 있는 것. macOS에 묻는 데 한 번에 10ms쯤 걸리므로, 막대를 그릴 때마다 묻지 않고 따로 물어 적어 둔다.
+    @Published private var shut: Set<Item> = []
+    private var looks = 0
+    func look() async {
+        looks += 1; let mine = looks
+        let now = await Task.detached { () -> Set<Item> in
+            var s: Set<Item> = []
+            if CameraAccess.denied { s.insert(.camera) }
+            if MicAccess.denied { s.insert(.microphone) }
+            if !KeyAccess.allowed { s.insert(.keys) }
+            return s
+        }.value
+        if mine == looks, now != shut { shut = now }
     }
     /// 마우스를 올렸을 때 보여 줄 이름과 지금 상태.
     func label(_ i: Item) -> String { blocked(i) ? "\(i == .camera ? "카메라" : i == .microphone ? "마이크" : "입력 모니터링") 권한이 꺼져 있어 담기지 않음" : state(i) }
@@ -132,6 +147,7 @@ final class RecordBarModel: ObservableObject {
             guard ok else { refused = true; return }
         }
         refused = false
+        await look()
         defaults.set(id, forKey: Pref.cameraID); set(true, Pref.camera); drawer = nil
     }
     /// 고른 마이크. 안 쓰면 nil, 시스템 기본은 "". 전에 고른 마이크가 빠져 있으면 기본으로 돌아간다.
@@ -336,7 +352,7 @@ struct RecordPopup: View {
             .animation(.snappy(duration: 0.22), value: model.pointer)
             .animation(.snappy(duration: 0.22), value: model.refused)
             // 설정에서 권한을 켜면 안내가 바로 사라지게 한다.
-            .onReceive(tick) { _ in if model.drawer == .keys, allowed != KeyAccess.allowed { allowed.toggle() } }
+            .onReceive(tick) { _ in if model.drawer != nil { Task { await model.look() } }; if model.drawer == .keys, allowed != KeyAccess.allowed { allowed.toggle() } }
         }
         .coordinateSpace(.named("popup"))
         .font(.system(size: 12, weight: .medium))

@@ -22,6 +22,10 @@ enum RecordTest {
                     k.add(KeyCombo(0, .shift), characters: "A", at: 20), k.add(KeyCombo(49, .shift), characters: " ", at: 20.2), k.add(KeyCombo(11, .shift), characters: "B", at: 20.4), k.add(KeyCombo(49, []), characters: " ", at: 30)]
         }
         check("키 표시: ⇧와 함께 누른 키", shifted == [["⇧Space", "⇧Space ×2", "⇧→", "⇧⇥", nil, nil, nil, nil], ["⇧Space", "⇧Space ×2", "⇧→", "⇧⇥", "A", "A ", "A B", "Space"]], "\(shifted)")
+        // 쌍자음이나 기호를 쓰고 ⇧를 늦게 떼도 글이 이어진다.
+        var late = KeyCaption(mode: .all)
+        let l = [late.add(KeyCombo(12, .shift), characters: "ㅃ", at: 0), late.add(KeyCombo(49, .shift), characters: " ", at: 0.2), late.add(KeyCombo(18, .shift), characters: "!", at: 0.4), late.add(KeyCombo(49, .shift), characters: " ", at: 0.6), late.add(KeyCombo(49, .shift), characters: " ", at: 9)]
+        check("키 표시: ⇧를 늦게 떼도 글이 이어짐", l == ["ㅃ", "ㅃ ", "ㅃ !", "ㅃ ! ", "⇧Space"], "\(l)")
         // 입력한 자모를 하나씩 넣었을 때 화면에 남는 글.
         let words = [("ㅇㅏㄴㄴㅕㅇ", "안녕"), ("ㄱㅏㅂㅅㅇㅣ", "값이"), ("ㄷㅏㄹㄱㅏㅅ", "달갓"), ("ㅇㅣㄹㄱㅓ", "일거"), ("ㅇㅣㄹㄱㅇㅓ", "읽어"), ("ㄱㅗㅏㅈㅏ", "과자"),
                      ("ㅇㅢㅅㅏ", "의사"), ("ㅇㅡㅣㅅㅏ", "의사"), ("ㅋㅋㅠㅠ", "ㅋ큐ㅠ"), ("ㅋㅋㅋ", "ㅋㅋㅋ"), ("ㅃㅏㄹㄹㅣ", "빨리"), ("ㅇㅣㅆㄷㅏ", "있다"), ("ㅎㅏㄴhi ㄱㅡㄹ", "한hi 글"), ("ㅇㅏㄴ⌫ㅏ", "안⌫ㅏ")]

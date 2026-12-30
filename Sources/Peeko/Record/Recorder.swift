@@ -153,6 +153,7 @@ final class Recorder: ObservableObject {
         let r = Recorder(rect: rect, screen: screen, options: options, custom: url, target: window)
         current = r
         onChange?()
+        RecordLack.withdraw()
         // 권한 창이 녹화가 시작된 뒤에 뜨지 않도록 카운트다운보다 먼저 묻는다.
         if #available(macOS 15, *), options.microphone != nil, !options.gif { _ = await AVCaptureDevice.requestAccess(for: .audio) }
         if let id = options.camera, FaceCam.usable {

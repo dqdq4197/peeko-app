@@ -50,7 +50,7 @@ enum PermitTest {
         PermitCard.lead(.control, open: false); await Moment.pass(400); let patient = opened.isEmpty
         await SelfTest.until(3000) { !opened.isEmpty }; let direct = opened == [.control]; await Moment.pass(1000); let single = opened.count == 1
         opened = []; asking = true; PermitCard.lead(.control, open: false); await Moment.pass(1300); let left1 = opened.isEmpty
-        asking = false; front = true; PermitCard.lead(.control, open: false); await Moment.pass(1300); let left2 = opened.isEmpty
+        asking = false; PermitCard.lead(.control, open: false); front = true; await Moment.pass(1300); let left2 = opened.isEmpty
         front = false; PermitCard.lead(.control, open: false); PermitCard.current?.close(); await Moment.pass(1300); let left3 = opened.isEmpty
         check("macOS가 묻지 않으면 설정을 바로 엶", patient && direct && single && left1 && left2 && left3, "\(patient) \(direct) \(single) \(left1) \(left2) \(left3)")
         on = true; pane = shown
@@ -90,6 +90,23 @@ enum PermitTest {
         RecordLack.offered = []; RecordLack.offer([.mic, .camera]); on = false
         await Moment.pass(100); PermitCard.current?.press(.close); await SelfTest.until(2000) { PermitCard.current == nil }
         await Moment.pass(300); check("닫으면 다음 것을 권하지 않음", PermitCard.current == nil && RecordLack.offered == [.mic], "\(RecordLack.offered)")
+        // 다음 녹화가 시작되면 권하지 않고, 떠 있던 것도 거둔다. 그 녹화가 끝나면 다시 권한다.
+        let free = RecordLack.busy; defer { RecordLack.busy = free }
+        RecordLack.offered = []; RecordLack.busy = { true }; RecordLack.offer([.keys]); let hush = PermitCard.current == nil && RecordLack.offered.isEmpty
+        RecordLack.busy = { false }; RecordLack.offer([.keys]); let up = PermitCard.current != nil
+        RecordLack.withdraw(); let gone = PermitCard.current == nil; RecordLack.offer([.keys]); let back = PermitCard.current?.look.permit == .keys
+        check("녹화하는 중에는 권하지 않음", hush && up && gone && back, "\(hush) \(up) \(gone) \(back)")
+        // 설정의 다른 화면이 이미 앞에 있어도 제 화면을 연 뒤에 따라간다.
+        opened = []; front = true; pane = CGRect(x: -21500, y: -21700, width: 700, height: 600)
+        PermitCard.current?.press(.open); await Moment.pass(400); let waits = PermitCard.current?.look.face == .offer && opened.isEmpty
+        await SelfTest.until(3000) { !opened.isEmpty }; let right = opened == [.keys]
+        await SelfTest.until(3000) { PermitCard.current?.look.face == .guide }; let goes = PermitCard.current?.look.face == .guide
+        // macOS가 묻는 창이 함께 떠 있으면 답한 뒤에 연다.
+        opened = []; asking = true; PermitCard.lead(.keys, open: false); await Moment.pass(1500); let polite = opened.isEmpty && PermitCard.current?.out == false
+        asking = false; await SelfTest.until(3000) { !opened.isEmpty }; let then = opened == [.keys]
+        PermitCard.current?.close(); front = false; pane = nil
+        check("묻는 창에 답할 때까지 기다림", polite && then, "\(polite) \(then)")
+        check("설정이 이미 떠 있어도 제 화면을 엶", waits && right && goes, "\(waits) \(right) \(goes)")
         check("담지 못하는 것을 한 번에 알림", RecordLack.told([]) == nil && RecordLack.told([.mic]) == "마이크 권한이 없어 목소리 없이 녹화합니다" && RecordLack.told([.mic, .camera, .keys]) == "마이크, 카메라, 입력 모니터링 권한이 없어 목소리, 내 모습, 누른 키 없이 녹화합니다", "")
         await line(dir, check)
     }

@@ -38,9 +38,9 @@ struct KeyCaption {
     /// 보여 줄 글. 표시하지 않는 키라면 nil.
     mutating func add(_ combo: KeyCombo, characters: String?, at time: TimeInterval) -> String? {
         let recent = time - at < 1.5
-        // ⇧를 누른 채 대문자를 이어 쓰는 중의 빈칸과 지우기는 글을 쓰는 것이다.
+        // ⇧를 누른 채 대문자, 쌍자음, 기호를 이어 쓰는 중의 빈칸과 지우기는 글을 쓰는 것이다.
         let writing = time - capital < 1.5 && [kVK_Space, kVK_Delete].contains(combo.code)
-        capital = combo.modifiers == .shift && (writing || characters?.first.map { $0.isASCII && $0.isUppercase } == true) ? time : -Double.infinity
+        capital = combo.modifiers == .shift && (writing || !combo.isShifted && !combo.isAllowed) ? time : -Double.infinity
         if combo.isAllowed || combo.isShifted && !writing {
             guard mode != .off else { return nil }
             count = recent && last == combo.title ? count + 1 : 1
