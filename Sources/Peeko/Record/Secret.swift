@@ -38,6 +38,14 @@ struct Secrets: Codable, Equatable, Sendable {
     func hides(_ s: Secret) -> Bool { !mute.contains(s.kind) && !bare.contains(s.word) }
     /// 가리는 곳의 수. 같은 자리에 다시 나온 것은 하나로 센다.
     var count: Int { Set(spots.lazy.filter { $0.place >= 0 && hides($0) }.map(\.place)).count }
+    /// 저장하면서 장면의 때가 조금 밀려도 드러나지 않게 앞뒤로 더 덮는 동안.
+    static let lead = 0.04, tail = 0.02
+    /// 그 장면에 있던 곳들. 앞뒤로 더 덮은 동안에만 걸친 것은 그 장면의 것이 아니다. 같은 글이 여러 줄에 있는 것은 모두 남긴다.
+    func here(_ v: Shot) -> [Secret] {
+        let on = spots.filter { $0.rides && $0.start <= v.t && $0.end > v.t && ($0.place < 0 || v.places.contains($0.place)) }
+        let real = on.filter { $0.start + Self.lead <= v.t + 1e-6 && $0.end - Self.tail > v.t + 1e-6 }, ids = Set(real.map(\.id)), sure = Set(real.map(\.place))
+        return on.filter { $0.place < 0 || ids.contains($0.id) || !sure.contains($0.place) }
+    }
     /// 그 장면에서 가리는 곳의 수.
     func count(_ s: Shot) -> Int { Set(spots.lazy.filter { s.places.contains($0.place) && hides($0) }.map(\.place)).count }
     var kinds: [Privacy.Kind] { let all = Set(spots.map(\.kind)); return Privacy.Kind.allCases.filter { all.contains($0.rawValue) } }
@@ -158,7 +166,9 @@ struct SecretTrail {
             let k = tracks[i], (q, spot) = Self.move(k.rect, steps, from: k.last, to: t)
             tracks[i].spot.end = t
             func sees(_ at: (r: CGRect, spot: Ride.Spot)) -> Bool { (at.spot.pane.map { min(at.r.maxY, $0.upperBound) - max(at.r.minY, $0.lowerBound) } ?? min(at.r.maxY, 1) - max(at.r.minY, 0)) > at.r.height * 0.4 }
-            guard sees((q, spot)) else {
+            // 거의 가려져 있어도 그 글이 거기서 읽혔으면 이어 온 것이다. 새것으로 또 세지 않는다.
+            let known = !spot.lost && !k.part && k.spot.word >= 0 && left.contains { book.words[Book.key(all[$0])] == k.spot.word && Self.meets(all[$0].rect, q) && abs(all[$0].rect.minX - q.minX) < 0.012 && abs(all[$0].rect.midY - q.midY) < q.height * 0.4 }
+            guard known || sees((q, spot)) else {
                 // 화면 밖으로 밀려 나간 것은 다시 들어올 때까지 이어 두되, 화면이 바뀌었으면 끝난 것이다.
                 if spot.lost {
                     tracks[i].open = false
@@ -263,22 +273,22 @@ struct SecretTrail {
     }
     /// 잘리지 않고 보이는 몫.
     private static func shown(_ r: CGRect, _ e: ClosedRange<Double>) -> Double { max(0, min(r.maxY, e.upperBound) - max(r.minY, e.lowerBound)) / max(r.height, 1e-9) }
-    /// 이번에 읽지 못했지만 앞서 읽은 모양이 그대로 있는 글. 스크롤된 만큼 옮긴 자리와, 창이 떴다 닫혔을 때처럼 있던 자리를 본다.
+    /// 이번에 읽지 못했지만 앞서 읽은 모양이 그대로 있는 글. 스크롤된 만큼 옮긴 자리를 본다.
     private func recall(_ t: Double, _ sheet: GlideWatch.Sheet, _ read: [Found], _ steps: [Glide.Step]) -> [Found] {
         var out: [Found] = []; let ends = Self.ends(steps, t)
         for (place, s) in sights.sorted(by: { $0.key < $1.key }) {
             let (q, spot) = Self.move(s.found.rect, steps, from: s.t, to: t)
-            for r in (spot.lost ? [] : [q]) + (spot.lost || spot.y != 0 ? [s.found.rect] : []) {
-                guard !(read + out).contains(where: { Self.meets($0.rect, r) }) else { continue }
-                // 견줄 모양과 같은 칸에 놓는다. 다른 글을 같은 글로 보면 안 되므로, 거의 모든 칸이 같을 때만이다.
-                let at = s.looks.lazy.compactMap { l -> CGRect? in
-                    let r = CGRect(x: l.rect.minX, y: r.midY - l.rect.height / 2, width: l.rect.width, height: l.rect.height); guard Self.shown(r, ends) > 0.5 else { return nil }
-                    // 조금 밀려 맞았으면 상자도 그만큼 옮긴다.
-                    let fit = GlideWatch.like(l.sheet, l.rect, l.ends, sheet, r, ends, need: 0.85); return fit.share >= 0.85 ? r.offsetBy(dx: 0, dy: fit.off) : nil
-                }.first
-                guard let r = at, !(read + out).contains(where: { Self.meets($0.rect, r) }) else { continue }
-                var f = s.found; f.rect = r; f.place = place; out.append(f); break
-            }
+            // 스크롤로 이어졌으면 옮겨 간 자리에만 있다. 옛 자리에는 다른 사람의 줄이 와 있다.
+            let r = q.offsetBy(dx: 0, dy: spot.drift)
+            guard !(read + out).contains(where: { Self.meets($0.rect, r) }) else { continue }
+            // 견줄 모양과 같은 칸에 놓는다. 다른 글을 같은 글로 보면 안 되므로, 거의 모든 칸이 같을 때만이다.
+            let at = s.looks.lazy.compactMap { l -> CGRect? in
+                let r = CGRect(x: l.rect.minX, y: r.midY - l.rect.height / 2, width: l.rect.width, height: l.rect.height); guard Self.shown(r, ends) > 0.5 else { return nil }
+                // 조금 밀려 맞았으면 상자도 그만큼 옮긴다.
+                let fit = GlideWatch.like(l.sheet, l.rect, l.ends, sheet, r, ends, need: 0.85); return fit.share >= 0.85 ? r.offsetBy(dx: 0, dy: fit.off) : nil
+            }.first
+            guard let r = at, !(read + out).contains(where: { Self.meets($0.rect, r) }) else { continue }
+            var f = s.found; f.rect = r; f.place = place; out.append(f)
         }
         return out
     }
@@ -383,8 +393,8 @@ struct SecretTrail {
                 continue
             }
             if spot.lost, like(l, base.rect) >= 0.85 { whole(l, base.rect); base.t = l.t; continue }
-            // 바로 앞에서 읽은 화면에는 없었다. 그 뒤로 그 자리가 처음 바뀐 때부터다.
-            if open, out.count == 1 { out[0].start = n == 0 ? max(l.t, (moved ? stir : touched(r) ?? stir) ?? l.t) : l.t }
+            // 이 화면에는 없었다. 이 화면이 바뀌기 시작한 때부터다.
+            if open, out.count == 1 { out[0].start = n == 0 ? max(l.t, (moved ? stir : touched(r) ?? stir) ?? l.t) : l.until ?? l.t }
             open = false
             if spot.lost || !moved, let p = GlideWatch.rest(sheet, r, l.sheet, base.rect), p.share > 0.1 {
                 half.append((l.t, l.until ?? next, l.t, CGRect(x: p.span.lowerBound, y: base.rect.minY, width: p.span.upperBound - p.span.lowerBound, height: base.rect.height)))
@@ -409,8 +419,7 @@ struct SecretTrail {
     func result(to: Double, done: Bool = false) -> Secrets {
         // 아직 읽는 중이면 지금 보이는 장면까지 덮는다.
         var out = Secrets(); let to = done ? to : to + 0.1
-        // 저장하면서 장면의 때가 조금 밀려도 드러나지 않게 앞뒤로 한두 장면씩 더 덮는다.
-        out.spots = tracks.map { k in var s = k.spot; s.start = max(from, s.start - 0.04); s.end = k.open ? to : min(to, s.end + 0.02); if k.reads > 1 { s.sure = true }; return s } + extra.map { var s = $0; s.start = max(from, s.start - 0.04); return s }
+        out.spots = tracks.map { k in var s = k.spot; s.start = max(from, s.start - Secrets.lead); s.end = k.open ? to : min(to, s.end + Secrets.tail); if k.reads > 1 { s.sure = true }; return s } + extra.map { var s = $0; s.start = max(from, s.start - Secrets.lead); return s }
         out.spots += turning(out.spots, to)
         out.spots = out.spots.filter { $0.end > $0.start }.sorted { $0.start < $1.start }
         out.shots = Self.shots(looks.map { ($0.t, $0.until ?? (done ? to : nil), $0.places, $0.doubt) })
@@ -423,7 +432,7 @@ struct SecretTrail {
         for s in steps where s.kind != .move { if let l = runs.last, s.t - l.b < 0.25 { runs[runs.count - 1].b = s.t; runs[runs.count - 1].n += 1 } else { runs.append((s.t, s.t, 1)) } }
         var out: [Secret] = []
         for r in runs where r.n > 2 {
-            let a = max(from, r.a - 0.04), b = min(to, r.b + 0.04), near = zip(looks, looks.dropFirst()).filter { ($0.until ?? $0.t) < b && $1.t > a }
+            let a = max(from, r.a - Secrets.lead), b = min(to, r.b + Secrets.lead), near = zip(looks, looks.dropFirst()).filter { ($0.until ?? $0.t) < b && $1.t > a }
             for (place, some) in Dictionary(grouping: all.filter { $0.word >= 0 && $0.start < b && $0.end > a }, by: \.place) {
                 for (l, n) in near where !l.places.contains(place) || !n.places.contains(place) {
                     // 영상이 재생되는 화면처럼 오래 바뀌기만 할 수도 있으므로, 보인 때에서 1초까지만 덮는다.
@@ -431,8 +440,8 @@ struct SecretTrail {
                     func far(_ s: Secret) -> Double { max(0, s.start - end, start - s.end) }
                     guard end > start, var k = some.min(by: { far($0) < far($1) }), far(k) < 1 else { continue }
                     // 처음 읽은 뒤에 스크롤되었으면 그만큼 옮겨 간 줄이다.
-                    let y = k.rides ? Self.move(k.rect, steps, from: k.at, to: min(max(start, k.start + 0.04), max(k.at, k.end - 0.02))).0.minY : k.y
-                    k.id = UUID(); k.put(CGRect(x: 0, y: y, width: 1, height: k.h)); k.start = start - 0.04; k.at = start; k.end = end; k.rides = false; out.append(k)
+                    let y = k.rides ? Self.move(k.rect, steps, from: k.at, to: min(max(start, k.start + Secrets.lead), max(k.at, k.end - Secrets.tail))).0.minY : k.y
+                    k.id = UUID(); k.put(CGRect(x: 0, y: y, width: 1, height: k.h)); k.start = start - Secrets.lead; k.at = start; k.end = end; k.rides = false; out.append(k)
                 }
             }
         }

@@ -134,10 +134,11 @@ enum SecretTest {
             check("흔들어 본 것이 모두 끝남", runs.count == seeds.count, "\(runs.count)")
             check("인식이 놓치고 흔들려도 드러나지 않음", worst.isEmpty, "\(worst.count)가지 \(worst)")
             check("인식이 흔들려도 수는 거의 같음", few >= 53 && most <= 58, "\(few)~\(most) \(runs.filter { $0.count > 58 || $0.count < 53 }.map { "\($0.seed)번" })")
+            let twice = runs.flatMap(\.twice); check("훑어볼 그림에는 곳마다 한 번씩만", twice.isEmpty, "\(twice.count) \(twice.prefix(8))")
             check("훑어볼 장면의 곳은 그때 모두 덮여 있음", odd.isEmpty, "\(odd.prefix(8))")
         } catch { check("흔들어 볼 영상", false, "\(error)") }
     }
-    private struct Shaken: Sendable { var seed: Int, count: Int, bad: [String], odd: [String] }
+    private struct Shaken: Sendable { var seed: Int, count: Int, bad: [String], odd: [String], twice: [String] }
     /// 읽은 것에서 몇을 빼고 상자를 흔들어 다시 찾고, 가림막 밖에 남은 비밀을 센다.
     nonisolated private static func shake(_ url: URL, _ seed: Int, _ read: [[Privacy.Finding]], _ times: [Double], _ frames: [(t: Double, at: [CGPoint])], told: Bool) async -> Shaken? {
         var n = UInt64(seed) &* 0x9E37_79B9_7F4A_7C15
@@ -160,10 +161,11 @@ enum SecretTest {
         if told {
             for v in r.steps where v.kind != .move { print("STEP", v.t, v.kind, v.rect) }
             for (n, all) in faulty.items.enumerated() { print("READ", n, times[n], "뺌", read[n].filter { f in !all.contains { $0.text == f.text } }.map { "\($0.text) \($0.rect.minY)" }) }
-            for k in s.spots { print("SPOT", r.book.names[k.word] ?? "-", k.start, k.end, k.at, k.y, k.rides) }
+            for k in s.spots { print("SPOT", r.book.names[k.word] ?? "-", k.start, k.end, k.at, k.y, k.rides, "x", k.x, k.w) }
         }
         let odd = s.shots.filter { v in !v.places.isSubset(of: Set(s.spots.filter { $0.rides && $0.start <= v.t && $0.end > v.t }.map(\.place))) }.map { "\(seed)번 \($0.t)" }
-        return Shaken(seed: seed, count: s.count, bad: bad, odd: odd)
+        let twice = s.shots.filter { v in s.here(v).count { $0.place >= 0 } != v.places.count }.map { v in "\(seed)번 \(v.t) \(s.here(v).count { $0.place >= 0 })/\(v.places.count)" }
+        return Shaken(seed: seed, count: s.count, bad: bad, odd: odd, twice: twice)
     }
     /// 비밀의 색이 있는 자리(0~1). 가로세로 하나씩 건너 본다.
     nonisolated private static func points(_ i: CGImage) -> [CGPoint] {
@@ -252,6 +254,9 @@ enum SecretTest {
         links(check)
         func s(_ w: Int, _ p: Int, _ k: Privacy.Kind, _ a: Double, _ b: Double) -> Secret { Secret(kind: k.rawValue, word: w, place: p, start: a, end: b, at: a, x: 0.1, y: 0.1, w: 0.2, h: 0.05) }
         var all = Secrets(); all.spots = [s(0, 0, .email, 0, 4), s(0, 0, .email, 6, 8), s(1, 1, .email, 0, 9), s(2, 2, .phone, 2, 5)]; all.seen = [.init(start: 0, end: 10)]; all.shots = [.init(t: 3, places: [0, 2])]
+        // 같은 글 셋: 계속 있던 것, 그때 막 나타난 것, 곧 나타나 미리 덮인 것.
+        var two = Secrets(); two.spots = [s(0, 0, .email, 0, 9), s(0, 0, .email, 3 - Secrets.lead, 9), s(0, 0, .email, 3.03 - Secrets.lead, 9), s(0, 0, .email, 0, 3 + Secrets.tail)]
+        check("막 나타난 같은 글도 그림에서 가림", two.here(.init(t: 3, places: [0])).map(\.id) == two.spots.prefix(2).map(\.id), "")
         check("장면마다 보이는 곳을 셈", all.count(all.shots[0]) == 2, "")
         check("다시 나온 것은 하나로 셈", all.count == 3 && all.count(.email) == 2, "\(all.count)")
         all.bare = [0]; check("같은 글은 한꺼번에 빠짐", all.count == 2 && all.spared.map(\.word) == [0], "\(all.count)")
@@ -286,6 +291,15 @@ enum SecretTest {
         var a = SecretTrail(from: 0, book: .init()); a.see(0, page([(1, 120)]), [f(1, 120)], steps: [], stir: nil) { _ in nil }
         a.see(1.2, page([]), [], steps: [turn], stir: 1) { _ in 1 }; a.see(2.2, page([(1, 126)]), [], steps: [turn, .init(t: 2, kind: .cut, rect: .unit)], stir: 2) { _ in 2 }
         check("어긋난 만큼 가림막도 옮김", covers(over(a, 2.5), 126) && over(a, 1.5).isEmpty, "\(over(a, 2.5)) \(over(a, 1.5))")
+        // 창이 떠 있을 때 읽은 줄을 창이 닫힌 뒤에도, 스크롤된 뒤에도 놓쳤다. 스크롤된 자리에서 알아본다.
+        var g = SecretTrail(from: 0, book: .init()); let down = [turn, Glide.Step(t: 2, kind: .back, rect: .unit, from: 1), Glide.Step(t: 3, kind: .move, dy: 0.3, rect: pane)]
+        g.see(1.2, page([(1, 120)]), [f(1, 120)], steps: [turn], stir: 1) { _ in 1 }; g.see(3.2, page([(1, 240)]), [], steps: down, stir: 2) { _ in 2 }
+        check("창이 닫힌 뒤 스크롤된 만큼 옮겨서 알아봄", covers(over(g, 3.5, down), 240), "\(over(g, 3.5, down))")
+        // 스크롤로 화면 밖에 나간 줄이, 창이 떴다 닫히고 다른 창이 또 떴다 닫힌 뒤 스크롤되어 돌아왔다.
+        let gone: [Glide.Step] = [.init(t: 1, kind: .move, dy: -0.4, rect: pane), .init(t: 2, kind: .cut, rect: pane), .init(t: 3, kind: .cut, rect: pane), .init(t: 4, kind: .move, dy: 0.2, rect: pane), .init(t: 5, kind: .cut, rect: pane), .init(t: 6, kind: .move, dy: 0.1, rect: pane), .init(t: 7, kind: .back, rect: pane, from: 5), .init(t: 8, kind: .move, dy: 0.2, rect: pane)]
+        var h2 = SecretTrail(from: 0, book: .init()); h2.see(0, page([(1, 120)]), [f(1, 120)], steps: [], stir: nil) { _ in nil }
+        h2.see(1.2, page([]), [], steps: Array(gone.prefix(1)), stir: 1) { _ in 1 }; h2.see(8.2, page([(1, 120)]), [], steps: gone, stir: 2) { _ in 2 }
+        check("나갔다가 창이 닫힌 뒤 돌아온 줄도 알아봄", covers(over(h2, 8.5, gone), 120), "\(over(h2, 8.5, gone))")
         // 스크롤로 올라간 줄이 화면과 함께 옆으로 넘어갔다.
         var b = SecretTrail(from: 0, book: .init()); let up = Glide.Step(t: 1, kind: .move, dy: -0.3, rect: pane), turns = [up] + (0..<5).map { Glide.Step(t: 2 + Double($0) * 0.1, kind: .cut, rect: .unit) }
         b.see(0, page([(1, 240)]), [f(1, 240)], steps: [], stir: nil) { _ in nil }; b.see(1.1, page([(1, 120)]), [f(1, 120)], steps: [up], stir: 1) { _ in 1 }; b.see(2.5, page([]), [], steps: turns, stir: 2) { _ in 2 }

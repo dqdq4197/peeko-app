@@ -236,6 +236,8 @@ struct Ride: Equatable, Sendable {
         var pane: ClosedRange<Double>?
         /// 화면이 바뀌어 따라갈 것이 없는 동안.
         var lost = false
+        /// 화면이 바뀐 뒤에 그 자리가 더 움직인 만큼. 창이 떴다 닫힌 것이면 보이던 것도 이만큼 옮겨 가 있다.
+        var drift = 0.0
     }
     /// 그 때부터의 모습. 처음 것은 아주 옛날부터다.
     private(set) var all: [(t: Double, spot: Spot)] = [(-.infinity, Spot())]
@@ -271,7 +273,7 @@ struct Ride: Equatable, Sendable {
         let steps = Self.joined(steps), n = steps.firstIndex { $0.t > at + 1e-6 } ?? steps.count
         var after: [(t: Double, spot: Spot)] = [], before: [(t: Double, spot: Spot)] = []
         func holds(_ r: CGRect, _ s: Spot) -> Bool {
-            let y = p.y + s.y
+            let y = p.y + s.y + s.drift
             guard p.x > r.minX - 0.015, p.x < r.maxX + 0.015 else { return false }
             if y > r.minY - 0.015, y < r.maxY + 0.015 { return true }
             // 화면 밖으로 밀려 나간 뒤에도 같은 곳이 움직이면 함께 간다.
@@ -280,15 +282,21 @@ struct Ride: Equatable, Sendable {
         }
         /// 앞이나 뒤로 가며 길을 잇는다. 거꾸로 갈 때는 돌아온 것이 바뀐 것이고, 바뀐 것이 돌아온 것이다.
         func walk(_ list: [Glide.Step], back: Bool) -> [(t: Double, spot: Spot)] {
-            var s = Spot(), saved: (key: Double, spot: Spot)?, out: [(t: Double, spot: Spot)] = []
+            var s = Spot(), saved: [(key: Double, spot: Spot)] = [], out: [(t: Double, spot: Spot)] = []
             for e in list {
                 let was = s
                 switch e.kind {
-                case .move: if !s.lost, holds(e.rect, s) { s.y += back ? -e.dy : e.dy; s.pane = min(e.rect.minY, s.pane?.lowerBound ?? 1)...max(e.rect.maxY, s.pane?.upperBound ?? 0) }
+                case .move:
+                    guard holds(e.rect, s) else { break }
+                    if s.lost { if !back { s.drift += e.dy } } else { s.y += back ? -e.dy : e.dy; s.pane = min(e.rect.minY, s.pane?.lowerBound ?? 1)...max(e.rect.maxY, s.pane?.upperBound ?? 0) }
                 case .cut, .back:
                     let key = e.kind == .back ? e.from ?? e.t : e.t, leaves = back ? e.kind == .back : e.kind == .cut
-                    if s.lost { if !leaves, let v = saved, v.key == key { s = v.spot; saved = nil } }
-                    else if holds(e.rect, s) { saved = leaves ? (key, s) : nil; s.lost = true }
+                    if !leaves, s.lost, let i = saved.lastIndex(where: { $0.key == key }) { s = saved[i].spot; saved.removeSubrange(i...) }
+                    else if holds(e.rect, s) {
+                        // 따라가지 못하는 동안에도 어느 장면에서 얼마나 움직였는지는 적어 둔다. 그 장면으로 돌아오면 이어진다.
+                        if leaves { saved.append((key, s)) } else if !s.lost { saved = [] }
+                        s.lost = true; s.drift = 0
+                    }
                 }
                 if s != was { out.append((e.t, s)) }
             }
