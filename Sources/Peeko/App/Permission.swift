@@ -114,7 +114,7 @@ enum PermissionWindow {
         let m = PermissionModel()
         model = m
         let w = NSWindow(contentRect: CGRect(origin: .zero, size: PermissionView.size), styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-        w.title = "화면 기록 권한"
+        w.title = L("화면 기록 권한")
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
         w.isMovableByWindowBackground = true
@@ -130,7 +130,7 @@ enum PermissionWindow {
         case .show: show()
         case .back:
             // 안내 카드가 있던 자리에서 이어 받아 창 안의 줄로 돌아온다.
-            if PermitCard.resume(home: { _ in spot.rect }) != nil { show() } else { HUD.show("화면 기록 권한이 켜졌습니다. 이제 찍을 수 있습니다") }
+            if PermitCard.resume(home: { _ in spot.rect }) != nil { show() } else { HUD.show(L("화면 기록 권한이 켜졌습니다. 이제 찍을 수 있습니다")) }
         }
     }
 }
@@ -151,7 +151,7 @@ struct PermissionView: View {
                 Text(detail).font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.multilineTextAlignment(.center)
             if model.step == .manual { card.transition(.opacity) } else {
-                PermitRow(.screen, PermissionWindow.spot, on: model.step == .done, busy: model.working, note: model.step == .waiting ? "macOS가 물으면 '시스템 설정 열기'를 누르세요" : nil, action: model.step == .explain ? act : nil)
+                PermitRow(.screen, PermissionWindow.spot, on: model.step == .done, busy: model.working, note: model.step == .waiting ? L("macOS가 물으면 '시스템 설정 열기'를 누르세요") : nil, action: model.step == .explain ? act : nil)
             }
             Spacer(minLength: 0)
             if let link { Button(link.0, action: link.1).buttonStyle(.link).font(.system(size: 12)) }
@@ -177,45 +177,45 @@ struct PermissionView: View {
     }
     private var title: String {
         switch model.step {
-        case .done: "권한이 켜졌습니다"
-        case .waiting: "시스템 설정에서 Peeko를 켜 주세요"
-        case .manual: "목록에서 직접 바꿔 주세요"
+        case .done: L("권한이 켜졌습니다")
+        case .waiting: L("시스템 설정에서 Peeko를 켜 주세요")
+        case .manual: L("목록에서 직접 바꿔 주세요")
         case .explain:
             switch model.reason {
-            case .updated: "업데이트로 권한이 풀렸습니다"
-            case .stuck: "아직 권한이 막혀 있습니다"
-            case .off: "화면 기록 권한이 꺼져 있습니다"
-            case .never, .unknown: "화면 기록 권한이 필요합니다"
+            case .updated: L("업데이트로 권한이 풀렸습니다")
+            case .stuck: L("아직 권한이 막혀 있습니다")
+            case .off: L("화면 기록 권한이 꺼져 있습니다")
+            case .never, .unknown: L("화면 기록 권한이 필요합니다")
             }
         }
     }
     private var detail: String {
         switch model.step {
-        case .done: "이제 바로 찍고 녹화할 수 있습니다."
-        case .waiting: "설정이 열리면 옆에서 안내합니다. 켜고 다시 열면 끝납니다."
-        case .manual: "예전 권한을 자동으로 지우지 못했습니다."
+        case .done: L("이제 바로 찍고 녹화할 수 있습니다.")
+        case .waiting: L("설정이 열리면 옆에서 안내합니다. 켜고 다시 열면 끝납니다.")
+        case .manual: L("예전 권한을 자동으로 지우지 못했습니다.")
         case .explain:
             switch model.reason {
-            case .updated: "시스템 설정에 켜져 있어도 이전 버전에 준 권한입니다.\n한 번만 다시 허용하면 이어서 쓸 수 있습니다."
-            case .stuck: "켜 두었는데도 막혔다면 예전 Peeko에 준 권한입니다.\n지우고 다시 허용하면 해결됩니다."
-            case .unknown: "이미 켜 두었다면 이전 버전에 준 권한일 수 있습니다.\n다시 허용하면 해결됩니다."
-            case .off: "시스템 설정에서 Peeko를 켜면 다시 찍을 수 있습니다."
-            case .never: "화면을 찍고 녹화하는 데만 씁니다. 네트워크로 보내지 않습니다."
+            case .updated: L("시스템 설정에 켜져 있어도 이전 버전에 준 권한입니다.\n한 번만 다시 허용하면 이어서 쓸 수 있습니다.")
+            case .stuck: L("켜 두었는데도 막혔다면 예전 Peeko에 준 권한입니다.\n지우고 다시 허용하면 해결됩니다.")
+            case .unknown: L("이미 켜 두었다면 이전 버전에 준 권한일 수 있습니다.\n다시 허용하면 해결됩니다.")
+            case .off: L("시스템 설정에서 Peeko를 켜면 다시 찍을 수 있습니다.")
+            case .never: L("화면을 찍고 녹화하는 데만 씁니다. 네트워크로 보내지 않습니다.")
             }
         }
     }
     private var steps: [String] {
         switch model.step {
-        case .manual: ["화면 기록 목록에서 Peeko를 고르고 −로 지웁니다.", "+를 눌러 지금 쓰는 Peeko를 다시 넣고 켭니다.", "아래의 'Peeko 다시 열기'를 누릅니다."]
+        case .manual: [L("화면 기록 목록에서 Peeko를 고르고 −로 지웁니다."), L("+를 눌러 지금 쓰는 Peeko를 다시 넣고 켭니다."), L("아래의 'Peeko 다시 열기'를 누릅니다.")]
         default: []
         }
     }
     /// 막힌 까닭에 맞는 한 가지 일. 누른 줄이 안내가 되어 시스템 설정 옆으로 간다.
     private var act: (String, () -> Void) {
         switch model.reason {
-        case .updated, .unknown, .stuck: ("다시 허용…", { repair() })
-        case .off: ("설정 열기…", { model.openSettings(); lead() })
-        case .never: ("허용…", { model.ask(); lead() })
+        case .updated, .unknown, .stuck: (L("다시 허용…"), { repair() })
+        case .off: (L("설정 열기…"), { model.openSettings(); lead() })
+        case .never: (L("허용…"), { model.ask(); lead() })
         }
     }
     private func repair() { Task { await model.repair(); if model.step == .waiting { lead() } } }
@@ -236,20 +236,20 @@ struct PermissionView: View {
     /// 짐작이 틀렸거나 그래도 안 될 때 빠져나갈 길.
     private var link: (String, () -> Void)? {
         switch model.step {
-        case .explain where model.reason == .off: ("이미 켜져 있나요? 다시 허용하기", { repair() })
-        case .explain where model.reason == .stuck: ("다시 허용해도 안 되나요?", { model.showManual() })
-        case .waiting: ("목록에 없거나 켜도 안 되나요?", { model.showManual() })
+        case .explain where model.reason == .off: (L("이미 켜져 있나요? 다시 허용하기"), { repair() })
+        case .explain where model.reason == .stuck: (L("다시 허용해도 안 되나요?"), { model.showManual() })
+        case .waiting: (L("목록에 없거나 켜도 안 되나요?"), { model.showManual() })
         default: nil
         }
     }
     @ViewBuilder private var buttons: some View {
         switch model.step {
-        case .done: button("완료", main: true, action: close)
+        case .done: button(L("완료"), main: true, action: close)
         case .waiting, .manual:
-            button("시스템 설정 열기", main: false) { model.openSettings(); if model.step == .waiting { lead() } }
-            button("Peeko 다시 열기", main: true) { model.relaunch() }
+            button(L("시스템 설정 열기"), main: false) { model.openSettings(); if model.step == .waiting { lead() } }
+            button(L("Peeko 다시 열기"), main: true) { model.relaunch() }
         case .explain:
-            button("나중에", main: false, action: close)
+            button(L("나중에"), main: false, action: close)
         }
     }
     private func button(_ title: String, main: Bool, action: @escaping () -> Void) -> some View {
@@ -257,6 +257,6 @@ struct PermissionView: View {
         return Button(action: action) {
             Text(title).font(.system(size: 13, weight: main ? .semibold : .medium)).foregroundStyle(main ? Color.white : .primary).frame(maxWidth: .infinity).frame(height: 36)
                 .background(fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous)).contentShape(Rectangle())
-        }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).keyboardShortcut(main ? .defaultAction : title == "나중에" ? .cancelAction : nil)
+        }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).keyboardShortcut(main ? .defaultAction : title == L("나중에") ? .cancelAction : nil)
     }
 }

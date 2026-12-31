@@ -12,8 +12,8 @@ struct ImageOptions: View {
                 ForEach(Self.sides, id: \.0) { side, symbol in icon(symbol, side.name) { editor.attachSelected(side) } }
             }.padding(2).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
             HStack(spacing: 2) {
-                icon("1.magnifyingglass", "원래 크기로") { editor.resetSelectedSize() }
-                icon(editor.drawing.fillsGaps ? "square.dashed.inset.filled" : "square.dashed", editor.drawing.fillsGaps ? "빈 곳을 투명하게" : "빈 곳을 바탕색으로") { editor.fillGaps(!editor.drawing.fillsGaps) }
+                icon("1.magnifyingglass", L("원래 크기로")) { editor.resetSelectedSize() }
+                icon(editor.drawing.fillsGaps ? "square.dashed.inset.filled" : "square.dashed", editor.drawing.fillsGaps ? L("빈 곳을 투명하게") : L("빈 곳을 바탕색으로")) { editor.fillGaps(!editor.drawing.fillsGaps) }
             }
         }
     }

@@ -4,9 +4,9 @@ import SwiftUI
 enum Align: Int, CaseIterable {
     case left, center, right, top, middle, bottom, across, down
 
-    var name: String { ["왼쪽", "가운데", "오른쪽", "위", "중간", "아래", "가로 간격", "세로 간격"][rawValue] }
+    var name: String { [L("왼쪽"), L("가운데"), L("오른쪽"), L("위"), L("중간"), L("아래"), L("가로 간격"), L("세로 간격")][rawValue] }
     var help: String {
-        ["왼쪽 끝을 한 줄로", "좌우 가운데를 한 줄로", "오른쪽 끝을 한 줄로", "위쪽 끝을 한 줄로", "위아래 가운데를 한 줄로", "아래쪽 끝을 한 줄로", "가로 간격을 똑같이", "세로 간격을 똑같이"][rawValue]
+        [L("왼쪽 끝을 한 줄로"), L("좌우 가운데를 한 줄로"), L("오른쪽 끝을 한 줄로"), L("위쪽 끝을 한 줄로"), L("위아래 가운데를 한 줄로"), L("아래쪽 끝을 한 줄로"), L("가로 간격을 똑같이"), L("세로 간격을 똑같이")][rawValue]
     }
     var symbol: String {
         ["align.horizontal.left.fill", "align.horizontal.center.fill", "align.horizontal.right.fill", "align.vertical.top.fill", "align.vertical.center.fill",

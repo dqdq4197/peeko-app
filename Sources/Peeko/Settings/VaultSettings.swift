@@ -14,8 +14,8 @@ struct VaultSections: View {
     var body: some View {
         // 보관함이 바뀔 때마다 다시 읽는다.
         let _ = keeper.version, set = Vault.isSet, here = Vault.spot(), left = Vault.waiting.count, lost = set && here == nil
-        PageGroup("보관함", note: !set ? "폴더를 고르거나 끌어다 놓으면, 찍은 것이 저장하지 않아도 그 폴더에 바로 생깁니다"
-                  : here == nil ? "그동안에도 캡처와 녹화는 계속할 수 있습니다" : "찍은 것이 바로 생깁니다. 폴더에 있던 다른 파일은 건드리지 않습니다") {
+        PageGroup(L("보관함"), note: !set ? L("폴더를 고르거나 끌어다 놓으면, 찍은 것이 저장하지 않아도 그 폴더에 바로 생깁니다")
+                  : here == nil ? L("그동안에도 캡처와 녹화는 계속할 수 있습니다") : L("찍은 것이 바로 생깁니다. 폴더에 있던 다른 파일은 건드리지 않습니다")) {
             PageRow { HStack(spacing: 12) {
                 // 폴더를 누르면 Finder에서 열린다. 오른쪽에는 바꾸는 단추만 둔다.
                 Button { if let u = set ? here : Vault.inside { NSWorkspace.shared.open(u) } } label: { HStack(spacing: 12) {
@@ -24,10 +24,10 @@ struct VaultSections: View {
                         .frame(width: 40, height: 40).background(dropping ? AnyShapeStyle(Color.accentColor.opacity(0.15)) : AnyShapeStyle(.primary.opacity(0.06)), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5) {
-                            Text(dropping ? "이 폴더에 두기" : set ? Self.name(Vault.chosen) : "기본 폴더").font(.system(size: 14, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                            Text(dropping ? L("이 폴더에 두기") : set ? Self.name(Vault.chosen) : L("기본 폴더")).font(.system(size: 14, weight: .medium)).lineLimit(1).truncationMode(.middle)
                             if !lost, !dropping { Image(systemName: "arrow.right.circle.fill").font(.system(size: 12)).foregroundStyle(over ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary)) }
                         }
-                        Text(dropping ? "놓으면 새 캡처가 여기에 생깁니다" : !set ? "이 Mac의 Peeko 전용 폴더입니다" : lost ? "폴더를 찾을 수 없습니다" : Self.path(here!)).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                        Text(dropping ? L("놓으면 새 캡처가 여기에 생깁니다") : !set ? L("이 Mac의 Peeko 전용 폴더입니다") : lost ? L("폴더를 찾을 수 없습니다") : Self.path(here!)).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                     }
                 }.contentShape(Rectangle()) }
                 .buttonStyle(.plain).allowsHitTesting(!lost).onHover { over = $0 }.help(lost ? "" : "Finder에서 보기").accessibilityHint(lost ? "" : "Finder에서 봅니다")
@@ -44,7 +44,7 @@ struct VaultSections: View {
                 keeper.change(to: u); return true
             } isTargeted: { on in withAnimation(still ? nil : .snappy(duration: 0.2)) { dropping = on } } }
             if let p = keeper.moving {
-                PageLine("보관함으로 옮기는 중") { ProgressView(value: p).frame(width: 160) }
+                PageLine(L("보관함으로 옮기는 중")) { ProgressView(value: p).frame(width: 160) }
             } else if left > 0 {
                 PageRow { HStack(spacing: 10) {
                     Image(systemName: "exclamationmark.circle.fill").font(.system(size: 17)).foregroundStyle(.orange).accessibilityHidden(true)
@@ -55,14 +55,14 @@ struct VaultSections: View {
             }
         }
         .animation(still ? nil : .snappy(duration: 0.25), value: keeper.version)
-        PageGroup("저장 공간") {
+        PageGroup(L("저장 공간")) {
             PageRow {
                 VStack(alignment: .leading, spacing: 9) {
-                    HStack { Text("Peeko가 쓰는 공간").font(.system(size: 13)); Spacer(); Text(keeper.room.map { DiskRoom.text($0.total) } ?? "재는 중").fontWeight(.semibold).monospacedDigit().foregroundStyle(keeper.room == nil ? .secondary : .primary) }
+                    HStack { Text("Peeko가 쓰는 공간").font(.system(size: 13)); Spacer(); Text(keeper.room.map { DiskRoom.text($0.total) } ?? L("재는 중")).fontWeight(.semibold).monospacedDigit().foregroundStyle(keeper.room == nil ? .secondary : .primary) }
                     RoomBar(room: keeper.room ?? .init())
                 }
             }
-            PageLine("오래된 캡처 정리", note: (days == 0 ? "켜면 " : "") + "찍기만 하고 저장하지 않은 것을 휴지통으로 옮깁니다. 저장한 것과 완성본, 완성본의 원본은 남습니다") {
+            PageLine(L("오래된 캡처 정리"), note: (days == 0 ? L("켜면 ") : "") + L("찍기만 하고 저장하지 않은 것을 휴지통으로 옮깁니다. 저장한 것과 완성본, 완성본의 원본은 남습니다")) {
                 Picker("오래된 캡처 정리", selection: Binding(get: { days }, set: choose)) {
                     Text("하지 않음").tag(0)
                     ForEach([30, 90, 365], id: \.self) { Text($0 == 365 ? "1년이 지나면" : "\($0)일이 지나면").tag($0) }
@@ -72,8 +72,8 @@ struct VaultSections: View {
         .onAppear { keeper.measure() }
     }
     private func notice(_ n: Int, lost: Bool) -> String {
-        if lost { return "새 캡처 \(n)개를 기본 폴더에 두었습니다. \(Vault.chosen?.hasPrefix("/Volumes/") == true ? "디스크를 다시 연결하면" : "폴더를 다시 찾으면") 옮깁니다." }
-        return keeper.trouble.map { "\(n)개를 옮기지 못했습니다. \($0)" } ?? "쓰고 있는 \(n)개는 다 쓴 뒤에 옮깁니다."
+        if lost { return L("새 캡처 \(n)개를 기본 폴더에 두었습니다. \(Vault.chosen?.hasPrefix("/Volumes/") == true ? L("디스크를 다시 연결하면") : L("폴더를 다시 찾으면")) 옮깁니다.") }
+        return keeper.trouble.map { L("\(n)개를 옮기지 못했습니다. \($0)") } ?? L("쓰고 있는 \(n)개는 다 쓴 뒤에 옮깁니다.")
     }
     /// 켜자마자 많은 것이 사라져 놀라지 않도록 먼저 알려 준다.
     private func choose(_ d: Int) {
@@ -82,9 +82,9 @@ struct VaultSections: View {
         Task {
             let list = await VaultKeeper.old(d); looking = false
             if !list.isEmpty {
-                let a = NSAlert(); a.messageText = "지금 \(list.count)개를 휴지통으로 옮깁니다"
-                a.informativeText = "\(d == 365 ? "1년" : "\(d)일") 넘게 그대로 둔, 저장하지 않은 캡처입니다. 저장한 것과 완성본은 옮기지 않습니다. 앞으로도 그만큼 지나면 옮깁니다."
-                a.addButton(withTitle: "정리 켜기"); a.addButton(withTitle: "취소")
+                let a = NSAlert(); a.messageText = L("지금 \(list.count)개를 휴지통으로 옮깁니다")
+                a.informativeText = L("\(d == 365 ? L("1년") : L("\(d)일")) 넘게 그대로 둔, 저장하지 않은 캡처입니다. 저장한 것과 완성본은 옮기지 않습니다. 앞으로도 그만큼 지나면 옮깁니다.")
+                a.addButton(withTitle: L("정리 켜기")); a.addButton(withTitle: L("취소"))
                 guard await VaultKeeper.ask(a) == .alertFirstButtonReturn else { return }
             }
             days = d; VaultKeeper.shared.clean()
@@ -98,7 +98,7 @@ struct VaultSections: View {
             let rest = up.dropFirst(root.count).split(separator: "/").map(String.init)
             var at = root, out = name.isEmpty ? [] : [name]
             for r in rest { at += "/" + r; out.append(FileManager.default.displayName(atPath: at)) }
-            return out.isEmpty ? "홈 폴더" : out.joined(separator: " › ")
+            return out.isEmpty ? L("홈 폴더") : out.joined(separator: " › ")
         }
         return (FileManager.default.componentsToDisplay(forPath: up) ?? [up]).joined(separator: " › ")
     }
@@ -108,7 +108,7 @@ struct VaultSections: View {
 private struct RoomBar: View {
     let room: Vault.Room
     @Still private var still
-    private var parts: [(name: String, size: Int64, tint: Color)] { [("동영상", room.movies, .indigo), ("이미지", room.images, .teal), ("원본", room.sources, .gray)] }
+    private var parts: [(name: String, size: Int64, tint: Color)] { [(L("동영상"), room.movies, .indigo), (L("이미지"), room.images, .teal), (L("원본"), room.sources, .gray)] }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             GeometryReader { g in

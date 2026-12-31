@@ -31,9 +31,9 @@ struct SidePanel<Extra: View, Content: View>: View {
                     Spacer(minLength: 0)
                     extra()
                     if let reset {
-                        PanelIcon(symbol: "arrow.counterclockwise", name: "처음 모습으로", run: reset).transition(.opacity)
+                        PanelIcon(symbol: "arrow.counterclockwise", name: L("처음 모습으로"), run: reset).transition(.opacity)
                     }
-                    PanelIcon(symbol: "xmark", name: "\(title) 설정 닫기", hint: key.isEmpty ? "닫기" : "닫기  \(key)", run: close)
+                    PanelIcon(symbol: "xmark", name: L("\(title) 설정 닫기"), hint: key.isEmpty ? L("닫기") : L("닫기  \(key)"), run: close)
                 }.padding(.leading, tabs == nil ? Self.inset : Self.inset - 4).padding(.trailing, 10).frame(height: 40)
                     .animation(.easeOut(duration: 0.15), value: reset == nil)
                 ScrollView {

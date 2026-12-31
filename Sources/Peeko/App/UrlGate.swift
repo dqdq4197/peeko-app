@@ -58,7 +58,7 @@ final class UrlGate {
         let films = c.url.hasPrefix("record-"), stops = films && recording()
         // 묻는 사이에 녹화가 시작되거나 끝났으면 허용한 일과 달라지므로 하지 않는다.
         let run = { [recording] in if !films || recording() == stops { c.run() } else { drop() } }
-        let ask = stops ? Ask(key: UrlBook.stop, title: "녹화 중지", symbol: MenuIcon.names["stop"]!, run: run, drop: drop)
+        let ask = stops ? Ask(key: UrlBook.stop, title: L("녹화 중지"), symbol: MenuIcon.names["stop"]!, run: run, drop: drop)
             : Ask(key: c.url, title: c.title, symbol: Self.symbol(c.url), run: run, drop: drop)
         if book.allows(ask.key) { run(); return }
         // 같은 것을 거듭 시켜도 창은 하나고, 끝없이 쌓이지 않는다.
@@ -91,12 +91,12 @@ final class UrlGate {
 }
 
 extension UrlGate.Ask {
-    var ask: String { "다른 앱에서 \(title)\(Self.tail(title)) 요청했습니다" }
+    var ask: String { L("다른 앱에서 \(title)\(Self.tail(title)) 요청했습니다") }
     /// 괄호 안은 읽지 않는다: 텍스트 복사(OCR)를.
     static func tail(_ s: String) -> String {
         let read = s.replacingOccurrences(of: #"\([^)]*\)$"#, with: "", options: .regularExpression)
-        guard let u = read.unicodeScalars.last?.value, (0xAC00...0xD7A3).contains(u) else { return "을(를)" }
-        return (u - 0xAC00) % 28 == 0 ? "를" : "을"
+        guard let u = read.unicodeScalars.last?.value, (0xAC00...0xD7A3).contains(u) else { return L("을(를)") }
+        return (u - 0xAC00) % 28 == 0 ? L("를") : L("을")
     }
 }
 

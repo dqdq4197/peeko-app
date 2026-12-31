@@ -22,11 +22,11 @@ final class FaceReader: @unchecked Sendable {
     init(_ f: FaceFilm, _ trim: Trim) async throws {
         show = f.show
         let source = AVURLAsset(url: f.url)
-        guard let t = try await source.loadTracks(withMediaType: .video).first else { throw CaptureError("내 모습 영상을 읽을 수 없습니다.") }
+        guard let t = try await source.loadTracks(withMediaType: .video).first else { throw CaptureError(L("내 모습 영상을 읽을 수 없습니다.")) }
         _ = try await t.load(.timeRange, .preferredTransform)
         let plan = f.plan.isEmpty ? [Clip(start: 0, end: f.seconds)] : f.plan
         let asset = try f.bits.map { b in try Reel.compose([Lane(.video, b.map { .init(track: t, start: $0.start, length: $0.length, at: $0.at) })], plan, size: .zero).film } ?? Reel.compose([t], plan)
-        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw CaptureError("내 모습 영상을 읽을 수 없습니다.") }
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw CaptureError(L("내 모습 영상을 읽을 수 없습니다.")) }
         let p = try await track.load(.preferredTransform)
         upright = CGAffineTransform(a: p.a, b: -p.b, c: -p.c, d: p.d, tx: 0, ty: 0)
         // 구간의 첫 장면이 그보다 조금 앞에서 시작했을 수 있다.

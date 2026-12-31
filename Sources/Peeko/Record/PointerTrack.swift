@@ -27,11 +27,11 @@ struct PointerTrack: Codable, Equatable {
         let raw = [UInt8](try c.decode(Data.self, forKey: .spots))
         func word(_ i: Int) -> UInt32 { UInt32(raw[i]) | UInt32(raw[i + 1]) << 8 | UInt32(raw[i + 2]) << 16 | UInt32(raw[i + 3]) << 24 }
         func real(_ i: Int) -> Double { Double(Float(bitPattern: word(i))) }
-        guard raw.count % 16 == 0, width > 0, height > 0 else { throw CaptureError("포인터 기록이 손상되었습니다.") }
+        guard raw.count % 16 == 0, width > 0, height > 0 else { throw CaptureError(L("포인터 기록이 손상되었습니다.")) }
         var last = -Double.infinity
         for i in stride(from: 0, to: raw.count, by: 16) {
             let s = Spot(t: real(i), x: real(i + 4), y: real(i + 8), shape: Int(word(i + 12)))
-            guard s.t.isFinite, s.x.isFinite, s.y.isFinite, s.t >= last, shapes.indices.contains(s.shape) else { throw CaptureError("포인터 기록이 손상되었습니다.") }
+            guard s.t.isFinite, s.x.isFinite, s.y.isFinite, s.t >= last, shapes.indices.contains(s.shape) else { throw CaptureError(L("포인터 기록이 손상되었습니다.")) }
             last = s.t; spots.append(s)
         }
     }

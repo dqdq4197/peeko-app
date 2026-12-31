@@ -26,7 +26,7 @@ enum DesktopIcons {
             Capture.visibleWindows.insert(CGWindowID(p.windowNumber))
             covers.append(p)
         }
-        if covers.isEmpty { HUD.show("배경화면을 읽을 수 없어 아이콘을 숨기지 못했습니다") }
+        if covers.isEmpty { HUD.show(L("배경화면을 읽을 수 없어 아이콘을 숨기지 못했습니다")) }
     }
 
     static func show() {

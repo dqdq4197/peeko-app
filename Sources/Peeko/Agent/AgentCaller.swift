@@ -65,7 +65,7 @@ struct AgentCaller: Equatable, Sendable {
     private static func keep(_ p: Running, _ c: AgentCaller) -> AgentCaller {
         known.withLock { if $0.count > 200 { $0 = [:] }; $0[p.mark] = c }; return c
     }
-    private static func unknown(_ pid: pid_t) -> AgentCaller { AgentCaller(key: once + (Running(pid)?.mark ?? "\(pid)"), name: "알 수 없는 프로그램") }
+    private static func unknown(_ pid: pid_t) -> AgentCaller { AgentCaller(key: once + (Running(pid)?.mark ?? "\(pid)"), name: L("알 수 없는 프로그램")) }
     private static func unsure(_ file: String, runner: String? = nil, mark: String? = nil) -> AgentCaller {
         AgentCaller(key: mark.map { once + $0 } ?? "file:" + (runner.map { $0 + "|" } ?? "") + file, name: (file as NSString).lastPathComponent, file: file)
     }

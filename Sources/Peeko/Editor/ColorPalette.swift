@@ -95,21 +95,21 @@ struct ColorPalette: View {
                 Button(action: sample) { Image(systemName: "eyedropper").font(.system(size: 13, weight: .medium)).frame(width: 32, height: 30).contentShape(Rectangle()) }
                     .buttonStyle(BarButtonStyle(fill: 0.07, tint: .primary)).help("화면에서 색 뽑기").accessibilityLabel("화면에서 색 뽑기")
             }
-            row("내 색") {
+            row(L("내 색")) {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(26), spacing: (Self.width - 26 * 7) / 6), count: 7), alignment: .leading, spacing: 4) {
                     keep
                     ForEach(mine, id: \.self) { hex in
-                        dot(hex, "내 색").contextMenu { Button("내 색에서 빼기") { change { saved.remove(hex) } } }
+                        dot(hex, L("내 색")).contextMenu { Button("내 색에서 빼기") { change { saved.remove(hex) } } }
                             .transition(.scale(scale: 0.4).combined(with: .opacity))
                     }
                 }
             }
             if !shown.isEmpty {
-                row("최근") {
+                row(L("최근")) {
                     HStack(spacing: 0) {
                         ForEach(Array(shown.enumerated()), id: \.element) { i, hex in
                             if i > 0 { Spacer(minLength: 0) }
-                            dot(hex, "최근 색")
+                            dot(hex, L("최근 색"))
                         }
                         ForEach(shown.count..<max(shown.count, RecentColors.limit), id: \.self) { _ in Spacer(minLength: 0); Color.clear.frame(width: 26, height: 26) }
                     }
@@ -142,7 +142,7 @@ struct ColorPalette: View {
     /// 지금 색을 담는다. 이미 담은 색이면 뺀다.
     private var keep: some View {
         let hex = HSB.hex(now.color), has = mine.contains(hex), full = !has && mine.count >= SavedColors.limit
-        let name = has ? "내 색에서 빼기" : full ? "\(SavedColors.limit)개까지 담을 수 있습니다" : "지금 색 담기"
+        let name = has ? L("내 색에서 빼기") : full ? L("\(SavedColors.limit)개까지 담을 수 있습니다") : L("지금 색 담기")
         return Button {
             // 화면을 그릴 때 본 색이 아니라 누른 순간의 색으로 정한다. 그리기가 늦으면 둘이 다를 수 있다.
             let hex = HSB.hex(color)

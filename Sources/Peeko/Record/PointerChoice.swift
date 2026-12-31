@@ -65,7 +65,7 @@ struct PointerStage: NSViewRepresentable {
             world.addSublayer(arrow)
             layer?.addSublayer(world)
             guard !thumb else { return }
-            setAccessibilityElement(true); setAccessibilityRole(.image); setAccessibilityLabel("포인터 미리보기")
+            setAccessibilityElement(true); setAccessibilityRole(.image); setAccessibilityLabel(L("포인터 미리보기"))
         }
         required init?(coder: NSCoder) { fatalError() }
 
@@ -165,7 +165,7 @@ struct PointerSettings: View {
         withAnimation(still ? nil : .snappy(duration: 0.25)) { style = s }
     }
     var body: some View {
-        PageGroup("포인터", note: "미리보기에 마우스를 올리고 눌러 보세요. 모양 칸은 올리기만 해도 움직입니다. 오른쪽 클릭은 물결이 두 번 퍼집니다") {
+        PageGroup(L("포인터"), note: L("미리보기에 마우스를 올리고 눌러 보세요. 모양 칸은 올리기만 해도 움직입니다. 오른쪽 클릭은 물결이 두 번 퍼집니다")) {
             PageRow { VStack(alignment: .leading, spacing: 12) {
                 PointerStage(style: style, still: still).frame(height: 120).frame(maxWidth: .infinity)
                     .background { LinearGradient(stops: [.init(color: Color(white: 0.97), location: 0.5), .init(color: Color(white: 0.17), location: 0.5)], startPoint: .leading, endPoint: .trailing) }
@@ -174,17 +174,17 @@ struct PointerSettings: View {
                 if style.mode != .off {
                     HStack(spacing: 12) {
                         ForEach(PointerStyle.Shape.allCases, id: \.self) { s in
-                            PictureChoice(title: s.title, note: "포인터 모양", on: s == style.shape) { set { $0.shape = s } } picture: { PointerThumb(shape: s, tint: style.tint, mode: style.mode).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) }
+                            PictureChoice(title: s.title, note: L("포인터 모양"), on: s == style.shape) { set { $0.shape = s } } picture: { PointerThumb(shape: s, tint: style.tint, mode: style.mode).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) }
                         }
                     }.transition(.opacity)
                 }
             } }
-            PageLine("강조") { Picker("포인터 강조", selection: Binding(get: { style.mode }, set: { m in set { $0.mode = m } })) {
+            PageLine(L("강조")) { Picker("포인터 강조", selection: Binding(get: { style.mode }, set: { m in set { $0.mode = m } })) {
                 ForEach(PointerStyle.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
             }.pickerStyle(.segmented) }
             if style.mode != .off {
-                PageLine("색") { PointerTints(selected: style.tint, ring: .accentColor) { t in set { $0.tint = t } } }
-                PageLine("크기") { Picker("포인터 크기", selection: Binding(get: { style.size }, set: { z in set { $0.size = z } })) {
+                PageLine(L("색")) { PointerTints(selected: style.tint, ring: .accentColor) { t in set { $0.tint = t } } }
+                PageLine(L("크기")) { Picker("포인터 크기", selection: Binding(get: { style.size }, set: { z in set { $0.size = z } })) {
                     ForEach(PointerStyle.Size.allCases, id: \.self) { Text($0.title).tag($0) }
                 }.pickerStyle(.segmented) }
             }

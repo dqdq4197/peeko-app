@@ -17,16 +17,16 @@ enum Era: CaseIterable {
 enum Permit: String, CaseIterable, Identifiable {
     case screen, control, keys, camera, mic, speech
     var id: String { rawValue }
-    var name: String { switch self { case .screen: "화면 기록"; case .control: Self.controlName; case .keys: "입력 모니터링"; case .camera: "카메라"; case .mic: "마이크"; case .speech: "음성 인식" } }
-    private static var controlName: String { switch Era.now { case .classic: "손쉬운 사용"; case .renamed: "기기 제어 및 데이터 접근"; case .split: "시스템 및 앱 보호 기능 오버라이드" } }
+    var name: String { switch self { case .screen: L("화면 기록"); case .control: Self.controlName; case .keys: L("입력 모니터링"); case .camera: L("카메라"); case .mic: L("마이크"); case .speech: L("음성 인식") } }
+    private static var controlName: String { switch Era.now { case .classic: L("손쉬운 사용"); case .renamed: L("기기 제어 및 데이터 접근"); case .split: L("시스템 및 앱 보호 기능 오버라이드") } }
     var why: String {
         switch self {
-        case .screen: "화면을 찍고 녹화합니다"
-        case .control: "자동 스크롤에 씁니다"
-        case .keys: "녹화에 누른 키를 보여 줍니다"
-        case .camera: "녹화에 내 모습을 담습니다"
-        case .mic: "녹화와 녹음에 목소리를 담습니다"
-        case .speech: "말소리로 자막을 만듭니다"
+        case .screen: L("화면을 찍고 녹화합니다")
+        case .control: L("자동 스크롤에 씁니다")
+        case .keys: L("녹화에 누른 키를 보여 줍니다")
+        case .camera: L("녹화에 내 모습을 담습니다")
+        case .mic: L("녹화와 녹음에 목소리를 담습니다")
+        case .speech: L("말소리로 자막을 만듭니다")
         }
     }
     var symbol: String { switch self { case .screen: "rectangle.dashed.badge.record"; case .control: "accessibility"; case .keys: "keyboard"; case .camera: "camera.fill"; case .mic: "mic.fill"; case .speech: "waveform" } }
@@ -37,15 +37,15 @@ enum Permit: String, CaseIterable, Identifiable {
     /// macOS가 묻는 창을 띄우지 않아 설정을 바로 열어야 하는지.
     var silent: Bool { self == .control && Era.now == .split }
     /// 넓은 권한이라 어디에 쓰는지 안내에서도 밝힌다.
-    var aside: String? { silent ? "이미 목록에 있으면 −로 지우고 다시 넣으세요.\n자동 스크롤에만 쓰며, 캡처와 녹화에는 필요 없습니다." : nil }
+    var aside: String? { silent ? L("이미 목록에 있으면 −로 지우고 다시 넣으세요.\n자동 스크롤에만 쓰며, 캡처와 녹화에는 필요 없습니다.") : nil }
 
     /// 시스템 설정에서 할 일. 켠 뒤 앱을 다시 열어야 하는 것은 macOS가 그때 묻는다.
     var steps: [String] {
         switch self {
-        case .screen: ["목록에서 Peeko 켜기", "'종료하고 다시 열기' 누르기"]
-        case .control: silent ? ["+를 누르고 Peeko 고르기", "'시스템 보호 기능 오버라이드' 고르기", "경고를 읽고 허용하기"] : ["목록에서 Peeko 켜기"]
-        case .keys: ["목록에서 Peeko 켜기", "'종료하고 다시 열기' 누르기"]
-        default: ["목록에서 Peeko 켜기", "macOS가 물으면 다시 열기"]
+        case .screen: [L("목록에서 Peeko 켜기"), L("'종료하고 다시 열기' 누르기")]
+        case .control: silent ? [L("+를 누르고 Peeko 고르기"), L("'시스템 보호 기능 오버라이드' 고르기"), L("경고를 읽고 허용하기")] : [L("목록에서 Peeko 켜기")]
+        case .keys: [L("목록에서 Peeko 켜기"), L("'종료하고 다시 열기' 누르기")]
+        default: [L("목록에서 Peeko 켜기"), L("macOS가 물으면 다시 열기")]
         }
     }
     var allowed: Bool {
@@ -83,11 +83,11 @@ enum ControlAccess {
 enum RecordLack {
     /// 이번에 켜 둔 동안 이미 권한 것. 녹화할 때마다 되풀이해 묻지 않는다.
     static var offered: Set<Permit> = []
-    static let note = "꺼져 있어 담지 못했습니다"
+    static let note = L("꺼져 있어 담지 못했습니다")
     static func told(_ all: [Permit]) -> String? {
         guard !all.isEmpty else { return nil }
-        let what = all.map { switch $0 { case .mic: "목소리"; case .camera: "내 모습"; case .keys: "누른 키"; default: $0.name } }
-        return "\(all.map(\.name).joined(separator: ", ")) 권한이 없어 \(what.joined(separator: ", ")) 없이 녹화합니다"
+        let what = all.map { switch $0 { case .mic: L("목소리"); case .camera: L("내 모습"); case .keys: L("누른 키"); default: $0.name } }
+        return L("\(all.map(\.name).joined(separator: ", ")) 권한이 없어 \(what.joined(separator: ", ")) 없이 녹화합니다")
     }
     /// 녹화하는 중인지. 점검할 때만 바꾼다.
     static var busy: () -> Bool = { Recorder.current != nil }

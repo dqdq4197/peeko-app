@@ -159,21 +159,21 @@ struct EditorView: View {
     private func hover(_ item: Item, _ on: Bool) { if on { hovered = item } else if hovered == item { hovered = nil } }
     static func label(_ i: Item) -> (name: String, key: String) {
         switch i {
-        case .tool(.spotlight): ("스포트라이트 · 돋보기", Tool.spotlight.key.name)   // 돋보기가 이 안에 있음을 알린다.
-        case .tool(.text): ("텍스트 · 글자 고치기", Tool.text.key.name)
-        case .tool(.pen): ("펜 · 멈추면 반듯하게", Tool.pen.key.name)
+        case .tool(.spotlight): (L("스포트라이트 · 돋보기"), Tool.spotlight.key.name)   // 돋보기가 이 안에 있음을 알린다.
+        case .tool(.text): (L("텍스트 · 글자 고치기"), Tool.text.key.name)
+        case .tool(.pen): (L("펜 · 멈추면 반듯하게"), Tool.pen.key.name)
         case .tool(let t): (t.title, t.key.name)
-        case .privacy: ("개인정보 찾기", "⇧M")
+        case .privacy: (L("개인정보 찾기"), "⇧M")
         case .insert: (Tool.image.title, Tool.image.key.name)
-        case .export: ("형식과 크기", "")
-        case .tone: ("보정", "E")
-        case .backdrop: ("배경", "B")
-        case .undo: ("실행 취소", "⌘Z")
-        case .redo: ("다시 실행", "⇧⌘Z")
-        case .share: ("공유", "")
-        case .pin: ("화면에 고정", "")
-        case .copy: ("복사", "⌘C")
-        case .save: ("\(Library.shelfName)에 저장", "⌘S")
+        case .export: (L("형식과 크기"), "")
+        case .tone: (L("보정"), "E")
+        case .backdrop: (L("배경"), "B")
+        case .undo: (L("실행 취소"), "⌘Z")
+        case .redo: (L("다시 실행"), "⇧⌘Z")
+        case .share: (L("공유"), "")
+        case .pin: (L("화면에 고정"), "")
+        case .copy: (L("복사"), "⌘C")
+        case .save: (L("\(Library.shelfName)에 저장"), "⌘S")
         }
     }
     @ViewBuilder private var tipView: some View {
@@ -191,7 +191,7 @@ struct EditorView: View {
     }
     private func tipLabel(_ tip: Item) -> some View {
         let (plain, key) = Self.label(tip)
-        let detail: String = tip == .save ? editor.exporter.summary.map { " · \($0)" } ?? "" : tip == .copy && !editor.picked.isEmpty ? " · 고른 표시도 함께" : ""
+        let detail: String = tip == .save ? editor.exporter.summary.map { " · \($0)" } ?? "" : tip == .copy && !editor.picked.isEmpty ? L(" · 고른 표시도 함께") : ""
         let shape = RoundedRectangle(cornerRadius: 7)
         return HStack(spacing: 6) {
             Text(plain + detail)
@@ -234,7 +234,7 @@ struct ZoomBar: View {
     let canvas: CanvasView
     var body: some View {
         HStack(spacing: 0) {
-            step("minus", "축소", -1)
+            step("minus", L("축소"), -1)
             Menu {
                 Button("화면에 맞춤  ⌘0") { canvas.zoomToFit() }
                 Button("실제 크기  ⌘1") { canvas.zoom(to: 100) }
@@ -245,7 +245,7 @@ struct ZoomBar: View {
             }
             .menuStyle(.button).menuIndicator(.hidden).buttonStyle(BarButtonStyle(fill: 0)).fixedSize()
             .accessibilityLabel("배율 \(editor.zoom)%")
-            step("plus", "확대", 1)
+            step("plus", L("확대"), 1)
         }
         .padding(4).modifier(FloatingBar())
     }

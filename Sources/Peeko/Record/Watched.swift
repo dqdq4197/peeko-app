@@ -9,7 +9,7 @@ import SwiftUI
 struct Watched<Value> {
     private var value: Value
     init(wrappedValue: Value) { value = wrappedValue }
-    @available(*, unavailable, message: "MovieModel 안에서만 쓴다") var wrappedValue: Value { get { fatalError() } set { fatalError() } }
+    @available(*, unavailable, message: "MovieModel 안에서만 쓴다") var wrappedValue: Value { get { fatalError() } set { fatalError() } }   // 옮기지 않음: 컴파일러가 하는 말
     static subscript(_enclosingInstance o: MovieModel, wrapped key: ReferenceWritableKeyPath<MovieModel, Value>, storage store: ReferenceWritableKeyPath<MovieModel, Watched<Value>>) -> Value {
         get { o.watching.access(o, keyPath: key); return o[keyPath: store].value }
         set { o.watching.withMutation(of: o, keyPath: key) { o[keyPath: store].value = newValue } }

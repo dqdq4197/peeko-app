@@ -47,7 +47,7 @@ final class Shelf: NSObject, NSWindowDelegate {
         if let s = current { s.close(); return }
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
         let s = Shelf(folder: folder ?? Library.folder, area: screen.visibleFrame)
-        guard !s.pick.order.isEmpty else { HUD.show("아직 캡처가 없습니다"); return }
+        guard !s.pick.order.isEmpty else { HUD.show(L("아직 캡처가 없습니다")); return }
         current = s
         s.open()
     }
@@ -69,7 +69,7 @@ final class Shelf: NSObject, NSWindowDelegate {
     private lazy var real = NSScreen.screens.contains { $0.frame.intersects(area) }
     private var mover: CardMover!, watch: [Any] = [], dragging = false
     /// 점검할 때 실제 클립보드와 편집 창을 건드리지 않게 바꾼다.
-    var copier: ([URL]) -> Void = { Library.copyToPasteboard($0); HUD.show($0.count == 1 ? "복사했습니다" : "\($0.count)개를 복사했습니다") }
+    var copier: ([URL]) -> Void = { Library.copyToPasteboard($0); HUD.show($0.count == 1 ? L("복사했습니다") : L("\($0.count)개를 복사했습니다")) }
     var opener: (URL) -> Void = { u in
         if u.pathExtension == "png" { AnnotateWindow.open(u) } else if u.pathExtension == "mov" { MovieEditor.open(u, flat: false) } else { NSWorkspace.shared.open(u) }
     }
@@ -95,7 +95,7 @@ final class Shelf: NSObject, NSWindowDelegate {
         scroll.documentView = row
         for v in [back, scroll, bar] { root.addSubview(v) }
         panel.contentView = root
-        row.setAccessibilityElement(true); row.setAccessibilityRole(.list); row.setAccessibilityLabel("최근 캡처")
+        row.setAccessibilityElement(true); row.setAccessibilityRole(.list); row.setAccessibilityLabel(L("최근 캡처"))
         update()
         watch = [model.$items.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.update() },
                  model.$roles.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.update() },
@@ -116,7 +116,7 @@ final class Shelf: NSObject, NSWindowDelegate {
 
     static func ago(_ d: Date, now: Date = Date()) -> String {
         let s = max(0, Int(now.timeIntervalSince(d)))
-        return s < 60 ? "방금" : s < 3600 ? "\(s / 60)분 전" : s < 86400 ? "\(s / 3600)시간 전" : "\(s / 86400)일 전"
+        return s < 60 ? L("방금") : s < 3600 ? L("\(s / 60)분 전") : s < 86400 ? L("\(s / 3600)시간 전") : L("\(s / 86400)일 전")
     }
 
     private func update() {
@@ -282,17 +282,17 @@ final class Shelf: NSObject, NSWindowDelegate {
     func menu() -> NSMenu {
         let m = NSMenu(), urls = pick.list
         guard let u = urls.first else { return m }
-        m.addItem(RunItem("복사", "doc.on.doc", key: "\r") { [weak self] in self?.copy(urls) })
+        m.addItem(RunItem(L("복사"), "doc.on.doc", key: "\r") { [weak self] in self?.copy(urls) })
         if urls.count == 1 {
             let still = u.pathExtension == "png", role = model.roles[u]
-            m.addItem(RunItem(still ? "크게 보기" : "재생", still ? "eye" : "play", key: " ") { [weak self] in self?.look() })
-            m.addItem(RunItem(role == .film ? "이어서 편집" : still || u.pathExtension == "mov" ? "편집" : "열기", "pencil") { [weak self] in self?.edit(u) })
+            m.addItem(RunItem(still ? L("크게 보기") : L("재생"), still ? "eye" : "play", key: " ") { [weak self] in self?.look() })
+            m.addItem(RunItem(role == .film ? L("이어서 편집") : still || u.pathExtension == "mov" ? L("편집") : L("열기"), "pencil") { [weak self] in self?.edit(u) })
             RoleMenu.items(u, role, flat: { [weak self] in self?.done(); self?.flat($0) }, reveal: { [weak self] in self?.done(); self?.revealer($0) }).forEach(m.addItem)
-            if still { m.addItem(RunItem("화면에 고정", "pin") { [weak self] in self?.done(); PinWindow.show(u) }) }
+            if still { m.addItem(RunItem(L("화면에 고정"), "pin") { [weak self] in self?.done(); PinWindow.show(u) }) }
         }
         m.addItem(.separator())
-        m.addItem(RunItem("카드로 꺼내기", "rectangle.stack.badge.plus") { [weak self] in self?.done(); urls.reversed().forEach { QuickAccess.shared.show($0) } })
-        m.addItem(RunItem("Finder에서 보기", "folder") { [weak self] in self?.done(); NSWorkspace.shared.activateFileViewerSelecting(urls) })
+        m.addItem(RunItem(L("카드로 꺼내기"), "rectangle.stack.badge.plus") { [weak self] in self?.done(); urls.reversed().forEach { QuickAccess.shared.show($0) } })
+        m.addItem(RunItem(L("Finder에서 보기"), "folder") { [weak self] in self?.done(); NSWorkspace.shared.activateFileViewerSelecting(urls) })
         return m
     }
 
@@ -423,8 +423,8 @@ private struct ShelfFoot: View {
             }
             if model.count > 1 { Text("\(model.count)개 선택").fontWeight(.semibold).monospacedDigit() }
             if model.key {
-                hint("↩", "복사")
-                if model.count == 1 { hint("Space", "크게 보기") }
+                hint("↩", L("복사"))
+                if model.count == 1 { hint("Space", L("크게 보기")) }
             }
             if !model.key || !model.held { Text("끌어서 놓기").foregroundStyle(.white.opacity(0.62)) }
             Spacer(minLength: 0)

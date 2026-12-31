@@ -205,16 +205,16 @@ enum Joined {
 
     static func add(_ from: URL) throws -> String {
         let fm = FileManager.default
-        guard canAdd(from) else { throw CaptureError("동영상 파일만 이어 붙일 수 있습니다.") }
-        guard let print = Ties.print(from) else { throw CaptureError("파일을 읽을 수 없습니다.") }
+        guard canAdd(from) else { throw CaptureError(L("동영상 파일만 이어 붙일 수 있습니다.")) }
+        guard let print = Ties.print(from) else { throw CaptureError(L("파일을 읽을 수 없습니다.")) }
         let name = print + "." + from.pathExtension.lowercased(), to = url(name)
-        guard valid(name) else { throw CaptureError("쓸 수 없는 파일입니다.") }
+        guard valid(name) else { throw CaptureError(L("쓸 수 없는 파일입니다.")) }
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         if !fm.fileExists(atPath: to.path) {
             let size = ((try? fm.attributesOfItem(atPath: from.path))?[.size] as? Int64) ?? 0
             let part = folder.appendingPathComponent(UUID().uuidString + ".part")
             if clonefile(from.path, part.path, 0) != 0 {
-                if let free = DiskRoom.free(at: to), free < size + 200_000_000 { throw CaptureError("저장 공간이 모자랍니다. \(DiskRoom.text(size))가 필요합니다.") }
+                if let free = DiskRoom.free(at: to), free < size + 200_000_000 { throw CaptureError(L("저장 공간이 모자랍니다. \(DiskRoom.text(size))가 필요합니다.")) }
                 try fm.copyItem(at: from, to: part)
             }
             do { try fm.moveItem(at: part, to: to) } catch { try? fm.removeItem(at: part); throw error }
@@ -331,7 +331,7 @@ struct Footage: Sendable, Equatable {
             open[u] = (a, v, s)
         }
         let video = try parts.map { p -> Lane.Bit in
-            guard let t = open[(screens ? p.screen : nil) ?? p.film]?.1 else { throw CaptureError("이어 붙인 영상을 읽을 수 없습니다.") }
+            guard let t = open[(screens ? p.screen : nil) ?? p.film]?.1 else { throw CaptureError(L("이어 붙인 영상을 읽을 수 없습니다.")) }
             return .init(track: t, start: p.start, length: p.length, at: p.at, seat: p.seat)
         }
         let all = [Lane(.video, video)] + (0..<sounds).map { k in
@@ -354,7 +354,7 @@ extension Reel {
         let film = AVMutableComposition(), mixed = lanes.first { $0.mixed } != nil
         func time(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600_000) }
         let made = try lanes.map { l -> (Lane, AVMutableCompositionTrack) in
-            guard let c = film.addMutableTrack(withMediaType: l.type, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw CaptureError("동영상을 이을 수 없습니다.") }
+            guard let c = film.addMutableTrack(withMediaType: l.type, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw CaptureError(L("동영상을 이을 수 없습니다.")) }
             if !mixed, let t = l.bits.first?.track { c.preferredTransform = t.preferredTransform }
             return (l, c)
         }

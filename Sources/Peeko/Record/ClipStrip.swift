@@ -30,7 +30,7 @@ extension MovieModel {
         if before != nil { reel.setHold(id, s) } else { stopPlaying(); edit { reel.setHold(id, s) } }
     }
     func joinClip(_ i: Int) { edit { reel.join(i) } }
-    static func seconds(_ s: Double) -> String { s < 60 ? String(format: "%.1f초", s) : String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
+    static func seconds(_ s: Double) -> String { s < 60 ? String(format: L("%.1f초"), s) : String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
 }
 
 /// 썸네일 띠. 양 끝을 당겨 자르고, 재생 위치에서 나누고, 조각을 골라 지우거나 빨리 감는다.
@@ -142,7 +142,7 @@ struct MovieTimeline: View {
         .disabled(model.progress != nil)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("남길 구간")
-        .accessibilityValue(String(format: "%.1f초부터 %.1f초까지, 조각 %d개", model.trim.start, model.trim.end, model.reel.clips.count))
+        .accessibilityValue(String(format: L("%.1f초부터 %.1f초까지, 조각 %d개"), model.trim.start, model.trim.end, model.reel.clips.count))
     }
 
     private func change(_ v: DragGesture.Value, _ width: CGFloat) {
@@ -258,7 +258,7 @@ struct MovieTimeline: View {
             .frame(width: view.w, height: h, alignment: .topLeading).contentShape(Rectangle())
             .animation(.easeOut(duration: 0.12), value: on).animation(.easeOut(duration: 0.12), value: pointed)
             .contextMenu { menu(i, kept) }
-            .accessibilityElement().accessibilityLabel("조각 \(i + 1)\(kept.isHold ? ", 멈춘 장면" : kept.rate == 1 ? "" : ", \(ZoomLane.name(kept.rate)) 빠르게")").accessibilityValue(MovieModel.seconds(kept.length))
+            .accessibilityElement().accessibilityLabel("조각 \(i + 1)\(kept.isHold ? L(", 멈춘 장면") : kept.rate == 1 ? "" : L(", \(ZoomLane.name(kept.rate)) 빠르게"))").accessibilityValue(MovieModel.seconds(kept.length))
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { model.pickClip(kept.id); model.seek(kept.start) }
             .accessibilityAction(named: "지우기") { model.removeClip(kept.id) }
@@ -354,7 +354,7 @@ struct MovieTimeline: View {
                 Button { model.restore(after: i) } label: {
                     HStack(spacing: 3) {
                         Image(systemName: over == i ? "arrow.uturn.backward" : "arrow.left.and.right").font(.system(size: 8.5, weight: .bold))
-                        if !tight { Text(over == i ? "되살리기" : gone).font(.system(size: 10.5, weight: .semibold).monospacedDigit()).fixedSize() }
+                        if !tight { Text(over == i ? L("되살리기") : gone).font(.system(size: 10.5, weight: .semibold).monospacedDigit()).fixedSize() }
                     }
                     .foregroundStyle(.black.opacity(0.85)).frame(width: w, height: 20).background(over == i ? Color.clip : .white, in: Capsule()).shadow(color: .black.opacity(0.4), radius: 2.5, y: 1).contentShape(Capsule())
                 }

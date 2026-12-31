@@ -32,7 +32,7 @@ final class PermitCard {
         /// 목록에 없을 때 끌어다 놓을 아이콘을 펼쳤는지.
         @Published var adding = false
         /// 권할 때 이름 아래에 적는 까닭.
-        var note = "꺼져 있습니다"
+        var note = L("꺼져 있습니다")
         init(_ p: Permit, _ f: Face) { permit = p; face = f; last = f }
     }
     /// 지금 자리를 비운 줄. 그 줄이 있던 창이 점선으로 자리를 남긴다.
@@ -79,7 +79,7 @@ final class PermitCard {
     /// 묻는 창이 뜨기를 기다리는 때.
     static let asks = 0.8
     /// 거절해 둔 권한이 필요할 때 먼저 권한다. 누르기 전에는 설정을 열지 않는다.
-    static func offer(_ p: Permit, note: String = "꺼져 있습니다", then: @escaping () -> Void = {}) {
+    static func offer(_ p: Permit, note: String = L("꺼져 있습니다"), then: @escaping () -> Void = {}) {
         guard current?.look.permit != p, !world.allowed(p) else { return }
         current?.close()
         let size = size(.offer, p), w = NSApp.keyWindow?.frame ?? world.area(touch)
@@ -107,7 +107,7 @@ final class PermitCard {
         look = Look(p, face); self.home = home; self.then = then
         panel = Pane(contentRect: at, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false; panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true; panel.hidesOnDeactivate = false
-        panel.level = Self.world.level; panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]; panel.title = "\(p.name) 켜기"
+        panel.level = Self.world.level; panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]; panel.title = L("\(p.name) 켜기")
         let host = FirstMouseHost(rootView: PermitCardView(look: look, act: { [weak self] in self?.press($0) })); host.sizingOptions = []; panel.contentView = host
         watch = Moment.every(1 / 60) { [weak self] in self?.follow() }
     }
@@ -294,7 +294,7 @@ struct PermitRowFace: View {
             PermitBadge(symbol: on ? "checkmark" : permit.symbol, color: on ? .green : .accentColor)
             VStack(alignment: .leading, spacing: 1) {
                 Text(permit.name).font(.system(size: 13.5, weight: .semibold)).minimumScaleFactor(0.75)
-                Text(on ? "켜짐" : note ?? permit.why).font(.system(size: 12)).foregroundStyle(GateLook.quiet)
+                Text(on ? L("켜짐") : note ?? permit.why).font(.system(size: 12)).foregroundStyle(GateLook.quiet)
             }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             if let action, !on { Button(action.title, action: action.run).buttonStyle(PermitButton()).keyboardShortcut(.defaultAction).disabled(busy) }
         }.padding(.horizontal, 14).frame(height: 64)
@@ -350,7 +350,7 @@ struct PermitCardView: View {
         case .row: PermitRowFace(permit: look.permit)
         case .offer:
             HStack(spacing: 8) {
-                PermitRowFace(permit: look.permit, note: look.note, action: ("설정 열기…", { act(.open) })).padding(.trailing, -10)
+                PermitRowFace(permit: look.permit, note: look.note, action: (L("설정 열기…"), { act(.open) })).padding(.trailing, -10)
                 cross.padding(.trailing, 12)
             }
         case .guide: guide
@@ -404,7 +404,7 @@ struct AppTile: NSViewRepresentable {
     }
     func makeNSView(context: Context) -> Tile {
         let v = Tile(); v.image = NSApp.applicationIconImage; v.imageScaling = .scaleProportionallyUpOrDown; v.isEditable = false; v.unregisterDraggedTypes()
-        v.setAccessibilityLabel("Peeko 앱"); return v
+        v.setAccessibilityLabel(L("Peeko 앱")); return v
     }
     func updateNSView(_ v: Tile, context: Context) {}
     func sizeThatFits(_ p: ProposedViewSize, nsView: Tile, context: Context) -> CGSize? { p.replacingUnspecifiedDimensions(by: CGSize(width: 48, height: 48)) }

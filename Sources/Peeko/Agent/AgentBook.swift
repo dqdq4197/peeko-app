@@ -87,11 +87,11 @@ final class AgentBook: ObservableObject {
 
     var rows: [Row] {
         func row(_ s: Seen, _ title: String) -> Row {
-            Row(id: s.id, title: title, state: s.allowed == false ? .blocked : .linked(s.used), note: s.sure == false ? "확인되지 않은 프로그램" : s.key != nil && s.allowed == nil ? "처음 쓸 때 허용할지 묻습니다" : nil)
+            Row(id: s.id, title: title, state: s.allowed == false ? .blocked : .linked(s.used), note: s.sure == false ? L("확인되지 않은 프로그램") : s.key != nil && s.allowed == nil ? L("처음 쓸 때 허용할지 묻습니다") : nil)
         }
         var out = AgentKind.allCases.map { k in seen.first { $0.id == k.rawValue }.map { row($0, k.title) } ?? Row(id: k.rawValue, title: k.title, state: asked[k.rawValue].map { .asked($0) } ?? .idle) }.filter { r in r.state != .idle || found.contains { $0.rawValue == r.id } }
         out += seen.filter { AgentKind(rawValue: $0.id) == nil }.map { row($0, $0.title) }
-        if let n = asked[Self.other] { out.append(Row(id: Self.other, title: "그 밖의 에이전트", state: .asked(n))) }
+        if let n = asked[Self.other] { out.append(Row(id: Self.other, title: L("그 밖의 에이전트"), state: .asked(n))) }
         return out
     }
     /// 아직 줄이 없는 것. 메뉴에서 고른다.
@@ -102,9 +102,9 @@ final class AgentBook: ObservableObject {
     func connect(_ id: String) {
         let k = AgentKind(rawValue: id)
         switch k?.way(exe) {
-        case .paste(let s): put(s, id); asked[id] = "터미널에 붙여 넣고 \(k!.title)를 새로 열면 연결됩니다"
-        case .open(let u): asked[id] = open(u) ? "\(k!.title)에서 설치를 누르면 연결됩니다" : "\(k!.title)를 찾지 못했습니다. 설치한 뒤 다시 누르세요"
-        case nil: put(AgentKind.settings(exe), id); asked[id] = "그 에이전트의 MCP 설정에 붙여 넣으면 연결됩니다"
+        case .paste(let s): put(s, id); asked[id] = L("터미널에 붙여 넣고 \(k!.title)를 새로 열면 연결됩니다")
+        case .open(let u): asked[id] = open(u) ? L("\(k!.title)에서 설치를 누르면 연결됩니다") : L("\(k!.title)를 찾지 못했습니다. 설치한 뒤 다시 누르세요")
+        case nil: put(AgentKind.settings(exe), id); asked[id] = L("그 에이전트의 MCP 설정에 붙여 넣으면 연결됩니다")
         }
         if seen.contains(where: { $0.id == id }) { asked[id] = nil }
     }
@@ -175,12 +175,12 @@ final class AgentBook: ObservableObject {
     private func save() { defaults.set(try? JSONEncoder().encode(seen), forKey: Pref.agentSeen) }
 
     nonisolated static func when(_ used: Date?, now: Date, calendar: Calendar = .current) -> String {
-        guard let used else { return "연결됨" }
+        guard let used else { return L("연결됨") }
         let s = now.timeIntervalSince(used)
-        if s < 60 { return "방금 사용" }
-        if s < 3600 { return "\(Int(s / 60))분 전 사용" }
-        if calendar.isDate(used, inSameDayAs: now) { return "\(Int(s / 3600))시간 전 사용" }
-        if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(used, inSameDayAs: y) { return "어제 사용" }
-        let d = calendar.dateComponents([.month, .day], from: used); return "\(d.month ?? 0)월 \(d.day ?? 0)일 사용"
+        if s < 60 { return L("방금 사용") }
+        if s < 3600 { return L("\(Int(s / 60))분 전 사용") }
+        if calendar.isDate(used, inSameDayAs: now) { return L("\(Int(s / 3600))시간 전 사용") }
+        if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(used, inSameDayAs: y) { return L("어제 사용") }
+        let d = calendar.dateComponents([.month, .day], from: used); return L("\(d.month ?? 0)월 \(d.day ?? 0)일 사용")
     }
 }

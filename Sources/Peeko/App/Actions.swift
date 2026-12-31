@@ -9,7 +9,7 @@ enum Actions {
         let (image, scale) = CaptureSize.fit(image, scale: scale)
         if copyOnly {
             let flat = pointer?.mark(CGSize(width: image.width, height: image.height)).flatMap { Library.stamped(image, $0) } ?? image
-            do { try Library.copyImage(flat, scale: scale); HUD.show("클립보드에 복사했습니다") } catch { HUD.show(error.localizedDescription) }
+            do { try Library.copyImage(flat, scale: scale); HUD.show(L("클립보드에 복사했습니다")) } catch { HUD.show(error.localizedDescription) }
             return nil
         }
         let url = Library.newURL("png", app: app)
@@ -40,9 +40,9 @@ enum Actions {
         case edit, pin, save
         var hint: String {
             switch self {
-            case .edit: "편집할 영역을 드래그하거나 창을 클릭하세요"
-            case .pin: "화면에 고정할 영역을 드래그하거나 창을 클릭하세요"
-            case .save: "\(Library.shelfName)에 저장할 영역을 드래그하거나 창을 클릭하세요"
+            case .edit: L("편집할 영역을 드래그하거나 창을 클릭하세요")
+            case .pin: L("화면에 고정할 영역을 드래그하거나 창을 클릭하세요")
+            case .save: L("\(Library.shelfName)에 저장할 영역을 드래그하거나 창을 클릭하세요")
             }
         }
     }
@@ -70,10 +70,10 @@ enum Actions {
         try Library.write(image, to: url, scale: scale, framed: framed, pointer: pointer)
         switch next {
         case .edit: AnnotateWindow.open(url)
-        case .pin: PinWindow.show(url, over: rect); HUD.show("화면에 고정했습니다. 더블클릭하면 닫힙니다")
+        case .pin: PinWindow.show(url, over: rect); HUD.show(L("화면에 고정했습니다. 더블클릭하면 닫힙니다"))
         case .save:
-            do { let copy = try Library.keep(url); HUD.show("\(Library.shelfName)에 저장했습니다"); return copy == url ? [url] : [url, copy] }
-            catch { QuickAccess.shared.show(url); throw CaptureError("\(Library.shelfName)에 저장하지 못해 카드로 남겼습니다.") }
+            do { let copy = try Library.keep(url); HUD.show(L("\(Library.shelfName)에 저장했습니다")); return copy == url ? [url] : [url, copy] }
+            catch { QuickAccess.shared.show(url); throw CaptureError(L("\(Library.shelfName)에 저장하지 못해 카드로 남겼습니다.")) }
         }
         return [url]
     }
@@ -85,7 +85,7 @@ enum Actions {
     }
     private static func perform(_ work: @escaping () async throws -> Void) {
         guard Capture.ensurePermission() else { return }
-        Task { do { try await work() } catch { HUD.show("캡처 실패: \(error.localizedDescription)") } }
+        Task { do { try await work() } catch { HUD.show(L("캡처 실패: \(error.localizedDescription)")) } }
     }
 
     private static func pickArea(_ hint: String) async throws -> (CGRect, NSScreen, CGImage)? {
@@ -101,7 +101,7 @@ enum Actions {
         init(_ url: URL?) { self = url.map(Shot.file) ?? .none }
     }
     /// 영역을 드래그하거나 창을 클릭해 찍는다.
-    static func shootArea(_ hint: String = "드래그해서 영역을 고르거나 창을 클릭하세요", copies: Bool = true) async throws -> Shot {
+    static func shootArea(_ hint: String = L("드래그해서 영역을 고르거나 창을 클릭하세요"), copies: Bool = true) async throws -> Shot {
         let picked = try await SelectionOverlay.pick(.area, hint: hint, takesWindow: true, copies: copies, style: .load(), pointer: true), copy = SelectionOverlay.copies
         switch picked {
         case let .area(rect, screen, image):
@@ -116,17 +116,17 @@ enum Actions {
     }
     static func area() { perform { _ = try await shootArea() } }
     /// 첫 실행 안내에서 한 장 찍는다. 취소하면 false.
-    static func firstArea() async -> Bool { if case .cancelled = (try? await shootArea("찍고 싶은 곳을 드래그하거나 창을 클릭하세요")) ?? .cancelled { false } else { true } }
+    static func firstArea() async -> Bool { if case .cancelled = (try? await shootArea(L("찍고 싶은 곳을 드래그하거나 창을 클릭하세요"))) ?? .cancelled { false } else { true } }
     /// 영역을 놓고 크기, 비율, 타이머를 맞춘 뒤 할 일을 고른다.
     static func adjust() {
-        if Countdown.cancel() { HUD.show("타이머를 취소했습니다"); return }
+        if Countdown.cancel() { HUD.show(L("타이머를 취소했습니다")); return }
         perform {
             let last = AreaMemory.capture.recallHere()
             guard case let .adjusted(action, rect, screen, image, delay)? =
-                    try await SelectionOverlay.pick(.adjust, hint: "드래그하거나 창을 클릭해 영역을 고른 뒤 크기를 맞추세요", initial: last, pointer: true) else { return }
+                    try await SelectionOverlay.pick(.adjust, hint: L("드래그하거나 창을 클릭해 영역을 고른 뒤 크기를 맞추세요"), initial: last, pointer: true) else { return }
             let copy = SelectionOverlay.copies
-            if action == .record || action == .recordGIF, Recorder.current != nil { HUD.show("이미 녹화 중입니다"); return }
-            if action == .scroll, ScrollCapture.isRunning { HUD.show("이미 스크롤 캡처 중입니다"); return }
+            if action == .record || action == .recordGIF, Recorder.current != nil { HUD.show(L("이미 녹화 중입니다")); return }
+            if action == .scroll, ScrollCapture.isRunning { HUD.show(L("이미 스크롤 캡처 중입니다")); return }
             AreaMemory.capture.save(rect, on: screen)
             if delay > 0, !(await Countdown.run(delay, over: rect)) { return }
             // 타이머를 쓰면 고를 때가 아니라 끝난 순간의 화면을 찍는다.
@@ -154,7 +154,7 @@ enum Actions {
     }
     static func window() { perform { _ = try await shootWindow() } }
     static func shootWindow(copies: Bool = true) async throws -> Shot {
-        guard case let .window(id, screen)? = try await SelectionOverlay.pick(.window, hint: "캡처할 창을 클릭하세요", copies: copies, style: .load(), pointer: true) else { return .cancelled }
+        guard case let .window(id, screen)? = try await SelectionOverlay.pick(.window, hint: L("캡처할 창을 클릭하세요"), copies: copies, style: .load(), pointer: true) else { return .cancelled }
         let copy = SelectionOverlay.copies
         let style = chosenStyle
         let shot = try await windowShot(id, screen, style)
@@ -171,7 +171,7 @@ enum Actions {
     static func scrolling() {
         if ScrollCapture.isRunning { ScrollCapture.stop(); return }
         perform {
-            guard let (rect, screen, _) = try await pickArea("스크롤되는 영역을 드래그하거나 창을 클릭하세요") else { return }
+            guard let (rect, screen, _) = try await pickArea(L("스크롤되는 영역을 드래그하거나 창을 클릭하세요")) else { return }
             ScrollCapture.start(rect, on: screen)
         }
     }
@@ -181,7 +181,7 @@ enum Actions {
             await OCR.copyText(from: image, breaks: breaks)
         }
     }
-    static func areaToRead() async throws -> CGImage? { try await pickArea("텍스트를 읽을 영역을 드래그하거나 창을 클릭하세요")?.2 }
+    static func areaToRead() async throws -> CGImage? { try await pickArea(L("텍스트를 읽을 영역을 드래그하거나 창을 클릭하세요"))?.2 }
     static func record() {
         if let r = Recorder.current { Task { await r.stop() }; return }
         perform { try await filmArea() }
@@ -221,7 +221,7 @@ enum Actions {
             area = window == nil ? rect : nil; resume = true
         }
     }
-    private static let filmHint = "녹화할 영역을 드래그하거나, 녹화할 창을 클릭하세요"
+    private static let filmHint = L("녹화할 영역을 드래그하거나, 녹화할 창을 클릭하세요")
     static func recordScreen() {
         if let r = Recorder.current { Task { await r.stop() }; return }
         perform { await filmScreen() }

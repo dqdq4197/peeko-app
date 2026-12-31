@@ -47,7 +47,7 @@ final class MovieWriter {
         let best = settings(kind, width: width, height: height, fps: fps)
         var calm = best, how = calm[AVVideoCompressionPropertiesKey] as? [String: Any]
         how?[kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality as String] = nil; calm[AVVideoCompressionPropertiesKey] = how
-        guard let s = [best, calm, settings(.main, width: width, height: height, fps: fps)].first(where: can) else { throw CaptureError("이 Mac에서는 \(width)×\(height) 영상을 만들 수 없습니다.") }
+        guard let s = [best, calm, settings(.main, width: width, height: height, fps: fps)].first(where: can) else { throw CaptureError(L("이 Mac에서는 \(width)×\(height) 영상을 만들 수 없습니다.")) }
         return s
     }
 
@@ -68,11 +68,11 @@ final class MovieWriter {
             writer.add(input)
             audio[t] = input
         }
-        guard writer.startWriting() else { throw writer.error ?? CaptureError("녹화 파일을 만들 수 없습니다.") }
+        guard writer.startWriting() else { throw writer.error ?? CaptureError(L("녹화 파일을 만들 수 없습니다.")) }
     }
 
     /// 디스크가 가득 차는 등 더 쓸 수 없게 된 까닭.
-    var failure: Error? { writer.status == .failed ? writer.error ?? CaptureError("녹화 파일에 쓸 수 없습니다.") : nil }
+    var failure: Error? { writer.status == .failed ? writer.error ?? CaptureError(L("녹화 파일에 쓸 수 없습니다.")) : nil }
 
     /// from을 주면 첫 장면을 그 시각에 놓는다. 두 영상의 처음을 맞출 때 쓴다.
     func appendVideo(_ buffer: CVPixelBuffer, at time: CMTime, from: CMTime? = nil) {
@@ -87,10 +87,10 @@ final class MovieWriter {
     /// 이미 있는 그림으로 영상을 만들 때 쓴다. 녹화와 달리 서두를 까닭이 없으므로, 압축이 밀리면 기다려서 한 장도 빠뜨리지 않는다.
     func add(_ buffer: CVPixelBuffer, at time: CMTime, from: CMTime? = nil) async throws {
         guard pausedAt == nil else { return }
-        guard await ready(30) else { throw failure ?? CaptureError("압축이 밀려 장면을 넣지 못했습니다.") }
+        guard await ready(30) else { throw failure ?? CaptureError(L("압축이 밀려 장면을 넣지 못했습니다.")) }
         let was = lastTime
         appendVideo(buffer, at: time, from: from)
-        guard lastTime.isValid, !was.isValid || lastTime > was else { throw failure ?? CaptureError("장면을 넣지 못했습니다.") }
+        guard lastTime.isValid, !was.isValid || lastTime > was else { throw failure ?? CaptureError(L("장면을 넣지 못했습니다.")) }
     }
     /// 압축기가 다음 장면을 받을 수 있을 때까지 기다린다. 많아야 most초.
     private func ready(_ most: Double) async -> Bool {
@@ -133,7 +133,7 @@ final class MovieWriter {
 
     /// 화면이 멈춰 있으면 새 프레임이 오지 않으므로, 마지막 화면을 끝 시각에 한 번 더 넣어 길이를 맞춘다.
     func finish(at time: CMTime) async throws {
-        guard started else { writer.cancelWriting(); throw CaptureError("녹화된 화면이 없습니다.") }
+        guard started else { writer.cancelWriting(); throw CaptureError(L("녹화된 화면이 없습니다.")) }
         let end = (pausedAt ?? time) - offset
         // 끝나기 직전에 압축이 밀려 빠진 장면을 제자리에 넣는다. 넣지 않으면 그 앞의 옛 화면으로 끝난다.
         if let b = lastBuffer, let m = missed, m < end, await ready(2), adaptor.append(b, withPresentationTime: m) { lastTime = m }
@@ -146,7 +146,7 @@ final class MovieWriter {
         // 마지막 장면이 앞 장면과의 간격만큼 더 늘어나지 않게 끝 시각에서 닫는다. 그 뒤에 온 장면은 잘린다.
         if end > origin { writer.endSession(atSourceTime: end) }
         await writer.finishWriting()
-        if writer.status != .completed { throw writer.error ?? CaptureError("녹화를 마무리하지 못했습니다.") }
+        if writer.status != .completed { throw writer.error ?? CaptureError(L("녹화를 마무리하지 못했습니다.")) }
     }
 }
 
@@ -172,7 +172,7 @@ enum GIF {
             gen.requestedTimeToleranceBefore = .zero
             gen.requestedTimeToleranceAfter = .zero
             guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, only?.count ?? count, nil)
-            else { throw CaptureError("GIF 파일을 만들 수 없습니다.") }
+            else { throw CaptureError(L("GIF 파일을 만들 수 없습니다.")) }
             CGImageDestinationSetProperties(dest,
                 [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
             for i in only ?? Array(0..<count) {
@@ -181,7 +181,7 @@ enum GIF {
                 var image = try await gen.image(at: CMTime(seconds: t, preferredTimescale: 600)).image
                 try await person?.reach(t)
                 if let plate {
-                    guard let c = Renderer.bitmap(Int(plate.size.width), Int(plate.size.height)) else { throw CaptureError("배경을 만들지 못했습니다.") }
+                    guard let c = Renderer.bitmap(Int(plate.size.width), Int(plate.size.height)) else { throw CaptureError(L("배경을 만들지 못했습니다.")) }
                     let v = zooms.view(t, pan), w = plate.card.width / v.width, h = plate.card.height / v.height
                     c.interpolationQuality = .high
                     c.saveGState(); c.clip(to: plate.card)
@@ -193,38 +193,38 @@ enum GIF {
                     c.restoreGState()
                     if let open { c.saveGState(); c.addRect(CGRect(origin: .zero, size: plate.size)); c.addRect(plate.card); c.clip(using: .evenOdd); c.draw(open, in: CGRect(origin: .zero, size: plate.size)); c.restoreGState() }
                     else { c.draw(plate.image, in: CGRect(origin: .zero, size: plate.size)) }
-                    guard let made = c.makeImage() else { throw CaptureError("배경을 만들지 못했습니다.") }
+                    guard let made = c.makeImage() else { throw CaptureError(L("배경을 만들지 못했습니다.")) }
                     image = made
                 } else if !zooms.isEmpty {
                     let w = CGFloat(image.width), h = CGFloat(image.height), k = min(1, maxWidth / w), v = zooms.view(t)
                     let size = CGSize(width: (w * k).rounded(), height: (h * k).rounded()), r = CGRect(x: v.minX * w, y: v.minY * h, width: v.width * w, height: v.height * h)
-                    guard let made = painter.createCGImage(ZoomPainter.picture(CIImage(cgImage: image), r, to: size), from: CGRect(origin: .zero, size: size)) else { throw CaptureError("확대한 화면을 만들지 못했습니다.") }
+                    guard let made = painter.createCGImage(ZoomPainter.picture(CIImage(cgImage: image), r, to: size), from: CGRect(origin: .zero, size: size)) else { throw CaptureError(L("확대한 화면을 만들지 못했습니다.")) }
                     image = made
                 }
                 if plate == nil, let signs, !signs.shown(t, view: zooms.view(t), ahead: 1e-3).isEmpty {
-                    guard let c = Renderer.bitmap(image.width, image.height) else { throw CaptureError("표시를 그리지 못했습니다.") }
+                    guard let c = Renderer.bitmap(image.width, image.height) else { throw CaptureError(L("표시를 그리지 못했습니다.")) }
                     let all = CGRect(x: 0, y: 0, width: image.width, height: image.height)
                     c.draw(image, in: all); signs.paint(t, view: zooms.view(t), at: all, c)
-                    guard let made = c.makeImage() else { throw CaptureError("표시를 그리지 못했습니다.") }
+                    guard let made = c.makeImage() else { throw CaptureError(L("표시를 그리지 못했습니다.")) }
                     image = made
                 }
                 if plate == nil, let pointer {
-                    guard let c = Renderer.bitmap(image.width, image.height) else { throw CaptureError("포인터를 그리지 못했습니다.") }
+                    guard let c = Renderer.bitmap(image.width, image.height) else { throw CaptureError(L("포인터를 그리지 못했습니다.")) }
                     let all = CGRect(x: 0, y: 0, width: image.width, height: image.height)
                     c.draw(image, in: all); pointer.paint(t, view: zooms.view(t), card: all, c); person?.paint(t, view: zooms.view(t), card: all, c)
-                    guard let made = c.makeImage() else { throw CaptureError("포인터를 그리지 못했습니다.") }
+                    guard let made = c.makeImage() else { throw CaptureError(L("포인터를 그리지 못했습니다.")) }
                     image = made
                 }
                 if plate == nil, let notes, notes.mark(t) != nil {
-                    guard let c = Renderer.bitmap(image.width, image.height) else { throw CaptureError("글을 그리지 못했습니다.") }
+                    guard let c = Renderer.bitmap(image.width, image.height) else { throw CaptureError(L("글을 그리지 못했습니다.")) }
                     let all = CGRect(x: 0, y: 0, width: image.width, height: image.height)
                     c.draw(image, in: all); notes.paint(t, view: zooms.view(t), at: all, c)
-                    guard let made = c.makeImage() else { throw CaptureError("글을 그리지 못했습니다.") }
+                    guard let made = c.makeImage() else { throw CaptureError(L("글을 그리지 못했습니다.")) }
                     image = made
                 }
                 CGImageDestinationAddImage(dest, image, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFUnclampedDelayTime: delay(i, fps)]] as CFDictionary)
             }
-            guard CGImageDestinationFinalize(dest) else { throw CaptureError("GIF 저장에 실패했습니다.") }
+            guard CGImageDestinationFinalize(dest) else { throw CaptureError(L("GIF 저장에 실패했습니다.")) }
         }.value
     }
 }

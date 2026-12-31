@@ -6,13 +6,13 @@ enum Privacy {
     enum Kind: Int, CaseIterable { case email, phone, card, resident, key, id, bank
         var name: String {
             switch self {
-            case .email: "이메일"
-            case .phone: "전화번호"
-            case .card: "카드번호"
-            case .resident: "주민등록번호"
-            case .key: "비밀 키"
-            case .id: "신분 번호"
-            case .bank: "계좌번호"
+            case .email: L("이메일")
+            case .phone: L("전화번호")
+            case .card: L("카드번호")
+            case .resident: L("주민등록번호")
+            case .key: L("비밀 키")
+            case .id: L("신분 번호")
+            case .bank: L("계좌번호")
             }
         }
     }
@@ -278,18 +278,18 @@ struct PrivacyBar: View {
             if s.looking {
                 ProgressView().controlSize(.small).colorScheme(.dark)
                 Text("개인정보를 찾는 중").padding(.trailing, 4)
-                button("취소", "취소  Esc") { editor.stopPrivacy() }
+                button(L("취소"), L("취소  Esc")) { editor.stopPrivacy() }
             } else if s.items.isEmpty {
                 Image(systemName: s.covered > 0 ? "checkmark.shield" : "magnifyingglass").foregroundStyle(.white.opacity(0.7)).padding(.leading, 4)
                 Text(s.covered > 0 ? "찾은 \(s.covered)곳은 이미 가려져 있습니다. 놓친 곳이 없는지 확인해 주세요" : "찾지 못했습니다. 가릴 곳이 없는지 직접 확인해 주세요")
-                button("닫기", "닫기  Esc") { editor.stopPrivacy() }
+                button(L("닫기"), L("닫기  Esc")) { editor.stopPrivacy() }
             } else {
                 HStack(spacing: 3) {
                     ForEach(s.front, id: \.self) { chip($0, s) }
                     if !s.rest.isEmpty { others(s) }
                 }
                 Capsule().fill(.white.opacity(0.14)).frame(width: 1, height: 20)
-                button("취소", "취소  Esc") { editor.stopPrivacy() }
+                button(L("취소"), L("취소  Esc")) { editor.stopPrivacy() }
                 Button { editor.hidePrivacy(); focus() } label: {
                     Text(s.picked == 0 ? "가리기" : "\(s.picked)곳 가리기").monospacedDigit().contentTransition(still ? .identity : .numericText())
                         .padding(.horizontal, 11).frame(height: 30).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())

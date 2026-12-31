@@ -11,19 +11,19 @@ struct TonePanel: View {
     private static let tile = CGSize(width: 74, height: 52)
 
     var body: some View {
-        SidePanel(title: "보정", key: "E", reset: tone.plain ? nil : { editor.setTone(Tone()) }, close: close, needs: needs) {
-            if tone.plain, let last = editor.lastTone { PanelChip(name: "지난 보정", hint: "마지막에 쓴 보정을 이 이미지에도") { editor.setTone(last) }.transition(.opacity) }
+        SidePanel(title: L("보정"), key: "E", reset: tone.plain ? nil : { editor.setTone(Tone()) }, close: close, needs: needs) {
+            if tone.plain, let last = editor.lastTone { PanelChip(name: L("지난 보정"), hint: L("마지막에 쓴 보정을 이 이미지에도")) { editor.setTone(last) }.transition(.opacity) }
         } content: {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) { auto; HoldButton(editor: editor) }
                 PanelRule()
                 looks
                 PanelRule()
-                group("빛", [\.light, \.contrast, \.shadows, \.highlights]) {
-                    slider("밝기", \.light); slider("대비", \.contrast); slider("어두운 곳", \.shadows); slider("밝은 곳", \.highlights)
+                group(L("빛"), [\.light, \.contrast, \.shadows, \.highlights]) {
+                    slider(L("밝기"), \.light); slider(L("대비"), \.contrast); slider(L("어두운 곳"), \.shadows); slider(L("밝은 곳"), \.highlights)
                 }
-                group("색", [\.color, \.warmth]) { slider("진하기", \.color); slider("온도", \.warmth) }
-                group("선명도", [\.sharp]) { slider("또렷하게", \.sharp) }
+                group(L("색"), [\.color, \.warmth]) { slider(L("진하기"), \.color); slider(L("온도"), \.warmth) }
+                group(L("선명도"), [\.sharp]) { slider(L("또렷하게"), \.sharp) }
             }.font(.system(size: 12.5))
         }
         .onDisappear { editor.comparing = false; editor.sliding(false) }

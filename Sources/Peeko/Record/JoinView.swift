@@ -41,9 +41,9 @@ struct Recent: Identifiable {
     var id: URL { url }
     @MainActor static func ago(_ d: Date, now: Date? = nil) -> String {
         let s = max(0, Int((now ?? Moment.date).timeIntervalSince(d)))
-        return s < 60 ? "방금 전" : s < 3600 ? "\(s / 60)분 전" : s < 86_400 ? "\(s / 3600)시간 전" : s < 172_800 ? "어제" : "\(s / 86_400)일 전"
+        return s < 60 ? L("방금 전") : s < 3600 ? L("\(s / 60)분 전") : s < 86_400 ? L("\(s / 3600)시간 전") : s < 172_800 ? L("어제") : L("\(s / 86_400)일 전")
     }
-    static func length(_ s: Double) -> String { let n = max(1, Int(s.rounded())); return n < 60 ? "\(n)초" : String(format: "%d:%02d", n / 60, n % 60) }
+    static func length(_ s: Double) -> String { let n = max(1, Int(s.rounded())); return n < 60 ? L("\(n)초") : String(format: "%d:%02d", n / 60, n % 60) }
     @MainActor var note: String { "\(Self.length(seconds)) · \(Self.ago(made))" }
 
     /// 지금 편집하는 것을 빼고 가장 새로운 것부터. 이 Mac에 없는(클라우드에만 있는) 파일은 불러오느라 기다리게 하지 않는다.

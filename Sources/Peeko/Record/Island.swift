@@ -287,13 +287,13 @@ private struct IslandRecorder: View {
     }
     private func buttons(_ side: CGFloat, spacing: CGFloat) -> some View {
         HStack(spacing: spacing) {
-            button(model.paused ? "play.fill" : "pause.fill", model.paused ? "계속 녹화" : "일시정지", side) { model.togglePause() }
+            button(model.paused ? "play.fill" : "pause.fill", model.paused ? L("계속 녹화") : L("일시정지"), side) { model.togglePause() }
             Button { Task { await model.stop() } } label: {
                 RoundedRectangle(cornerRadius: 3).fill(.white).frame(width: 11, height: 11).frame(width: side + 14, height: side - 2)
                     .background(Color(red: 0.87, green: 0.23, blue: 0.21), in: Capsule()).contentShape(Rectangle())
             }.buttonStyle(BarButtonStyle(fill: 0)).help("녹화 끝내고 저장").accessibilityLabel("녹화 끝내고 저장")
-            button("arrow.counterclockwise", "처음부터 다시 녹화", side) { Task { await model.discard(restart: true) } }
-            button("trash", "녹화 버리기", side) { Task { await model.discard(restart: false) } }
+            button("arrow.counterclockwise", L("처음부터 다시 녹화"), side) { Task { await model.discard(restart: true) } }
+            button("trash", L("녹화 버리기"), side) { Task { await model.discard(restart: false) } }
         }
     }
     private func button(_ symbol: String, _ title: String, _ side: CGFloat, _ run: @escaping () -> Void) -> some View {

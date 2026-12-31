@@ -22,13 +22,13 @@ enum Capture {
     /// 권한 없이 목록을 달라고 하면 그때마다 macOS가 확인 창을 띄운다. 먼저 확인하고, 없으면 묻지 않고 그만둔다.
     /// all이면 화면에 창이 없는 앱까지 준다.
     static func content(all: Bool = false) async throws -> SCShareableContent {
-        guard CGPreflightScreenCaptureAccess() else { throw CaptureError("화면 기록 권한이 없습니다.") }
+        guard CGPreflightScreenCaptureAccess() else { throw CaptureError(L("화면 기록 권한이 없습니다.")) }
         return try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: !all)
     }
 
     static func filter(for screen: NSScreen, content: SCShareableContent, without hidden: Set<CGWindowID> = []) throws -> SCContentFilter {
         guard let display = content.displays.first(where: { $0.displayID == screen.displayID }) else {
-            throw CaptureError("디스플레이를 찾을 수 없습니다.")
+            throw CaptureError(L("디스플레이를 찾을 수 없습니다."))
         }
         let me = content.applications.filter { $0.processID == getpid() }
         let keep = content.windows.filter { visibleWindows.contains($0.windowID) && !hidden.contains($0.windowID) }
@@ -57,7 +57,7 @@ enum Capture {
 
     static func image(ofWindow id: CGWindowID, scale: CGFloat) async throws -> CGImage {
         guard let window = try await content().windows.first(where: { $0.windowID == id }) else {
-            throw CaptureError("선택한 창이 닫혔습니다.")
+            throw CaptureError(L("선택한 창이 닫혔습니다."))
         }
         let config = SCStreamConfiguration()
         config.showsCursor = false

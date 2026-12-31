@@ -198,7 +198,7 @@ struct MovieStage: NSViewRepresentable {
             sheet.masksToBounds = true
             for l in [backdrop.back, backdrop.shade, clip] { sheet.addSublayer(l) }
             layer?.addSublayer(sheet); addSubview(words); layer?.addSublayer(trimmer.layer); layer?.addSublayer(signs.knobs)
-            setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("동영상 미리 보기")
+            setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(L("동영상 미리 보기"))
         }
         required init?(coder: NSCoder) { fatalError() }
         private func add(_ f: AVPlayerLayer) { f.videoGravity = .resize; f.anchorPoint = .zero; pane.insertSublayer(f, at: 0) }
@@ -692,7 +692,7 @@ struct ZoomLane: View {
                     }
                 }
                 let all = Crowd.split(model.zooms.compactMap { z in model.reel.joined(z).length < 0.3 ? nil : { ruler.cut(x($0.0), x($0.1)) }(model.held(z.start, z.end)).map { Crowd.Seat(item: z, x: $0.x, w: $0.w) } }) { $0.id == model.picked || $0.id == drag?.zoom.id }
-                CrowdBars(all: all.bars, color: .zoom, name: "줌")
+                CrowdBars(all: all.bars, color: .zoom, name: L("줌"))
                 ForEach(all.seats) { s in
                     Own { block(s.item, s.w) }.offset(x: s.x).rides(model, { model.reel.joined(($0.0 + $0.1) / 2) }(model.held(s.item.start, s.item.end)), per).transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
                 }
@@ -739,12 +739,12 @@ struct ZoomLane: View {
                 Divider()
                 Button("줌 지우기", role: .destructive) { model.picked = z.id; model.removePicked() }
             }
-            .accessibilityElement().accessibilityLabel("줌 \(Self.name(z.scale))").accessibilityValue(String(format: "%.1f초부터 %.1f초까지", z.start, z.end))
+            .accessibilityElement().accessibilityLabel("줌 \(Self.name(z.scale))").accessibilityValue(String(format: L("%.1f초부터 %.1f초까지"), z.start, z.end))
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityAction { model.pick(z.id) }
             .accessibilityAction(named: "지우기") { model.picked = z.id; model.removePicked() }
     }
     private var edge: some View { Capsule().fill(.white.opacity(0.6)).frame(width: 2, height: 11) }
-    static func name(_ s: Double) -> String { let r = (s * 10).rounded() / 10; return r == r.rounded() ? "\(Int(r))배" : String(format: "%.1f배", r) }
+    static func name(_ s: Double) -> String { let r = (s * 10).rounded() / 10; return r == r.rounded() ? L("\(Int(r))배") : String(format: L("%.1f배"), r) }
 
     /// 그 자리의 줌과 잡은 곳. 짧은 칸에서도 가운데를 잡을 수 있게 끝의 폭을 줄인다.
     private func part(_ p: CGFloat, _ x: (Double) -> CGFloat) -> (zoom: Zoom, part: MovieModel.Part)? {

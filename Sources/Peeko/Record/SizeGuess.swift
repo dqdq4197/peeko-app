@@ -25,7 +25,7 @@ struct SizeGuess: Equatable {
     static func about(_ bytes: Double) -> String {
         guard bytes > 0, bytes.isFinite else { return "" }
         let k = pow(10, floor(log10(bytes)) - 1)
-        return "약 " + DiskRoom.text(Int64((bytes / k).rounded() * k))
+        return L("약 ") + DiskRoom.text(Int64((bytes / k).rounded() * k))
     }
 }
 
@@ -44,9 +44,9 @@ extension MovieModel {
     /// 자르고 나눈 것은 길이로 바로 따라가고, 그 밖의 것을 고쳤으면 다시 잴 때까지 옛 숫자를 보여 주지 않는다.
     func size(_ k: SizeGuess.Kind) -> String? {
         if case .movie(let q, let r) = k, !changed(q, r) { return DiskRoom.text(Int64(bytes)) }
-        guard var was = guess.seen[k] else { return "재는 중" }
+        guard var was = guess.seen[k] else { return L("재는 중") }
         var work = now; was.clips = nil; work.clips = nil
-        guard was == work else { return "재는 중" }
+        guard was == work else { return L("재는 중") }
         return guess.rates[k].map { SizeGuess.about($0 * trim.length) }
     }
 
@@ -88,11 +88,11 @@ extension MovieModel {
         _ = Self.swept
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("\(Self.scrap)\(getpid())-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: temp) }
-        if let n = DiskRoom.free(at: temp.deletingLastPathComponent()), DiskRoom.level(n) == .full { throw CaptureError("저장 공간이 모자랍니다.") }
+        if let n = DiskRoom.free(at: temp.deletingLastPathComponent()), DiskRoom.level(n) == .full { throw CaptureError(L("저장 공간이 모자랍니다.")) }
         func bytes(_ job: @escaping @Sendable () async throws -> Void) async throws -> Double {
             let task = Task.detached(priority: .utility) { try await job() }
             try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
-            guard let n = try URL(fileURLWithPath: temp.path).resourceValues(forKeys: [.fileSizeKey]).fileSize, n > 0 else { throw CaptureError("크기를 재지 못했습니다.") }
+            guard let n = try URL(fileURLWithPath: temp.path).resourceValues(forKeys: [.fileSizeKey]).fileSize, n > 0 else { throw CaptureError(L("크기를 재지 못했습니다.")) }
             return Double(n)
         }
         try await glided()

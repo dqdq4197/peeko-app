@@ -4,8 +4,8 @@ import SwiftUI
 /// Claude Code 같은 AI 에이전트가 Peeko를 쓰게 하는 설정.
 struct AgentSettings: View {
     /// 에이전트에게 켜는 방법을 알려 줄 때도 쓰는 이름.
-    nonisolated static let allow = "에이전트에게 캡처, 녹화, 편집 맡기기"
-    nonisolated static let sample = "이 창을 찍어서 순서대로 번호를 달아 줘"
+    nonisolated static let allow = L("에이전트에게 캡처, 녹화, 편집 맡기기")
+    nonisolated static let sample = L("이 창을 찍어서 순서대로 번호를 달아 줘")
     @AppStorage(Pref.agent) private var agent = false
     @ObservedObject var book = AgentBook.shared
     @LocalState private var copied = false
@@ -15,13 +15,13 @@ struct AgentSettings: View {
         let rows = book.rows
         Page {
             PageGroup(nil) {
-                PageSwitch(Self.allow, note: "처음 쓰는 에이전트는 허용할지 묻고, 본 화면은 그 AI 서비스로 전해집니다", isOn: $agent)
+                PageSwitch(Self.allow, note: L("처음 쓰는 에이전트는 허용할지 묻고, 본 화면은 그 AI 서비스로 전해집니다"), isOn: $agent)
                     .help("찍을 때마다 화면에 알리고, 고친 것은 ⌘Z로 되돌립니다. 마이크와 카메라는 쓰지 않습니다")
             }
             if agent {
-                PageGroup("내 에이전트") {
+                PageGroup(L("내 에이전트")) {
                     ForEach(rows) { AgentRow(row: $0, book: book).transition(.opacity) }
-                    PageLine(rows.isEmpty ? "쓰는 에이전트 연결" : "다른 에이전트", note: rows.isEmpty ? "Claude Code, Codex, Cursor 등을 연결할 수 있습니다" : nil) {
+                    PageLine(rows.isEmpty ? L("쓰는 에이전트 연결") : L("다른 에이전트"), note: rows.isEmpty ? L("Claude Code, Codex, Cursor 등을 연결할 수 있습니다") : nil) {
                         Menu("고르기") {
                             ForEach(book.rest, id: \.self) { k in Button(k.title) { book.connect(k.rawValue) } }
                             if !book.rest.isEmpty { Divider() }
@@ -30,7 +30,7 @@ struct AgentSettings: View {
                     }
                 }.transition(.opacity)
                 if book.linked {
-                    PageGroup("이렇게 말해 보세요") {
+                    PageGroup(L("이렇게 말해 보세요")) {
                         PageLine("“\(Self.sample)”") {
                             Button(copied ? "복사됨" : "복사") {
                                 NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Self.sample, forType: .string); copied = true

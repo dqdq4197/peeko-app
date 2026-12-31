@@ -359,11 +359,11 @@ struct Drawing: Equatable {
     }
     /// 번호가 파일에 저장되므로 뒤에만 덧붙인다.
     static let backdrops: [(name: String, from: Int, to: Int)] = [
-        ("바다", 0x2973F2, 0x59D9D9),
-        ("노을", 0xFA7359, 0xFAC766),
-        ("숲", 0x146659, 0x99D173),
-        ("먹", 0x1A1C24, 0x52596B),
-        ("복숭아", 0xFFB199, 0xFFE3C4), ("라벤더", 0x8E7CF0, 0xE3B8F5), ("새벽", 0x2B2E6B, 0xD86B9C), ("민트", 0x3FBFA3, 0xCFF3DC),
-        ("하늘", 0x8EC5FF, 0xE6F1FF), ("장미", 0xD9366B, 0xFF9FA8), ("모래", 0xCDB79E, 0xF3EADB), ("안개", 0xC3CBD6, 0xF1F3F7),
+        (L("바다"), 0x2973F2, 0x59D9D9),
+        (L("노을"), 0xFA7359, 0xFAC766),
+        (L("숲"), 0x146659, 0x99D173),
+        (L("먹"), 0x1A1C24, 0x52596B),
+        (L("복숭아"), 0xFFB199, 0xFFE3C4), (L("라벤더"), 0x8E7CF0, 0xE3B8F5), (L("새벽"), 0x2B2E6B, 0xD86B9C), (L("민트"), 0x3FBFA3, 0xCFF3DC),
+        (L("하늘"), 0x8EC5FF, 0xE6F1FF), (L("장미"), 0xD9366B, 0xFF9FA8), (L("모래"), 0xCDB79E, 0xF3EADB), (L("안개"), 0xC3CBD6, 0xF1F3F7),
     ]
 }

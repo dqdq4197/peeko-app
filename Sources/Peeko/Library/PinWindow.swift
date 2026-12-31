@@ -25,10 +25,10 @@ enum PinWindow {
     }
     /// 하나라도 보이면 모두 숨기고, 모두 숨어 있으면 다시 보인다.
     static func toggleAll() {
-        guard !pins.isEmpty else { HUD.show("고정한 이미지가 없습니다"); return }
+        guard !pins.isEmpty else { HUD.show(L("고정한 이미지가 없습니다")); return }
         let hide = !allHidden
         pins.forEach { $0.hidden = hide }
-        if hide { HUD.show("고정 이미지 \(count)개를 숨겼습니다") }
+        if hide { HUD.show(L("고정 이미지 \(count)개를 숨겼습니다")) }
     }
     static func setThrough(_ on: Bool) { pins.forEach { $0.through = on } }
     static func close(_ pin: Pin) { pins.removeAll { $0 === pin }; pin.leave() }
@@ -107,7 +107,7 @@ final class Pin {
         guard badge == nil else { return }
         let r = view.lockSpot.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY)
         let b = KeyPanel.overlay(frame: r, level: .floating)
-        b.contentView = FirstMouseHost(rootView: PinButton(symbol: "lock.fill", label: "클릭 통과 끄기", quiet: true) { [weak self] in self?.through = false })
+        b.contentView = FirstMouseHost(rootView: PinButton(symbol: "lock.fill", label: L("클릭 통과 끄기"), quiet: true) { [weak self] in self?.through = false })
         b.becomesKeyOnlyIfNeeded = true
         b.allowsToolTipsWhenApplicationIsInactive = true
         panel.addChildWindow(b, ordered: .above)
@@ -148,8 +148,8 @@ final class PinView: NSView {
         return CGRect(x: bounds.maxX - 24 - m, y: bounds.maxY - 24 - m, width: 24, height: 24)
     }
     func addControls() {
-        let close = FirstMouseHost(rootView: PinButton(symbol: "xmark", label: "고정 해제") { [weak self] in self?.pin.map(PinWindow.close) })
-        let lock = FirstMouseHost(rootView: PinButton(symbol: "lock.open.fill", label: "클릭 통과") { [weak self] in self?.pin?.through = true })
+        let close = FirstMouseHost(rootView: PinButton(symbol: "xmark", label: L("고정 해제")) { [weak self] in self?.pin.map(PinWindow.close) })
+        let lock = FirstMouseHost(rootView: PinButton(symbol: "lock.open.fill", label: L("클릭 통과")) { [weak self] in self?.pin?.through = true })
         lock.frame = lockSpot
         close.frame = lockSpot
         close.frame.origin.x = bounds.maxX - lockSpot.maxX
@@ -174,14 +174,14 @@ final class PinView: NSView {
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let pin else { return nil }
         let menu = NSMenu()
-        menu.addItem(BlockItem("클릭 통과") { pin.through = true })
-        menu.addItem(BlockItem("복사") { Library.copyToPasteboard(pin.url); HUD.show("복사했습니다") })
-        menu.addItem(BlockItem("편집") { AnnotateWindow.open(pin.url) })
+        menu.addItem(BlockItem(L("클릭 통과")) { pin.through = true })
+        menu.addItem(BlockItem(L("복사")) { Library.copyToPasteboard(pin.url); HUD.show(L("복사했습니다")) })
+        menu.addItem(BlockItem(L("편집")) { AnnotateWindow.open(pin.url) })
         menu.addItem(.separator())
-        menu.addItem(BlockItem("고정 해제") { PinWindow.close(pin) })
+        menu.addItem(BlockItem(L("고정 해제")) { PinWindow.close(pin) })
         if PinWindow.count > 1 {
-            menu.addItem(BlockItem("모두 숨기기") { PinWindow.toggleAll() })
-            menu.addItem(BlockItem("모두 고정 해제") { PinWindow.closeAll() })
+            menu.addItem(BlockItem(L("모두 숨기기")) { PinWindow.toggleAll() })
+            menu.addItem(BlockItem(L("모두 고정 해제")) { PinWindow.closeAll() })
         }
         return menu
     }

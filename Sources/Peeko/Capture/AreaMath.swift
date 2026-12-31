@@ -6,7 +6,7 @@ enum AreaMath {
     struct Handle: Equatable { var x: Int, y: Int; static let move = Handle(x: 0, y: 0) }
 
     static let ratios: [(name: String, value: CGFloat?)] =
-        [("자유", nil), ("1:1", 1), ("4:3", 4.0 / 3), ("16:9", 16.0 / 9), ("9:16", 9.0 / 16)]
+        [(L("자유"), nil), ("1:1", 1), ("4:3", 4.0 / 3), ("16:9", 16.0 / 9), ("9:16", 9.0 / 16)]
 
     /// 고정된 모서리 a에서 p까지. 비율이 있으면 화면을 벗어나지 않는 선에서 맞춘다.
     static func rect(from a: CGPoint, to p: CGPoint, ratio: CGFloat?, in b: CGRect) -> CGRect {

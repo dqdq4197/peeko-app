@@ -74,7 +74,7 @@ struct SignLane: View {
                 Divider()
                 Button("표시 지우기", role: .destructive) { model.pickedSign = s.id; model.removeSign() }
             }
-            .accessibilityElement().accessibilityLabel("표시 \(s.kind.name)").accessibilityValue(String(format: "%.1f초부터 %.1f초까지", s.start, s.end) + (lost.isEmpty ? "" : ", 따라가지 못하는 동안이 있음"))
+            .accessibilityElement().accessibilityLabel("표시 \(s.kind.name)").accessibilityValue(String(format: L("%.1f초부터 %.1f초까지"), s.start, s.end) + (lost.isEmpty ? "" : L(", 따라가지 못하는 동안이 있음")))
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityAction { model.pickSign(s.id); model.follow(.sign) }
             .accessibilityAction(named: "지우기") { model.pickedSign = s.id; model.removeSign() }
     }
@@ -173,42 +173,42 @@ struct SignPanel: View {
     @Still private var still
     var body: some View {
         let s = model.pickedMark, kind = s?.kind ?? model.signKind, look = shown
-        SidePanel(title: "표시", key: "D", aside: s.map { String(format: "%.1f초", { $0.end - $0.start }(model.joined($0))) }, close: close, needs: needs) {} content: {
+        SidePanel(title: L("표시"), key: "D", aside: s.map { String(format: L("%.1f초"), { $0.end - $0.start }(model.joined($0))) }, close: close, needs: needs) {} content: {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 4) { ForEach(Sign.Kind.allCases, id: \.self) { card($0, kind == $0, look) } }.padding(.horizontal, -3)
                 switch kind {
                 case .arrow, .box:
-                    PanelRow("색") { HStack(spacing: 0) { ForEach(Sign.inks.indices, id: \.self) { ink($0, look.ink == $0) } }.padding(.trailing, -4) }
-                    PanelChoice(name: "굵기", all: [0, 1, 2], value: look.width, title: { Sign.widths[$0] }) { w in model.setSign { $0.width = w } }
+                    PanelRow(L("색")) { HStack(spacing: 0) { ForEach(Sign.inks.indices, id: \.self) { ink($0, look.ink == $0) } }.padding(.trailing, -4) }
+                    PanelChoice(name: L("굵기"), all: [0, 1, 2], value: look.width, title: { Sign.widths[$0] }) { w in model.setSign { $0.width = w } }
                 case .spot:
-                    PanelChoice(name: "모양", all: [false, true], value: look.round, title: { $0 ? "원" : "네모" }) { r in model.setSign { $0.round = r } }
-                    FillSlider(name: "둘레 어둡게", value: Binding(get: { CGFloat(look.dim) }, set: { v in model.setSign { $0.dim = Double(v) } }), range: CGFloat(Sign.dims.lowerBound)...CGFloat(Sign.dims.upperBound), normal: 0.55, shown: { Int(($0 * 100).rounded()) },
+                    PanelChoice(name: L("모양"), all: [false, true], value: look.round, title: { $0 ? L("원") : L("네모") }) { r in model.setSign { $0.round = r } }
+                    FillSlider(name: L("둘레 어둡게"), value: Binding(get: { CGFloat(look.dim) }, set: { v in model.setSign { $0.dim = Double(v) } }), range: CGFloat(Sign.dims.lowerBound)...CGFloat(Sign.dims.upperBound), normal: 0.55, shown: { Int(($0 * 100).rounded()) },
                                held: { $0 ? model.beginEdit() : model.endEdit() }).frame(height: FillSlider.height)
                 case .veil:
-                    PanelChoice(name: "방법", all: Sign.Cover.allCases, value: look.cover, title: \.name) { c in model.setSign { $0.cover = c } }
+                    PanelChoice(name: L("방법"), all: Sign.Cover.allCases, value: look.cover, title: \.name) { c in model.setSign { $0.cover = c } }
                     if s == nil {
                         let n = model.secrets?.count
-                        PanelButton(title: n.map { "개인정보 \($0)곳 보기" } ?? "개인정보 찾기", symbol: n == nil ? "sparkle.magnifyingglass" : "lock.fill", main: true) { if model.hasSecrets { model.openSecrets() } else { model.findSecrets() } }
+                        PanelButton(title: n.map { L("개인정보 \($0)곳 보기") } ?? L("개인정보 찾기"), symbol: n == nil ? "sparkle.magnifyingglass" : "lock.fill", main: true) { if model.hasSecrets { model.openSecrets() } else { model.findSecrets() } }
                     }
-                    if look.cover != .solid { PanelHint("비밀번호처럼 중요한 정보는 검게 가리는 것이 가장 안전합니다.") }
+                    if look.cover != .solid { PanelHint(L("비밀번호처럼 중요한 정보는 검게 가리는 것이 가장 안전합니다.")) }
                 }
                 if let s {
-                    PanelRow("스크롤하면 따라가기", help: PanelHelp(name: "스크롤하면 따라가기", text: "영상 속 화면이 위아래로 스크롤되면 표시도 내용에 붙어 함께 움직입니다. 늘 같은 자리에 두려면 끄세요.", popup: model.popup)) {
-                        PanelSwitch(name: "스크롤하면 따라가기", on: Binding(get: { s.rides }, set: { model.setRides($0) }))
+                    PanelRow(L("스크롤하면 따라가기"), help: PanelHelp(name: L("스크롤하면 따라가기"), text: L("영상 속 화면이 위아래로 스크롤되면 표시도 내용에 붙어 함께 움직입니다. 늘 같은 자리에 두려면 끄세요."), popup: model.popup)) {
+                        PanelSwitch(name: L("스크롤하면 따라가기"), on: Binding(get: { s.rides }, set: { model.setRides($0) }))
                     }
-                    if let p = model.gliding { PanelHint("스크롤을 살펴보는 중… \(Int(p * 100))%").monospacedDigit() }
-                    else if !model.signLost(s).isEmpty { PanelHint(s.kind == .veil ? "화면이 바뀌는 곳이 있습니다. 시간 줄에 빗금 친 동안에는 처음 자리에 머무르니, 가려졌는지 확인하세요." : "화면이 바뀌는 곳이 있습니다. 시간 줄에 빗금 친 동안에는 따라가지 않고 제자리에 있습니다.") }
-                    PanelDelete(title: "이 표시 지우기") { model.removeSign() }
+                    if let p = model.gliding { PanelHint(L("스크롤을 살펴보는 중… \(Int(p * 100))%")).monospacedDigit() }
+                    else if !model.signLost(s).isEmpty { PanelHint(s.kind == .veil ? L("화면이 바뀌는 곳이 있습니다. 시간 줄에 빗금 친 동안에는 처음 자리에 머무르니, 가려졌는지 확인하세요.") : L("화면이 바뀌는 곳이 있습니다. 시간 줄에 빗금 친 동안에는 따라가지 않고 제자리에 있습니다.")) }
+                    PanelDelete(title: L("이 표시 지우기")) { model.removeSign() }
                 } else {
-                    PanelHint(kind == .veil ? "이메일, 전화번호, 카드번호, 비밀 키 등을 찾아 가려 줍니다. 다른 곳은 영상 위를 끌어 덮으세요." : model.signs.isEmpty ? "영상 위를 끌면 \(Self.with(kind)) 들어갑니다." : "영상 위를 끌면 새로 들어가고, 표시를 누르면 고칠 수 있습니다.")
-                    PanelButton(title: "화면에 넣기", symbol: "plus", main: kind != .veil) { model.insertSign() }
+                    PanelHint(kind == .veil ? L("이메일, 전화번호, 카드번호, 비밀 키 등을 찾아 가려 줍니다. 다른 곳은 영상 위를 끌어 덮으세요.") : model.signs.isEmpty ? L("영상 위를 끌면 \(Self.with(kind)) 들어갑니다.") : L("영상 위를 끌면 새로 들어가고, 표시를 누르면 고칠 수 있습니다."))
+                    PanelButton(title: L("화면에 넣기"), symbol: "plus", main: kind != .veil) { model.insertSign() }
                 }
             }.padding(.top, 4).font(.system(size: 12.5))
         }
         .animation(still ? nil : .easeOut(duration: 0.16), value: kind).animation(still ? nil : .easeOut(duration: 0.16), value: model.pickedSign == nil)
     }
     private var shown: Sign.Look { _ = model.settings; return model.pickedMark?.look ?? MovieModel.lastSign }
-    static func with(_ k: Sign.Kind) -> String { switch k { case .arrow, .box: "\(k.name)가"; case .spot: "밝게 비출 곳이"; case .veil: "가림막이" } }
+    static func with(_ k: Sign.Kind) -> String { switch k { case .arrow, .box: L("\(k.name)가"); case .spot: L("밝게 비출 곳이"); case .veil: L("가림막이") } }
     private func ink(_ i: Int, _ on: Bool) -> some View {
         Button { model.setSign { $0.ink = i } } label: {
             Circle().fill(Color(cgColor: SignArt.color(i))).overlay(Circle().strokeBorder(.primary.opacity(0.2), lineWidth: 1)).frame(width: 16, height: 16)
@@ -218,7 +218,7 @@ struct SignPanel: View {
     }
     /// 작은 화면에 그 표시를 놓아 보인다.
     private func card(_ k: Sign.Kind, _ on: Bool, _ l: Sign.Look) -> some View {
-        PictureTile(title: k.name, label: "종류 \(k.name)", on: on) { model.setSign(k) } picture: { _ in
+        PictureTile(title: k.name, label: L("종류 \(k.name)"), on: on) { model.setSign(k) } picture: { _ in
             RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(white: 0.62)).frame(height: 44)
                 .overlay {
                     Canvas { g, size in
@@ -236,6 +236,6 @@ struct SignPanel: View {
                         }
                     }.clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
-        }.help(k == .spot ? "한 곳만 밝게 남기고 둘레를 어둡게" : k.name)
+        }.help(k == .spot ? L("한 곳만 밝게 남기고 둘레를 어둡게") : k.name)
     }
 }

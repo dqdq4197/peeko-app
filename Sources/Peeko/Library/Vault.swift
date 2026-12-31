@@ -143,8 +143,8 @@ enum Vault {
         try lock.withLock {
             let to = url?.real, had = bringing ? items().map(\.path) : []
             if let to {
-                guard usable(to.path) else { throw CaptureError("이 폴더에는 저장할 수 없습니다. 다른 폴더를 골라 주세요.") }
-                guard to.path == inside.path || !(to.path + "/").hasPrefix(home.real.path + "/") else { throw CaptureError("Peeko가 쓰는 폴더는 고를 수 없습니다.") }
+                guard usable(to.path) else { throw CaptureError(L("이 폴더에는 저장할 수 없습니다. 다른 폴더를 골라 주세요.")) }
+                guard to.path == inside.path || !(to.path + "/").hasPrefix(home.real.path + "/") else { throw CaptureError(L("Peeko가 쓰는 폴더는 고를 수 없습니다.")) }
             }
             var b = book
             if let p = b.place { b.past.removeAll { $0.path == p.path }; b.past.append(p) }
@@ -209,11 +209,11 @@ enum Vault {
         let to = Library.unique(folder.appendingPathComponent(from.lastPathComponent))
         if rename(from.path, to.path) != 0 {
             // 다른 디스크로는 다 옮긴 뒤에 이름을 붙이고, 그다음에 원래 것을 지운다.
-            if let free = DiskRoom.free(at: to), free < size + 4_000_000 { throw CaptureError("보관함에 공간이 모자랍니다.") }
+            if let free = DiskRoom.free(at: to), free < size + 4_000_000 { throw CaptureError(L("보관함에 공간이 모자랍니다.")) }
             let temp = folder.appendingPathComponent(".\(UUID().uuidString).peeko-part")
             do {
                 try fm.copyItem(at: from, to: temp)
-                guard same(from, temp) else { throw CaptureError("파일이 온전히 옮겨지지 않았습니다.") }
+                guard same(from, temp) else { throw CaptureError(L("파일이 온전히 옮겨지지 않았습니다.")) }
                 try fm.moveItem(at: temp, to: to)
             } catch { try? fm.removeItem(at: temp); throw error }
             try fm.removeItem(at: from)
@@ -301,7 +301,7 @@ final class VaultKeeper: ObservableObject {
     private func warn() {
         guard Vault.isSet, Vault.spot() == nil else { warned = false; return }
         guard !warned, !Vault.waiting.isEmpty else { return }
-        warned = true; HUD.show("보관함 폴더를 찾을 수 없어 기본 폴더에 두었습니다")
+        warned = true; HUD.show(L("보관함 폴더를 찾을 수 없어 기본 폴더에 두었습니다"))
     }
     /// 쓰고 있는 파일은 옮기거나 버리지 않는다.
     static func busy(_ u: URL) -> Bool {
@@ -317,7 +317,7 @@ final class VaultKeeper: ObservableObject {
                 await Vault.settle(busy: { u in await MainActor.run { Self.busy(u) } }) { p in Task { @MainActor in if VaultKeeper.shared.moving != nil { VaultKeeper.shared.moving = p } } }
             }.value
             moving = nil; trouble = r.failed; measure()
-            if r.done > 0 { HUD.show("\(r.done)개를 보관함으로 옮겼습니다") }
+            if r.done > 0 { HUD.show(L("\(r.done)개를 보관함으로 옮겼습니다")) }
             // 쓰고 있던 것은 다 쓴 뒤에 옮긴다.
             if r.busy > 0 { again = Task { try? await Moment.wait(30); if !Task.isCancelled { self.settle() } } }
         }
@@ -332,7 +332,7 @@ final class VaultKeeper: ObservableObject {
         Task {
             let list = await Self.old(Self.days); guard !list.isEmpty else { return }
             let n = await Task.detached(priority: .utility) { Vault.trash(list) }.value
-            if n > 0 { HUD.show("오래된 캡처 \(n)개를 휴지통으로 옮겼습니다"); measure() }
+            if n > 0 { HUD.show(L("오래된 캡처 \(n)개를 휴지통으로 옮겼습니다")); measure() }
         }
     }
 
@@ -341,7 +341,7 @@ final class VaultKeeper: ObservableObject {
     func pick() {
         let p = NSOpenPanel()
         p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
-        p.prompt = "여기에 두기"; p.message = "찍거나 녹화한 것을 둘 폴더를 고르세요. iCloud Drive나 외장 디스크도 됩니다."
+        p.prompt = L("여기에 두기"); p.message = L("찍거나 녹화한 것을 둘 폴더를 고르세요. iCloud Drive나 외장 디스크도 됩니다.")
         p.directoryURL = Vault.isSet ? Vault.folder : nil
         let done = { (r: NSApplication.ModalResponse) in if r == .OK, let u = p.url { Task { @MainActor in self.change(to: u) } } }
         if let w = Self.front { p.beginSheetModal(for: w, completionHandler: done) } else { done(p.runModal()) }
@@ -361,9 +361,9 @@ final class VaultKeeper: ObservableObject {
         var bring = false
         if n > 0 {
             let a = NSAlert()
-            a.messageText = "지금까지의 캡처 \(n)개도 옮길까요?"
-            a.informativeText = was ? "옮기지 않으면 지금 폴더에 그대로 남고, 캡처 기록에서는 보이지 않습니다." : "옮기지 않아도 캡처 기록에는 함께 보입니다."
-            a.addButton(withTitle: "옮기기"); a.addButton(withTitle: "그대로 두기"); a.addButton(withTitle: "취소")
+            a.messageText = L("지금까지의 캡처 \(n)개도 옮길까요?")
+            a.informativeText = was ? L("옮기지 않으면 지금 폴더에 그대로 남고, 캡처 기록에서는 보이지 않습니다.") : L("옮기지 않아도 캡처 기록에는 함께 보입니다.")
+            a.addButton(withTitle: L("옮기기")); a.addButton(withTitle: L("그대로 두기")); a.addButton(withTitle: L("취소"))
             switch await Self.ask(a) { case .alertFirstButtonReturn: bring = true; case .alertSecondButtonReturn: break; default: return }
         }
         do { try Vault.choose(u, bringing: bring); trouble = nil; settle(); measure() } catch { HUD.show(error.localizedDescription) }

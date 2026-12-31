@@ -3,7 +3,7 @@ import SwiftUI
 /// 캡처 카드가 쌓이는 구석.
 enum CardCorner: String, CaseIterable {
     case left, right
-    var title: String { self == .left ? "왼쪽 아래" : "오른쪽 아래" }
+    var title: String { self == .left ? L("왼쪽 아래") : L("오른쪽 아래") }
     /// 화면 바깥을 향하는 가로 방향. 카드는 이쪽에서 나타나고 이쪽으로 치운다.
     var way: CGFloat { self == .left ? -1 : 1 }
     static func load(_ d: UserDefaults) -> CardCorner { d.string(forKey: Pref.cardCorner).flatMap(CardCorner.init) ?? .left }
@@ -48,7 +48,7 @@ struct CornerPicker: View {
     var body: some View {
         HStack(spacing: 14) {
             ForEach(CardCorner.allCases, id: \.self) { c in
-                PictureTile(title: c.title, label: "카드 위치 \(c.title)", on: c == (CardCorner(rawValue: choice) ?? .left), pick: { choice = c.rawValue }) { lit in
+                PictureTile(title: c.title, label: L("카드 위치 \(c.title)"), on: c == (CardCorner(rawValue: choice) ?? .left), pick: { choice = c.rawValue }) { lit in
                     MiniScreen(corner: c, strip: strip, dock: dock, lit: lit)
                 }
             }

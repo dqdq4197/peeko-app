@@ -63,7 +63,7 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
     private let bar = SelectionBarModel()
     private(set) var barView: NSView!
     private var barBottom: NSLayoutConstraint!, empty: NSHostingView<HistoryEmpty>!
-    private let kinds = NSSegmentedControl(labels: HistoryModel.Kind.allCases.map(\.rawValue), trackingMode: .selectOne, target: nil, action: nil)
+    private let kinds = NSSegmentedControl(labels: HistoryModel.Kind.allCases.map(\.name), trackingMode: .selectOne, target: nil, action: nil)
     let slider = NSSlider(value: Double(HistoryLayout.normal), minValue: Double(HistoryLayout.heights.lowerBound), maxValue: Double(HistoryLayout.heights.upperBound), target: nil, action: nil)
 
     init(model: HistoryModel, defaults: UserDefaults = .standard) { self.model = model; self.defaults = defaults; super.init(nibName: nil, bundle: nil) }
@@ -78,7 +78,7 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
         grid.register(HistoryCell.self, forItemWithIdentifier: HistoryCell.id)
         grid.register(HistoryHeader.self, forSupplementaryViewOfKind: NSCollectionView.elementKindSectionHeader, withIdentifier: HistoryHeader.id)
         grid.setDraggingSourceOperationMask(.copy, forLocal: false); grid.setDraggingSourceOperationMask([], forLocal: true)
-        grid.setAccessibilityLabel("캡처 기록")
+        grid.setAccessibilityLabel(L("캡처 기록"))
         let saved = defaults.double(forKey: Pref.historySize)
         if saved > 0 { layout.height = min(max(CGFloat(saved), HistoryLayout.heights.lowerBound), HistoryLayout.heights.upperBound) }
         layout.ratio = { [weak self] p in
@@ -109,8 +109,8 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
         barView.alphaValue = 0; barView.isHidden = true; empty.isHidden = true
         root.addSubview(Desks.Anchor(desk))
         view = root
-        kinds.selectedSegment = 0; kinds.target = self; kinds.action = #selector(pickKind); kinds.setAccessibilityLabel("종류")
-        slider.doubleValue = Double(layout.height); slider.target = self; slider.action = #selector(slide); slider.controlSize = .small; slider.setAccessibilityLabel("썸네일 크기")
+        kinds.selectedSegment = 0; kinds.target = self; kinds.action = #selector(pickKind); kinds.setAccessibilityLabel(L("종류"))
+        slider.doubleValue = Double(layout.height); slider.target = self; slider.action = #selector(slide); slider.controlSize = .small; slider.setAccessibilityLabel(L("썸네일 크기"))
         model.$items.combineLatest(model.$kind).dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.update() }.store(in: &watch)
         model.$roles.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.refresh() }.store(in: &watch)
         model.$facts.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.layout.invalidateLayout(); self?.refresh() }.store(in: &watch)
@@ -173,7 +173,7 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
         select(now.compactMap(source.indexPath), scroll: false)
         let q = model.query, reading = model.text.left > 0
         empty.rootView = HistoryEmpty(all: model.items.isEmpty, query: q.raw, reading: reading); empty.isHidden = !order.isEmpty
-        view.window?.subtitle = q.isEmpty ? "" : "\(order.count)개 찾음" + (reading ? ", 글자 읽는 중 \(model.text.total - model.text.left)/\(model.text.total)" : "")
+        view.window?.subtitle = q.isEmpty ? "" : L("\(order.count)개 찾음") + (reading ? L(", 글자 읽는 중 \(model.text.total - model.text.left)/\(model.text.total)") : "")
         refresh()
     }
 
@@ -278,7 +278,7 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
     }
     private func copy(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
-        Library.copyToPasteboard(urls); HUD.show(urls.count == 1 ? "복사했습니다" : "\(urls.count)개를 복사했습니다")
+        Library.copyToPasteboard(urls); HUD.show(urls.count == 1 ? L("복사했습니다") : L("\(urls.count)개를 복사했습니다"))
     }
     func copySelected() { copy(selected) }
     private var desk: Desk {
@@ -319,26 +319,26 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
     func menu(empty: Bool) -> NSMenu {
         let m = NSMenu(), urls = selected
         guard !empty, let u = urls.first, let i = items[u] else {
-            m.addItem(RunItem("모두 선택", "checkmark.circle", key: "a", .command) { [weak self] in self?.grid.selectAll(nil) })
-            m.addItem(RunItem("Finder에서 폴더 열기", "folder") { NSWorkspace.shared.open(Library.folder) })
+            m.addItem(RunItem(L("모두 선택"), "checkmark.circle", key: "a", .command) { [weak self] in self?.grid.selectAll(nil) })
+            m.addItem(RunItem(L("Finder에서 폴더 열기"), "folder") { NSWorkspace.shared.open(Library.folder) })
             return m
         }
-        m.addItem(RunItem("크게 보기", "eye", key: " ") { [weak self] in self?.look() })
+        m.addItem(RunItem(L("크게 보기"), "eye", key: " ") { [weak self] in self?.look() })
         if urls.count == 1 {
             let role = model.roles[u]
-            m.addItem(RunItem(role == .film ? "이어서 편집" : i.opens, i.isImage || i.isMovie ? "pencil" : "arrow.up.forward.app", key: "\r") { [weak self] in self?.open(u) })
+            m.addItem(RunItem(role == .film ? L("이어서 편집") : i.opens, i.isImage || i.isMovie ? "pencil" : "arrow.up.forward.app", key: "\r") { [weak self] in self?.open(u) })
             RoleMenu.items(u, role, flat: { MovieEditor.open($0, flat: true) }, reveal: { [weak self] in if self?.reveal($0) != true { HistoryWindow.reveal($0) } }).forEach(m.addItem)
-            if i.isMovie { m.addItem(RunItem("재생", "play") { NSWorkspace.shared.open(u) }) }
-            if i.isImage { m.addItem(RunItem("화면에 고정", "pin") { PinWindow.show(u) }) }
+            if i.isMovie { m.addItem(RunItem(L("재생"), "play") { NSWorkspace.shared.open(u) }) }
+            if i.isImage { m.addItem(RunItem(L("화면에 고정"), "pin") { PinWindow.show(u) }) }
         }
         m.addItem(.separator())
-        m.addItem(RunItem("복사", "doc.on.doc", key: "c", .command) { [weak self] in self?.copySelected() })
-        m.addItem(RunItem("카드로 꺼내기", "rectangle.stack.badge.plus") { [weak self] in self?.toCards() })
+        m.addItem(RunItem(L("복사"), "doc.on.doc", key: "c", .command) { [weak self] in self?.copySelected() })
+        m.addItem(RunItem(L("카드로 꺼내기"), "rectangle.stack.badge.plus") { [weak self] in self?.toCards() })
         let share = NSSharingServicePicker(items: urls).standardShareMenuItem
-        share.title = "공유"; m.addItem(share)
-        m.addItem(RunItem("Finder에서 보기", "folder") { NSWorkspace.shared.activateFileViewerSelecting(urls) })
+        share.title = L("공유"); m.addItem(share)
+        m.addItem(RunItem(L("Finder에서 보기"), "folder") { NSWorkspace.shared.activateFileViewerSelecting(urls) })
         m.addItem(.separator())
-        m.addItem(RunItem(urls.count == 1 ? "휴지통으로 옮기기" : "\(urls.count)개를 휴지통으로 옮기기", "trash", key: "\u{8}", .command) { [weak self] in self?.trashSelected() })
+        m.addItem(RunItem(urls.count == 1 ? L("휴지통으로 옮기기") : L("\(urls.count)개를 휴지통으로 옮기기"), "trash", key: "\u{8}", .command) { [weak self] in self?.trashSelected() })
         return m
     }
     func collectionView(_ v: NSCollectionView, pasteboardWriterForItemAt p: IndexPath) -> NSPasteboardWriting? { source.itemIdentifier(for: p) as NSURL? }
@@ -397,7 +397,7 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
     @objc private func pickKind() { pick(HistoryModel.Kind.allCases[max(0, kinds.selectedSegment)]) }
     func pick(_ k: HistoryModel.Kind) {
         model.kind = k; kinds.selectedSegment = HistoryModel.Kind.allCases.firstIndex(of: k) ?? 0
-        for i in kindMenu.items { i.state = i.title == k.rawValue ? .on : .off }
+        for i in kindMenu.items { i.state = i.title == k.name ? .on : .off }
         view.window?.makeFirstResponder(grid)
     }
     /// 창이 좁아 도구 막대의 » 안으로 들어갔을 때 쓰는 메뉴.
@@ -413,16 +413,16 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
     func toolbarDefaultItemIdentifiers(_ t: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, Self.kindID, Self.sizeID, search.itemIdentifier] }
     func toolbar(_ t: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar: Bool) -> NSToolbarItem? {
         if id == search.itemIdentifier {
-            search.searchField.placeholderString = "그림 속 글자 검색"; search.searchField.delegate = self
-            search.preferredWidthForSearchField = 170; search.label = "검색"; search.resignsFirstResponderWithCancel = true
+            search.searchField.placeholderString = L("그림 속 글자 검색"); search.searchField.delegate = self
+            search.preferredWidthForSearchField = 170; search.label = L("검색"); search.resignsFirstResponderWithCancel = true
             return search
         }
         let i = NSToolbarItem(itemIdentifier: id)
         if id == Self.kindID { 
-            i.label = "종류"; i.view = kinds; i.visibilityPriority = .high
-            kindMenu.items = HistoryModel.Kind.allCases.map { k in RunItem(k.rawValue, "") { [weak self] in self?.pick(k) } }
+            i.label = L("종류"); i.view = kinds; i.visibilityPriority = .high
+            kindMenu.items = HistoryModel.Kind.allCases.map { k in RunItem(k.name, "") { [weak self] in self?.pick(k) } }
             kindMenu.items.first?.state = .on
-            i.menuFormRepresentation = folded("종류", kindMenu)
+            i.menuFormRepresentation = folded(L("종류"), kindMenu)
             return i
         }
         guard id == Self.sizeID else { return nil }
@@ -432,11 +432,11 @@ final class HistoryController: NSViewController, NSCollectionViewDelegate, NSToo
         }
         slider.widthAnchor.constraint(equalToConstant: 84).isActive = true
         let s = NSStackView(views: [icon(9), slider, icon(13)]); s.spacing = 6; s.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
-        i.label = "썸네일 크기"; i.toolTip = "썸네일 크기"; i.view = s; i.visibilityPriority = .low
+        i.label = L("썸네일 크기"); i.toolTip = L("썸네일 크기"); i.view = s; i.visibilityPriority = .low
         let m = NSMenu()
-        m.items = [RunItem("크게", "plus.magnifyingglass") { [weak self] in if let self { self.resize(to: self.layout.height * 1.2) } },
-                   RunItem("작게", "minus.magnifyingglass") { [weak self] in if let self { self.resize(to: self.layout.height / 1.2) } }]
-        i.menuFormRepresentation = folded("썸네일 크기", m)
+        m.items = [RunItem(L("크게"), "plus.magnifyingglass") { [weak self] in if let self { self.resize(to: self.layout.height * 1.2) } },
+                   RunItem(L("작게"), "minus.magnifyingglass") { [weak self] in if let self { self.resize(to: self.layout.height / 1.2) } }]
+        i.menuFormRepresentation = folded(L("썸네일 크기"), m)
         return i
     }
 
@@ -486,8 +486,8 @@ struct SelectionBar: View {
         HStack(spacing: 4) {
             Text("\(model.count)개 선택됨").font(.system(size: 13, weight: .semibold)).monospacedDigit().contentTransition(.numericText()).padding(.trailing, 8)
             Divider().frame(height: 18).padding(.trailing, 4)
-            button("복사", "doc.on.doc", copy); button("카드로 꺼내기", "rectangle.stack.badge.plus", card)
-            button("공유", "square.and.arrow.up", share); button("휴지통", "trash", trash)
+            button(L("복사"), "doc.on.doc", copy); button(L("카드로 꺼내기"), "rectangle.stack.badge.plus", card)
+            button(L("공유"), "square.and.arrow.up", share); button(L("휴지통"), "trash", trash)
         }
         .padding(.leading, 18).padding(.trailing, 10).frame(height: 44)
         .modifier(FloatingSurface(radius: 22)).fixedSize().padding(12)

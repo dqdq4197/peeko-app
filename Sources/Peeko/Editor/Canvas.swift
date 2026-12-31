@@ -1193,7 +1193,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         let f = TextEntry(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
         f.setUp()
         f.string = m?.text ?? ""
-        if m?.patch != nil { f.hint = "비우면 지워집니다" }
+        if m?.patch != nil { f.hint = L("비우면 지워집니다") }
         f.delegate = self
         addSubview(f)
         field = f
@@ -1206,7 +1206,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private func placeField() {
         guard let f = field else { return }
         var m = writing
-        if m.patch == nil { f.hint = m.style == 5 ? "cmd+C처럼 쓰면 자판으로" : "텍스트  ⇧↩ 줄바꿈" }
+        if m.patch == nil { f.hint = m.style == 5 ? L("cmd+C처럼 쓰면 자판으로") : L("텍스트  ⇧↩ 줄바꿈") }
         // 자판은 다 쓴 뒤에 나누고, 쓰는 동안에는 자판 색 상자에 담아 보여 준다.
         if m.style == 5 { m.style = 2; m.color = CGColor(srgbRed: 0.93, green: 0.93, blue: 0.94, alpha: 1) }
         // 한 줄이면 어디에 맞춰도 같다. 조합 중인 글자가 흔들리지 않게 여러 줄일 때만 맞춘다.
@@ -1307,7 +1307,7 @@ final class TextEntry: NSTextView {
         textContainer?.lineFragmentPadding = 0
         textContainer?.widthTracksTextView = true
         clipsToBounds = false; allowsUndo = true
-        setAccessibilityLabel("텍스트")
+        setAccessibilityLabel(L("텍스트"))
     }
     @MainActor func style(_ m: Mark, zoom k: CGFloat) {
         let size = m.fontSize * k, face = Mark.font(m.font, size, m.heft), line = m.lineHeight * k

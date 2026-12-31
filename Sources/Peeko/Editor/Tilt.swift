@@ -168,7 +168,7 @@ extension Editor {
     func level() {
         guard !levels else { return }
         let base = renderer.baseRect(drawing), view = (cropDraft ?? base).intersection(base)
-        guard !view.isNull, view.width >= 40, view.height >= 40 else { HUD.show("기준이 될 선을 찾지 못했습니다"); return }
+        guard !view.isNull, view.width >= 40, view.height >= 40 else { HUD.show(L("기준이 될 선을 찾지 못했습니다")); return }
         var d = drawing.untoned
         d.marks = []; d.cut = nil
         let k = min(1, 900 / max(view.width, view.height)), was = drawing.tilt
@@ -178,8 +178,8 @@ extension Editor {
             let found = await Apart.run { Level.find(in: image) }
             levels = false
             guard tool == .crop, drawing.tilt == was else { return }   // 찾는 사이에 직접 고쳤으면 그쪽을 따른다.
-            guard let found else { HUD.show("기준이 될 선을 찾지 못했습니다"); return }
-            if abs(found) < 0.15 { HUD.show("이미 반듯합니다") } else { setTilt(was - CGFloat(found), step: true) }
+            guard let found else { HUD.show(L("기준이 될 선을 찾지 못했습니다")); return }
+            if abs(found) < 0.15 { HUD.show(L("이미 반듯합니다")) } else { setTilt(was - CGFloat(found), step: true) }
         }
     }
 }

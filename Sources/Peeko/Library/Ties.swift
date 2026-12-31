@@ -67,7 +67,7 @@ enum Ties {
                 try fm.copyItem(at: l.tie.folder, to: t.folder)
                 try save(t); return t
             }
-            guard let p = print(url) else { throw CaptureError("파일을 읽을 수 없습니다.") }
+            guard let p = print(url) else { throw CaptureError(L("파일을 읽을 수 없습니다.")) }
             return try start(url, p)
         }
     }
@@ -83,7 +83,7 @@ enum Ties {
     /// 다른 Mac에서 온 편집 정보를 심는다.
     static func plant(_ url: URL, pack: String, raw: String?, _ fill: (Tie) throws -> Void) throws {
         try lock.withLock {
-            guard let p = print(url) else { throw CaptureError("파일을 읽을 수 없습니다.") }
+            guard let p = print(url) else { throw CaptureError(L("파일을 읽을 수 없습니다.")) }
             var t = try start(url, p); t.card.pack = pack; t.card.raw = raw
             do { try fill(t); try save(t) } catch { try? FileManager.default.removeItem(at: t.folder); known[t.folder.lastPathComponent] = nil; throw error }
         }

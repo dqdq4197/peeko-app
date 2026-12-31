@@ -5,7 +5,7 @@ import SwiftUI
 struct FileRule: Equatable {
     enum Stamp: String, CaseIterable {
         case date, compact, number
-        var title: String { switch self { case .date: "날짜와 시간"; case .compact: "빈칸 없이"; case .number: "번호" } }
+        var title: String { switch self { case .date: L("날짜와 시간"); case .compact: L("빈칸 없이"); case .number: L("번호") } }
     }
     static let standard = "Peeko"
     var prefix = FileRule.standard, app = false, stamp = Stamp.date
@@ -71,7 +71,7 @@ struct FileSettings: View {
     var body: some View {
         Page {
             VaultSections()
-            PageGroup("파일 이름", note: "새로 찍거나 녹화하는 파일부터 적용됩니다. 이름이 겹치면 뒤에 (2)를 붙입니다") {
+            PageGroup(L("파일 이름"), note: L("새로 찍거나 녹화하는 파일부터 적용됩니다. 이름이 겹치면 뒤에 (2)를 붙입니다")) {
                 PageRow { TimelineView(.periodic(from: .now, by: 1)) { t in
                     HStack(spacing: 12) {
                         Image(systemName: "photo").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 40, height: 40)
@@ -81,11 +81,11 @@ struct FileSettings: View {
                         Spacer(minLength: 0)
                     }.accessibilityElement(children: .combine).accessibilityLabel("이름 예시")
                 } }
-                PageLine("앞에 붙일 글자") { TextField("앞에 붙일 글자", text: $prefix, prompt: Text("없음")).textFieldStyle(.roundedBorder).frame(width: 190) }
-                PageSwitch("찍은 앱 이름 넣기", isOn: $app)
-                PageLine("구분") { Picker("구분", selection: $stamp) { ForEach(FileRule.Stamp.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) } }.pickerStyle(.segmented) }
+                PageLine(L("앞에 붙일 글자")) { TextField("앞에 붙일 글자", text: $prefix, prompt: Text("없음")).textFieldStyle(.roundedBorder).frame(width: 190) }
+                PageSwitch(L("찍은 앱 이름 넣기"), isOn: $app)
+                PageLine(L("구분")) { Picker("구분", selection: $stamp) { ForEach(FileRule.Stamp.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) } }.pickerStyle(.segmented) }
                 if rule.stamp == .number {
-                    PageLine("다음 번호") {
+                    PageLine(L("다음 번호")) {
                         HStack(spacing: 10) {
                             Text(String(format: "%03d", max(1, number))).monospacedDigit().foregroundStyle(.secondary)
                             Button("1부터 다시") { number = 1 }.disabled(number <= 1)
@@ -93,11 +93,11 @@ struct FileSettings: View {
                     }
                 }
             }
-            PageGroup("캡처 크기", note: "이미지에만 적용됩니다. 녹화와 찍어서 바로 고정하는 이미지는 원래 크기입니다") {
+            PageGroup(L("캡처 크기"), note: L("이미지에만 적용됩니다. 녹화와 찍어서 바로 고정하는 이미지는 원래 크기입니다")) {
                 PageRow { VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
-                    choice(false, "원래 크기", "레티나 화면의 선명함을 그대로 남깁니다.")
-                    choice(true, "1배로 줄이기", "용량이 작아지고 다른 곳에 붙였을 때 화면에서 본 크기로 나옵니다.")
+                    choice(false, L("원래 크기"), L("레티나 화면의 선명함을 그대로 남깁니다."))
+                    choice(true, L("1배로 줄이기"), L("용량이 작아지고 다른 곳에 붙였을 때 화면에서 본 크기로 나옵니다."))
                 }
                 Text(single ? "화면에서 본 크기로 줄여 용량이 작아집니다. 원래 크기는 남지 않으니 나중에 되돌릴 수 없습니다." : "레티나 화면의 선명함을 그대로 남깁니다.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, minHeight: 32, alignment: .topLeading)

@@ -67,7 +67,7 @@ struct EffectLane: View {
         if let l = model.landing {
             tip("\(model.incoming ?? "") · \(MovieModel.seconds(l.at - model.trim.start))", true, ruler.x(l.at), all)
         } else if let e = model.effects.first(where: { $0.id == shown }), let r = box(e, ruler), let p = model.place(e) {
-            tip("\(e.name) · \(MovieModel.seconds(p.length))", false, r.x + r.w / 2, all)
+            tip("\(e.title) · \(MovieModel.seconds(p.length))", false, r.x + r.w / 2, all)
         }
     }
     private func tip(_ text: String, _ live: Bool, _ x: CGFloat, _ all: CGFloat) -> some View {
@@ -136,7 +136,7 @@ private struct EffectChip: View, Equatable {
                 Button("효과음 빼기", role: .destructive) { model.removeEffect(e.id) }
                 if model.effects.count > 1 { Button("효과음 모두 빼기", role: .destructive) { model.removeEffects() } }
             }
-            .accessibilityElement().accessibilityLabel("효과음 \(e.name)").accessibilityValue(out ? "잘라 낸 곳" : "\(MovieModel.seconds(at))에")
+            .accessibilityElement().accessibilityLabel("효과음 \(e.title)").accessibilityValue(out ? "잘라 낸 곳" : "\(MovieModel.seconds(at))에")
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityAction { model.pickedEffect = e.id }
             .accessibilityAction(named: "들어 보기") { Listen.play(e.file, model.effectLevel) }.accessibilityAction(named: "빼기") { model.removeEffect(e.id) }
     }

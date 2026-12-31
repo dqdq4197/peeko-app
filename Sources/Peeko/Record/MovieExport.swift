@@ -17,8 +17,15 @@ struct Trim: Equatable {
 /// 동영상을 자르고 줄여 새 파일로 만든다. 원본은 건드리지 않는다.
 enum MovieExport {
     enum Quality: String, CaseIterable, Identifiable {
-        case original = "원본 화질", small = "작게", tiny = "아주 작게"
+        case original, small, tiny
         var id: Self { self }
+        var name: String { switch self { case .original: L("원본 화질"); case .small: L("작게"); case .tiny: L("아주 작게") } }
+        /// 파일에 적어 둔 화질. 0.30.0까지는 화면에 보이는 이름을 그대로 적었다.
+        init?(saved: String) {
+            let old: [String: Self] = ["원본 화질": .original, "작게": .small, "아주 작게": .tiny]   // 옮기지 않음: 예전 파일의 값
+            guard let q = Self(rawValue: saved) ?? old[saved] else { return nil }
+            self = q
+        }
         var longSide: CGFloat { switch self { case .original: .infinity; case .small: 1920; case .tiny: 1280 } }
         /// 1초에 넣을 수 있는 최대 프레임 수.
         var fps: Int { self == .original ? 120 : 30 }
@@ -89,7 +96,7 @@ enum MovieExport {
         }
         func wait(_ input: AVAssetWriterInput) async throws {
             while !input.isReadyForMoreMediaData {
-                guard writer.status == .writing else { throw writer.error ?? CaptureError("동영상을 쓰지 못했습니다.") }
+                guard writer.status == .writing else { throw writer.error ?? CaptureError(L("동영상을 쓰지 못했습니다.")) }
                 try await Task.sleep(for: .milliseconds(3))
             }
         }
@@ -103,11 +110,11 @@ enum MovieExport {
                 let now = from + Double(slot) / Double(fps)
                 try await camera?.face?.reach(now)
                 if let camera, let r = camera.crop(now) {
-                    guard let made = autoreleasepool(invoking: { camera.painter.paint(buffer, r, camera.mark(now), face: camera.person(now), signs: camera.signs.map { s in { s.lay(camera.sights(now) ?? [], over: $0) } }, notes: camera.notes.map { n in { n.lay(now, view: camera.view(now), over: $0) } }, hole: camera.hole(now)) }) else { throw CaptureError("확대한 화면을 만들지 못했습니다.") }
+                    guard let made = autoreleasepool(invoking: { camera.painter.paint(buffer, r, camera.mark(now), face: camera.person(now), signs: camera.signs.map { s in { s.lay(camera.sights(now) ?? [], over: $0) } }, notes: camera.notes.map { n in { n.lay(now, view: camera.view(now), over: $0) } }, hole: camera.hole(now)) }) else { throw CaptureError(L("확대한 화면을 만들지 못했습니다.")) }
                     buffer = made
                 }
                 let t = at + CMTime(value: CMTimeValue(slot), timescale: CMTimeScale(fps))
-                guard adaptor.append(buffer, withPresentationTime: t) else { throw writer.error ?? CaptureError("화면을 쓰지 못했습니다.") }
+                guard adaptor.append(buffer, withPresentationTime: t) else { throw writer.error ?? CaptureError(L("화면을 쓰지 못했습니다.")) }
                 progress(min(1, Double(slot) / Double(fps) / length))
             }
             /// 화면이 멈춰 새 장면이 없어도, 다가가거나 돌아오거나 포인터가 움직이는 동안은 사이를 채워야 매끄럽다.
@@ -127,7 +134,7 @@ enum MovieExport {
                 if let p = pending, slot > p.slot { try await put(p.slot, p.buffer); try await fill(p, to: slot) }
                 pending = (max(slot, pending?.slot ?? 0), buffer)
             }
-            guard let p = pending else { throw CaptureError("고른 구간에 화면이 없습니다.") }
+            guard let p = pending else { throw CaptureError(L("고른 구간에 화면이 없습니다.")) }
             try await put(p.slot, p.buffer)
             // 끝까지 길이가 유지되도록 마지막 화면을 한 번 더 넣는다.
             let last = Int(length * Double(fps)) - 1
@@ -139,7 +146,7 @@ enum MovieExport {
             while let sample = try await tape.next() {
                 try await wait(audioInput)
                 let sample = shift == .zero ? sample : try CMSampleBuffer(copying: sample, withNewTiming: try sample.sampleTimingInfos().map { var t = $0; t.presentationTimeStamp = t.presentationTimeStamp + shift; return t })
-                guard audioInput.append(sample) else { throw writer.error ?? CaptureError("소리를 쓰지 못했습니다.") }
+                guard audioInput.append(sample) else { throw writer.error ?? CaptureError(L("소리를 쓰지 못했습니다.")) }
             }
         }
     }
@@ -148,14 +155,14 @@ enum MovieExport {
     static func run(_ source: URL, to url: URL, trim: Trim, spots: [Trim] = [], quality: Quality, pace: Pace.Plan? = nil, muted: Bool, levels: [Double] = [], zooms: [Zoom] = [], pan: Pan? = nil, plan: [Clip] = [], plate: Plate? = nil, pointer: PointerFilm? = nil, face: FaceFilm? = nil, notes: NoteFilm? = nil, signs: SignFilm? = nil, music: Backing? = nil,
                     footage: Footage? = nil, holes: Holes = Holes(),
                     progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
-        guard let original = try await AVURLAsset(url: source).loadTracks(withMediaType: .video).first else { throw CaptureError("동영상이 아닙니다.") }
+        guard let original = try await AVURLAsset(url: source).loadTracks(withMediaType: .video).first else { throw CaptureError(L("동영상이 아닙니다.")) }
         var (natural, transform, rate) = try await original.load(.naturalSize, .preferredTransform, .estimatedDataRate)
         let cut: Cut
         if var footage { footage.screens = pointer != nil; cut = try await Reel.open(footage, plan, music: muted ? nil : music) } else { cut = Cut(film: try await Reel.asset(source, plan, screen: pointer?.screen, music: muted ? nil : music)) }
         let asset = cut.film, canvas = cut.canvas
         // 하나씩 맞춰 놓은 장면은 이미 바로 서 있다.
         if let canvas { natural = canvas.renderSize; transform = .identity }
-        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw CaptureError("동영상이 아닙니다.") }
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw CaptureError(L("동영상이 아닙니다.")) }
         // 빨리 감으면 장면이 촘촘해진다. 눈에 보이지 않는 장면까지 담지 않는다.
         let slots = pace?.slots ?? quality.fps, fps = plan.contains { $0.rate > 1 } ? min(60, slots) : slots
         let spots = spots.isEmpty ? [trim] : spots
@@ -174,7 +181,7 @@ enum MovieExport {
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: quality.bitRate(size, source: Double(rate), weight: pace?.weight ?? 1),
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel]]
-        guard writer.canApply(outputSettings: made, forMediaType: .video) else { throw CaptureError("이 Mac에서는 \(Int(size.width))×\(Int(size.height)) 영상을 만들 수 없습니다. 크기를 줄여 보세요.") }
+        guard writer.canApply(outputSettings: made, forMediaType: .video) else { throw CaptureError(L("이 Mac에서는 \(Int(size.width))×\(Int(size.height)) 영상을 만들 수 없습니다. 크기를 줄여 보세요.")) }
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: made)
         videoInput.transform = plate == nil ? transform : .identity
         videoInput.expectsMediaDataInRealTime = false
@@ -194,7 +201,7 @@ enum MovieExport {
         }
         // 화면과 소리는 따로 읽는다. 하나로 함께 읽으면, 소리가 없는 곳에서 한쪽이 다른 쪽을 기다린다.
         @Sendable func span(_ t: Trim) -> CMTimeRange { CMTimeRange(start: when(t.start), end: when(t.end)) }
-        guard writer.startWriting() else { throw writer.error ?? CaptureError("동영상 파일을 만들 수 없습니다.") }
+        guard writer.startWriting() else { throw writer.error ?? CaptureError(L("동영상 파일을 만들 수 없습니다.")) }
         writer.startSession(atSourceTime: start)
         do {
             try await withThrowingTaskGroup(of: Void.self) { g in
@@ -226,6 +233,6 @@ enum MovieExport {
         }
         writer.endSession(atSourceTime: end)
         await writer.finishWriting()
-        if writer.status != .completed { throw writer.error ?? CaptureError("동영상을 마무리하지 못했습니다.") }
+        if writer.status != .completed { throw writer.error ?? CaptureError(L("동영상을 마무리하지 못했습니다.")) }
     }
 }

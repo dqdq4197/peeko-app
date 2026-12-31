@@ -128,7 +128,7 @@ enum Polish {
     static let rate = 48_000.0, target = -19.0
     static func read(_ url: URL) throws -> [Float] {
         let f = try AVAudioFile(forReading: url)
-        guard f.length > 0, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length)) else { throw CaptureError("녹음한 목소리를 읽을 수 없습니다.") }
+        guard f.length > 0, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length)) else { throw CaptureError(L("녹음한 목소리를 읽을 수 없습니다.")) }
         try f.read(into: b)
         return Array(UnsafeBufferPointer(start: b.floatChannelData![0], count: Int(b.frameLength)))
     }
@@ -163,7 +163,7 @@ enum Polish {
         var out: [Float] = []; out.reserveCapacity(total)
         let b = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: 4096)!
         while out.count < total {
-            guard try engine.renderOffline(AVAudioFrameCount(min(4096, total - out.count)), to: b) == .success, b.frameLength > 0 else { throw CaptureError("목소리를 다듬지 못했습니다.") }
+            guard try engine.renderOffline(AVAudioFrameCount(min(4096, total - out.count)), to: b) == .success, b.frameLength > 0 else { throw CaptureError(L("목소리를 다듬지 못했습니다.")) }
             out.append(contentsOf: UnsafeBufferPointer(start: b.floatChannelData![0], count: Int(b.frameLength)))
         }
         let late = delay(s, out, most: room)

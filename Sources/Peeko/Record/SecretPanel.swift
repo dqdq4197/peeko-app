@@ -10,19 +10,19 @@ struct SecretPanel: View {
 
     var body: some View {
         let busy = model.hunt != nil, s = model.shownSecrets
-        SidePanel(title: "개인정보", key: "", close: { model.closeSecrets() }, needs: needs) {} content: {
+        SidePanel(title: L("개인정보"), key: "", close: { model.closeSecrets() }, needs: needs) {} content: {
             VStack(alignment: .leading, spacing: 14) {
                 if let s, busy || !s.spots.isEmpty {
                     head(s, busy)
                     if !s.kinds.isEmpty { VStack(spacing: 0) { ForEach(s.kinds, id: \.self) { kind($0, s, busy) } } }
                     if !model.secretShots.isEmpty { scenes(busy) }
-                    if busy { PanelButton(title: "그만두기", symbol: "xmark", quiet: true) { model.stopHunt() } } else { rest(s) }
+                    if busy { PanelButton(title: L("그만두기"), symbol: "xmark", quiet: true) { model.stopHunt() } } else { rest(s) }
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(model.secretNone ? "찾지 못했습니다" : "개인정보 찾기").font(.system(size: 17, weight: .semibold))
-                        PanelHint(model.secretNone ? "가릴 곳이 없는지 직접 확인해 주세요. 이름과 주소는 찾지 않습니다. 가릴 곳은 영상 위를 끌어 덮으세요." : "이메일, 전화번호, 카드번호, 비밀 키 등을 찾아 가립니다.")
+                        PanelHint(model.secretNone ? L("가릴 곳이 없는지 직접 확인해 주세요. 이름과 주소는 찾지 않습니다. 가릴 곳은 영상 위를 끌어 덮으세요.") : L("이메일, 전화번호, 카드번호, 비밀 키 등을 찾아 가립니다."))
                     }
-                    if !model.secretNone { PanelButton(title: "개인정보 찾기", symbol: "sparkle.magnifyingglass", main: true) { model.findSecrets() } }
+                    if !model.secretNone { PanelButton(title: L("개인정보 찾기"), symbol: "sparkle.magnifyingglass", main: true) { model.findSecrets() } }
                 }
             }.padding(.top, 2).font(.system(size: 12.5))
         }
@@ -33,7 +33,7 @@ struct SecretPanel: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(busy ? s.count == 0 ? "찾는 중" : "\(s.count)곳 찾음" : s.count == 0 ? "가린 곳이 없습니다" : "\(s.count)곳을 가렸습니다")
                 .font(.system(size: 19, weight: .bold)).monospacedDigit().contentTransition(still ? .identity : .numericText()).animation(still ? nil : .snappy(duration: 0.2), value: s.count)
-            PanelHint(busy ? "이 Mac 안에서만 읽습니다." : "영상에서 가린 곳을 누르면 그 글만 뺍니다.")
+            PanelHint(busy ? L("이 Mac 안에서만 읽습니다.") : L("영상에서 가린 곳을 누르면 그 글만 뺍니다."))
             if busy, let h = model.hunt {
                 GeometryReader { g in
                     ZStack(alignment: .leading) { Capsule().fill(.primary.opacity(0.1)); Capsule().fill(Color.accentColor).frame(width: max(3, g.size.width * h.read / max(0.1, model.duration))) }
@@ -49,7 +49,7 @@ struct SecretPanel: View {
             Text(on > 0 && on < all ? "\(on) / \(all)" : "\(all)").foregroundStyle(.secondary).monospacedDigit().contentTransition(still ? .identity : .numericText())
             Spacer(minLength: 0)
             // 다 찾기 전에도 자리를 잡아 두어, 끝났을 때 줄이 움직이지 않는다.
-            PanelSwitch(name: "\(k.name) 가리기", on: Binding(get: { on > 0 }, set: { model.setSecrets(k, $0) })).opacity(busy ? 0 : 1).disabled(busy)
+            PanelSwitch(name: L("\(k.name) 가리기"), on: Binding(get: { on > 0 }, set: { model.setSecrets(k, $0) })).opacity(busy ? 0 : 1).disabled(busy)
         }.frame(minHeight: 28)
     }
 
@@ -95,7 +95,7 @@ struct SecretPanel: View {
                             .overlay(alignment: .topLeading) { if s.doubt { Text("확인").font(.system(size: 10, weight: .bold)).foregroundStyle(.black).padding(.horizontal, 5).frame(height: 16).background(.orange, in: Capsule()).padding(4) } }
                         HStack { Text(Self.clock(model.reel.joined(s.t))); Spacer(minLength: 0); Text("\(model.shownSecrets?.count(s) ?? 0)곳") }.font(.system(size: 11)).monospacedDigit().foregroundStyle(on ? .primary : .secondary)
                     }.contentShape(Rectangle())
-                }.buttonStyle(.plain).id(s.t).accessibilityLabel("\(Self.clock(model.reel.joined(s.t))) 장면\(s.doubt ? ", 확인이 필요함" : "")").accessibilityAddTraits(on ? .isSelected : [])
+                }.buttonStyle(.plain).id(s.t).accessibilityLabel("\(Self.clock(model.reel.joined(s.t))) 장면\(s.doubt ? L(", 확인이 필요함") : "")").accessibilityAddTraits(on ? .isSelected : [])
             }
             if more > 0 {
                 Button { wide = true } label: {
@@ -108,7 +108,7 @@ struct SecretPanel: View {
         }
     }
     @ViewBuilder private func rest(_ s: Secrets) -> some View {
-        PanelChoice(name: "방법", all: Sign.Cover.allCases, value: s.cover, title: \.name) { c in model.changeSecrets { $0.cover = c } }
+        PanelChoice(name: L("방법"), all: Sign.Cover.allCases, value: s.cover, title: \.name) { c in model.changeSecrets { $0.cover = c } }
         let out = s.spared
         if !out.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
@@ -126,12 +126,12 @@ struct SecretPanel: View {
             }
         }
         if s.misses(model.duration) {
-            PanelHint("새로 이어 붙인 영상은 아직 찾아보지 않았습니다.")
-            PanelButton(title: "다시 찾기", symbol: "sparkle.magnifyingglass", main: true) { model.findSecrets() }
+            PanelHint(L("새로 이어 붙인 영상은 아직 찾아보지 않았습니다."))
+            PanelButton(title: L("다시 찾기"), symbol: "sparkle.magnifyingglass", main: true) { model.findSecrets() }
         }
-        PanelHint(s.cover == .solid ? "이름과 주소는 찾지 않습니다. 빠진 곳은 영상 위를 끌어 덮으세요." : "비밀번호처럼 중요한 정보는 검게 가리는 것이 가장 안전합니다. 이름과 주소는 찾지 않습니다.")
+        PanelHint(s.cover == .solid ? L("이름과 주소는 찾지 않습니다. 빠진 곳은 영상 위를 끌어 덮으세요.") : L("비밀번호처럼 중요한 정보는 검게 가리는 것이 가장 안전합니다. 이름과 주소는 찾지 않습니다."))
         PanelRule()
-        PanelButton(title: "개인정보 가리기 지우기", symbol: "trash", quiet: true) { model.removeSecrets() }
+        PanelButton(title: L("개인정보 가리기 지우기"), symbol: "trash", quiet: true) { model.removeSecrets() }
     }
     static func clock(_ u: Double) -> String { String(format: "%d:%02d", Int(u + 0.05) / 60, Int(u + 0.05) % 60) }
 }

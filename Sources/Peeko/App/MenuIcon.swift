@@ -23,7 +23,7 @@ enum MenuIcon {
             return true
         }
         out.isTemplate = true
-        out.accessibilityDescription = "Peeko, 새 버전이 있습니다"
+        out.accessibilityDescription = L("Peeko, 새 버전이 있습니다")
         return out
     }
     /// 그림마다 너비가 달라도 글자가 한 줄로 서도록 같은 크기의 칸 가운데에 그린다.
@@ -62,7 +62,7 @@ enum MenuIcon {
             [snap, end].forEach { RunLoop.main.add($0, forMode: .common) }
             let began = CACurrentMediaTime()
             menu.popUp(positioning: nil, at: CGPoint(x: area.minX + 40, y: area.maxY - 20), in: nil)
-            print("메뉴가 열려 있던 시간", CACurrentMediaTime() - began)
+            print(L("메뉴가 열려 있던 시간"), CACurrentMediaTime() - began)
             try? await Task.sleep(for: .milliseconds(300))
             [snap, end].forEach { $0.invalidate() }
             back.close()

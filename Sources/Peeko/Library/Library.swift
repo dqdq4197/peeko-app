@@ -46,12 +46,12 @@ enum Library {
 
     static func writePNG(_ image: CGImage, to url: URL, scale: CGFloat, framed: Bool = false) throws {
         guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)
-        else { throw CaptureError("PNG 파일을 만들 수 없습니다.") }
+        else { throw CaptureError(L("PNG 파일을 만들 수 없습니다.")) }
         let dpi = 72 * scale
         var info: [CFString: Any] = [kCGImagePropertyDPIWidth: dpi, kCGImagePropertyDPIHeight: dpi]
         if framed { info[kCGImagePropertyPNGDictionary] = [kCGImagePropertyPNGDescription: frameNote] }
         CGImageDestinationAddImage(dest, image, info as CFDictionary)
-        guard CGImageDestinationFinalize(dest) else { throw CaptureError("PNG 저장에 실패했습니다.") }
+        guard CGImageDestinationFinalize(dest) else { throw CaptureError(L("PNG 저장에 실패했습니다.")) }
     }
 
     /// 그림자나 바탕화면을 이미 넣은 창. 편집기가 배경을 한 겹 더 입히지 않게 한다.
@@ -64,11 +64,11 @@ enum Library {
     /// 파일로 남기지 않고 이미지만 클립보드에 넣는다.
     static func copyImage(_ image: CGImage, scale: CGFloat, to board: NSPasteboard = .general) throws {
         let data = NSMutableData(), dpi = 72 * scale
-        guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { throw CaptureError("이미지를 복사할 수 없습니다.") }
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { throw CaptureError(L("이미지를 복사할 수 없습니다.")) }
         CGImageDestinationAddImage(dest, image, [kCGImagePropertyDPIWidth: dpi, kCGImagePropertyDPIHeight: dpi] as CFDictionary)
-        guard CGImageDestinationFinalize(dest) else { throw CaptureError("이미지를 복사할 수 없습니다.") }
+        guard CGImageDestinationFinalize(dest) else { throw CaptureError(L("이미지를 복사할 수 없습니다.")) }
         board.clearContents()
-        guard board.setData(data as Data, forType: .png) else { throw CaptureError("클립보드에 넣지 못했습니다.") }
+        guard board.setData(data as Data, forType: .png) else { throw CaptureError(L("클립보드에 넣지 못했습니다.")) }
     }
 
     static func loadImage(_ url: URL) -> (image: CGImage, scale: CGFloat)? {
@@ -115,7 +115,7 @@ enum Library {
     }
 
     /// '저장'을 누르면 두는 곳. 폴더를 골랐으면 그 폴더이고, 아니면 데스크탑이다.
-    static var shelfName: String { Vault.isSet ? "보관함" : "데스크탑" }
+    static var shelfName: String { Vault.isSet ? L("보관함") : L("데스크탑") }
     static var shelf: URL { Vault.isSet ? folder : FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0] }
     /// 보관함을 고른 뒤에는 찍은 것이 이미 거기에 있으므로 한 벌 더 만들지 않는다.
     static func keep(_ url: URL) throws -> URL {

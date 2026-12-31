@@ -11,8 +11,8 @@ final class EditHint: NSView {
         wantsLayer = true
         layer?.cornerRadius = 11; layer?.cornerCurve = .continuous
         layer?.backgroundColor = CGColor(gray: 0.13, alpha: 0.97)
-        let text = NSMutableAttributedString(string: "클릭해서 고치기", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.white])
-        text.append(NSAttributedString(string: "   ⌥ 새 글", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor(white: 1, alpha: 0.6)]))
+        let text = NSMutableAttributedString(string: L("클릭해서 고치기"), attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.white])
+        text.append(NSAttributedString(string: L("   ⌥ 새 글"), attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor(white: 1, alpha: 0.6)]))
         label.attributedStringValue = text
         label.sizeToFit()
         setFrameSize(CGSize(width: label.frame.width + 18, height: 22))

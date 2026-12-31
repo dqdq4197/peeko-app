@@ -30,7 +30,7 @@ enum ClipboardImage {
         case let .files(urls): return urls[0]
         case let .data(d):
             if let l = last, l.change == board.changeCount, FileManager.default.fileExists(atPath: l.url.path) { return l.url }
-            guard let i = Insert.load(d) else { throw CaptureError("클립보드의 이미지를 읽을 수 없습니다.") }
+            guard let i = Insert.load(d) else { throw CaptureError(L("클립보드의 이미지를 읽을 수 없습니다.")) }
             let url = make()
             try Library.writePNG(i.image, to: url, scale: i.scale)
             last = (board.changeCount, url)
@@ -39,7 +39,7 @@ enum ClipboardImage {
     }
     static func edit() {
         do {
-            guard let url = try file() else { HUD.show("클립보드에 이미지가 없습니다"); return }
+            guard let url = try file() else { HUD.show(L("클립보드에 이미지가 없습니다")); return }
             AnnotateWindow.open(url)
         } catch { HUD.show(error.localizedDescription) }
     }

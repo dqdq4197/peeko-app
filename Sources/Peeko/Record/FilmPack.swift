@@ -6,7 +6,7 @@ enum FilmPack {
     struct Part: Codable, Equatable { var name: String, size: Int64 }
     struct Head: Codable { var version = 1; var id: UUID; var title: String; var parts: [Part] }
     private static let magic = Data("peeko.film\n".utf8), chunk = 4 << 20, longest = 4 << 20
-    static let broken = CaptureError("파일이 손상되었거나 다 받아지지 않았습니다.")
+    static let broken = CaptureError(L("파일이 손상되었거나 다 받아지지 않았습니다."))
 
     static func isFilm(_ url: URL) -> Bool {
         guard Project.opens(url), let h = try? FileHandle(forReadingFrom: url) else { return false }
@@ -52,7 +52,7 @@ enum FilmPack {
         // 이어 붙인 영상을 모르는 옛 Peeko는 열지 않는다. 앞부분만 열리면 편집이 사라진 것처럼 보인다.
         let all = parts(movie, film: film), head = Head(version: all.contains { $0.name.hasPrefix("join/") } ? 2 : 1, id: UUID(), title: movie.deletingPathExtension().lastPathComponent, parts: all.map { Part(name: $0.name, size: length($0.file)) })
         let json = try JSONEncoder().encode(head), total = max(1, head.parts.reduce(0) { $0 + $1.size })
-        if let free = DiskRoom.free(at: url), free < total + 200_000_000 { throw CaptureError("저장 공간이 모자랍니다. \(DiskRoom.text(total))가 필요합니다.") }
+        if let free = DiskRoom.free(at: url), free < total + 200_000_000 { throw CaptureError(L("저장 공간이 모자랍니다. \(DiskRoom.text(total))가 필요합니다.")) }
         let temp = url.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).peeko-part")
         fm.createFile(atPath: temp.path, contents: nil)
         do {
@@ -107,7 +107,7 @@ enum FilmPack {
         guard try h.read(upToCount: magic.count) == magic, let n = try h.read(upToCount: 8), n.count == 8 else { throw broken }
         let size = n.reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
         guard size > 0, size <= longest, let d = try h.read(upToCount: Int(size)), d.count == Int(size), let head = try? JSONDecoder().decode(Head.self, from: d) else { throw broken }
-        guard (1...2).contains(head.version) else { throw CaptureError("더 새로운 Peeko에서 만든 파일입니다.") }
+        guard (1...2).contains(head.version) else { throw CaptureError(L("더 새로운 Peeko에서 만든 파일입니다.")) }
         var sum = Int64(magic.count + 8) + Int64(size)
         for p in head.parts {
             guard p.size >= 0, allows(p.name) else { throw broken }
@@ -122,7 +122,7 @@ enum FilmPack {
         let head = try head(h, url)
         if let had = Ties.planted(head.id.uuidString) { return had }
         let total = max(1, head.parts.reduce(0) { $0 + $1.size })
-        if let free = DiskRoom.free(at: media.appendingPathComponent("x")), free < total + 200_000_000 { throw CaptureError("저장 공간이 모자랍니다. \(DiskRoom.text(total))가 필요합니다.") }
+        if let free = DiskRoom.free(at: media.appendingPathComponent("x")), free < total + 200_000_000 { throw CaptureError(L("저장 공간이 모자랍니다. \(DiskRoom.text(total))가 필요합니다.")) }
         let box = inbox.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? fm.removeItem(at: box) }
         let joins = head.parts.map(\.name).filter { $0.hasPrefix("join/") }

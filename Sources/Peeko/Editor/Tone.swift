@@ -88,12 +88,12 @@ struct Tone: Codable, Equatable, Hashable {
     // MARK: 느낌
 
     static let looks: [(name: String, tone: Tone)] = [
-        ("원본", Tone()),
-        ("선명하게", Tone(contrast: 0.2, shadows: 0.1, color: 0.4, sharp: 0.2)),
-        ("은은하게", Tone(light: 0.1, contrast: -0.35, shadows: 0.15, color: -0.2)),
-        ("따뜻하게", Tone(light: 0.05, contrast: 0.05, color: 0.12, warmth: 0.5)),
-        ("차갑게", Tone(contrast: 0.08, color: 0.05, warmth: -0.5)),
-        ("흑백", Tone(contrast: 0.2, color: -1)),
+        (L("원본"), Tone()),
+        (L("선명하게"), Tone(contrast: 0.2, shadows: 0.1, color: 0.4, sharp: 0.2)),
+        (L("은은하게"), Tone(light: 0.1, contrast: -0.35, shadows: 0.15, color: -0.2)),
+        (L("따뜻하게"), Tone(light: 0.05, contrast: 0.05, color: 0.12, warmth: 0.5)),
+        (L("차갑게"), Tone(contrast: 0.08, color: 0.05, warmth: -0.5)),
+        (L("흑백"), Tone(contrast: 0.2, color: -1)),
     ]
 
     /// 사진을 살펴 어울리는 값을 고른다. 이미 잘 맞거나 화면 캡처처럼 한 가지 색이 넓으면 nil.

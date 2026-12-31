@@ -6,12 +6,12 @@ import CoreText
 struct Note: Codable, Equatable, Identifiable {
     enum Style: String, Codable, CaseIterable {
         case pill, call, title, sub
-        var name: String { switch self { case .pill: "알약"; case .call: "말풍선"; case .title: "제목"; case .sub: "해설" } }
+        var name: String { switch self { case .pill: L("알약"); case .call: L("말풍선"); case .title: L("제목"); case .sub: L("해설") } }
         /// 처음 놓이는 높이. 0은 위 끝, 1은 아래 끝이다.
         var rest: Double { self == .title ? 0.5 : 1 }
     }
     static let least = 0.5, most = 2.5, shortest = 0.6, usual = 2.5, longest = 200, sizes: [Double] = [0.8, 1, 1.3]
-    static func name(_ size: Double) -> String { size < 0.95 ? "작게" : size > 1.1 ? "크게" : "보통" }
+    static func name(_ size: Double) -> String { size < 0.95 ? L("작게") : size > 1.1 ? L("크게") : L("보통") }
     var id = UUID()
     var start: Double, end: Double, text = "", style = Style.pill, size = 1.0
     /// 가운데의 자리(0~1, 왼쪽 위 기준). 끝에 붙이면 0이나 1로 두어, 글이 길어져도 끝에 붙어 있다.
@@ -44,12 +44,12 @@ enum NoteRun: Equatable {
     case text(String), key(String)
 
     private static let words = ["cmd": "⌘", "command": "⌘", "ctrl": "⌃", "control": "⌃", "opt": "⌥", "option": "⌥", "alt": "⌥", "shift": "⇧"]
-    private static let named = ["space": "Space", "스페이스": "Space", "enter": "⏎", "return": "⏎", "tab": "⇥", "esc": "Esc", "⎋": "Esc", "␣": "Space", "delete": "⌫"]
+    private static let named = ["space": "Space", L("스페이스"): "Space", "enter": "⏎", "return": "⏎", "tab": "⇥", "esc": "Esc", "⎋": "Esc", "␣": "Space", "delete": "⌫"]
     /// 자판으로 그릴 화살표에 붙이는 보이지 않는 표시. 말 사이에 적은 '파일 → 열기'와 가린다.
     static let mark = "\u{FE0E}"
     static func arrow(_ s: String) -> String { "←↑↓→".contains(s) ? s + mark : s }
     private static let hold = "(?:[⌘⌥⇧⌃](?:\\s?\\+\\s?)?|(?<![A-Za-z])(?:cmd|command|ctrl|control|option|opt|alt|shift)\\s?\\+\\s?)"
-    private static let press = "(?:(?:space|스페이스|enter|return|tab|esc|delete|f1[0-2]|f[1-9])(?![A-Za-z0-9])|[A-Za-z0-9](?![A-Za-z0-9])|[←→↑↓]\\uFE0E?|[⏎↩⌫⇥⎋␣\\[\\]\\\\;',./=\\-`])"
+    private static let press = L("(?:(?:space|스페이스|enter|return|tab|esc|delete|f1[0-2]|f[1-9])(?![A-Za-z0-9])|[A-Za-z0-9](?![A-Za-z0-9])|[←→↑↓]\\uFE0E?|[⏎↩⌫⇥⎋␣\\[\\]\\\\;',./=\\-`])")
     private static let find = try! NSRegularExpression(pattern: "\(hold)+\(press)|[←→↑↓]\\uFE0E|[⌘⌥⇧⌃⏎↩⌫⇥⎋␣]", options: .caseInsensitive)
     private static let part = try! NSRegularExpression(pattern: "\(hold)|\(press)|[⌘⌥⇧⌃]", options: .caseInsensitive)
 
@@ -152,7 +152,7 @@ struct NoteArt {
         return out
     }
     private mutating func fit(_ text: String) {
-        let space = width("가 가") - width("가가")
+        let space = width("가 가") - width("가가")   // 옮기지 않음: 빈칸의 폭을 재는 글
         for p in text.components(separatedBy: "\n") {
             let all = words(p).map { ($0, width($0)) }
             guard !all.isEmpty else { lines.append([]); continue }

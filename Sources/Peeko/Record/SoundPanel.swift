@@ -14,8 +14,8 @@ struct SoundSide: View {
     let model: MovieModel
     var close: () -> Void = {}, needs: (CGFloat) -> Void = { _ in }
     var body: some View {
-        SidePanel(title: "소리", key: "A", tabs: model.choosing ? AnyView(back) : nil, close: close, needs: needs) {
-            if model.choosing { PanelChip(name: "내 파일…", hint: "내 소리 파일을 효과음으로 넣기") { model.chooseEffect() }.transition(.opacity) }
+        SidePanel(title: L("소리"), key: "A", tabs: model.choosing ? AnyView(back) : nil, close: close, needs: needs) {
+            if model.choosing { PanelChip(name: L("내 파일…"), hint: L("내 소리 파일을 효과음으로 넣기")) { model.chooseEffect() }.transition(.opacity) }
         } content: { SoundPanel(model: model) }
     }
     private var back: some View {
@@ -43,20 +43,20 @@ struct SoundPanel: View {
         return VStack(spacing: 5) {
             ForEach(model.levels.indices, id: \.self) { i in
                 let v = model.levels[i], name = model.sounds[i]
-                SoundLine(name: name, symbol: name == "마이크" ? (v == 0 ? "mic.slash.fill" : "mic.fill") : Loudness.symbol(v), level: v, set: { model.setLevel(i, $0) }, mute: { model.silence(i) }, model: model)
-                if model.doubled == i, free { PanelButton(title: "입힌 목소리만 남기기", symbol: "mic.slash") { model.setLevel(i, 0) }.padding(.leading, 28).help("녹화할 때의 목소리가 입힌 목소리와 겹쳐 들리지 않게 끕니다") }
+                SoundLine(name: name, symbol: name == L("마이크") ? (v == 0 ? "mic.slash.fill" : "mic.fill") : Loudness.symbol(v), level: v, set: { model.setLevel(i, $0) }, mute: { model.silence(i) }, model: model)
+                if model.doubled == i, free { PanelButton(title: L("입힌 목소리만 남기기"), symbol: "mic.slash") { model.setLevel(i, 0) }.padding(.leading, 28).help("녹화할 때의 목소리가 입힌 목소리와 겹쳐 들리지 않게 끕니다") }
             }.modifier(Dim(on: free))
             if let t = model.take { TakeCard(model: model, take: t).padding(.vertical, 3).transition(.opacity) }
-            else if model.says.isEmpty { SoundSeat(name: "목소리", symbol: "waveform", ask: "녹음", icon: "mic.fill", hint: "영상을 보면서 설명을 입힙니다  V") { model.record() } }
+            else if model.says.isEmpty { SoundSeat(name: L("목소리"), symbol: "waveform", ask: L("녹음"), icon: "mic.fill", hint: L("영상을 보면서 설명을 입힙니다  V")) { model.record() } }
             else {
-                SoundLine(name: "목소리", symbol: "waveform", level: model.sayLevel, set: model.setSayLevel, mute: model.silenceSays, model: model, layer: .voice) { voice }
+                SoundLine(name: L("목소리"), symbol: "waveform", level: model.sayLevel, set: model.setSayLevel, mute: model.silenceSays, model: model, layer: .voice) { voice }
             }
             Group {
                 if let t = model.tune {
-                    SoundLine(name: "음악", symbol: "music.note", level: t.level, set: model.setMusicLevel, mute: model.silenceMusic, model: model, layer: .music) { music(t) }
-                } else { SoundSeat(name: "음악", symbol: "music.note", ask: "추가", icon: "plus", hint: "음악 파일을 고릅니다. 창에 끌어다 놓아도 됩니다") { model.chooseMusic() } }
-                if model.effects.isEmpty { SoundSeat(name: "효과음", symbol: "bell", ask: "추가", icon: "plus", hint: "효과음을 듣고 고릅니다") { model.choosing = true } }
-                else { SoundLine(name: "효과음", symbol: "bell", level: model.effectLevel, set: model.setEffectLevel, mute: model.silenceEffects, model: model, layer: .effect) { effects } }
+                    SoundLine(name: L("음악"), symbol: "music.note", level: t.level, set: model.setMusicLevel, mute: model.silenceMusic, model: model, layer: .music) { music(t) }
+                } else { SoundSeat(name: L("음악"), symbol: "music.note", ask: L("추가"), icon: "plus", hint: L("음악 파일을 고릅니다. 창에 끌어다 놓아도 됩니다")) { model.chooseMusic() } }
+                if model.effects.isEmpty { SoundSeat(name: L("효과음"), symbol: "bell", ask: L("추가"), icon: "plus", hint: L("효과음을 듣고 고릅니다")) { model.choosing = true } }
+                else { SoundLine(name: L("효과음"), symbol: "bell", level: model.effectLevel, set: model.setEffectLevel, mute: model.silenceEffects, model: model, layer: .effect) { effects } }
             }.modifier(Dim(on: free))
         }.animation(.easeOut(duration: 0.16), value: model.take == nil)
     }
@@ -65,21 +65,21 @@ struct SoundPanel: View {
     // MARK: 펼친 것
 
     @ViewBuilder private var voice: some View {
-        PanelRow("다듬기", help: PanelHelp(name: "목소리 다듬기", text: "주변 잡음을 줄이고 목소리 크기를 고르게 맞춥니다. 원래 녹음은 그대로 남습니다.", popup: model.popup, show: AnyView(VoiceCompare(model: model)), ended: { Compare.shared.stop() })) {
-            PanelSwitch(name: "목소리 다듬기", on: Binding(get: { model.polished }, set: { model.setPolished($0) }))
+        PanelRow(L("다듬기"), help: PanelHelp(name: L("목소리 다듬기"), text: L("주변 잡음을 줄이고 목소리 크기를 고르게 맞춥니다. 원래 녹음은 그대로 남습니다."), popup: model.popup, show: AnyView(VoiceCompare(model: model)), ended: { Compare.shared.stop() })) {
+            PanelSwitch(name: L("목소리 다듬기"), on: Binding(get: { model.polished }, set: { model.setPolished($0) }))
         }
-        PanelRow("마이크") { MicMenu(model: model) }
-        PanelButton(title: model.retakes ? "재생선부터 다시 녹음" : "재생선부터 이어 녹음", symbol: model.retakes ? "arrow.counterclockwise" : "mic.badge.plus", key: "V") { model.record() }.help(model.retakes ? "녹음한 만큼만 바뀝니다" : "지금 자리부터 이어 말합니다")
-        if let p = model.spoken.first(where: { $0.say.id == model.pickedSay }) { PanelButton(title: "고른 목소리 빼기  \(MovieModel.seconds(p.length))", symbol: "trash", key: "⌫", quiet: true) { model.removeSay(p.say.id) }.transition(.opacity) }
+        PanelRow(L("마이크")) { MicMenu(model: model) }
+        PanelButton(title: model.retakes ? L("재생선부터 다시 녹음") : L("재생선부터 이어 녹음"), symbol: model.retakes ? "arrow.counterclockwise" : "mic.badge.plus", key: "V") { model.record() }.help(model.retakes ? "녹음한 만큼만 바뀝니다" : "지금 자리부터 이어 말합니다")
+        if let p = model.spoken.first(where: { $0.say.id == model.pickedSay }) { PanelButton(title: L("고른 목소리 빼기  \(MovieModel.seconds(p.length))"), symbol: "trash", key: "⌫", quiet: true) { model.removeSay(p.say.id) }.transition(.opacity) }
     }
     @ViewBuilder private func music(_ t: Tune) -> some View {
-        PanelRow(t.name) { PanelLink(title: "바꾸기", symbol: "arrow.left.arrow.right") { model.chooseMusic() } }.help(t.name)
+        PanelRow(t.name) { PanelLink(title: L("바꾸기"), symbol: "arrow.left.arrow.right") { model.chooseMusic() } }.help(t.name)
         if model.canHush {
-            PanelRow("말할 때 작게", help: PanelHelp(name: "말할 때 작게", text: "목소리가 나오는 동안 음악을 줄였다가, 말이 끝나면 되돌립니다.", popup: model.popup, show: AnyView(DuckPicture()))) {
-                PanelSwitch(name: "말할 때 음악 작게", on: Binding(get: { t.ducks }, set: { v in model.changeTune { $0.ducks = v } }))
+            PanelRow(L("말할 때 작게"), help: PanelHelp(name: L("말할 때 작게"), text: L("목소리가 나오는 동안 음악을 줄였다가, 말이 끝나면 되돌립니다."), popup: model.popup, show: AnyView(DuckPicture()))) {
+                PanelSwitch(name: L("말할 때 음악 작게"), on: Binding(get: { t.ducks }, set: { v in model.changeTune { $0.ducks = v } }))
             }
         }
-        PanelButton(title: "음악 빼기", symbol: "trash", key: model.pickedTune == nil ? nil : "⌫", quiet: true) { model.removeMusic() }
+        PanelButton(title: L("음악 빼기"), symbol: "trash", key: model.pickedTune == nil ? nil : "⌫", quiet: true) { model.removeMusic() }
     }
     @ViewBuilder private var effects: some View {
         let all = model.rung
@@ -89,7 +89,7 @@ struct SoundPanel: View {
                     .onChange(of: model.pickedEffect, initial: true) { _, id in if let id { withAnimation(still ? nil : .easeOut(duration: 0.2)) { r.scrollTo(id) } } }
             }
         } else { VStack(spacing: 0) { rows(all) } }
-        PanelButton(title: "효과음 추가", symbol: "plus") { model.choosing = true }
+        PanelButton(title: L("효과음 추가"), symbol: "plus") { model.choosing = true }
     }
     private func rows(_ all: [(effect: Effect, at: Double)]) -> some View { ForEach(all, id: \.effect.id) { EffectItem(model: model, effect: $0.effect, at: $0.at) } }
 }
@@ -171,19 +171,19 @@ private struct EffectItem: View {
     var body: some View {
         let on = model.pickedEffect == effect.id
         HStack(spacing: 4) {
-            icon("play.fill", "들어 보기") { Listen.play(effect.file, model.effectLevel == 0 ? 1 : model.effectLevel) }
-            Button { model.pickedEffect = effect.id; model.seek(effect.at) } label: { Text(effect.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(.plain).help("이 효과음이 나오는 장면으로 가기")
+            icon("play.fill", L("들어 보기")) { Listen.play(effect.file, model.effectLevel == 0 ? 1 : model.effectLevel) }
+            Button { model.pickedEffect = effect.id; model.seek(effect.at) } label: { Text(effect.title).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(.plain).help("이 효과음이 나오는 장면으로 가기")
             if over {
-                icon("plus.square.on.square", "하나 더 놓기") { model.copyEffect(effect) }
-                icon("trash", "빼기") { model.removeEffect(effect.id) }
+                icon("plus.square.on.square", L("하나 더 놓기")) { model.copyEffect(effect) }
+                icon("trash", L("빼기")) { model.removeEffect(effect.id) }
             } else { Text(MovieModel.clock(at - model.trim.start, fine: false)).monospacedDigit().foregroundStyle(.secondary).padding(.trailing, 5) }
         }
         .padding(.horizontal, 3).frame(height: Self.height).background(.primary.opacity(on ? 0.14 : over ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 7, style: .continuous)).padding(.horizontal, -5)
-        .contentShape(Rectangle()).onHover { over = $0 }.accessibilityElement(children: .contain).accessibilityLabel("효과음 \(effect.name)").accessibilityAddTraits(on ? .isSelected : [])
+        .contentShape(Rectangle()).onHover { over = $0 }.accessibilityElement(children: .contain).accessibilityLabel("효과음 \(effect.title)").accessibilityAddTraits(on ? .isSelected : [])
     }
     private func icon(_ symbol: String, _ name: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) { Image(systemName: symbol).font(.system(size: symbol == "play.fill" ? 9.5 : 11.5, weight: .medium)).foregroundStyle(.primary.opacity(0.7)).frame(width: 22, height: 22).contentShape(Rectangle()) }
-            .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help(name).accessibilityLabel("\(effect.name) \(name)")
+            .buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help(name).accessibilityLabel("\(effect.title) \(name)")
     }
 }
 
@@ -198,7 +198,7 @@ struct MicMenu: View {
         } label: {
             HStack(spacing: 5) {
                 if model.monitors { Image(systemName: "headphones").font(.system(size: 11)) }
-                Text(MicEar.device(model.micID)?.localizedName ?? "마이크 없음").lineLimit(1).truncationMode(.middle)
+                Text(MicEar.device(model.micID)?.localizedName ?? L("마이크 없음")).lineLimit(1).truncationMode(.middle)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 8.5, weight: .bold))
             }.foregroundStyle(.secondary).frame(height: 24).contentShape(Rectangle())
         }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).help("녹음할 마이크 고르기").accessibilityLabel("마이크")
@@ -250,7 +250,7 @@ private struct VoiceCompare: View {
     }
     var body: some View {
         if let s = say {
-            HStack(spacing: 8) { tile(s, false, "원래"); tile(s, true, "다듬은 뒤") }
+            HStack(spacing: 8) { tile(s, false, L("원래")); tile(s, true, L("다듬은 뒤")) }
                 .task(id: s.file + "\(s.skip)") { waves = [await wave(s.file, s), await wave(s.clean ?? s.file, s)] }
         }
     }

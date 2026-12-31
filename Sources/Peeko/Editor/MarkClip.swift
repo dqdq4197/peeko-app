@@ -56,8 +56,8 @@ extension Editor {
         let images = new.filter { $0.tool == .image }
         // 이미지가 섞여 있으면 종이가 넓어질 수 있어, 이미지를 넣을 때처럼 자른 곳을 먼저 떼어 낸다.
         if !images.isEmpty {
-            guard d.bakeCrop(renderer) else { HUD.show("자르기를 되돌린 뒤에 붙여넣어 주세요"); return 0 }
-            guard d.marks.filter({ $0.tool == .image }).count + images.count <= Renderer.maxInserts else { HUD.show("이미지를 더 넣을 수 없습니다"); return 0 }
+            guard d.bakeCrop(renderer) else { HUD.show(L("자르기를 되돌린 뒤에 붙여넣어 주세요")); return 0 }
+            guard d.marks.filter({ $0.tool == .image }).count + images.count <= Renderer.maxInserts else { HUD.show(L("이미지를 더 넣을 수 없습니다")); return 0 }
         }
         let view = renderer.contentRect(d)
         func box(_ m: [Mark]) -> CGRect { m.dropFirst().reduce(m[0].bounds) { $0.union($1.bounds) } }
@@ -88,7 +88,7 @@ extension Editor {
             new[i].cropped = false
         }
         d.marks += new
-        guard images.isEmpty || Self.fits(renderer.paper(d)) else { HUD.show("너무 커져서 붙여넣을 수 없습니다"); return 0 }
+        guard images.isEmpty || Self.fits(renderer.paper(d)) else { HUD.show(L("너무 커져서 붙여넣을 수 없습니다")); return 0 }
         if !images.isEmpty { renderer.warm(d) }
         checkpoint()
         drawing = d
@@ -110,7 +110,7 @@ extension CanvasView {
             return true
         }
         let n = editor.paste(clip)
-        if n > 0 { HUD.show("표시 \(n)개를 붙여넣었습니다. 이미지로 넣으려면 ⇧⌘V") }
+        if n > 0 { HUD.show(L("표시 \(n)개를 붙여넣었습니다. 이미지로 넣으려면 ⇧⌘V")) }
         window?.makeFirstResponder(self)
         needsDisplay = true
         return true

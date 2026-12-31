@@ -50,7 +50,7 @@ extension MovieModel {
         signs = (signs + [s]).sorted { $0.start < $1.start }; pickedSign = s.id
         return true
     }
-    private var signsFull: Bool { if signs.count < Sign.most { return false }; HUD.show("표시는 \(Sign.most)개까지 넣을 수 있습니다"); return true }
+    private var signsFull: Bool { if signs.count < Sign.most { return false }; HUD.show(L("표시는 \(Sign.most)개까지 넣을 수 있습니다")); return true }
     /// 다 끌었다. 누르기만 한 것처럼 작으면 넣지 않은 것으로 한다.
     func finishSign() {
         if let s = pickedMark, s.tiny { signs.removeAll { $0.id == s.id }; pickedSign = nil }

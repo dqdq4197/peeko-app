@@ -7,7 +7,7 @@ struct EffectsPicker: View {
     @LocalState private var open = false
     @Still private var still
     var body: some View {
-        let on = (rim && editor.rim ? ["흰 테두리"] : []) + (shadow && editor.shadow ? ["그림자"] : [])
+        let on = (rim && editor.rim ? [L("흰 테두리")] : []) + (shadow && editor.shadow ? [L("그림자")] : [])
         Button { open.toggle() } label: {
             HStack(spacing: 4) {
                 Image(systemName: "sparkles").font(.system(size: 14, weight: .medium))
@@ -15,7 +15,7 @@ struct EffectsPicker: View {
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .heavy)).foregroundStyle(.white.opacity(0.6)).rotationEffect(.degrees(open ? 180 : 0))
             }.frame(width: 44, height: 30).contentShape(Rectangle())
         }
-        .buttonStyle(BarButtonStyle(fill: open ? 0.2 : 0)).help(on.isEmpty ? "효과" : "효과: " + on.joined(separator: ", ")).accessibilityLabel("효과").accessibilityValue(on.isEmpty ? "없음" : on.joined(separator: ", "))
+        .buttonStyle(BarButtonStyle(fill: open ? 0.2 : 0)).help(on.isEmpty ? L("효과") : L("효과: ") + on.joined(separator: ", ")).accessibilityLabel("효과").accessibilityValue(on.isEmpty ? L("없음") : on.joined(separator: ", "))
         .animation(still ? nil : .snappy(duration: 0.2), value: open).animation(still ? nil : .snappy(duration: 0.2), value: on)
         .popup($open, .top, editor) { EffectsPanel(editor: editor, rim: rim, shadow: shadow).foregroundStyle(Color.primary).environment(\.colorScheme, scheme) }
     }
@@ -27,8 +27,8 @@ struct EffectsPanel: View {
     let rim: Bool, shadow: Bool
     var body: some View {
         VStack(spacing: 4) {
-            if rim { row("흰 테두리", $editor.rim) { Circle().fill(.secondary).padding(2).overlay(Circle().strokeBorder(.white, lineWidth: 2.5)).shadow(color: .black.opacity(0.35), radius: 1) } }
-            if shadow { row("그림자", $editor.shadow) { RoundedRectangle(cornerRadius: 4).fill(Color(white: 0.96)).padding(1).shadow(color: .black.opacity(0.55), radius: 2, y: 1.5) } }
+            if rim { row(L("흰 테두리"), $editor.rim) { Circle().fill(.secondary).padding(2).overlay(Circle().strokeBorder(.white, lineWidth: 2.5)).shadow(color: .black.opacity(0.35), radius: 1) } }
+            if shadow { row(L("그림자"), $editor.shadow) { RoundedRectangle(cornerRadius: 4).fill(Color(white: 0.96)).padding(1).shadow(color: .black.opacity(0.55), radius: 2, y: 1.5) } }
         }.padding(8).frame(width: 190)
     }
     /// 줄 어디를 눌러도 켜고 끈다.

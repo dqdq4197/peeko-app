@@ -119,7 +119,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         let usable = { (u: URL) in !shown.contains(u) && FileManager.default.fileExists(atPath: u.path) }
         if let url = closed.pop(where: usable) ?? Library.recent(limit + 1).first(where: usable) { show(url) }
         else if stashed { unstash() }
-        else { HUD.show("다시 보여 줄 캡처가 없습니다") }
+        else { HUD.show(L("다시 보여 줄 캡처가 없습니다")) }
     }
 
     func show(_ url: URL) {
@@ -153,9 +153,9 @@ final class QuickAccess: NSObject, NSWindowDelegate {
             else if isMovie { MovieEditor.open(url, opened: close) }
             else { NSWorkspace.shared.open(url) }
         }
-        let copy = { Library.copyToPasteboard(url); HUD.show("복사했습니다"); close() }
+        let copy = { Library.copyToPasteboard(url); HUD.show(L("복사했습니다")); close() }
         let save = {
-            do { _ = try Library.keep(url); HUD.show("\(Library.shelfName)에 저장했습니다"); close() }
+            do { _ = try Library.keep(url); HUD.show(L("\(Library.shelfName)에 저장했습니다")); close() }
             catch { HUD.show(error.localizedDescription) }
         }
         let pin = { PinWindow.show(url); close() }
@@ -163,15 +163,15 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         let gif = { [weak self] in self?.convert(url, close: close) ?? () }
         let preview = { if isImage { PreviewWindow.toggle(url) } else { NSWorkspace.shared.open(url) } }
 
-        var corner = [CardView.Action(title: "닫기", symbol: "xmark", run: close)]
-        if isImage { corner.append(.init(title: "화면에 고정", symbol: "pin.fill", run: pin)) }
-        var bar = [CardView.Action(title: isImage || isMovie ? "편집" : "열기", symbol: isImage ? "pencil" : isMovie ? "scissors" : "play.fill", run: open),
-                   .init(title: "복사", symbol: "doc.on.doc.fill", run: copy),
-                   .init(title: "\(Library.shelfName)에 저장", symbol: "square.and.arrow.down.fill", run: save)]
-        if isImage { bar.append(.init(title: "텍스트 복사", symbol: "text.viewfinder", run: read)) }
-        if isMovie { bar.append(.init(title: "GIF로 변환", symbol: "photo.stack.fill", run: gif)) }
+        var corner = [CardView.Action(title: L("닫기"), symbol: "xmark", run: close)]
+        if isImage { corner.append(.init(title: L("화면에 고정"), symbol: "pin.fill", run: pin)) }
+        var bar = [CardView.Action(title: isImage || isMovie ? L("편집") : L("열기"), symbol: isImage ? "pencil" : isMovie ? "scissors" : "play.fill", run: open),
+                   .init(title: L("복사"), symbol: "doc.on.doc.fill", run: copy),
+                   .init(title: L("\(Library.shelfName)에 저장"), symbol: "square.and.arrow.down.fill", run: save)]
+        if isImage { bar.append(.init(title: L("텍스트 복사"), symbol: "text.viewfinder", run: read)) }
+        if isMovie { bar.append(.init(title: L("GIF로 변환"), symbol: "photo.stack.fill", run: gif)) }
 
-        let card = CardView(url: url, thumbnail: Self.thumbnail(url), hint: isImage || isMovie ? "더블클릭해서 편집" : "더블클릭해서 열기",
+        let card = CardView(url: url, thumbnail: Self.thumbnail(url), hint: isImage || isMovie ? L("더블클릭해서 편집") : L("더블클릭해서 열기"),
                             corner: corner, bar: bar, size: CardView.size)
         ref.card = card
         card.onOpen = open; card.onClose = close; card.onPreview = preview; card.onCopy = copy; card.onSave = save
@@ -189,17 +189,17 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         card.makeMenu = { [weak self] in
             let menu = NSMenu()
             for a in bar { menu.addItem(BlockItem(a.title, a.run)) }
-            if isMovie { menu.addItem(BlockItem("재생", preview)) }
+            if isMovie { menu.addItem(BlockItem(L("재생"), preview)) }
             if isImage {
-                menu.addItem(BlockItem("줄바꿈 없이 텍스트 복사") { OCR.copyText(from: url, breaks: false) })
-                menu.addItem(BlockItem("화면에 고정", pin))
-                menu.addItem(BlockItem("크게 보기", preview))
+                menu.addItem(BlockItem(L("줄바꿈 없이 텍스트 복사")) { OCR.copyText(from: url, breaks: false) })
+                menu.addItem(BlockItem(L("화면에 고정"), pin))
+                menu.addItem(BlockItem(L("크게 보기"), preview))
             }
-            menu.addItem(BlockItem("Finder에서 보기") { NSWorkspace.shared.activateFileViewerSelecting([url]) })
+            menu.addItem(BlockItem(L("Finder에서 보기")) { NSWorkspace.shared.activateFileViewerSelecting([url]) })
             menu.addItem(.separator())
-            menu.addItem(BlockItem("카드 잠시 숨기기") { self?.stash() })
-            menu.addItem(BlockItem("모두 \(Library.shelfName)에 저장") { self?.saveAll() })
-            menu.addItem(BlockItem("모두 닫기") { self?.closeAll() })
+            menu.addItem(BlockItem(L("카드 잠시 숨기기")) { self?.stash() })
+            menu.addItem(BlockItem(L("모두 \(Library.shelfName)에 저장")) { self?.saveAll() })
+            menu.addItem(BlockItem(L("모두 닫기")) { self?.closeAll() })
             return menu
         }
         return card
@@ -274,7 +274,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
     private func saveAll() {
         var saved = 0
         for item in items { if (try? Library.keep(item.card.url)) != nil { saved += 1; close(item.card) } }
-        HUD.show(items.isEmpty ? "\(Library.shelfName)에 \(saved)개 저장했습니다" : "\(items.count)개는 저장하지 못했습니다")
+        HUD.show(items.isEmpty ? L("\(Library.shelfName)에 \(saved)개 저장했습니다") : L("\(items.count)개는 저장하지 못했습니다"))
     }
 
     /// 카드를 아래로 내려 두고 작은 탭만 남긴다.
@@ -326,7 +326,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         for card in expired {
             if UserDefaults.standard.bool(forKey: Pref.cardSaves) {
                 do { _ = try Library.keep(card.url) } catch {
-                    HUD.show("자동 저장 실패: \(error.localizedDescription)")
+                    HUD.show(L("자동 저장 실패: \(error.localizedDescription)"))
                     continue   // 저장하지 못한 카드는 남겨 둔다.
                 }
             }
@@ -345,14 +345,14 @@ final class QuickAccess: NSObject, NSWindowDelegate {
     private var converting: Set<URL> = []
     private func convert(_ url: URL, close: @escaping () -> Void) {
         guard converting.insert(url).inserted else { return }
-        HUD.show("GIF로 변환하는 중…")
+        HUD.show(L("GIF로 변환하는 중…"))
         Task {
             do {
                 let out = Library.newURL("gif")
                 try await GIF.convert(url, to: out, fps: Double(Pace.loadGIF(.standard)))
                 show(out)
                 close()
-            } catch { HUD.show("GIF 변환 실패: \(error.localizedDescription)") }
+            } catch { HUD.show(L("GIF 변환 실패: \(error.localizedDescription)")) }
             converting.remove(url)
         }
     }

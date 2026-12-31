@@ -33,7 +33,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
     static func open(_ url: URL, flat: Bool? = nil, opened: @escaping () -> Void = {}) {
         if let e = open[url] { AppWindows.present(e.window); opened(); if let flat { Task { await e.turn(flat: flat) } }; return }
         Task {
-            guard let model = await load(url, flat: flat ?? false) else { HUD.show("동영상을 열 수 없습니다"); return }
+            guard let model = await load(url, flat: flat ?? false) else { HUD.show(L("동영상을 열 수 없습니다")); return }
             // 읽는 동안 같은 파일을 한 번 더 열었을 수 있다.
             if let e = open[url] { model.close(); AppWindows.present(e.window) } else { open[url] = MovieEditor(model, url) }
             opened()
@@ -45,7 +45,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         guard let m = await load(url, flat: card.flat == true) else { return nil }
         if let e = open[url] { m.close(); return e }
         m.noticed = card.flat == false && m.turn == .lost
-        if let q = card.quality.flatMap(MovieExport.Quality.init) { m.quality = q; m.pace = card.pace }
+        if let q = card.quality.flatMap(MovieExport.Quality.init(saved:)) { m.quality = q; m.pace = card.pace }
         let e = MovieEditor(m, url, card, how); open[url] = e
         if let t = card.time, t > 0 { m.seek(t) }
         return e
@@ -74,7 +74,7 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         turning = true; defer { turning = false }
         let old = model
         old.hold(); old.stopPlaying(); MovieNote.flush()
-        guard let next = await Self.load(key, flat: flat) else { HUD.show("동영상을 열 수 없습니다"); return }
+        guard let next = await Self.load(key, flat: flat) else { HUD.show(L("동영상을 열 수 없습니다")); return }
         // 읽는 동안 창을 닫았거나 저장을 시작했을 수 있다.
         guard Self.open[key] === self, old.progress == nil, old.take == nil else { next.close(); return }
         // 그사이 원본이 없어졌으면 하던 것을 그대로 두고 까닭을 알린다.
@@ -88,8 +88,8 @@ final class MovieEditor: NSObject, NSWindowDelegate {
     /// 옮긴 원본을 고르게 한다.
     private func seek() {
         let p = NSOpenPanel()
-        p.allowedContentTypes = Self.types; p.prompt = "이 원본으로 편집"
-        p.message = "'\(MovieModel.title(key))'을 만든 원본 영상을 고르세요. 이름을 바꿨어도 알아봅니다."
+        p.allowedContentTypes = Self.types; p.prompt = L("이 원본으로 편집")
+        p.message = L("'\(MovieModel.title(key))'을 만든 원본 영상을 고르세요. 이름을 바꿨어도 알아봅니다.")
         p.beginSheetModal(for: window) { [weak self] r in if r == .OK, let u = p.url { Task { @MainActor in await self?.adopt(u) } } }
     }
     /// 만든 원본이 맞으면 편집을 되살리고, 아니면 까닭을 알린다.
@@ -97,19 +97,19 @@ final class MovieEditor: NSObject, NSWindowDelegate {
         let film = key
         if await Task.detached(priority: .userInitiated, operation: { Ties.adopt(source, for: film) }).value { await turn(flat: false); return true }
         guard ask else { return false }
-        let a = NSAlert(); a.messageText = "이 영상의 원본이 아닙니다"
-        a.informativeText = "'\(source.lastPathComponent)'은 '\(film.lastPathComponent)'을 만들 때 쓴 영상과 내용이 다릅니다. 다른 영상에 편집을 입히면 어긋나므로 받지 않았습니다."
-        a.addButton(withTitle: "다시 고르기"); a.addButton(withTitle: "취소")
+        let a = NSAlert(); a.messageText = L("이 영상의 원본이 아닙니다")
+        a.informativeText = L("'\(source.lastPathComponent)'은 '\(film.lastPathComponent)'을 만들 때 쓴 영상과 내용이 다릅니다. 다른 영상에 편집을 입히면 어긋나므로 받지 않았습니다.")
+        a.addButton(withTitle: L("다시 고르기")); a.addButton(withTitle: L("취소"))
         if await a.beginSheetModal(for: window) == .alertFirstButtonReturn { seek() }
         return false
     }
 
     /// 이어서 편집할 파일을 보관함에 꺼내 연다.
     static func unpack(_ url: URL) {
-        if ((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 300_000_000 { HUD.show("편집할 동영상을 꺼내고 있습니다") }
+        if ((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 300_000_000 { HUD.show(L("편집할 동영상을 꺼내고 있습니다")) }
         Task {
             do { open(try await Task.detached(priority: .userInitiated) { try FilmPack.open(url) }.value) }
-            catch { HUD.show("열 수 없습니다: \((error as? CaptureError)?.localizedDescription ?? error.localizedDescription)") }
+            catch { HUD.show(L("열 수 없습니다: \((error as? CaptureError)?.localizedDescription ?? error.localizedDescription)")) }
         }
     }
 
@@ -461,18 +461,18 @@ final class MovieModel: Observable {
                 guard stock.all.count > 1 else { note = nil; stock = Stock(own: main.seconds); break }
                 let (next, shift) = stock.removing(i); note?.move(shift, from: stock); stock = next; if note?.clips?.isEmpty == true { note?.clips = nil }
             }
-            if stock.files.count < Set(saved.compactMap(\.file)).count { HUD.show("이어 붙인 영상 가운데 찾을 수 없는 것을 뺐습니다") }
+            if stock.files.count < Set(saved.compactMap(\.file)).count { HUD.show(L("이어 붙인 영상 가운데 찾을 수 없는 것을 뺐습니다")) }
             note?.stock = stock.isPlain ? nil : stock.all
         }
         for t in note?.tunes ?? [] { songs[t.file] = try? await Song.load(MusicStore.url(t.file)); MusicStore.touch(t.file) }
-        if let t = note?.tunes, t.contains(where: { songs[$0.file] == nil }) { note?.tunes = t.filter { songs[$0.file] != nil }; HUD.show("넣었던 음악 파일을 찾을 수 없습니다") }
+        if let t = note?.tunes, t.contains(where: { songs[$0.file] == nil }) { note?.tunes = t.filter { songs[$0.file] != nil }; HUD.show(L("넣었던 음악 파일을 찾을 수 없습니다")) }
         for f in Set((note?.says ?? []).flatMap { [$0.file, $0.clean].compactMap { $0 } }) { songs[f] = try? await Song.load(MusicStore.url(f)); MusicStore.touch(f) }
-        if let s = note?.says, s.contains(where: { songs[$0.file] == nil && $0.clean.flatMap { songs[$0] } == nil }) { note?.says = s.filter { songs[$0.file] != nil || $0.clean.flatMap { songs[$0] } != nil }; HUD.show("입혔던 목소리 파일을 찾을 수 없습니다") }
+        if let s = note?.says, s.contains(where: { songs[$0.file] == nil && $0.clean.flatMap { songs[$0] } == nil }) { note?.says = s.filter { songs[$0.file] != nil || $0.clean.flatMap { songs[$0] } != nil }; HUD.show(L("입혔던 목소리 파일을 찾을 수 없습니다")) }
         for e in note?.effects ?? [] where songs[e.file] == nil { if let u = try? Effect.url(e.file) { songs[e.file] = try? await Song.load(u) }; if Chime.of(e.file) == nil { MusicStore.touch(e.file) } }
-        if let e = note?.effects, e.contains(where: { songs[$0.file] == nil }) { note?.effects = e.filter { songs[$0.file] != nil }; HUD.show("넣었던 효과음 파일을 찾을 수 없습니다") }
+        if let e = note?.effects, e.contains(where: { songs[$0.file] == nil }) { note?.effects = e.filter { songs[$0.file] != nil }; HUD.show(L("넣었던 효과음 파일을 찾을 수 없습니다")) }
         let m = MovieModel(main, pieces, poster: poster, note: note, songs: songs, film: film)
         if let film, let t = Ties.find(film) {
-            if let q = t.card.from?.quality.flatMap(MovieExport.Quality.init) { m.quality = q }
+            if let q = t.card.from?.quality.flatMap(MovieExport.Quality.init(saved:)) { m.quality = q }
             m.pace = t.card.from?.pace
             let touched = FileManager.default.fileExists(atPath: t.next.path)
             m.turn = .resumed(touched: touched)
@@ -565,7 +565,7 @@ final class MovieModel: Observable {
             if let sound { try Reel.lay(sound, { songs[$0]?.track }, into: made.film) }
             return Cut(film: made.film, canvas: made.canvas)
         }
-        guard let film = try? build() else { HUD.show("동영상을 이을 수 없습니다"); return false }
+        guard let film = try? build() else { HUD.show(L("동영상을 이을 수 없습니다")); return false }
         let cut = next != plan || stock != laid
         plan = next; clean = bare; placed = sound; laid = stock
         if cut || !deck.hasFace { seat() }
@@ -682,8 +682,8 @@ final class MovieModel: Observable {
         progress = 0
         work = Task {
             do { try await job() }
-            catch is CancellationError { HUD.show("내보내기를 취소했습니다") }
-            catch { if !Task.isCancelled || crammed { HUD.show("내보내기 실패: \(error.localizedDescription)") } }
+            catch is CancellationError { HUD.show(L("내보내기를 취소했습니다")) }
+            catch { if !Task.isCancelled || crammed { HUD.show(L("내보내기 실패: \(error.localizedDescription)")) } }
             progress = nil; crammed = false
         }
     }
@@ -699,7 +699,7 @@ final class MovieModel: Observable {
     }
     private func pack(_ to: URL) async throws {
         keep()
-        let movie = url, film = film, busy = Busy("이어서 편집할 파일 만들기"); defer { busy.end() }
+        let movie = url, film = film, busy = Busy(L("이어서 편집할 파일 만들기")); defer { busy.end() }
         let job = Task.detached(priority: .userInitiated) { [weak self] in
             var last = 0.0
             try FilmPack.write(movie, film: film, to: to) { p in
@@ -727,9 +727,9 @@ final class MovieModel: Observable {
         finishWriting()
         let panel = NSSavePanel()
         panel.allowedContentTypes = [Project.type]; panel.nameFieldStringValue = title + "." + Project.ext
-        panel.message = "잘라 낸 장면과 소리의 원본도 들어갑니다. 다른 사람에게는 완성본을 보내세요."
+        panel.message = L("잘라 낸 장면과 소리의 원본도 들어갑니다. 다른 사람에게는 완성본을 보내세요.")
         guard panel.runModal() == .OK, let to = panel.url else { return }
-        start { [self] in try await pack(to); HUD.show("이어서 편집할 파일을 저장했습니다") }
+        start { [self] in try await pack(to); HUD.show(L("이어서 편집할 파일을 저장했습니다")) }
     }
 
     /// 고친 대로 만드는 법. 저장할 때와 크기를 어림할 때가 같은 것을 쓴다.
@@ -765,7 +765,7 @@ final class MovieModel: Observable {
     /// 에이전트가 시킨 저장. 화면에는 직접 저장할 때와 똑같이 보인다.
     func deliver() async throws -> URL {
         var made: Result<URL, Error>?
-        guard progress == nil else { throw CaptureError("이미 저장하는 중입니다.") }
+        guard progress == nil else { throw CaptureError(L("이미 저장하는 중입니다.")) }
         finishWriting(); stopPlaying(); progress = 0
         let job = Task { do { made = .success(try await export()) } catch { made = .failure(error) }; progress = nil; crammed = false }
         work = job; await job.value
@@ -781,7 +781,7 @@ final class MovieModel: Observable {
             }
         }
         crammed = false
-        let busy = Busy("동영상 저장")
+        let busy = Busy(L("동영상 저장"))
         defer { room.cancel(); busy.end() }
         do {
             try await glided()
@@ -789,7 +789,7 @@ final class MovieModel: Observable {
                 tell?(p)
                 Task { @MainActor in if self?.progress != nil { self?.progress = p } }
             }
-        } catch { if crammed { throw CaptureError("저장 공간이 모자랍니다. 공간을 비우거나 화질을 '작게'로 바꿔 주세요.") }; throw error }
+        } catch { if crammed { throw CaptureError(L("저장 공간이 모자랍니다. 공간을 비우거나 화질을 '작게'로 바꿔 주세요.")) }; throw error }
     }
     /// 바뀐 것이 없으면 원본을, 있으면 새로 만든 파일을 돌려준다. 다 만든 뒤에만 보관함에 넣는다.
     /// 완성본을 열고 아무것도 고치지 않았으면 그 완성본이다.
@@ -817,14 +817,14 @@ final class MovieModel: Observable {
         start { [self] in
             let out = try await export()
             _ = try Library.keep(out)
-            HUD.show("\(Library.shelfName)에 저장했습니다 (\(sizes(out)))")
+            HUD.show(L("\(Library.shelfName)에 저장했습니다 (\(sizes(out)))"))
         }
     }
     func copy() {
         start { [self] in
             let out = try await export()
             Library.copyToPasteboard(out)
-            HUD.show("복사했습니다 (\(sizes(out)))")
+            HUD.show(L("복사했습니다 (\(sizes(out)))"))
         }
     }
     func gif() {
@@ -953,11 +953,11 @@ struct MovieEditorView: View {
             // 앞뒤를 자르는 동안 숫자가 따라 바뀌어도 편집 창 전체를 다시 그리지 않는다.
             Own {
                 Button { choosing = .film } label: {
-                    HStack(spacing: 6) { Text("\(model.quality.rawValue) · \(model.rate(model.quality))장").font(.system(size: 12, weight: .medium)).monospacedDigit(); chevron(choosing == .film).foregroundStyle(.secondary) }
+                    HStack(spacing: 6) { Text("\(model.quality.name) · \(model.rate(model.quality))장").font(.system(size: 12, weight: .medium)).monospacedDigit(); chevron(choosing == .film).foregroundStyle(.secondary) }
                         .fixedSize().padding(.horizontal, 10).frame(height: 28).contentShape(Rectangle())
                 }
                 .buttonStyle(BarButtonStyle(fill: choosing == .film ? 0.1 : 0.05, tint: .primary))
-                .help("화질과 초당 장수" + (model.size(.movie(model.quality, model.rate(model.quality))).map { " (\($0))" } ?? "")).accessibilityLabel("화질과 초당 장수")
+                .help(L("화질과 초당 장수") + (model.size(.movie(model.quality, model.rate(model.quality))).map { " (\($0))" } ?? "")).accessibilityLabel("화질과 초당 장수")
                 .popover(isPresented: open(.film), arrowEdge: .bottom) { SaveChoices(model: model, gif: false) }
             }.padding(.trailing, 4).background { SizeWatch(model: model) }
             if let p = model.progress {
@@ -997,7 +997,7 @@ struct MovieEditorView: View {
     }
     static func label(_ q: MovieExport.Quality, _ model: MovieModel, size: Bool = false) -> String {
         let s = model.frame(q), n = size ? model.size(.movie(q, model.rate(q))) : nil
-        return "\(q.rawValue) (\(Int(s.width))×\(Int(s.height)), \(model.rate(q))장)" + (n.map { " · \($0)" } ?? "")
+        return L("\(q.name) (\(Int(s.width))×\(Int(s.height)), \(model.rate(q))장)") + (n.map { " · \($0)" } ?? "")
     }
 }
 

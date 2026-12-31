@@ -15,25 +15,25 @@ struct GeneralSettings: View {
 
     var body: some View {
         Page {
-            PageGroup("시작") {
-                PageSwitch("로그인할 때 Peeko 열기", isOn: Binding(get: { login.enabled }, set: { login.set($0) }))
+            PageGroup(L("시작")) {
+                PageSwitch(L("로그인할 때 Peeko 열기"), isOn: Binding(get: { login.enabled }, set: { login.set($0) }))
                 if let note = login.note { PageLine(note) { Button("시스템 설정 열기") { SMAppService.openSystemSettingsLoginItems() } } }
-                PageLine("시작 안내", note: "단축키와 권한을 처음부터 다시 봅니다") { Button("다시 보기", action: WelcomeWindow.show) }
+                PageLine(L("시작 안내"), note: L("단축키와 권한을 처음부터 다시 봅니다")) { Button("다시 보기", action: WelcomeWindow.show) }
             }
-            PageGroup("모양") {
-                PageLine("테마", note: "Peeko의 창에 적용됩니다. 캡처 카드는 늘 Mac의 모양을 따릅니다") { LookPicker(choice: $look) }
+            PageGroup(L("모양")) {
+                PageLine(L("테마"), note: L("Peeko의 창에 적용됩니다. 캡처 카드는 늘 Mac의 모양을 따릅니다")) { LookPicker(choice: $look) }
             }
             if updating {
-                PageGroup("업데이트") {
-                    PageSwitch("새 버전을 자동으로 확인", note: "하루 한 번 GitHub에서 새 버전만 찾고, 캡처나 Mac의 정보는 보내지 않습니다", isOn: Binding(get: { updates.automatic }, set: { updates.automatic = $0 }))
-                    PageLine(updates.pending != nil ? "새 버전을 받아 두었습니다" : updates.found.map { "새 버전 \($0)이 있습니다" } ?? "지금 버전", note: updates.pending.map(Updates.promise) ?? (updates.found == nil ? Self.version : nil)) { if updates.pending == nil { Button(updates.found == nil ? "지금 확인" : "설치…") { updates.check() } } }
+                PageGroup(L("업데이트")) {
+                    PageSwitch(L("새 버전을 자동으로 확인"), note: L("하루 한 번 GitHub에서 새 버전만 찾고, 캡처나 Mac의 정보는 보내지 않습니다"), isOn: Binding(get: { updates.automatic }, set: { updates.automatic = $0 }))
+                    PageLine(updates.pending != nil ? L("새 버전을 받아 두었습니다") : updates.found.map { L("새 버전 \($0)이 있습니다") } ?? L("지금 버전"), note: updates.pending.map(Updates.promise) ?? (updates.found == nil ? Self.version : nil)) { if updates.pending == nil { Button(updates.found == nil ? "지금 확인" : "설치…") { updates.check() } } }
                 }
             }
-            PageGroup("자동화") {
-                PageSwitch("다른 앱의 요청 받기", note: book.on ? "단축어나 Raycast에서 부르는 동작입니다. 처음에는 먼저 묻습니다" : "단축어나 Raycast에서 불러도 묻지 않고 막습니다", isOn: Binding(get: { book.on }, set: { book.turn($0) }))
+            PageGroup(L("자동화")) {
+                PageSwitch(L("다른 앱의 요청 받기"), note: book.on ? L("단축어나 Raycast에서 부르는 동작입니다. 처음에는 먼저 묻습니다") : L("단축어나 Raycast에서 불러도 묻지 않고 막습니다"), isOn: Binding(get: { book.on }, set: { book.turn($0) }))
             }
             if book.on, !book.allowed.isEmpty {
-                PageGroup("묻지 않고 실행하는 동작") {
+                PageGroup(L("묻지 않고 실행하는 동작")) {
                     ForEach(book.allowed, id: \.self) { k in
                         let name = name(k)
                         PageLine(name) { Button("다시 묻기") { book.forget(k) }.accessibilityLabel("\(name) 다시 묻기") }.transition(.opacity)
@@ -47,7 +47,7 @@ struct GeneralSettings: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in login.refresh() }
     }
     private func name(_ key: String) -> String {
-        key == UrlBook.all ? "모든 동작" : key == UrlBook.stop ? "녹화 중지" : title(key) ?? key
+        key == UrlBook.all ? L("모든 동작") : key == UrlBook.stop ? L("녹화 중지") : title(key) ?? key
     }
 }
 
@@ -59,7 +59,7 @@ final class LoginItem: ObservableObject {
     func refresh() {
         let s = SMAppService.mainApp.status
         enabled = s == .enabled || s == .requiresApproval
-        note = s == .requiresApproval ? "시스템 설정의 로그인 항목에서 Peeko를 허용해야 합니다." : nil
+        note = s == .requiresApproval ? L("시스템 설정의 로그인 항목에서 Peeko를 허용해야 합니다.") : nil
     }
     func set(_ on: Bool) {
         do {
@@ -67,7 +67,7 @@ final class LoginItem: ObservableObject {
             refresh()
         } catch {
             refresh()
-            note = "바꾸지 못했습니다: \(error.localizedDescription)"
+            note = L("바꾸지 못했습니다: \(error.localizedDescription)")
         }
     }
 }

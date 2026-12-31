@@ -11,8 +11,8 @@ enum Cue: String, CaseIterable, Identifiable {
     static let shots: [Cue] = [.tick, .low, .pop, .snap]
     var name: String {
         switch self {
-        case .tick: "똑딱"; case .low: "낮은 똑딱"; case .pop: "뽁"; case .snap: "찰칵"
-        case .start: "녹화 시작"; case .stop: "녹화 끝"; case .pause: "일시정지"; case .resume: "계속 녹화"
+        case .tick: L("똑딱"); case .low: L("낮은 똑딱"); case .pop: L("뽁"); case .snap: L("찰칵")
+        case .start: L("녹화 시작"); case .stop: L("녹화 끝"); case .pause: L("일시정지"); case .resume: L("계속 녹화")
         }
     }
     /// 내기 시작해서 마이크에 들리지 않을 만큼 잦아들 때까지(초). 소리가 스피커로 나오기까지 늦는 것도 넉넉히 넣었다.

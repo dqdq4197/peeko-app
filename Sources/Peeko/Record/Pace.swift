@@ -65,26 +65,26 @@ struct SaveChoices: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if gif {
-                head("GIF 초당 장수")
+                head(L("GIF 초당 장수"))
                 VStack(spacing: 1) {
                     ForEach(model.gifRates, id: \.self) { n in
-                        row("\(n)장", n == Pace.gifs.first ? "가볍게" : n == Pace.usualGIF ? "기본" : n == Pace.gifs.last ? "부드럽게" : "", model.size(.gif(n)), n == model.gifRate) { model.gifRate = n }
+                        row(L("\(n)장"), n == Pace.gifs.first ? L("가볍게") : n == Pace.usualGIF ? L("기본") : n == Pace.gifs.last ? L("부드럽게") : "", model.size(.gif(n)), n == model.gifRate) { model.gifRate = n }
                     }
                 }
                 Button(action: make) { Text("GIF 만들기").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 28).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle()) }
                     .buttonStyle(BarButtonStyle(fill: 0)).padding(.top, 2)
             } else {
-                head("화질")
+                head(L("화질"))
                 VStack(spacing: 1) {
                     ForEach(MovieExport.Quality.allCases) { q in
                         let s = model.frame(q)
-                        row(q.rawValue, "\(Int(s.width))×\(Int(s.height))", model.size(.movie(q, model.rate(q))), q == model.quality) { model.quality = q }
+                        row(q.name, "\(Int(s.width))×\(Int(s.height))", model.size(.movie(q, model.rate(q))), q == model.quality) { model.quality = q }
                     }
                 }
                 let all = Pace.choices(source: model.sourceRate)
                 if all.count > 1 {
-                    head("초당 장수").padding(.top, 4)
-                    Segments(count: all.count, selected: all.firstIndex(of: model.rate(model.quality)), tint: .primary, cell: nil, name: { "초당 \(all[$0])장" }, pick: { model.pace = all[$0] }) { i in
+                    head(L("초당 장수")).padding(.top, 4)
+                    Segments(count: all.count, selected: all.firstIndex(of: model.rate(model.quality)), tint: .primary, cell: nil, name: { L("초당 \(all[$0])장") }, pick: { model.pace = all[$0] }) { i in
                         Text(i == 0 ? "원본 \(all[i])장" : "\(all[i])장").font(.system(size: 12, weight: .semibold)).monospacedDigit()
                     }
                 }

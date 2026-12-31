@@ -73,7 +73,7 @@ final class WindowRig {
     private var settling: Task<Void, Never>?, launch: NSObjectProtocol?, ended = false
 
     init(_ watch: WindowWatch, gear: Gear, on queue: DispatchQueue) throws {
-        guard let on = Self.home(of: watch.frame) else { throw CaptureError("녹화할 창이 닫혔습니다.") }
+        guard let on = Self.home(of: watch.frame) else { throw CaptureError(L("녹화할 창이 닫혔습니다.")) }
         self.watch = watch; self.gear = gear; self.queue = queue
         let place = Place.of(on, fps: Pace.fit(gear.rate, on.maximumFramesPerSecond))
         seat = FilmSeat(watch.frame.size, density: place.scale)
@@ -98,9 +98,9 @@ final class WindowRig {
     /// 장면을 받을 준비를 한다. 아직 찍지는 않는다.
     func prepare(dark: Bool) async throws -> FilmFeed {
         let place = setup.place, crowd = watch.crowd, content = try await Capture.content(all: true)
-        guard let display = content.displays.first(where: { $0.displayID == place.id }) else { throw CaptureError("창이 있는 화면을 찾을 수 없습니다.") }
+        guard let display = content.displays.first(where: { $0.displayID == place.id }) else { throw CaptureError(L("창이 있는 화면을 찾을 수 없습니다.")) }
         let window = target.id, stand = stand(place, window)
-        guard let at = stand.ask() else { throw CaptureError("녹화할 창이 닫혔습니다.") }
+        guard let at = stand.ask() else { throw CaptureError(L("녹화할 창이 닫혔습니다.")) }
         let stream = try film(target, on: display, place, crowd.strangers, content), mixer = FilmMixer(seat, at: at, dark: dark)
         mixer.move(to: stand); mixer.popups = crowd.popups; mixer.corner = gear.corner()
         let feed = FilmFeed(mixer, from: ObjectIdentifier(stream), on: queue)
@@ -123,7 +123,7 @@ final class WindowRig {
     func start() async throws {
         try await voice?.startCapture()
         for c in crowns { do { try await c.stream.startCapture() } catch { let id = ObjectIdentifier(c.stream); queue.async { [feed] in _ = feed?.lost(id) } } }
-        guard let stream else { throw CaptureError("녹화할 창이 닫혔습니다.") }
+        guard let stream else { throw CaptureError(L("녹화할 창이 닫혔습니다.")) }
         try await stream.startCapture()
     }
     /// 녹화가 시작된 뒤부터 창을 따라간다.

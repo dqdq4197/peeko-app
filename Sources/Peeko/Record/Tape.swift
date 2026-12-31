@@ -15,7 +15,7 @@ final class Tape: @unchecked Sendable {
 
     /// trouble은 읽지 못했을 때 macOS의 설명 대신 보여 줄 말.
     private init(_ asset: AVAsset, _ parts: [CMTimeRange], trouble: String? = nil, make: @escaping () -> AVAssetReaderOutput) { self.asset = asset; rest = parts; self.trouble = trouble; self.make = make }
-    private func failed(_ e: Error?) -> Error { trouble.map(CaptureError.init) ?? e ?? CaptureError("파일을 끝까지 읽지 못했습니다.") }
+    private func failed(_ e: Error?) -> Error { trouble.map(CaptureError.init) ?? e ?? CaptureError(L("파일을 끝까지 읽지 못했습니다.")) }
     deinit { now?.reader.cancelReading() }
 
     /// 다음 것. 끝까지 읽었으면 nil.
@@ -73,7 +73,7 @@ final class Tape: @unchecked Sendable {
     }
     /// 소리 하나를 재거나 받아쓰려고 읽는다.
     static func sound(_ asset: AVAsset, _ track: AVAssetTrack, _ range: CMTimeRange? = nil, rate: Int, channels: Int = 1) -> Tape {
-        Tape(asset, [range ?? all], trouble: "소리를 읽을 수 없는 파일입니다.") { AVAssetReaderTrackOutput(track: track, outputSettings: pcm(rate, channels)) }
+        Tape(asset, [range ?? all], trouble: L("소리를 읽을 수 없는 파일입니다.")) { AVAssetReaderTrackOutput(track: track, outputSettings: pcm(rate, channels)) }
     }
     /// 여러 소리를 하나로 섞는다. 소리는 이은 곳에서 끊으면 딱 소리가 날 수 있어 죽 읽는다.
     static func mixed(_ asset: AVAsset, _ tracks: [AVAssetTrack], _ range: CMTimeRange, mix: AVAudioMix?) -> Tape {

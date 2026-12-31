@@ -48,11 +48,11 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
                 add(AnnotateWindow(image: p.image, scale: p.scale, title: url.lastPathComponent, drawing: p.drawing, fresh: p.untouched && !Library.isFramed(url), card: card, how: how), url)
                 return true
             } catch where side == nil {
-                HUD.show("프로젝트를 열 수 없습니다: \((error as? CaptureError)?.localizedDescription ?? "Peeko 파일이 아니거나 손상되었습니다")")
+                HUD.show(L("프로젝트를 열 수 없습니다: \((error as? CaptureError)?.localizedDescription ?? L("Peeko 파일이 아니거나 손상되었습니다"))"))
                 return false
-            } catch { HUD.show("편집 정보를 읽지 못해 이미지만 엽니다") }
+            } catch { HUD.show(L("편집 정보를 읽지 못해 이미지만 엽니다")) }
         }
-        guard let (image, scale) = Library.loadImage(url) else { HUD.show("이미지를 열 수 없습니다"); return false }
+        guard let (image, scale) = Library.loadImage(url) else { HUD.show(L("이미지를 열 수 없습니다")); return false }
         add(AnnotateWindow(image: image, scale: scale, title: url.lastPathComponent, fresh: !Library.isFramed(url), card: card, how: how), url)
         return true
     }
@@ -60,7 +60,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     /// 앱이 꺼질 때 저장하지 않은 편집을 다시 연다.
     static func reopen(_ left: [Draft.Left]? = nil) {
         let n = (left ?? Draft.left()).filter { reopen($0) != nil }.count
-        if n > 0 { HUD.show(n == 1 ? "편집하던 이미지를 이어서 엽니다" : "편집하던 이미지 \(n)개를 이어서 엽니다") }
+        if n > 0 { HUD.show(n == 1 ? L("편집하던 이미지를 이어서 엽니다") : L("편집하던 이미지 \(n)개를 이어서 엽니다")) }
     }
     @discardableResult
     static func reopen(_ d: Draft.Left, _ card: Comeback.Card? = nil, _ how: AppWindows.Arrival = .front) -> AnnotateWindow? {
@@ -142,7 +142,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
     /// aside면 고른 폴더 대신 Peeko 안에 둔다.
     private func export(aside: Bool = false) -> URL? {
         settle()
-        guard let image = editor.renderer.export(editor.drawing) else { HUD.show("내보내기에 실패했습니다"); return nil }
+        guard let image = editor.renderer.export(editor.drawing) else { HUD.show(L("내보내기에 실패했습니다")); return nil }
         let url = aside ? Library.unique(Vault.inside.appendingPathComponent(Library.freshName).appendingPathExtension("png")) : Library.newURL("png")
         do { try Library.writePNG(image, to: url, scale: editor.scale) }
         catch { HUD.show(error.localizedDescription); return nil }
@@ -161,14 +161,14 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [Project.type]
         panel.nameFieldStringValue = (window.title as NSString).deletingPathExtension + ".peeko"
-        panel.message = "모자이크나 자르기로 가린 부분도 원본 그대로 들어갑니다. 다른 사람에게는 PNG로 보내세요."
+        panel.message = L("모자이크나 자르기로 가린 부분도 원본 그대로 들어갑니다. 다른 사람에게는 PNG로 보내세요.")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            guard let png = original else { throw CaptureError("원본 이미지를 담지 못했습니다.") }
+            guard let png = original else { throw CaptureError(L("원본 이미지를 담지 못했습니다.")) }
             try Project(scale: editor.scale, png: png, drawing: editor.drawing).write(to: url)
             saved = editor.drawing; draft.clear()
-            HUD.show("프로젝트를 저장했습니다")
-        } catch { HUD.show("프로젝트 저장 실패: \(error.localizedDescription)") }
+            HUD.show(L("프로젝트를 저장했습니다"))
+        } catch { HUD.show(L("프로젝트 저장 실패: \(error.localizedDescription)")) }
     }
     /// 이미지를 복사하면서 고른 표시도 담아 둔다. 다른 앱에는 이미지가, 다른 편집기 창에는 표시가 들어간다.
     private func copy() {
@@ -176,18 +176,18 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         guard let u = export() else { return }
         Library.copyToPasteboard(u)
         let n = MarkClip.put(picked, from: editor, on: .general)
-        HUD.show(n > 0 ? "이미지와 표시 \(n)개를 복사했습니다" : "복사했습니다")
+        HUD.show(n > 0 ? L("이미지와 표시 \(n)개를 복사했습니다") : L("복사했습니다"))
     }
     private func save() {
         // 보관함에는 고른 형식의 한 벌만 보이게 하고, 다시 고칠 때 쓸 PNG는 Peeko 안에 둔다.
         let other = editor.exporter.summary != nil
         guard let u = export(aside: Vault.isSet && other) else { return }
         Ties.keep(u)
-        if Vault.isSet, !other { HUD.show("보관함에 저장했습니다"); return }
+        if Vault.isSet, !other { HUD.show(L("보관함에 저장했습니다")); return }
         do {
-            guard let (data, note) = encoded(u) else { throw CaptureError("이미지를 만들지 못했습니다.") }
+            guard let (data, note) = encoded(u) else { throw CaptureError(L("이미지를 만들지 못했습니다.")) }
             try data.write(to: Library.unique(Library.shelf.appendingPathComponent(u.deletingPathExtension().lastPathComponent).appendingPathExtension(editor.exporter.options.format.ext)), options: .atomic)
-            HUD.show("\(Library.shelfName)에 저장했습니다\(note)")
+            HUD.show(L("\(Library.shelfName)에 저장했습니다\(note)"))
         } catch { HUD.show(error.localizedDescription) }
     }
     /// 고른 형식과 크기로 바꾼 파일 내용. 기본값이면 보관한 PNG를 그대로 쓴다.
@@ -209,14 +209,14 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         guard panel.runModal() == .OK, let url = panel.url, let u = export() else { return }
         Ties.keep(u)
         do {
-            guard let (data, note) = encoded(u) else { throw CaptureError("이미지를 만들지 못했습니다.") }
+            guard let (data, note) = encoded(u) else { throw CaptureError(L("이미지를 만들지 못했습니다.")) }
             try data.write(to: url, options: .atomic)
-            HUD.show("저장했습니다\(note)")
+            HUD.show(L("저장했습니다\(note)"))
         } catch { HUD.show(error.localizedDescription) }
     }
     private func printOut() {
         settle()
-        guard let image = editor.renderer.export(editor.drawing) else { HUD.show("인쇄할 이미지를 만들지 못했습니다"); return }
+        guard let image = editor.renderer.export(editor.drawing) else { HUD.show(L("인쇄할 이미지를 만들지 못했습니다")); return }
         PrintSheet.operation(image, scale: editor.scale, title: (window.title as NSString).deletingPathExtension).runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
     }
     private func pin() { if let u = export() { PinWindow.show(u) } }
@@ -226,10 +226,10 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         settle()
         guard !isSaved else { return true }
         let alert = NSAlert()
-        alert.messageText = "편집한 내용을 저장할까요?"
-        alert.addButton(withTitle: "저장")
-        alert.addButton(withTitle: "취소")
-        alert.addButton(withTitle: "저장 안 함")
+        alert.messageText = L("편집한 내용을 저장할까요?")
+        alert.addButton(withTitle: L("저장"))
+        alert.addButton(withTitle: L("취소"))
+        alert.addButton(withTitle: L("저장 안 함"))
         switch alert.runModal() {
         case .alertFirstButtonReturn: save(); return editor.drawing == saved
         case .alertThirdButtonReturn: return true

@@ -7,9 +7,9 @@ enum MenuAct: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .undo: "실행 취소"; case .redo: "다시 실행"; case .copy: "복사"; case .paste: "붙여넣기"
-        case .save: "저장"; case .saveAs: "다른 이름으로 저장…"; case .saveWork: "이어서 편집할 파일로 저장…"; case .turn: "완성본으로 열기"; case .print: "인쇄…"
-        case .larger: "확대"; case .smaller: "축소"; case .whole: "전체 보기"; case .real: "실제 크기"
+        case .undo: L("실행 취소"); case .redo: L("다시 실행"); case .copy: L("복사"); case .paste: L("붙여넣기")
+        case .save: L("저장"); case .saveAs: L("다른 이름으로 저장…"); case .saveWork: L("이어서 편집할 파일로 저장…"); case .turn: L("완성본으로 열기"); case .print: L("인쇄…")
+        case .larger: L("확대"); case .smaller: L("축소"); case .whole: L("전체 보기"); case .real: L("실제 크기")
         }
     }
     var key: String {
@@ -173,7 +173,7 @@ final class RecentMenu: NSObject, NSMenuDelegate {
             let icon = NSWorkspace.shared.icon(forFile: u.path); icon.size = CGSize(width: 16, height: 16); item.image = icon
             menu.addItem(item)
         }
-        if files.isEmpty { menu.addItem(withTitle: "최근에 연 파일 없음", action: nil, keyEquivalent: ""); return }
-        menu.addItem(.separator()); menu.addItem(BlockItem("목록 지우기") { OpenedFiles.clear() })
+        if files.isEmpty { menu.addItem(withTitle: L("최근에 연 파일 없음"), action: nil, keyEquivalent: ""); return }
+        menu.addItem(.separator()); menu.addItem(BlockItem(L("목록 지우기")) { OpenedFiles.clear() })
     }
 }

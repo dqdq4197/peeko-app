@@ -90,7 +90,7 @@ extension MovieModel {
         if side != .note { open(.note) }
         scribing = Writing()
         scribeWork = Task { [weak self] in
-            let busy = Busy("자막 만들기")
+            let busy = Busy(L("자막 만들기"))
             defer { busy.end() }
             do {
                 let scribe: any Scribe
@@ -110,12 +110,12 @@ extension MovieModel {
                 guard let self, !self.closed else { return }
                 self.scribing = nil
                 self.heardFiles.formUnion(sources.compactMap(\.file))
-                guard !made.isEmpty else { HUD.show("말소리를 찾지 못했습니다"); return }
+                guard !made.isEmpty else { HUD.show(L("말소리를 찾지 못했습니다")); return }
                 self.edit { self.captions = self.captions.filter { c in !sources.contains { $0.file == c.file } } + made }
             } catch {
                 guard let self, !self.closed else { return }
                 self.scribing = nil
-                if !(error is CancellationError), !Task.isCancelled { HUD.show("자막을 만들지 못했습니다: \(error.localizedDescription)") }
+                if !(error is CancellationError), !Task.isCancelled { HUD.show(L("자막을 만들지 못했습니다: \(error.localizedDescription)")) }
             }
         }
     }
@@ -228,7 +228,7 @@ extension MovieModel {
     func saveSRT(to folder: URL? = nil) {
         let folder = folder ?? Library.shelf
         let out = Library.unique(folder.appendingPathComponent(url.deletingPathExtension().lastPathComponent + ".srt"))
-        do { try Caption.srt(shownCaptions, trim).write(to: out, atomically: true, encoding: .utf8); HUD.show("자막 파일을 \(Library.shelfName)에 저장했습니다") } catch { HUD.show("자막 파일을 저장하지 못했습니다: \(error.localizedDescription)") }
+        do { try Caption.srt(shownCaptions, trim).write(to: out, atomically: true, encoding: .utf8); HUD.show(L("자막 파일을 \(Library.shelfName)에 저장했습니다")) } catch { HUD.show(L("자막 파일을 저장하지 못했습니다: \(error.localizedDescription)")) }
     }
 }
 

@@ -7,6 +7,8 @@ struct Effect: Codable, Equatable, Identifiable {
     /// Peeko에 든 소리의 이름이나, 보관함에 넣은 파일의 이름.
     var file: String, name: String
     var at: Double
+    /// 화면에 보일 이름. Peeko에 든 소리는 적어 둔 이름 대신 앱이 지금 보여 주는 말로 부른다.
+    var title: String { Chime.of(file)?.name ?? name }
     func checked(_ duration: Double) -> Effect? { (Chime.of(file) != nil || MusicStore.valid(file)) && at.isFinite && at >= 0 && at <= duration + 0.01 ? self : nil }
     static func url(_ file: String) throws -> URL { try Chime.of(file)?.url() ?? MusicStore.url(file) }
 }
@@ -39,12 +41,12 @@ struct Backing: Sendable, Equatable {
 
 extension Reel {
     static func lay(_ b: Backing, _ track: (String) -> AVAssetTrack?, into film: AVMutableComposition) throws {
-        if let m = b.music { guard let t = track(m.file) else { throw CaptureError("음악을 넣을 수 없습니다.") }; try lay(t, m.score, into: film) }
+        if let m = b.music { guard let t = track(m.file) else { throw CaptureError(L("음악을 넣을 수 없습니다.")) }; try lay(t, m.score, into: film) }
         func time(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600_000) }
         for row in b.rows + (b.voice.isEmpty ? [] : [b.voice]) {
-            guard let c = film.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw CaptureError("효과음을 넣을 수 없습니다.") }
+            guard let c = film.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw CaptureError(L("효과음을 넣을 수 없습니다.")) }
             for s in row {
-                guard let t = track(s.file) else { throw CaptureError("효과음을 넣을 수 없습니다.") }
+                guard let t = track(s.file) else { throw CaptureError(L("효과음을 넣을 수 없습니다.")) }
                 try c.insertTimeRange(CMTimeRange(start: t.timeRange.start + time(s.skip), duration: CMTimeMinimum(t.timeRange.duration - time(s.skip), time(s.length))), of: t, at: time(s.at))
             }
         }
@@ -101,7 +103,7 @@ extension MovieModel {
     func addEffect(_ c: Chime, at u: Double? = nil) { insert(name: c.name, at: u) { let u = try c.url(); return (c.file, try await Song.load(u)) } }
     func addEffect(_ url: URL, at u: Double? = nil) {
         if let c = Chime.of(url) { addEffect(c, at: u); return }
-        guard MusicStore.canAdd(url) else { HUD.show("소리 파일만 넣을 수 있습니다"); incoming = nil; return }
+        guard MusicStore.canAdd(url) else { HUD.show(L("소리 파일만 넣을 수 있습니다")); incoming = nil; return }
         let keep = keeps
         insert(name: Self.title(url), at: u) { let f = try MusicStore.add(url, keep: keep); return (f, try await Song.load(MusicStore.url(f))) }
     }
@@ -119,7 +121,7 @@ extension MovieModel {
                 incoming = nil; pickedEffect = e.id
                 Listen.play(file, effectLevel)
                 NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-            } catch { incoming = nil; HUD.show((error as? CaptureError)?.localizedDescription ?? "소리를 넣을 수 없습니다") }
+            } catch { incoming = nil; HUD.show((error as? CaptureError)?.localizedDescription ?? L("소리를 넣을 수 없습니다")) }
         }
     }
     /// 저장될 구간 안으로.
@@ -155,7 +157,7 @@ extension MovieModel {
         guard progress == nil else { return }
         popup.close(); stopPlaying()
         let p = NSOpenPanel()
-        p.allowedContentTypes = [.audio]; p.message = "효과음으로 쓸 소리를 고르세요"; p.prompt = "넣기"
+        p.allowedContentTypes = [.audio]; p.message = L("효과음으로 쓸 소리를 고르세요"); p.prompt = L("넣기")
         if p.runModal() == .OK, let u = p.url { addEffect(u) }
     }
 }

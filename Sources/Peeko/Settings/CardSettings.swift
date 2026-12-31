@@ -12,22 +12,22 @@ struct CardSettings: View {
 
     var body: some View {
         Page {
-            PageGroup("보이는 곳") {
-                PageLine("위치", note: "스테이지 매니저의 앱 목록은 가리지 않습니다") { CornerPicker(choice: $corner, strip: strip, dock: dock) }
-                PageLine("크기", note: "다음에 나오는 카드부터 적용됩니다") {
+            PageGroup(L("보이는 곳")) {
+                PageLine(L("위치"), note: L("스테이지 매니저의 앱 목록은 가리지 않습니다")) { CornerPicker(choice: $corner, strip: strip, dock: dock) }
+                PageLine(L("크기"), note: L("다음에 나오는 카드부터 적용됩니다")) {
                     Picker("카드 크기", selection: $size) { Text("작게").tag("small"); Text("보통").tag("normal"); Text("크게").tag("large") }.pickerStyle(.segmented)
                 }
-                PageSwitch("쓰는 모니터로 따라가기", note: "카드에 마우스를 올려 둔 동안에는 옮기지 않습니다", isOn: $follows)
+                PageSwitch(L("쓰는 모니터로 따라가기"), note: L("카드에 마우스를 올려 둔 동안에는 옮기지 않습니다"), isOn: $follows)
             }
-            PageGroup("닫기") {
-                PageLine("자동으로 닫기", note: "마우스를 올리거나 카드를 숨겨 두면 시간이 멈춥니다. 닫힌 카드는 캡처 기록에 남습니다") {
+            PageGroup(L("닫기")) {
+                PageLine(L("자동으로 닫기"), note: L("마우스를 올리거나 카드를 숨겨 두면 시간이 멈춥니다. 닫힌 카드는 캡처 기록에 남습니다")) {
                     Picker("자동으로 닫기", selection: $seconds) {
                         Text("안 함").tag(0.0)
                         ForEach([5.0, 10, 30, 60], id: \.self) { Text("\(Int($0))초 뒤").tag($0) }
                     }
                 }
                 // 보관함 폴더를 골랐으면 이미 거기에 있다.
-                if !Vault.isSet { PageSwitch("닫기 전에 데스크탑에 저장", isOn: $saves).disabled(seconds == 0) }
+                if !Vault.isSet { PageSwitch(L("닫기 전에 데스크탑에 저장"), isOn: $saves).disabled(seconds == 0) }
             }
         }
         .onChange(of: seconds) { QuickAccess.shared.updateTimers() }

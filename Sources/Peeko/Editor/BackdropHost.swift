@@ -25,14 +25,14 @@ extension BackdropHost {
         // 패널 위에 놓은 음악 파일도 창에 놓은 것과 같게 받는다.
         if let m = self as? MovieModel, MusicStore.canAdd(url) { m.addSound(url); return }
         Task {
-            guard let name = await Task.detached(operation: { PictureStore.add(url) }).value else { HUD.show("이 사진을 읽을 수 없습니다"); return }
+            guard let name = await Task.detached(operation: { PictureStore.add(url) }).value else { HUD.show(L("이 사진을 읽을 수 없습니다")); return }
             pictures = PictureStore.all()
             changeStage { $0.picture = name; $0.backdrop = Stage.picked }
         }
     }
     func removePicture(_ name: String) {
         // 담아 둔 설정이 빈 배경이 되지 않게 한다.
-        if presets.presets.contains(where: { $0.stage.backdrop == Stage.picked && $0.stage.picture == name }) { HUD.show("내 설정에서 쓰는 사진입니다"); return }
+        if presets.presets.contains(where: { $0.stage.backdrop == Stage.picked && $0.stage.picture == name }) { HUD.show(L("내 설정에서 쓰는 사진입니다")); return }
         PictureStore.remove(name)
         pictures = PictureStore.all()
     }
