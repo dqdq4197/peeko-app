@@ -37,6 +37,15 @@ enum CameraTest {
         await nap(500); EditorTest.snapshot(host, dir.appendingPathComponent("camera-refused.png"))
         CameraAccess.forced = true; await m.pick(camera: "phone")
         check("고르면 켜지고 녹화에 전달", m.camera == "phone" && !m.refused && m.drawer == nil && RecordOptions.load(store).camera == "phone" && m.label(.camera) == "내 모습: iPhone 카메라", m.label(.camera))
+        // 막대가 때마다 권한을 다시 묻는다. 겹쳐 물어도 기다린 쪽은 방금 물은 답을 봐야 한다.
+        var stale = 0
+        for _ in 0..<20 {
+            CameraAccess.forced = false; await m.look(); CameraAccess.forced = true
+            let other = Task { await m.look() }
+            await m.look(); if m.blocked(.camera) { stale += 1 }
+            await other.value
+        }
+        check("권한을 겹쳐 물어도 옛 답이 남지 않음", stale == 0, "\(stale)")
         m.toggle(.camera); await nap(500); EditorTest.snapshot(host, dir.appendingPathComponent("camera-popup.png")); m.toggle(.camera)
         // 켜 두었는데 권한이 꺼져 있으면 녹화하기 전에 보인다.
         CameraAccess.forced = false; MicAccess.forced = false; KeyAccess.forced = false; m.microphone = ""; m.keys = .shortcuts; await m.look()

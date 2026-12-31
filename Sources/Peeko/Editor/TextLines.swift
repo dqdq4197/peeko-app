@@ -152,13 +152,30 @@ struct TextLines {
         let rim = max(1, (t - b) * 16 / 100)
         l += rim; r -= rim; b += rim; t -= rim
         guard r - l > 4, t - b > 4 else { return }
-        var x0 = r, x1 = l, y0 = t, y1 = b
-        for y in b..<t {
+        /// 그 가로줄의 바탕색. 양 끝이 비슷하면 그 색이다. 글자가 끝에 바짝 붙어 서로 다르면, 넓게 깔린 가장 흔한 색이다.
+        func ground(_ y: Int) -> Int? {
             let left = value(l, y), right = value(r - 1, y)
-            guard abs(left - right) < 24 else { continue }
-            for x in l..<r where abs(value(x, y) - (left + right) / 2) > 40 { x0 = min(x0, x); x1 = max(x1, x + 1); y0 = min(y0, y); y1 = max(y1, y + 1) }
+            if abs(left - right) < 24 { return (left + right) / 2 }
+            var n = [Int](repeating: 0, count: 32), sum = n
+            for x in l..<r { let v = value(x, y); n[v / 8] += 1; sum[v / 8] += v }
+            let i = n.indices.max { n[$0] < n[$1] }!, g = sum[i] / n[i]
+            return (l..<r).filter { abs(value($0, y) - g) <= 12 }.count * 100 >= (r - l) * 45 ? g : nil
+        }
+        let grounds = (b..<t).map(ground)
+        // 가로로 색이 변하는 조각에는 바탕이라 할 색이 없다. 글자가 빽빽한 몇 줄만 믿고 줄이면 글자가 잘린다.
+        guard grounds.filter({ $0 != nil }).count * 2 >= grounds.count else { return }
+        var x0 = r, x1 = l, y0 = t, y1 = b
+        for (y, g) in zip(b..<t, grounds) {
+            guard let g else { continue }
+            func inked(_ x: Int) -> Bool { abs(value(x, y) - g) > 40 }
+            for x in l..<r where inked(x) { x0 = min(x0, x); x1 = max(x1, x + 1); y0 = min(y0, y); y1 = max(y1, y + 1) }
+            // 떼어 둔 양옆에도 글자가 있을 수 있다. 끝에서 바탕이 나올 때까지는 모서리 밖의 색이라 건너뛴다.
+            if let a = (l - rim..<l).first(where: { !inked($0) }), let x = (a..<l).first(where: inked) { x0 = min(x0, x) }
+            if let a = (r..<r + rim).last(where: { !inked($0) }), let x = (r...a).last(where: inked) { x1 = max(x1, x + 1) }
         }
         guard x1 - x0 > 2, y1 - y0 > 4 else { return }
+        // 피한 가장자리까지 글자가 이어지면 거기도 글자다.
+        if x0 == l { x0 -= rim }; if x1 == r { x1 += rim }; if y0 == b { y0 -= rim }; if y1 == t { y1 += rim }
         let n = words.count - 1, start = area.minX + CGFloat(x0), end = area.minX + CGFloat(x1)
         guard words[0].maxX > start, words[n].minX < end else { return }
         words[0].size.width = words[0].maxX - start; words[0].origin.x = start

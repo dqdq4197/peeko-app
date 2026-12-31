@@ -76,7 +76,7 @@ final class RecordBarModel: ObservableObject {
     }
     /// 권한이 꺼져 있는 것. macOS에 묻는 데 한 번에 10ms쯤 걸리므로, 막대를 그릴 때마다 묻지 않고 따로 물어 적어 둔다.
     @Published private var shut: Set<Item> = []
-    private var looks = 0
+    private var looks = 0, seen = 0
     func look() async {
         looks += 1; let mine = looks
         let now = await Task.detached { () -> Set<Item> in
@@ -86,7 +86,9 @@ final class RecordBarModel: ObservableObject {
             if !KeyAccess.allowed { s.insert(.keys) }
             return s
         }.value
-        if mine == looks, now != shut { shut = now }
+        // 묻는 일이 겹치면 늦게 물은 답이 이긴다. 먼저 물은 답도 버리지 않는다. 버리면 기다린 쪽이 옛 상태를 보게 된다.
+        guard mine > seen else { return }
+        seen = mine; if now != shut { shut = now }
     }
     /// 마우스를 올렸을 때 보여 줄 이름과 지금 상태.
     func label(_ i: Item) -> String { blocked(i) ? "\(i == .camera ? "카메라" : i == .microphone ? "마이크" : "입력 모니터링") 권한이 꺼져 있어 담기지 않음" : state(i) }

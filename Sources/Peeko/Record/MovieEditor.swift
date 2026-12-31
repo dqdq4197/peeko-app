@@ -189,7 +189,7 @@ final class MovieModel: Observable {
     func turnOver() { guard turn != .plain, progress == nil, take == nil else { return }; turned() }
     /// 완성본을 저장할 때의 편집과 화질. 그대로면 새로 만들지 않는다.
     private var asMade: (work: MovieNote.Work, quality: MovieExport.Quality, pace: Int?)?
-    func note(_ w: MovieNote.Work) { MovieNote.setWork(w, film ?? url, film: film != nil) }
+    func note(_ w: MovieNote.Work) { MovieNote.setWork(w, film ?? url, film: film != nil); glide() }
     /// 창에 보이는 편집을 남긴다. 완성본을 새로 저장하면 고치던 것을 치우므로, 다시 열 것이면 떠나기 전에 적는다.
     func hold() { finishWriting(); if film != nil, asMade.map({ $0.work == now }) != true { keep() } }
     /// 열어 놓은 영상과, 이어 붙이려고 읽어 둔 영상들. 뺀 것도 되돌릴 수 있게 창을 닫을 때까지 둔다.
@@ -254,6 +254,33 @@ final class MovieModel: Observable {
     @Watched var pickedNote: UUID? { didSet { if pickedNote != nil { alone(.note); if captionTab { captionTab = false } }; if let w = writing, w != pickedNote { finishWriting() } } }
     /// 영상 위에 얹은 설명 글.
     @Watched var notes: [Note] = [] { didSet { settled.notes += 1; look(again: true) } }
+    /// 화살표, 상자, 스포트라이트, 가림막.
+    @Watched var signs: [Sign] = [] { didSet { settled.signs += 1; look(again: true) } }
+    @Watched var pickedSign: UUID? { didSet { if pickedSign != nil { alone(.sign) } } }
+    /// 찾아서 가린 개인정보와, 찾고 있는 동안의 모습.
+    @Watched var secrets: Secrets? { didSet { settled.signs += 1 } }
+    @Watched var hunt: Hunt? { didSet { settled.signs += 1 } }
+    var huntWork: Task<Void, Never>?, huntShown = 0.0
+    /// 표시 패널이 개인정보를 보이고 있는지, 찾았지만 없었는지.
+    @Watched var secretOpen = false
+    @Watched var secretNone = false
+    /// 포인터가 올라가 있어 비쳐 보이는 것과, 훑어보고 있는 장면의 차례.
+    @Watched var secretOver: Int?
+    @Watched var tour: Int?
+    /// 이 창에서 찾은 글. 뺀 것의 이름을 보일 때만 쓰고 적어 두지 않는다.
+    var secretNames: [Int: String] = [:]
+    /// 마지막 찾기가 영상을 읽지 못하고 끝났는지.
+    var huntFailed = false
+    /// 다음에 넣을 표시.
+    @Watched var signKind = Sign.Kind.arrow
+    static var keptSign = Sign.Look()
+    /// 시간 줄에서 끄는 동안 붙잡아 둔 줄.
+    @Watched var signHeld: (id: UUID, row: Int)? { didSet { settled.rows = nil } }
+    /// 스크롤을 살펴본 만큼(0~1)과, 살펴본 것이 늘어난 횟수.
+    @Watched var gliding: Double?
+    @Watched var glideTurn = 0
+    var glideWork: Task<Void, Never>?
+    @Watched private(set) var litSigns: Set<UUID> = []
     /// 말소리에서 받아 적은 자막과 그 모양.
     @Watched var captions: [Caption] = [] { didSet { settled.captions += 1; look(again: true) } }
     @Watched var captionLook = CaptionLook()
@@ -319,6 +346,7 @@ final class MovieModel: Observable {
         func put<T: Equatable>(_ key: ReferenceWritableKeyPath<MovieModel, T>, _ v: T) { if self[keyPath: key] != v { self[keyPath: key] = v } }
         put(\.litZoom, zooms.first { t >= $0.start && t <= $0.end }?.id)
         put(\.litNote, notes.first { t >= $0.start && t <= $0.end }?.id)
+        put(\.litSigns, Set(signs.lazy.filter { t >= $0.start && t <= $0.end }.map(\.id)))
         put(\.litSpan, face.spans.first { t >= $0.start && t <= $0.end }?.id)
         put(\.litCaption, captions.isEmpty ? nil : caption(at: reel.joined(t))?.id)
         put(\.splittable, reel.canSplit(t))
@@ -374,7 +402,7 @@ final class MovieModel: Observable {
         didSet {
             guard side != oldValue else { return }
             glances.end()
-            switch side { case .crop: readCrop(); case .zoom: unfold(.zoom); case .note: unfold(captionTab ? .caption : .note); case .face: unfold(.face); default: break }
+            switch side { case .crop: readCrop(); case .zoom: unfold(.zoom); case .note: unfold(captionTab ? .caption : .note); case .sign: unfold(.sign); case .face: unfold(.face); default: break }
         }
     }
     /// 다루는 줄. 줄이 많으면 이 줄만 제 높이로 보인다.
@@ -431,7 +459,7 @@ final class MovieModel: Observable {
             var stock = Stock(own: main.seconds, saved)
             for i in stock.all.indices.reversed() where stock.all[i].file.map({ pieces[$0] == nil }) ?? false {
                 guard stock.all.count > 1 else { note = nil; stock = Stock(own: main.seconds); break }
-                let (next, shift) = stock.removing(i); stock = next; note?.move(shift); if note?.clips?.isEmpty == true { note?.clips = nil }
+                let (next, shift) = stock.removing(i); note?.move(shift, from: stock); stock = next; if note?.clips?.isEmpty == true { note?.clips = nil }
             }
             if stock.files.count < Set(saved.compactMap(\.file)).count { HUD.show("이어 붙인 영상 가운데 찾을 수 없는 것을 뺐습니다") }
             note?.stock = stock.isPlain ? nil : stock.all
@@ -465,7 +493,7 @@ final class MovieModel: Observable {
         levels = heard; loud = heard.map { $0 == 0 ? 1 : $0 }
         if let w = note { zoomOn = w.on; zooms = w.zooms; stage = w.stage ?? Stage(); crop = w.crop; panWork = w.pan ?? PanWork(); if basis.raw != nil { look = w.pointer } }
         deck = Deck(AVPlayerItem(asset: main.asset))
-        face = note?.face ?? faceBase; notes = note?.notes ?? []; captions = note?.captions ?? []; captionLook = note?.captionLook ?? Self.lastCaption
+        face = note?.face ?? faceBase; notes = note?.notes ?? []; signs = note?.signs ?? []; secrets = note?.secrets; captions = note?.captions ?? []; captionLook = note?.captionLook ?? Self.lastCaption
         tunes = note?.tunes ?? []; if let v = tunes.first?.level, v > 0 { loudTune = v }
         effects = note?.effects ?? []; effectLevel = note?.effectLevel ?? 1; if effectLevel > 0 { loudEffect = effectLevel }
         says = note?.says ?? []; sayLevel = note?.sayLevel ?? 1; if sayLevel > 0 { loudSay = sayLevel }; polished = note?.raw != true
@@ -477,7 +505,7 @@ final class MovieModel: Observable {
         refresh(); hear()
         if !deck.hasFace { seat() }
         if trim.start > 0 { seek(reel.clips[0].start) }
-        study()
+        study(); glide()
     }
     /// 아직 보지 않은 파일의 작은 그림을 읽고, 멈춘 곳과 말소리를 찾는다. 파일마다 한 번만 한다.
     private func study() {
@@ -591,7 +619,7 @@ final class MovieModel: Observable {
         }
     }
     func close() {
-        recital?.cancel(); scribeWork?.cancel(); listening?.cancel(); finishWriting(); endEdit()
+        recital?.cancel(); scribeWork?.cancel(); glideWork?.cancel(); huntWork?.cancel(); listening?.cancel(); finishWriting(); endEdit()
         sharpening?.cancel(); tow.run(0) { _ in false }
         looking?.cancel(); adding?.cancel(); joinWork?.cancel()
         work?.cancel()
@@ -636,7 +664,7 @@ final class MovieModel: Observable {
     func wear(_ w: MovieNote.Work) {
         let next = Stock(own: main.seconds, w.stock)
         if next != stock { stock = next }
-        face = w.face ?? faceBase; notes = w.notes ?? []; if captions != w.captions ?? [] { captions = w.captions ?? [] }; if let l = w.captionLook { captionLook = l }; look = w.pointer
+        face = w.face ?? faceBase; notes = w.notes ?? []; signs = w.signs ?? []; secrets = w.secrets; if captions != w.captions ?? [] { captions = w.captions ?? [] }; if let l = w.captionLook { captionLook = l }; look = w.pointer
         let heard = Self.fit(w.sound, basis.channels.count); if loud.count != heard.count { loud = heard.map { $0 == 0 ? 1 : $0 } }; levels = heard
         tunes = w.tunes ?? []; effects = w.effects ?? []; effectLevel = w.effectLevel ?? 1; says = w.says ?? []; sayLevel = w.sayLevel ?? 1; polished = w.raw != true
         stage = w.stage ?? Stage(); crop = w.crop; panWork = w.pan ?? PanWork(); zoomOn = w.on; if zooms != w.zooms { zooms = w.zooms }
@@ -646,7 +674,7 @@ final class MovieModel: Observable {
     // MARK: 내보내기
 
     var changed: Bool { changed(quality, rate(quality)) }
-    func changed(_ q: MovieExport.Quality, _ rate: Int) -> Bool { !reel.isWhole || !stock.isPlain || q != .original || rate < sourceRate || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !says.isEmpty || !activeZooms.isEmpty || dressed.backdrop != nil || crop != nil || !notes.isEmpty || !burned.isEmpty || remakes }
+    func changed(_ q: MovieExport.Quality, _ rate: Int) -> Bool { !reel.isWhole || !stock.isPlain || q != .original || rate < sourceRate || levels.contains { $0 != 1 } || tune != nil || !effects.isEmpty || !says.isEmpty || !activeZooms.isEmpty || dressed.backdrop != nil || crop != nil || !notes.isEmpty || !signs.isEmpty || secrets.map { $0.count > 0 } == true || !burned.isEmpty || remakes }
 
     private func start(_ job: @escaping @MainActor () async throws -> Void) {
         guard progress == nil else { return }
@@ -708,26 +736,27 @@ final class MovieModel: Observable {
     /// span은 이은 때의 그 사이만 만들 때 쓴다.
     func recipe(_ q: MovieExport.Quality, rate r: Int? = nil, spots: [Trim] = [], span: Trim? = nil, silent: Bool = false) -> @Sendable (URL, @escaping @Sendable (Double) -> Void) async throws -> Void {
         // 돌려서 보여 주는 동영상은 바로 세워 놓고 글을 얹는다. 자를 때도 배경 없는 판에 남긴 곳만 놓는다.
-        let turned = crop != nil || !(notes.isEmpty && burned.isEmpty) && !main.video.preferredTransform.isIdentity ? Plate.clear(frame(q)) : nil, plate = plate(q) ?? turned
+        let turned = crop != nil || !(notes.isEmpty && signs.isEmpty && secretItems.on.isEmpty && burned.isEmpty) && !main.video.preferredTransform.isIdentity ? Plate.clear(frame(q)) : nil, plate = plate(q) ?? turned
         let pace = Pace.plan(q, rate: r ?? rate(q), source: sourceRate)
         let source = url, trim = span ?? trim, muted = silent || muted, levels = levels, zooms = joinedZooms, pan = pan, plan = reel.plan, pointer = pointerFilm, face = faceFilm, music = backing, footage = stock.isPlain ? nil : basis.footage, holes = holes
-        let notes = noteFilm(card: plate?.card.size ?? frame(q), space: ZoomPainter.film)
+        let notes = noteFilm(card: plate?.card.size ?? frame(q), space: ZoomPainter.film), signs = signFilm(card: plate?.card.size ?? frame(q), space: ZoomPainter.film)
         return { to, tell in
-            try await MovieExport.run(source, to: to, trim: trim, spots: spots, quality: q, pace: pace, muted: muted, levels: levels, zooms: zooms, pan: pan, plan: plan, plate: plate, pointer: pointer, face: face, notes: notes, music: music, footage: footage, holes: holes, progress: tell)
+            try await MovieExport.run(source, to: to, trim: trim, spots: spots, quality: q, pace: pace, muted: muted, levels: levels, zooms: zooms, pan: pan, plan: plan, plate: plate, pointer: pointer, face: face, notes: notes, signs: signs, music: music, footage: footage, holes: holes, progress: tell)
         }
     }
     func gifRecipe(_ fps: Int? = nil, only: [Int]? = nil) -> @Sendable (URL) async throws -> Void {
         let source = url, range = trim, zooms = joinedZooms, pan = pan, plan = reel.plan, pointer = pointerFilm, face = faceFilm, footage = stock.isPlain ? nil : basis.footage, holes = holes, whole = frameSize, k = min(1, 960 / whole.width), small = CGSize(width: (whole.width * k).rounded(), height: (whole.height * k).rounded())
         let plate = gifPlate() ?? (crop == nil ? nil : Plate.clear(small))
-        let notes = noteFilm(card: plate?.card.size ?? small, space: CGColorSpace(name: CGColorSpace.sRGB)!)
+        let notes = noteFilm(card: plate?.card.size ?? small, space: CGColorSpace(name: CGColorSpace.sRGB)!), signs = signFilm(card: plate?.card.size ?? small, space: CGColorSpace(name: CGColorSpace.sRGB)!)
         let fps = Double(fps ?? gifRate)
-        return { to in try await GIF.convert(source, to: to, fps: fps, only: only, trim: range, zooms: zooms, pan: pan, plan: plan, plate: plate, pointer: pointer, face: face, notes: notes, footage: footage, holes: holes) }
+        return { to in try await GIF.convert(source, to: to, fps: fps, only: only, trim: range, zooms: zooms, pan: pan, plan: plan, plate: plate, pointer: pointer, face: face, notes: notes, signs: signs, footage: footage, holes: holes) }
     }
     /// 이은 때 u의 완성된 모습 한 장. 저장할 때와 같은 길로 만들어 완성본과 똑같다.
     func still(_ u: Double) async throws -> CGImage {
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: temp) }
         var span = Trim(duration: reel.total); span.setEnd(min(reel.total, u + 0.2)); span.setStart(u)
+        try await glided()
         try await recipe(.original, span: span, silent: true)(temp) { _ in }
         let g = AVAssetImageGenerator(asset: AVURLAsset(url: temp)); g.appliesPreferredTrackTransform = true
         g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 20)
@@ -755,6 +784,7 @@ final class MovieModel: Observable {
         let busy = Busy("동영상 저장")
         defer { room.cancel(); busy.end() }
         do {
+            try await glided()
             try await recipe(quality)(temp) { [weak self] p in
                 tell?(p)
                 Task { @MainActor in if self?.progress != nil { self?.progress = p } }
@@ -764,6 +794,7 @@ final class MovieModel: Observable {
     /// 바뀐 것이 없으면 원본을, 있으면 새로 만든 파일을 돌려준다. 다 만든 뒤에만 보관함에 넣는다.
     /// 완성본을 열고 아무것도 고치지 않았으면 그 완성본이다.
     func export() async throws -> URL {
+        try await hunted()
         guard changed else { return url }
         let work = now, quality = quality, pace = pace
         if let film, let a = asMade, a == (work, quality, pace), FileManager.default.fileExists(atPath: film.path) { return film }
@@ -800,6 +831,7 @@ final class MovieModel: Observable {
         start { [self] in
             let temp = FileManager.default.temporaryDirectory.appendingPathComponent("peeko-\(UUID().uuidString).gif")
             defer { try? FileManager.default.removeItem(at: temp) }
+            try await glided()
             let make = gifRecipe(), task = Task.detached { try await make(temp) }
             try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             let out = Library.newURL("gif")
@@ -875,6 +907,10 @@ struct MovieEditorView: View {
                             ZoomPanel(model: model, close: { model.toggle(.zoom) }, needs: { if model.side == .zoom { room?.fit(content: $0 + 47) } }).transition(.opacity)
                         case .note:
                             NotePanel(model: model, close: { model.toggle(.note) }, needs: { if model.side == .note { room?.fit(content: $0 + 47) } }).transition(.opacity)
+                        case .sign:
+                            // 찾은 것을 보다가 표시를 고르면 그 표시를 고치고, 놓으면 다시 돌아온다.
+                            if model.secretOpen, model.pickedMark == nil { SecretPanel(model: model, needs: { if model.side == .sign { room?.fit(content: $0 + 47) } }).transition(.opacity) }
+                            else { SignPanel(model: model, close: { model.toggle(.sign) }, needs: { if model.side == .sign { room?.fit(content: $0 + 47) } }).transition(.opacity) }
                         case .clip:
                             ClipPanel(model: model, close: { model.toggle(.clip) }, needs: { if model.side == .clip { room?.fit(content: $0 + 47) } }).transition(.opacity)
                         case .sound:

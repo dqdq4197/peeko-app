@@ -94,6 +94,7 @@ struct MovieTimeline: View {
                         .frame(height: film).transition(.opacity).allowsHitTesting(false)
                 }
                 CalmMarks(model: model, x: x, height: h)
+                if lift == nil, gate == nil { HuntShade(model: model, x: x, height: h) }
                 Own { Capsule().fill(model.take?.hot == true ? Color.take : .head).frame(width: 3, height: h + 6).background { Capsule().fill(Color.headEdge).padding(-1) }.offset(x: x(model.time) - 1.5, y: -3).opacity(lift == nil ? 1 : 0).allowsHitTesting(false) }
             }
             .contentShape(Rectangle())

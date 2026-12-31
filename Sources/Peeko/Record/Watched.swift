@@ -25,11 +25,16 @@ struct Own<Content: View>: View {
 /// 이은 때로 옮긴 것들. 원본이 바뀌었을 때만 다시 셈한다. 무엇이 바뀌었는지는 고칠 때마다 느는 번호로 안다.
 struct Placed {
     /// 고칠 때마다 는다.
-    var reel = 0, zooms = 0, notes = 0, captions = 0, says = 0
+    var reel = 0, zooms = 0, notes = 0, captions = 0, says = 0, signs = 0
     struct ZoomKey: Equatable { var reel: Int, zooms: Int, on: Bool, slot: CGSize, smooth: Double, crop: CGRect? }
     struct NoteKey: Equatable { var reel: Int, notes: Int }
     struct BoxKey: Equatable { var zoom: ZoomKey, note: NoteKey, card: CGSize, pan: MovieModel.PanKey? }
     var shown: (key: ZoomKey, all: [Zoom])?, laid: (key: NoteKey, all: [Zoom])?
     var words: (key: NoteKey, all: [Note], steps: [UUID: Int])?
+    struct SignKey: Equatable { var reel: Int, signs: Int, glide: Int, stock: Stock }
+    struct RideKey: Equatable { var turn: Int, stock: Stock, root: Root, p: CGPoint }
+    var secrets: (key: SignKey, on: [SignFilm.Item], off: [SignFilm.Item])?
+    var items: (key: SignKey, all: [SignFilm.Item])?, rows: (key: NoteKey, rows: [UUID: Int])?
+    var glides: (turn: Int, stock: Stock, all: [[Glide.Step]])?, rides: [UUID: (key: RideKey, ride: Ride)] = [:]
     var boxes: (key: BoxKey, all: [(start: Double, end: Double, box: CGRect)])?
 }

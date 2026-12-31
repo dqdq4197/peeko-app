@@ -18,7 +18,7 @@ enum Ticks {
 }
 
 extension LaneKind {
-    var tint: Color { switch self { case .face: .face; case .zoom: .zoom; case .note, .caption: .note; case .say: .say; case .music: .musicBlock; case .effect: .effect } }
+    var tint: Color { switch self { case .face: .face; case .zoom: .zoom; case .note, .caption: .note; case .sign: .sign; case .say: .say; case .music: .musicBlock; case .effect: .effect } }
 }
 
 extension MovieModel {
@@ -33,6 +33,7 @@ extension MovieModel {
     var pickedReach: (lane: LaneKind, a: Double, b: Double)? {
         if let z = pickedZoom { let j = reel.joined(z); return (.zoom, j.start, j.end) }
         if let n = pickedWords { let j = joined(n); return (.note, j.start, j.end) }
+        if let s = pickedMark { let j = joined(s); return (.sign, j.start, j.end) }
         if let s = pickedPart { let j = joined(s); return (.face, j.start, j.end) }
         if let id = pickedSay, let p = spoken.first(where: { $0.say.id == id }) { return (.say, p.at, p.at + p.length) }
         if let id = pickedEffect, let e = effects.first(where: { $0.id == id }), let p = place(e) { return (.effect, p.at, p.at + p.length) }

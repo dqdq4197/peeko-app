@@ -42,6 +42,10 @@ enum BarTest {
         e.tool = .select
         e.privacy = PrivacySearch(looking: false, items: Privacy.Kind.allCases.flatMap { k in (0..<12).map { Privacy.Finding(kind: k, rect: CGRect(x: 10 * $0, y: 10, width: 8, height: 8), on: $0 > 0) } })
         measure("개인정보", wide)
+        let six = e.privacy!; check("종류가 많으면 뒤의 것은 메뉴로", six.front.count == 4 && six.front + six.rest == six.kinds && six.kinds.count == Privacy.Kind.allCases.count, "\(six.front.count) \(six.rest.count)")
+        e.privacy = PrivacySearch(looking: false, items: Privacy.Kind.allCases.sorted { $0.name.count > $1.name.count }.prefix(5).flatMap { k in (0..<12).map { Privacy.Finding(kind: k, rect: CGRect(x: 10 * $0, y: 10, width: 8, height: 8), on: $0 > 0) } })
+        measure("개인정보 다섯", wide); check("다섯까지는 모두 보임", e.privacy!.rest.isEmpty, ""); e.privacy = six
+        let shown = NSHostingView(rootView: OptionBar(editor: e, canvas: c)); shown.frame.size = shown.fittingSize; EditorTest.snapshot(shown, dir.appendingPathComponent("bar-privacy.png"))
         e.toggleBackdrop(); check("배경을 열면 개인정보 찾기를 마침", e.privacy == nil && e.showsBackdrop, ""); e.showsBackdrop = false
         check("모든 도구의 막대가 가장 작은 창에 들어감", over.isEmpty && count > 40, over.isEmpty ? "\(count)가지, 가장 긴 것 \(widest.1) \(widest.0)pt, 한도 \(Int(picked))·\(Int(plain))" : over.joined(separator: ", "))
 

@@ -20,10 +20,11 @@ extension MovieModel {
         renew()
     }
     /// 고른 것이 하나라도 있는지.
-    var hasPick: Bool { pickedZoom != nil || pickedClip != nil || pickedTune != nil || pickedEffect != nil || pickedSpan != nil || pickedWords != nil || pickedSay != nil || pickedCaption != nil }
-    func dropPick() { pickedCaption = nil; pickedSay = nil; picked = nil; pickedClip = nil; pickedTune = nil; pickedEffect = nil; pickedSpan = nil; pickedNote = nil }
+    var hasPick: Bool { pickedZoom != nil || pickedClip != nil || pickedTune != nil || pickedEffect != nil || pickedSpan != nil || pickedWords != nil || pickedMark != nil || pickedSay != nil || pickedCaption != nil }
+    func dropPick() { pickedCaption = nil; pickedSay = nil; picked = nil; pickedClip = nil; pickedTune = nil; pickedEffect = nil; pickedSpan = nil; pickedNote = nil; pickedSign = nil }
     func removePick() {
         if let s = pickedSay { removeSay(s); return }
+        if pickedMark != nil { removeSign(); return }
         if pickedLine != nil { removeCaption(); return }
         if pickedZoom != nil { removePicked() } else if let c = pickedClip { removeClip(c) } else if pickedTune != nil { removeMusic() }
         else if let e = pickedEffect { removeEffect(e) } else if pickedPart != nil { removeSpan() } else if pickedWords != nil { removeNote() }
@@ -61,7 +62,7 @@ struct MovieKeys: View {
                 key(.escape) { model.dropPick() }
             } else if free, model.side != nil {
                 // 고른 것이 있으면 Esc는 그것을 먼저 놓고, 다음에 패널을 닫는다.
-                key(.escape) { model.side.map(model.toggle) }
+                key(.escape) { if model.side == .sign, model.secretOpen { model.closeSecrets() } else { model.side.map(model.toggle) } }
             }
         }.opacity(0).frame(width: 0, height: 0).accessibilityHidden(true) }
     }

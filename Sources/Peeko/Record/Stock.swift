@@ -51,6 +51,10 @@ struct Stock: Equatable {
     /// 그때의 토막. 만나는 때는 뒤 토막이다.
     func index(at t: Double) -> Int { all.indices.last { at[$0] <= t + 1e-6 } ?? 0 }
     func range(_ i: Int) -> ClosedRange<Double> { at[i]...at[i + 1] }
+    /// 그때의 장면이 어느 파일의 언제인지.
+    func root(_ t: Double) -> Root { let i = index(at: t), c = all[i]; return Root(file: c.file, t: min(c.end, c.start + max(0, t - at[i])), fills: c.fills == true) }
+    /// i번째 토막이 같은 파일을 같은 모양으로 보여 주는지.
+    func shows(_ i: Int, _ r: Root) -> Bool { all[i].file == r.file && (all[i].fills == true) == r.fills }
 
     // MARK: 고치기
 
@@ -83,6 +87,14 @@ struct Stock: Equatable {
     }
 }
 
+/// 표시의 자리를 정한 장면. 원본의 때는 순서를 바꾸면 달라지고 그 장면을 빼면 사라지지만, 파일의 때는 그대로다.
+struct Root: Codable, Equatable, Sendable {
+    var file: String?
+    var t: Double
+    var fills = false
+    var checked: Root? { t.isFinite && file.map(Joined.valid) != false ? self : nil }
+}
+
 /// 원본의 차례가 달라졌을 때 옛 때를 새 때로 옮기는 법.
 struct Shift: Equatable {
     struct Part: Equatable { var from: Double, to: Double, at: Double }
@@ -94,6 +106,11 @@ struct Shift: Equatable {
                : parts.last { t >= $0.from - 1e-9 && t < $0.to - 1e-9 } ?? parts.first { abs(t - $0.to) < 1e-6 }
     }
     func time(_ t: Double, before: Bool = false) -> Double? { part(t, before: before).map { $0.at + t - $0.from } }
+    /// 걸친 구간마다 옮긴 때. 이어지는 것은 하나로 잇는다.
+    func all(_ a: Double, _ b: Double) -> [(Double, Double)] {
+        parts.compactMap { p in let lo = max(a, p.from), hi = min(b, p.to); return hi > lo + 1e-6 ? (p.at + lo - p.from, p.at + hi - p.from) : nil }.sorted { $0.0 < $1.0 }
+            .reduce(into: []) { out, r in if let l = out.last, r.0 - l.1 < 1e-6 { out[out.count - 1].1 = r.1 } else { out.append(r) } }
+    }
     /// 가장 많이 걸친 구간을 따라간다. 그 구간 밖으로 걸친 앞뒤는 잘린다.
     func span(_ a: Double, _ b: Double) -> (start: Double, end: Double, by: Double)? {
         var best: (Part, Double)?
@@ -104,7 +121,8 @@ struct Shift: Equatable {
 
 extension MovieNote.Work {
     /// 원본의 차례가 달라진 만큼 적어 둔 때를 모두 옮긴다. 배경 음악은 이은 때로 놓여 있어 그대로다.
-    mutating func move(_ s: Shift) {
+    /// was는 옮기기 전의 차례.
+    mutating func move(_ s: Shift, from was: Stock) {
         clips = clips?.compactMap { c in s.span(c.start, c.end).map { var c = c; c.start = $0.start; c.end = $0.end; return c } }.filter { $0.end > $0.start }.sorted { $0.start < $1.start }
         zooms = zooms.compactMap { z in
             guard let r = s.span(z.start, z.end), r.end - r.start >= 0.3 else { return nil }
@@ -116,6 +134,17 @@ extension MovieNote.Work {
             return z
         }.sorted { $0.start < $1.start }
         notes = notes?.compactMap { n in s.span(n.start, n.end).flatMap { r in r.end - r.start < 0.3 ? nil : { var n = n; n.start = r.start; n.end = r.end; return n }() } }.sorted { $0.start < $1.start }
+        signs = signs?.flatMap { g -> [Sign] in
+            let at = s.time(g.at)
+            // 가림막은 나뉜 곳을 모두 덮어야 한다. 한쪽만 따라가면 다른 쪽에서 가린 것이 드러난다.
+            let all = g.kind == .veil ? s.all(g.start, g.end) : s.span(g.start, g.end).map { [($0.start, $0.end)] } ?? []
+            return all.filter { g.kind == .veil || $0.1 - $0.0 >= 0.3 }.enumerated().map { i, r in
+                var n = g; if i > 0 { n.id = UUID() }; n.start = r.0; n.end = r.1; n.at = at ?? r.0
+                if at == nil { n.root = g.root ?? was.root(g.at) }
+                return n
+            }
+        }.sorted { $0.start < $1.start }
+        secrets?.move(s, from: was); if secrets?.spots.isEmpty == true { secrets = nil }
         if let spans = face?.spans { face?.spans = spans.compactMap { f in s.span(f.start, f.end).flatMap { r in r.end - r.start < 0.3 ? nil : { var f = f; f.start = r.start; f.end = r.end; return f }() } }.sorted { $0.start < $1.start } }
         if let hands = pan?.hands { pan?.hands = hands.compactMap { h in s.time(h.t).map { var h = h; h.t = $0; return h } }.sorted { $0.t < $1.t } }
         if let t = pan?.spot?.t { pan?.spot?.t = s.time(t) ?? 0 }
@@ -133,6 +162,32 @@ extension MovieNote.Work {
             }
             return lines.enumerated().map { i, l in var c = c; if i > 0 { c.id = UUID() }; c.words = l.words; return c }
         }
+    }
+    /// i번째 토막의 화면이 a에서 b로 옮겨 놓일 때, 그 위에 놓은 표시와 찾은 곳도 함께 옮긴다. was는 바꾸기 전의 차례.
+    mutating func refill(_ i: Int, _ was: Stock, from a: CGRect, to b: CGRect) {
+        let r = was.range(i), on = was.all[i].fills != true
+        func put(_ p: CGPoint) -> CGPoint { CGPoint(x: b.minX + (p.x - a.minX) / a.width * b.width, y: b.minY + (p.y - a.minY) / a.height * b.height) }
+        signs = signs?.flatMap { g -> [Sign] in
+            let home = g.root ?? was.root(g.at), lo = max(g.start, r.lowerBound), hi = min(g.end, r.upperBound)
+            guard was.shows(i, home) else { return [g] }
+            var stay = g, gone = g
+            stay.root = home; gone.put(put(g.a), put(g.b)); gone.root = Root(file: home.file, t: home.t, fills: on)
+            guard hi > lo + 1e-6 else { return [stay] }
+            // 같은 파일의 다른 토막에도 걸쳐 있으면, 옮겨 놓이는 데만 나눈다.
+            guard was.all.indices.contains(where: { $0 != i && was.shows($0, home) && min(g.end, was.at[$0 + 1]) > max(g.start, was.at[$0]) + 1e-6 }) else { return [gone] }
+            guard g.kind == .veil else { return [(hi - lo) * 2 >= g.length ? gone : stay] }
+            return [(stay, g.start, lo), (gone, lo, hi), (stay, hi, g.end)].filter { $0.2 - $0.1 > 1e-6 }.enumerated().map { n, p in var s = p.0; if n > 0 { s.id = UUID() }; s.start = p.1; s.end = p.2; return s }
+        }.sorted { $0.start < $1.start }
+        guard var all = secrets else { return }
+        for k in all.spots.indices {
+            let g = all.spots[k], home = g.root ?? was.root(g.at)
+            guard was.shows(i, home) else { continue }
+            all.spots[k].root = home
+            guard was.index(at: g.start) == i else { continue }
+            let p = put(g.rect.origin), q = put(CGPoint(x: g.rect.maxX, y: g.rect.maxY))
+            all.spots[k].put(CGRect(x: p.x, y: p.y, width: q.x - p.x, height: q.y - p.y)); all.spots[k].root = Root(file: home.file, t: home.t, fills: on)
+        }
+        secrets = all
     }
 }
 
@@ -190,11 +245,11 @@ final class Piece: @unchecked Sendable {
     let size: CGSize, seconds: Double, rate: Int, least: Double
     let raw: PointerRaw?, clicks: [ClickSpot]
     /// 화면과 소리를 살펴본 결과. 한 번만 살펴본다.
-    @MainActor var calm: CalmMap?, talk: [Int: [Calm]] = [:], swells: [Int: Swell] = [:], looked = false
+    @MainActor var calm: CalmMap?, glide: Glide, talk: [Int: [Calm]] = [:], swells: [Int: Swell] = [:], looked = false
 
     private init(_ url: URL, _ asset: AVURLAsset, _ video: AVAssetTrack, _ sounds: [AVAssetTrack], _ channels: [Int], _ size: CGSize, _ seconds: Double, _ rate: Int, _ least: Double, _ raw: PointerRaw?) {
         self.url = url; self.asset = asset; self.video = video; self.sounds = sounds; self.channels = channels; self.size = size; self.seconds = seconds; self.rate = rate; self.least = least
-        self.raw = raw; clicks = MovieNote.clicks(url)
+        self.raw = raw; clicks = MovieNote.clicks(url); glide = MovieNote.glide(url)
     }
     /// 이어 붙일 파일은 화면이 있는 데까지만 쓴다. 소리만 남은 끝이 다음 영상 앞에서 검게 보이지 않는다.
     static func load(_ url: URL, joined: Bool = false) async -> Piece? {
