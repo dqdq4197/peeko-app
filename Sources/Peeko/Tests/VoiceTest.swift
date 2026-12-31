@@ -186,7 +186,13 @@ enum VoiceTest {
         }
         /// 마이크와 재생기는 컴퓨터의 시계로 흐른다. 얼마 뒤에 한 번 보지 않고, 그 단계가 이어지는 동안 내내 본다.
         func during(_ p: Take.Phase, _ note: String, _ see: (Double) -> Void) async {
-            var n = 0; while let t = m.take, t.phase == p { see(t.count); n += 1; if n == 4 { snap(note) }; await nap(10) }
+            // 그림 한 장이 느린 Mac에서는 2초를 넘겨 그동안 아무것도 보지 못한다. 앞의 말을 들려주는 동안에는 충분히 본 뒤에 찍는다.
+            var n = 0, shot = false
+            while let t = m.take, t.phase == p {
+                see(t.count); n += 1
+                if !shot, n >= 4, p == .counting || (n >= 8 && t.count < 1) { shot = true; snap(note) }
+                await nap(10)
+            }
         }
         m.record(); check("누르면 마이크부터 켬", m.take?.phase == .opening && m.side == .sound, "")
         for _ in 0..<SelfTest.patient(300) where m.take?.phase != .counting { await nap(10) }
