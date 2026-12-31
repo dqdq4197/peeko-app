@@ -145,19 +145,25 @@ enum Privacy {
             for t in TextIndex.tiles(width: image.width, height: image.height) {
                 guard let part = image.cropping(to: t) else { continue }
                 // 언어에 따라 잘못 읽는 곳이 달라, 영어로 한 번 더 읽어 놓친 것을 메운다.
-                let passes = [["ko-KR", "en-US"], ["en-US"]].map { langs in
-                    let r = VNRecognizeTextRequest()
-                    r.recognitionLevel = .accurate; r.recognitionLanguages = langs; r.usesLanguageCorrection = false
-                    return r
-                }
+                // 레티나 화면의 흐린 글자는 줄여서 보면 읽힌다. 상자는 비율로 받으므로 자리는 그대로 쓴다.
+                let passes = [["ko-KR", "en-US"], ["en-US"]].map(reader), small = part.width >= 1400 ? halved(part) : nil
                 for r in passes { try? await TextReader.perform([r], on: part) }
+                let more = reader(["en-US"]); if let small { try? await TextReader.perform([more], on: small) }
                 let up = CGFloat(image.height) - t.maxY
-                for (n, r) in passes.enumerated() { for line in r.results ?? [] {
+                for (n, r) in (passes + (small == nil ? [] : [more])).enumerated() { for line in r.results ?? [] {
                     // 한 글자만 잘못 읽어도 규칙에서 벗어나므로 다음으로 그럴듯한 글도 본다.
                     for seen in line.topCandidates(3) {
                         for hit in find(in: seen.string) {
                             guard let box = place(hit.range, of: seen, in: part)?.offsetBy(dx: 0, dy: up) else { continue }
-                            if let i = out.firstIndex(where: { TextIndex.overlap($0.rect, box) }) { if n == 0 { out[i].rect = out[i].rect.union(box) } else if passed[out[i].id] != n { out[i].sure = true } } else { let c = Array(seen.string), f = Finding(kind: hit.kind, rect: box, text: String(c[hit.range]), sure: false); passed[f.id] = n; out.append(f) }
+                            if let i = out.firstIndex(where: { TextIndex.overlap($0.rect, box) }) {
+                                // 뒤에 읽은 것이 앞의 글을 품고 더 길면 앞에서 덜 읽은 것이다.
+                                // 빈칸을 놓쳐 이메일 뒤에 다음 낱말이 붙은 것은 받지 않는다.
+                                let text = String(Array(seen.string)[hit.range]), longer = text.count - out[i].text.count
+                                let whole = longer > 0 && text.range(of: out[i].text).map { hit.kind != .email || text.distance(from: $0.upperBound, to: text.endIndex) < 3 } == true
+                                if n == 0 || whole { out[i].rect = out[i].rect.union(box) }
+                                if whole { out[i].text = text }
+                                if n > 0, passed[out[i].id] != n { out[i].sure = true }
+                            } else { let c = Array(seen.string), f = Finding(kind: hit.kind, rect: box, text: String(c[hit.range]), sure: false); passed[f.id] = n; out.append(f) }
                         }
                     }
                 } }
@@ -165,6 +171,17 @@ enum Privacy {
             // 위에서 아래로, 왼쪽에서 오른쪽으로.
             return out.sorted { abs($0.rect.midY - $1.rect.midY) > min($0.rect.height, $1.rect.height) / 2 ? $0.rect.midY > $1.rect.midY : $0.rect.minX < $1.rect.minX }
         }.value
+    }
+    private static func reader(_ langs: [String]) -> VNRecognizeTextRequest {
+        let r = VNRecognizeTextRequest()
+        r.recognitionLevel = .accurate; r.recognitionLanguages = langs; r.usesLanguageCorrection = false
+        return r
+    }
+    private static func halved(_ i: CGImage) -> CGImage? {
+        let w = i.width / 2, h = i.height / 2
+        guard h > 0, let c = Renderer.bitmap(w, h) else { return nil }
+        c.interpolationQuality = .high; c.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return c.makeImage()
     }
     /// 글자 상자는 하나쯤 어긋나므로 실제로 칠해진 곳에 맞춘다. 덜 가리는 것보다 조금 더 가리는 쪽을 고른다.
     private static func place(_ range: Range<Int>, of seen: VNRecognizedText, in image: CGImage) -> CGRect? {
@@ -177,10 +194,12 @@ enum Privacy {
         let before = s[..<a].split(separator: " ").compactMap { box($0.startIndex..<$0.endIndex) }
         let after = s[b...].split(separator: " ").compactMap { box($0.startIndex..<$0.endIndex) }
         var r = TextLines.fit(before + [own] + after, in: image)[before.count]
+        // 흐린 글은 칠해진 곳을 덜 찾는다. 인식한 것보다 많이 좁아졌으면 그것까지 함께 덮는다.
+        if r.width < own.width * 0.85 { r = r.union(own) }
         // 빈칸 없이 붙은 글자와는 틈이 분명하지 않아 두 상자를 모두 덮는다.
         if a > s.startIndex, s[s.index(before: a)] != " ", own.minX < r.minX { r = CGRect(x: own.minX, y: r.minY, width: r.maxX - own.minX, height: r.height) }
         if b < s.endIndex, s[b] != " ", own.maxX > r.maxX { r.size.width = own.maxX - r.minX }
-        return r.insetBy(dx: -max(2, r.height * 0.08), dy: -max(2, r.height * 0.14)).integral.intersection(CGRect(x: 0, y: 0, width: w, height: h))
+        return r.insetBy(dx: -max(3, r.height * 0.16), dy: -max(2, r.height * 0.14)).integral.intersection(CGRect(x: 0, y: 0, width: w, height: h))
     }
 }
 

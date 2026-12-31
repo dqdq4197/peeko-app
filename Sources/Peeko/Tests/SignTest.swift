@@ -132,6 +132,15 @@ enum SignTest {
     }
 
     private static func follow(_ url: URL, _ check: (String, Bool, String) -> Void) async {
+        // 여섯 줄마다 비슷한 표를 빠르게 넘긴다. 줄을 건너뛰어 다른 줄과 맞추면 안 된다.
+        var list = GlideWatch(), gone = 0; let rows = 900, tall = 60, moves = [0, 0, 60, 60, 340, 210, 190, 170, 90, -30, -200, -320, -260, -150, 0]
+        let paper = (0..<9000).map { y -> [UInt8] in
+            let n = y / tall, on = (20..<44).contains(y % tall)
+            return (0..<GlideWatch.cols).map { x in !on || x % 8 > 5 ? 250 : x < 40 ? UInt8(90 + (n % 6) * 14 + x % 5 * 9) : UInt8(80 + (n * 37 + x * 11) % 97) }
+        }
+        for (i, d) in moves.enumerated() { gone += d; list.see(.init(h: rows, v: paper[(2000 + gone)..<(2000 + gone + rows)].flatMap { $0 }), Double(i) / 30) }
+        let ran = list.steps.filter { $0.kind == .move }.map { Int(($0.dy * -Double(rows)).rounded()) }
+        check("줄이 되풀이되는 표를 빨리 넘겨도 바로 셈", ran.count == 12 && zip(ran, moves.filter { $0 != 0 }).allSatisfy { abs($0 - $1) < 2 }, "\(ran)")
         guard let steps = await Glide.scan(url, 0...6) else { check("스크롤 읽기", false, ""); return }
         func off(_ at: Double) -> Double {
             let i0 = min(count - 1, Int(at * 30 + 0.01)), p = CGPoint(x: secret.midX / size.width, y: (secret.midY - path[i0]) / size.height), r = Ride(steps, at: at, p: p)

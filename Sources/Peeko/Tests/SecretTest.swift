@@ -100,7 +100,7 @@ enum SecretTest {
         let was = RawStore.folder, defaults = MovieModel.defaults, kept = MovieModel.keptSign; MovieModel.defaults = nil; MovieModel.keptSign = .init()
         RawStore.folder = dir.appendingPathComponent("secret-originals", isDirectory: true)
         defer { RawStore.folder = was; MovieModel.defaults = defaults; MovieModel.keptSign = kept }
-        rules(check); sums(check)
+        rules(check); sums(check); await hard(dir, check)
         let url = dir.appendingPathComponent("secret.mov"); try? FileManager.default.removeItem(at: url)
         do { try await film(url); try await window(url, dir, check) } catch { check("영상 개인정보", false, "\(error)") }
     }
@@ -114,6 +114,45 @@ enum SecretTest {
         do { try await film(url); try await others(url, work, check) } catch { check("이어 붙인 영상의 개인정보", false, "\(error)") }
     }
 
+    /// 어두운 이름표에 바짝 붙은 글과, 조금 흐린 글. 글자는 자홍색이라 상자 밖에 남은 것을 화소로 센다.
+    private static func hard(_ dir: URL, _ check: (String, Bool, String) -> Void) async {
+        let W = 2400, H = 900; guard let c = Renderer.bitmap(W, H) else { return }
+        c.setFillColor(CGColor(gray: 1, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: W, height: H))
+        func text(_ c: CGContext, _ s: String, _ x: Double, _ y: Double, _ z: Double, _ color: NSColor) -> CGRect {
+            let l = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: z), .foregroundColor: color]))
+            c.textPosition = CGPoint(x: x, y: y); CTLineDraw(l, c); return CTLineGetBoundsWithOptions(l, .useGlyphPathBounds).offsetBy(dx: x, dy: y)
+        }
+        let pale = NSColor(srgbRed: 1, green: 0.48, blue: 0.88, alpha: 1)
+        for (i, z) in [20.0, 24, 26, 28, 32].enumerated() {
+            let y = Double(H) - 120 - Double(i) * 150, s = mail(i * 7 + 3), r = text(c, s, 100, y, z, pale)
+            c.setFillColor(CGColor(gray: 0.11, alpha: 1)); c.fill(CGRect(x: r.minX - 4, y: r.minY - 10, width: r.width + 8, height: r.height + 20)); _ = text(c, s, 100, y, z, pale)
+        }
+        // 가로로 색이 변하는 단추 위의 흰 글. 글자가 상자 밖으로 빠지면 안 된다.
+        if let g = Renderer.bitmap(700, 200) {
+            g.setFillColor(CGColor(gray: 0.08, alpha: 1)); g.fill(CGRect(x: 0, y: 0, width: 700, height: 200))
+            let r = text(g, "Continue with email", 100, 90, 30, .white), a = r.insetBy(dx: -8, dy: -8)
+            for x in 0..<Int(a.width) { g.setFillColor(CGColor(gray: 0.45 + 0.45 * sqrt(Double(x) / a.width), alpha: 1)); g.fill(CGRect(x: a.minX.rounded() + Double(x), y: a.minY, width: 1, height: a.height)) }
+            _ = text(g, "Continue with email", 100, 90, 30, .white)
+            let box = TextLines.fit([r.insetBy(dx: -4, dy: -4)], in: g.makeImage()!)[0]
+            check("색이 변하는 단추의 글도 빠지지 않음", box.minX <= r.minX + 2 && box.maxX >= r.maxX - 2 && box.minY <= r.minY + 2 && box.maxY >= r.maxY - 2, "\(box) \(r)")
+        }
+        let soft = CIFilter.gaussianBlur()
+        if let b = Renderer.bitmap(1000, H) {
+            b.setFillColor(CGColor(gray: 1, alpha: 1)); b.fill(CGRect(x: 0, y: 0, width: 1000, height: H))
+            for (i, z) in [26.0, 28, 32].enumerated() { _ = text(b, mail(i * 5 + 1), 100, Double(H) - 120 - Double(i) * 150, z, ink) }
+            soft.inputImage = CIImage(cgImage: b.makeImage()!).clampedToExtent(); soft.radius = 1.2
+            if let i = CIContext().createCGImage(soft.outputImage!, from: CGRect(x: 0, y: 0, width: 1000, height: H)) { c.draw(i, in: CGRect(x: 1200, y: 0, width: 1000, height: H)) }
+        }
+        guard let i = c.makeImage() else { return }
+        let all = await Privacy.scan(i), dark = all.filter { $0.rect.minX < 1200 }, faint = all.filter { $0.rect.minX >= 1200 }
+        c.setFillColor(CGColor(gray: 0, alpha: 1)); for f in all { c.fill(f.rect) }
+        guard let done = c.makeImage() else { return }
+        try? Library.writePNG(done, to: dir.appendingPathComponent("secret-hard.png"), scale: 1)
+        // 글자 인식이 통째로 못 읽는 줄도 있다. 읽은 줄은 둘레에 한 점도 남지 않아야 한다.
+        let left = dark.map { f in done.cropping(to: CGRect(x: f.rect.minX - 40, y: Double(H) - f.rect.maxY - 30, width: f.rect.width + 80, height: f.rect.height + 60)).map(pink) ?? -1 }
+        check("어두운 이름표에 붙은 글도 빈틈없이 덮음", dark.count >= 3 && left.allSatisfy { (0...4).contains($0) }, "\(dark.map(\.text)) \(left)")
+        check("조금 흐린 글도 찾음", faint.count >= 2, "\(faint.count)")
+    }
     private static func rules(_ check: (String, Bool, String) -> Void) {
         let good: [(String, Privacy.Kind)] = [("SSN 219-09-9999", .id), ("IBAN GB82 WEST 1234 5698 7654 32", .bank), ("DE89370400440532013000", .bank), ("CPF 529.982.247-25", .id), ("DNI 12345678Z", .id), ("NI QQ 12 34 56 C", .id), ("11010519491231002X", .id), ("携帯 090-1234-5678", .phone), ("Tel 01 23 45 67 89", .phone), ("call 07700 900123", .phone)]
         let missed = good.filter { g in !Privacy.find(in: g.0).contains { $0.kind == g.1 } && !g.0.hasPrefix("NI QQ") }
@@ -133,6 +172,19 @@ enum SecretTest {
         // 1초와 4초에 멈춰 있고 그 사이는 넘어가는 중이다. 5는 넘어가는 동안에만 보인다.
         let b = SecretTrail.shots([(1, 2, [1, 2], []), (2.1, 2.1, [1, 2, 3], []), (2.4, 2.45, [3, 5], []), (4, 4.2, [3, 4], [])])
         check("멈춰 있는 장면을 먼저 고름", b.map(\.t) == [1.1, 2.4, 4.1] && b.map(\.places) == [[1, 2], [3, 5], [3, 4]], "\(b)")
+        // 1초부터 1.3초까지 멈춰 있고, 1.12초까지는 앞에서 넘어온 것도 함께 덮는다.
+        let over = [(0.5, 1.12, 7), (0.9, 5.0, 1)].map { Secret(kind: 0, word: $0.2, place: $0.2, start: $0.0, end: $0.1, at: 1, x: 0, y: 0, w: 0.1, h: 0.1) }
+        check("훑어볼 장면은 넘어가는 사이를 피함", SecretTrail.clean(.init(t: 1.1, places: [1]), 1...1.3, over).t == 1.15 && SecretTrail.clean(.init(t: 1.2, places: [1]), 1...1.3, over).t == 1.2, "\(SecretTrail.clean(.init(t: 1.1, places: [1]), 1...1.3, over).t)")
+        let short = [Secret(kind: 0, word: 1, place: 1, start: 0.9, end: 1.26, at: 1, x: 0, y: 0, w: 0.1, h: 0.1)]
+        check("가림막이 빠진 때는 고르지 않음", SecretTrail.clean(.init(t: 1.28, places: [1]), 1...1.3, short).t < 1.26, "")
+        // 지나간 줄은 화면이 바뀌어도 다시 덮지 않는다. 보이던 줄만 덮는다.
+        let pane = CGRect(x: 0, y: 0.1, width: 1, height: 0.9), sheet = GlideWatch.Sheet(h: 100, v: [UInt8](repeating: 250, count: 100 * GlideWatch.cols))
+        func f(_ n: Int, _ y: Double) -> SecretTrail.Found { .init(kind: .email, text: "user\(n)@moa.travel", rect: CGRect(x: 0.2, y: y, width: 0.2, height: 0.03)) }
+        var trail = SecretTrail(from: 0, book: .init()); let steps: [Glide.Step] = [.init(t: 1, kind: .move, dy: -0.4, rect: pane), .init(t: 3, kind: .cut, rect: .unit)]
+        trail.see(0, sheet, [f(1, 0.3)], steps: [], stir: nil) { _ in nil }; trail.see(1, sheet, [f(2, 0.5)], steps: [steps[0]], stir: 0.9) { _ in 0.9 }
+        trail.see(3.2, sheet, [], steps: steps, stir: 2.9) { _ in 2.9 }
+        let wide = trail.result(to: 4, done: true).spots.filter { $0.h > 0.5 && $0.end > 2 }
+        check("오래전에 지나간 줄은 다시 덮지 않음", wide.isEmpty, "\(wide.count)")
         func s(_ w: Int, _ p: Int, _ k: Privacy.Kind, _ a: Double, _ b: Double) -> Secret { Secret(kind: k.rawValue, word: w, place: p, start: a, end: b, at: a, x: 0.1, y: 0.1, w: 0.2, h: 0.05) }
         var all = Secrets(); all.spots = [s(0, 0, .email, 0, 4), s(0, 0, .email, 6, 8), s(1, 1, .email, 0, 9), s(2, 2, .phone, 2, 5)]; all.seen = [.init(start: 0, end: 10)]; all.shots = [.init(t: 3, places: [0, 2])]
         check("장면마다 보이는 곳을 셈", all.count(all.shots[0]) == 2, "")

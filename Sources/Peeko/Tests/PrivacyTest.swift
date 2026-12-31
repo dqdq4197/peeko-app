@@ -59,8 +59,8 @@ enum PrivacyTest {
             let (image, spots) = page(dark: dark, size: size, repeated: times), found = await Privacy.scan(image)
             let covered = spots.filter { s in found.contains { $0.rect.contains(s) } }.count
             // 옆 글자까지 넓게 덮지 않는지도 본다.
-            let loose = found.filter { f in !spots.contains { f.rect.contains($0) && f.rect.width < $0.width + size * 1.6 && f.rect.height < size * 1.9 } }.count
-            check("이미지에서 찾은 자리(\(name))", covered == spots.count && found.count == spots.count && loose == 0, "\(covered)/\(spots.count), 찾음 \(found.count), 넓음 \(loose)")
+            let wide = found.filter { f in !spots.contains { f.rect.contains($0) && f.rect.width < $0.width + size * 1.6 && f.rect.height < size * 1.9 } }, loose = wide.count
+            check("이미지에서 찾은 자리(\(name))", covered == spots.count && found.count == spots.count && loose == 0, "\(covered)/\(spots.count), 찾음 \(found.count), 넓음 \(loose) \(wide.map { f in "\(f.text) \(f.rect) \(spots.first { $0.midY > f.rect.minY && $0.midY < f.rect.maxY } ?? .zero)" })")
         }
 
         let (image, spots) = page()

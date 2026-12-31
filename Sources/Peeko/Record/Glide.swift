@@ -170,12 +170,22 @@ struct GlideWatch {
             // 스크롤은 이어지므로 앞서 움직인 만큼의 둘레부터 본다.
             if last != 0 {
                 let near = (last - 24...last + 24).filter { $0 != 0 }.min { rank($0, few) < rank($1, few) }!
-                if fits(near), Self.cost(a, b, many, near).cost < diff.mean * 0.2 { best = near }
+                if fits(near), Self.cost(a, b, many, near).cost < diff.mean * 0.06 { best = near }
             }
             if best == nil {
                 let most = h * 85 / 100
-                let ranked = (-most...most).filter { $0 != 0 }.map { ($0, rank($0, few)) }.sorted { $0.1 < $1.1 }.prefix(6)
-                best = ranked.map { ($0.0, rank($0.0, many)) }.min { $0.1 < $1.1 }?.0
+                // 줄이 되풀이되는 표에서는 몇 줄 어긋난 곳도 비슷하게 맞는다. 서로 떨어진 후보를 골라 자세히 견준다.
+                var peaks: [Int] = []
+                for (s, r) in (-most...most).filter({ $0 != 0 }).map({ ($0, rank($0, few)) }).sorted(by: { $0.1 < $1.1 }) where r < .infinity {
+                    if !peaks.contains(where: { abs($0 - s) < 8 }) { peaks.append(s) }
+                    if peaks.count == 5 { break }
+                }
+                let all = peaks.map { p in (p - 2...p + 2).filter { $0 != 0 }.map { (s: $0, rank: rank($0, many), cost: Self.cost(a, b, many, $0).cost) }.min { $0.rank < $1.rank }! }
+                // 겹치는 곳이 적어도 거의 똑같이 맞으면 그것이다. 비슷비슷하면 덜 어긋나는 것, 그것도 같으면 가던 쪽을 고른다.
+                if let top = all.map(\.rank).min(), top < .infinity {
+                    func off(_ c: (s: Int, rank: Double, cost: Double)) -> Double { c.cost * (last != 0 && (c.s > 0) == (last > 0) ? 0.95 : 1) }
+                    best = all.filter { $0.rank <= top * 1.2 || $0.cost < diff.mean * 0.02 && $0.rank <= top * 1.6 }.min { off($0) < off($1) }?.s
+                }
                 guard let s = best, fits(s) else { return nil }
             }
             guard let s = best, let pane = Self.pane(a, b, diff.at, s, h) else { return nil }

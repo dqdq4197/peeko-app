@@ -140,13 +140,19 @@ struct SecretTrail {
         for i in tracks.indices where tracks[i].open {
             let k = tracks[i], (q, spot) = Self.move(k.rect, steps, from: k.last, to: t)
             tracks[i].spot.end = t
-            let inside = spot.pane.map { min(q.maxY, $0.upperBound) - max(q.minY, $0.lowerBound) } ?? min(q.maxY, 1) - max(q.minY, 0)
-            guard inside > q.height * 0.4 else {
+            func sees(_ at: (r: CGRect, spot: Ride.Spot)) -> Bool { (at.spot.pane.map { min(at.r.maxY, $0.upperBound) - max(at.r.minY, $0.lowerBound) } ?? min(at.r.maxY, 1) - max(at.r.minY, 0)) > at.r.height * 0.4 }
+            guard sees((q, spot)) else {
                 // 화면 밖으로 밀려 나간 것은 다시 들어올 때까지 이어 두되, 화면이 바뀌었으면 끝난 것이다.
-                if spot.lost { tracks[i].open = false }
+                if spot.lost {
+                    tracks[i].open = false
+                    // 보이던 것이 얼마나 밀렸는지 모르는 채 나갔다. 나가는 동안 지났을 곳을 모두 덮는다.
+                    if k.spot.word >= 0, spot.pane != nil, sees(Self.move(k.rect, steps, from: k.last, to: since - 1e-4)) { sweep(k.spot, CGRect(x: k.rect.minX, y: ends.lowerBound, width: k.rect.width, height: ends.upperBound - ends.lowerBound), since, t) }
+                }
                 continue
             }
             let same = GlideWatch.unlike(k.sheet, k.rect, sheet, q) < 0.3
+            // 스크롤되는 곳의 끝에 걸친 것. 머리글에 반쯤 덮이면 읽히지도 앞의 무늬와 맞지도 않지만, 남은 반으로 짐작할 수 있다.
+            let edge = !spot.lost && (q.minY < ends.lowerBound + q.height || q.maxY > ends.upperBound - q.height) && steps.contains { $0.kind == .move && $0.t > k.last + 1e-6 && $0.t <= t + 1e-6 }
             if k.spot.word < 0 {
                 // 걸려 있던 줄이 다 들어왔으면 이제 글자로 읽힌다.
                 if !same || spot.lost || q.minY >= ends.lowerBound && q.maxY <= ends.upperBound { tracks[i].open = false }
@@ -162,6 +168,10 @@ struct SecretTrail {
                 let wide = f.rect.offsetBy(dx: k.spot.x - q.minX, dy: k.spot.y - q.minY)
                 tracks[i].spot.put(k.spot.rect.union(wide)); tracks[i].reads += 1
                 tracks[i].last = t; tracks[i].rect = f.rect.union(q); tracks[i].sheet = sheet
+                continue
+            }
+            if edge, near.isEmpty, !same {
+                tracks[i].last = t; tracks[i].rect = q; tracks[i].sheet = sheet; here.insert(k.spot.place)
                 continue
             }
             // 그 자리에서 다른 글을 읽었으면 바뀐 것이다. 가려지지 않게 두기로 한 글이 다른 사람의 것까지 드러내면 안 된다.
@@ -302,8 +312,20 @@ struct SecretTrail {
         // 저장하면서 장면의 때가 조금 밀려도 드러나지 않게 앞뒤로 한두 장면씩 더 덮는다.
         out.spots = tracks.map { k in var s = k.spot; s.start = max(from, s.start - 0.04); s.end = k.open ? to : min(to, s.end + 0.02); if k.reads > 1 { s.sure = true }; return s } + extra.map { var s = $0; s.start = max(from, s.start - 0.04); return s }
         out.spots = out.spots.filter { $0.end > $0.start }.sorted { $0.start < $1.start }
-        out.shots = Self.shots(looks.map { ($0.t, $0.until ?? (done ? to : nil), $0.places, $0.doubt) }); out.seen = [.init(start: from, end: to)]
+        let all = looks.map { ($0.t, $0.until ?? (done ? to : nil), $0.places, $0.doubt) }
+        out.shots = Self.shots(all).map { v in Self.clean(v, all.last { $0.0 <= v.t + 1e-6 }.map { $0.0...max($0.0, $0.1 ?? $0.0) }, out.spots) }
+        out.seen = [.init(start: from, end: to)]
         return out
+    }
+    /// 화면이 넘어가는 사이에는 앞뒤의 것을 함께 덮는다. 훑어볼 장면은 그 장면이 이어지는 동안에서 가장 깨끗한 때를 고른다.
+    static func clean(_ v: Secrets.Shot, _ span: ClosedRange<Double>?, _ spots: [Secret]) -> Secrets.Shot {
+        guard let span, span.upperBound > span.lowerBound else { return v }
+        let a = span.lowerBound, b = span.upperBound, all = [v.t] + [a + 0.03, a + 0.06, a + 0.1, (a + b) / 2, b - 0.06, b - 0.03].filter { $0 > a && $0 < b }
+        // 덮은 것이 적어도, 그 장면에 있어야 할 곳이 빠진 때는 깨끗한 것이 아니다.
+        func over(_ t: Double) -> Int { let on = spots.filter { $0.word >= 0 && $0.start <= t && $0.end > t }; return on.count + v.places.subtracting(on.map(\.place)).count * 1000 }
+        let least = all.map(over).min()!; var v = v
+        v.t = all.first { over($0) == least }!
+        return v
     }
     /// 찾은 곳이 모두 한 번은 나오는 가장 적은 장면들. until은 그 장면이 멈춰 있던 때까지다.
     ///
