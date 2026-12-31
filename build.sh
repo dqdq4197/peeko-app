@@ -14,7 +14,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp "$BIN/Peeko" "$APP/Contents/MacOS/Peeko"
-xcrun xcstringstool compile Words/Localizable.xcstrings --output-directory "$APP/Contents/Resources"
+# 번역을 넣는 도구는 Xcode에만 있다. 없으면 한국어로만 보이는 앱이 된다.
+if xcrun --find xcstringstool >/dev/null 2>&1; then xcrun xcstringstool compile Words/Localizable.xcstrings --output-directory "$APP/Contents/Resources"
+else echo "Xcode가 없어 번역은 넣지 않습니다." >&2; fi
 cat > "$APP/Contents/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
