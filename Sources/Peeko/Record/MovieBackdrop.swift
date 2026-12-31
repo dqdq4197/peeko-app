@@ -115,7 +115,7 @@ struct SideButton: View {
         case .face: model.face != model.faceBase
         case .zoom: model.zoomOn
         case .note: !model.notes.isEmpty || !model.captions.isEmpty
-        case .sign: !model.signs.isEmpty
+        case .sign: !model.signs.isEmpty || model.secrets != nil
         case .clip: model.reel.clips.contains { $0.rate != 1 }
         case .sound: model.levels.contains { $0 != 1 } || model.tune != nil || !model.effects.isEmpty
         }

@@ -131,7 +131,7 @@ extension [Zoom] {
 
 /// 동영상의 편집 정보. 이름을 바꾸거나 복사해도 따라가고, 동영상 파일은 건드리지 않는다.
 enum MovieNote {
-    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook?, sound: [Double]?, tunes: [Tune]?, effects: [Effect]?, effectLevel: Double?, face: FaceWork?, pan: PanWork?, notes: [Note]?, captions: [Caption]?, captionLook: CaptionLook?, says: [Say]?, sayLevel: Double?, raw: Bool?, crop: CGRect?, stock: [Splice]?, signs: [Sign]? }
+    struct Work: Codable, Equatable { var on = false, zooms: [Zoom] = [], clips: [Clip]?, stage: Stage?, pointer: PointerLook?, sound: [Double]?, tunes: [Tune]?, effects: [Effect]?, effectLevel: Double?, face: FaceWork?, pan: PanWork?, notes: [Note]?, captions: [Caption]?, captionLook: CaptionLook?, says: [Say]?, sayLevel: Double?, raw: Bool?, crop: CGRect?, stock: [Splice]?, signs: [Sign]?, secrets: Secrets? }
 
     static func clicks(_ url: URL) -> [ClickSpot] { read(url, \.clicks) ?? [] }
     static func setClicks(_ v: [ClickSpot], _ url: URL) { if !v.isEmpty { write(url, \.clicks, v) } }
@@ -152,6 +152,7 @@ enum MovieNote {
         w.crop = w.crop.flatMap(MovieModel.checked)
         w.notes = w.notes.map { Note.checked($0, duration) }
         w.signs = w.signs.map { Sign.checked($0, duration) }
+        w.secrets = w.secrets?.checked(duration)
         w.captions = w.captions?.compactMap { $0.checked(duration) }; w.captionLook = w.captionLook?.checked
         w.tunes = w.tunes?.compactMap { $0.checked() }
         w.says = w.says?.compactMap { $0.checked(duration) }

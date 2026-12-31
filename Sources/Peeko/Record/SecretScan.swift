@@ -1,0 +1,167 @@
+import AVFoundation
+import CoreImage
+
+/// 영상을 처음부터 넘기며 개인정보를 찾는다. 글자는 화면이 바뀐 장면에서만 읽고, 스크롤도 함께 적는다. 이 Mac 안에서만 읽는다.
+enum SecretScan {
+    struct Report: Sendable { var t: Double, found: Secrets, steps: [Glide.Step], book: SecretTrail.Book, reads: Int }
+    /// 화면이 멈춘 것으로 보는 동안과, 계속 바뀔 때 다시 읽는 사이. 글자를 치는 것처럼 조금씩 바뀔 때는 더 기다린다.
+    static let calm = (big: 0.12, small: 0.5), wait = (big: 0.25, small: 1.0)
+
+    /// 파일의 r 동안에서 찾는다. 읽을 수 없으면 nil. 읽은 장면마다 tell을 부르고 기다린다.
+    static func run(_ url: URL, _ r: ClosedRange<Double>, book: SecretTrail.Book, tell: @Sendable (Report) async -> Void = { _ in }) async -> Report? {
+        let asset = AVURLAsset(url: url)
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first, let turn = try? await track.load(.preferredTransform) else { return nil }
+        let range = CMTimeRange(start: CMTime(seconds: max(0, r.lowerBound - 0.05), preferredTimescale: 600_000), end: CMTime(seconds: r.upperBound + 0.05, preferredTimescale: 600_000))
+        let eye = Eye(turn), squared = GlideWatch.squared(turn)
+        var watch = GlideWatch(), trail = SecretTrail(from: r.lowerBound, book: book), reads = 0
+        var old: GlideWatch.Sheet?, held: (b: CVPixelBuffer, t: Double, sheet: GlideWatch.Sheet)?, stir = Stir(), read = -Double.infinity, seen = 0
+
+        func look(_ b: CVPixelBuffer, _ t: Double, _ sheet: GlideWatch.Sheet) async {
+            let steps = squared ? watch.steps.filter { $0.t <= t + 1e-6 } : []
+            // 조금만 바뀌었으면 그 줄들만 다시 읽는다.
+            let band = reads == 0 || stir.moved ? CGRect.unit : stir.band(sheet.h)
+            guard let image = eye.image(b, band) else { return }
+            let all = await Privacy.scan(image).map { f -> SecretTrail.Found in
+                let w = CGFloat(image.width), h = CGFloat(image.height)
+                return .init(kind: f.kind, text: f.text, rect: CGRect(x: f.rect.minX / w, y: band.minY + (1 - f.rect.maxY / h) * band.height, width: f.rect.width / w, height: f.rect.height / h * band.height), sure: f.sure)
+            }
+            trail.see(t, sheet, all, steps: steps, stir: stir.from, touched: { stir.first($0, sheet.h) })
+            reads += 1; read = t; stir = Stir()
+            await tell(Report(t: t, found: trail.result(to: max(t, r.lowerBound)), steps: steps, book: trail.book, reads: reads))
+        }
+        do {
+            let tape = try await Tape.pictures(asset, track, range)
+            while let s = try await tape.next() {
+                guard let b = s.imageBuffer else { continue }
+                if Task.isCancelled { return nil }
+                let t = s.presentationTimeStamp.seconds, sheet = autoreleasepool { GlideWatch.sheet(b, turn) ?? eye.sheet(b) }
+                guard let was = old, was.h == sheet.h else {
+                    old = sheet; watch.see(sheet, t); held = (b, t, sheet); await look(b, t, sheet); continue
+                }
+                // 앞의 장면이 이만큼 그대로 있었다.
+                if let h = held, stir.from != nil, t - stir.last > (stir.big ? calm.big : calm.small) { await look(h.b, h.t, h.sheet) }
+                let diff = GlideWatch.changes(was, sheet)
+                seen = watch.steps.count; watch.see(sheet, t)
+                if diff.at.count > 5 {
+                    let new = watch.steps[seen...]
+                    // 화면이 통째로 넘어가는데 앞의 것을 아직 읽지 않았으면 먼저 읽는다.
+                    if let h = held, stir.from != nil, new.contains(where: { $0.kind != .move }), h.t - read > 0.08 { await look(h.b, h.t, h.sheet) }
+                    stir.add(diff.at, t, sheet.v.count, new)
+                    old = sheet
+                }
+                held = (b, t, sheet)
+                guard stir.from != nil else { continue }
+                // 스크롤은 내용이 다 지나가기 전에만 읽으면 된다. 그 밖의 것은 틈틈이 읽는다.
+                if stir.slid > 0.3 || stir.other && t - max(read, stir.from!) > (stir.big ? wait.big : wait.small) { await look(b, t, sheet) }
+            }
+            if let h = held, stir.from != nil { await look(h.b, h.t, h.sheet) }
+        } catch { return nil }
+        guard reads > 0 else { return nil }
+        return Report(t: r.upperBound, found: trail.result(to: r.upperBound, done: true), steps: squared ? watch.steps : [], book: trail.book, reads: reads)
+    }
+
+    /// 마지막으로 읽은 뒤에 바뀐 것.
+    private struct Stir {
+        var from: Double?, last = 0.0, big = false, moved = false, other = false, slid = 0.0
+        private var cells: [Int32: Double] = [:], rows = (lo: Int.max, hi: -1)
+        mutating func add(_ at: [Int32], _ t: Double, _ all: Int, _ new: ArraySlice<Glide.Step>) {
+            if from == nil { from = t }
+            last = t
+            if at.count > all / 50 { big = true }
+            var net = 0.0
+            for s in new where s.kind == .move { net += abs(s.dy) / max(0.1, s.rect.height); moved = true }
+            slid += net; if net == 0 { other = true }
+            if new.contains(where: { $0.kind != .move }) { big = true }
+            for i in at { let y = Int(i) / GlideWatch.cols; rows.lo = min(rows.lo, y); rows.hi = max(rows.hi, y); if cells[i] == nil { cells[i] = t } }
+        }
+        /// 바뀐 줄들. 글자가 잘리지 않게 위아래를 넉넉히 둔다.
+        func band(_ h: Int) -> CGRect {
+            guard rows.hi >= rows.lo else { return .unit }
+            let a = max(0, Double(rows.lo) / Double(h) - 0.05), b = min(1, Double(rows.hi + 1) / Double(h) + 0.05)
+            return b - a > 0.45 ? .unit : CGRect(x: 0, y: a, width: 1, height: b - a)
+        }
+        /// 그 자리가 처음 바뀐 때.
+        func first(_ r: CGRect, _ h: Int) -> Double? {
+            var out: Double?
+            for (x, y) in GlideWatch.cells(r, h) { if let t = cells[Int32(y * GlideWatch.cols + x)] { out = min(out ?? t, t) } }
+            return out
+        }
+    }
+
+    /// 장면을 바로 세워 필요한 줄만 그림으로 만든다.
+    private final class Eye {
+        private let turn: CGAffineTransform, context = CIContext(options: [.cacheIntermediates: false])
+        init(_ t: CGAffineTransform) { turn = t }
+        private func upright(_ b: CVPixelBuffer) -> CIImage {
+            let i = CIImage(cvPixelBuffer: b); guard !turn.isIdentity else { return i }
+            // 동영상의 방향은 위에서 아래로, 그림은 아래에서 위로 잰다.
+            let h = i.extent.height, flip = CGAffineTransform(scaleX: 1, y: -1).translatedBy(x: 0, y: -h), o = i.transformed(by: flip.concatenating(turn).concatenating(CGAffineTransform(scaleX: 1, y: -1)))
+            return o.transformed(by: CGAffineTransform(translationX: -o.extent.minX, y: -o.extent.minY))
+        }
+        func image(_ b: CVPixelBuffer, _ band: CGRect) -> CGImage? {
+            autoreleasepool {
+                let i = upright(b), e = i.extent, r = CGRect(x: 0, y: e.height * (1 - band.maxY), width: e.width, height: e.height * band.height).integral.intersection(e)
+                return context.createCGImage(i, from: r)
+            }
+        }
+        /// 비스듬히 돌린 영상에서 자리를 견줄 작은 그림.
+        func sheet(_ b: CVPixelBuffer) -> GlideWatch.Sheet {
+            autoreleasepool {
+                let i = upright(b), w = Int(i.extent.width), h = Int(i.extent.height)
+                var d = [UInt8](repeating: 0, count: w * h)
+                d.withUnsafeMutableBytes { context.render(i, toBitmap: $0.baseAddress!, rowBytes: w, bounds: i.extent, format: .L8, colorSpace: CGColorSpaceCreateDeviceGray()) }
+                return d.withUnsafeBufferPointer { GlideWatch.sheet($0.baseAddress!, w, h, w) }
+            }
+        }
+    }
+}
+
+extension GlideWatch {
+    /// r에 걸친 칸들.
+    static func cells(_ r: CGRect, _ h: Int) -> [(x: Int, y: Int)] {
+        let x0 = max(0, Int(r.minX * Double(cols))), x1 = min(cols - 1, Int((r.maxX * Double(cols)).rounded(.up)) - 1), y0 = max(0, Int(r.minY * Double(h))), y1 = min(h - 1, Int((r.maxY * Double(h)).rounded(.up)) - 1)
+        guard x1 >= x0, y1 >= y0 else { return [] }
+        return (y0...y1).flatMap { y in (x0...x1).map { ($0, y) } }
+    }
+    /// a의 ra와 b의 rb가 얼마나 다른지(0~1). 한 줄쯤 어긋난 것은 같은 것으로 본다. 화면 밖은 견주지 않는다.
+    static func unlike(_ a: Sheet, _ ra: CGRect, _ b: Sheet, _ rb: CGRect) -> Double {
+        guard a.h == b.h, a.h > 0 else { return 1 }
+        let all = cells(ra, a.h), by = Int(((rb.minY - ra.minY) * Double(a.h)).rounded())
+        return (-1...1).map { d in
+            var n = 0, off = 0
+            for (x, y) in all { let v = y + by + d; guard v >= 0, v < b.h else { continue }; n += 1; if abs(Int(a.v[y * cols + x]) - Int(b.v[v * cols + x])) > 8 { off += 1 } }
+            return n == 0 ? 1 : Double(off) / Double(n)
+        }.min()!
+    }
+    /// a의 ra에 적힌 것이 b의 rb에 얼마나 남아 있는지(0~1)와 남은 곳의 왼쪽과 오른쪽. 화면이 고르게 어두워지거나 흐려진 것은 남은 것으로 본다. 남은 것이 없으면 nil.
+    static func rest(_ a: Sheet, _ ra: CGRect, _ b: Sheet, _ rb: CGRect) -> (share: Double, span: ClosedRange<Double>)? {
+        guard a.h == b.h, a.h > 0 else { return nil }
+        let all = cells(ra, a.h), by = Int(((rb.minY - ra.minY) * Double(a.h)).rounded())
+        guard let x0 = all.first?.x, let x1 = all.last?.x, let y0 = all.first?.y, let y1 = all.last?.y else { return nil }
+        let tries = (-1...1).map { d -> (n: Int, kept: [Int]) in
+            var n = 0, kept: [Int] = []
+            for x in x0...x1 {
+                var u: [Double] = [], v: [Double] = [], off = 0
+                for y in y0...y1 { let w = y + by + d; guard w >= 0, w < b.h else { continue }; let p = Double(a.v[y * cols + x]), q = Double(b.v[w * cols + x]); u.append(p); v.append(q); if abs(p - q) > 8 { off += 1 } }
+                // 글자가 없는 칸은 무엇으로 덮여도 알 수 없다.
+                guard let lo = u.min(), let hi = u.max(), hi - lo > 10 else { continue }
+                n += 1
+                let half = u.count / 2
+                // 위나 아래만 덮여도 나머지 반으로 글자를 짐작할 수 있다.
+                if off * 10 < u.count * 3 || alike(u[...], v[...]) || half > 5 && (alike(u[..<half], v[..<half]) || alike(u[(u.count - half)...], v[(u.count - half)...])) { kept.append(x) }
+            }
+            return (n, kept)
+        }
+        guard let best = tries.max(by: { $0.kept.count < $1.kept.count }), let l = best.kept.first, let r = best.kept.last else { return nil }
+        // 칸 하나에 걸쳐 덮인 것까지 가리도록 한 칸씩 넓힌다.
+        return (Double(best.kept.count) / Double(best.n), max(rb.minX, Double(l - 1) / Double(cols))...min(rb.maxX, Double(r + 2) / Double(cols)))
+    }
+    /// 밝기만 고르게 달라진 같은 무늬인지.
+    private static func alike(_ u: ArraySlice<Double>, _ v: ArraySlice<Double>) -> Bool {
+        let n = Double(u.count), a = u.reduce(0, +) / n, b = v.reduce(0, +) / n
+        var uu = 0.0, vv = 0.0, uv = 0.0
+        for (p, q) in zip(u, v) { uu += (p - a) * (p - a); vv += (q - b) * (q - b); uv += (p - a) * (q - b) }
+        guard uu > n * 9, vv > n * 4 else { return false }
+        return uv / (uu * vv).squareRoot() > 0.975 && uv / uu > 0.15 && uv / uu < 1.5
+    }
+}

@@ -18,10 +18,11 @@ struct SignLane: View {
 
     var body: some View {
         GeometryReader { g in
-            let span = max(1, g.size.width - grip * 2), ruler = model.ruler(g.size.width), per = ruler.per, tiers = flat ? 1 : model.signTiers, tall = Self.height(tiers), rows = model.signRows
+            let span = max(1, g.size.width - grip * 2), ruler = model.ruler(g.size.width), per = ruler.per, tiers = flat ? 1 : model.signRoom, tall = Self.height(tiers), rows = model.signRows
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.06)).frame(width: span, height: tall).offset(x: grip)
-                if model.signs.isEmpty {
+                if model.hasSecrets { secrets(ruler, Self.bar(tiers)).offset(y: CGFloat(tiers - 1) * (Self.bar(tiers) + 3)) }
+                if model.signs.isEmpty, !model.hasSecrets {
                     HStack(spacing: 4) { Image(systemName: "arrow.up.right").font(.system(size: 10.5, weight: .medium)); Text("영상 위를 끌면 표시가 들어갑니다").font(.system(size: 11)) }.foregroundStyle(.secondary).frame(width: span, height: tall).offset(x: grip)
                 }
                 ForEach(model.signs) { s in
@@ -34,13 +35,13 @@ struct SignLane: View {
             }
             .frame(width: g.size.width, height: tall, alignment: .topLeading).contentShape(Rectangle())
             .onContinuousHover { p in
-                if case let .active(at) = p { cursor(part(at, ruler)?.part) } else { NSCursor.arrow.set() }
+                if case let .active(at) = p { let hit = part(at, ruler); if hit == nil, secretRow(at.y) { NSCursor.pointingHand.set() } else { cursor(hit?.part) } } else { NSCursor.arrow.set() }
             }
             .gesture(DragGesture(minimumDistance: 0).onChanged { change($0, g.size.width) }.onEnded { finish($0) })
             .animation(still ? nil : .snappy(duration: 0.22), value: model.signs.map(\.id)).animation(still ? nil : .snappy(duration: 0.22), value: rows)
             .animation(still ? nil : .snappy(duration: 0.28), value: model.reel.clips.map { [$0.id.hashValue, $0.rate.hashValue] })
         }
-        .frame(height: Self.height(flat ? 1 : model.signTiers)).disabled(model.progress != nil)
+        .frame(height: Self.height(flat ? 1 : model.signRoom)).disabled(model.progress != nil)
         .accessibilityAction(named: "재생 위치에 표시 넣기") { model.insertSign() }
     }
     private func cut(_ s: Sign, _ r: Ruler) -> (x: CGFloat, w: CGFloat)? {
@@ -77,6 +78,24 @@ struct SignLane: View {
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityAction { model.pickSign(s.id); model.follow(.sign) }
             .accessibilityAction(named: "지우기") { model.pickedSign = s.id; model.removeSign() }
     }
+    /// 찾은 개인정보 모두를 나타내는 칸. 찾는 동안에는 나온 장면이 하나씩 찍힌다.
+    @ViewBuilder private func secrets(_ r: Ruler, _ h: CGFloat) -> some View {
+        if model.hunt != nil {
+            ForEach(model.secretShots, id: \.t) { s in
+                if let c = r.cut(r.x(model.reel.joined(s.t)) - 5, r.x(model.reel.joined(s.t)) + 5) { Capsule().fill(Color.sign).frame(width: max(4, c.w), height: 7).offset(x: c.x, y: (h - 7) / 2).transition(still ? .opacity : .scale(scale: 0.4).combined(with: .opacity)) }
+            }
+        } else if let s = model.secrets, let c = r.cut(r.x(0), r.x(model.reel.total)) {
+            let on = model.secretOpen && model.side == .sign && model.pickedSign == nil
+            RoundedRectangle(cornerRadius: 7).fill(Color.sign.opacity(on ? 1 : 0.72))
+                .overlay(alignment: .leading) { HStack(spacing: 6) { Image(systemName: "lock.fill").font(.system(size: 9.5, weight: .bold)); if c.w > 90 { Text("개인정보 \(s.count)곳").font(.system(size: 11, weight: .semibold)).monospacedDigit().lineLimit(1).fixedSize() } }.foregroundStyle(.white).padding(.horizontal, 10) }
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.primary.opacity(on ? 0.9 : 0), lineWidth: 2))
+                .frame(width: c.w, height: h).offset(x: c.x).animation(.easeOut(duration: 0.15), value: on)
+                .contextMenu { Button("개인정보 가리기 지우기", role: .destructive) { model.removeSecrets() } }
+                .accessibilityElement().accessibilityLabel("개인정보 \(s.count)곳").accessibilityAddTraits(.isButton).accessibilityAction { model.openSecrets() }
+        }
+    }
+    /// 그 높이가 개인정보 줄인지.
+    private func secretRow(_ y: CGFloat) -> Bool { let n = flat ? 1 : model.signRoom; return model.hasSecrets && y >= CGFloat(n - 1) * (Self.bar(n) + 3) }
     private var edge: some View { Capsule().fill(.white.opacity(0.6)).frame(width: 2, height: 11) }
     /// 비스듬한 줄무늬.
     struct Hatch: Shape {
@@ -96,7 +115,7 @@ struct SignLane: View {
     }
 
     private func part(_ p: CGPoint, _ ruler: Ruler) -> (sign: Sign, part: MovieModel.Part)? {
-        let rows = model.signRows, h = Self.bar(flat ? 1 : model.signTiers) + 3
+        let rows = model.signRows, h = Self.bar(flat ? 1 : model.signRoom) + 3
         // 고른 것이 위에 그려지므로 먼저 본다.
         for s in model.signs.filter({ $0.id == model.pickedSign }) + model.signs.reversed() {
             guard let c = cut(s, ruler), flat || min(Self.most - 1, rows[s.id] ?? 0) == max(0, Int(p.y / h)) else { continue }
@@ -143,7 +162,7 @@ struct SignLane: View {
         if let d = held {
             if moved { model.endEdit() }
             model.signHeld = nil; model.pickSign(d.sign.id); model.follow(.sign)
-        } else if abs(v.translation.width) < 4 { model.pickedSign = nil }
+        } else if abs(v.translation.width) < 4 { if secretRow(v.startLocation.y) { model.openSecrets() } else { model.pickedSign = nil } }
         held = nil; moved = false; stuck = nil; model.anchor = nil
     }
 }
@@ -167,6 +186,10 @@ struct SignPanel: View {
                                held: { $0 ? model.beginEdit() : model.endEdit() }).frame(height: FillSlider.height)
                 case .veil:
                     PanelChoice(name: "방법", all: Sign.Cover.allCases, value: look.cover, title: \.name) { c in model.setSign { $0.cover = c } }
+                    if s == nil {
+                        let n = model.secrets?.count
+                        PanelButton(title: n.map { "개인정보 \($0)곳 보기" } ?? "개인정보 찾기", symbol: n == nil ? "sparkle.magnifyingglass" : "lock.fill", main: true) { if model.hasSecrets { model.openSecrets() } else { model.findSecrets() } }
+                    }
                     if look.cover != .solid { PanelHint("비밀번호처럼 중요한 정보는 검게 가리는 것이 가장 안전합니다.") }
                 }
                 if let s {
@@ -177,8 +200,8 @@ struct SignPanel: View {
                     else if !model.signLost(s).isEmpty { PanelHint(s.kind == .veil ? "화면이 바뀌는 곳이 있습니다. 시간 줄에 빗금 친 동안에는 처음 자리에 머무르니, 가려졌는지 확인하세요." : "화면이 바뀌는 곳이 있습니다. 시간 줄에 빗금 친 동안에는 따라가지 않고 제자리에 있습니다.") }
                     PanelDelete(title: "이 표시 지우기") { model.removeSign() }
                 } else {
-                    PanelHint(model.signs.isEmpty ? "영상 위를 끌면 \(Self.with(kind)) 들어갑니다." : "영상 위를 끌면 새로 들어가고, 표시를 누르면 고칠 수 있습니다.")
-                    PanelButton(title: "화면에 넣기", symbol: "plus", main: true) { model.insertSign() }
+                    PanelHint(kind == .veil ? "이메일, 전화번호, 카드번호, 비밀 키 등을 찾아 가려 줍니다. 다른 곳은 영상 위를 끌어 덮으세요." : model.signs.isEmpty ? "영상 위를 끌면 \(Self.with(kind)) 들어갑니다." : "영상 위를 끌면 새로 들어가고, 표시를 누르면 고칠 수 있습니다.")
+                    PanelButton(title: "화면에 넣기", symbol: "plus", main: kind != .veil) { model.insertSign() }
                 }
             }.padding(.top, 4).font(.system(size: 12.5))
         }

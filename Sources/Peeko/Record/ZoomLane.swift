@@ -40,7 +40,7 @@ extension MovieModel {
         return z.paced(clicks) { show.place($0).map { CGPoint(x: $0.x / w, y: $0.y / h) } }
     }
     func paced(_ z: Zoom) -> Zoom { paced.first { $0.id == z.id } ?? z }
-    var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips, stage: stage == Stage() ? nil : stage, pointer: look, sound: levels.contains { $0 != 1 } ? levels : nil, tunes: tunes.isEmpty ? nil : tunes, effects: effects.isEmpty ? nil : effects, effectLevel: effectLevel == 1 ? nil : effectLevel, face: face == faceBase ? nil : face, pan: panWork == PanWork() ? nil : panWork, notes: notes.isEmpty ? nil : notes, captions: captions.isEmpty ? nil : captions, captionLook: captions.isEmpty ? nil : captionLook, says: says.isEmpty ? nil : says, sayLevel: sayLevel == 1 ? nil : sayLevel, raw: polished ? nil : true, crop: crop, stock: stock.isPlain ? nil : stock.all, signs: signs.isEmpty ? nil : signs) }
+    var now: MovieNote.Work { .init(on: zoomOn, zooms: zooms, clips: reel.isWhole ? nil : reel.clips, stage: stage == Stage() ? nil : stage, pointer: look, sound: levels.contains { $0 != 1 } ? levels : nil, tunes: tunes.isEmpty ? nil : tunes, effects: effects.isEmpty ? nil : effects, effectLevel: effectLevel == 1 ? nil : effectLevel, face: face == faceBase ? nil : face, pan: panWork == PanWork() ? nil : panWork, notes: notes.isEmpty ? nil : notes, captions: captions.isEmpty ? nil : captions, captionLook: captions.isEmpty ? nil : captionLook, says: says.isEmpty ? nil : says, sayLevel: sayLevel == 1 ? nil : sayLevel, raw: polished ? nil : true, crop: crop, stock: stock.isPlain ? nil : stock.all, signs: signs.isEmpty ? nil : signs, secrets: secrets) }
     func keep() { note(now) }
     var pickedZoom: Zoom? { zoomOn ? zooms.first { $0.id == picked } : nil }
     /// 미리보기를 끌어 보여 줄 곳을 맞출 수 있는지.
@@ -334,9 +334,11 @@ struct MovieStage: NSViewRepresentable {
             guard signing else { return nil }
             let q = flat(p)
             if let s = signs.sights.first(where: { $0.id == model.pickedSign }), let k = SignLayers.knobs(s).enumerated().map({ ($0.offset, hypot($0.element.x - q.x, $0.element.y - q.y)) }).filter({ $0.1 < 12 }).min(by: { $0.1 < $1.1 }) { return (s.id, k.0) }
-            let all = signs.sights.filter { $0.id == model.pickedSign } + signs.sights.sorted { $0.kind.rank > $1.kind.rank }
+            let all = signs.sights.filter { $0.id == model.pickedSign } + signs.sights.filter { $0.word == nil }.sorted { $0.kind.rank > $1.kind.rank }
             return all.first { $0.holds(q, inside: inside || $0.id == model.pickedSign && drawing) }.map { ($0.id, nil) }
         }
+        /// p에 있는 찾은 개인정보. 그 패널을 보고 있을 때만 하나씩 뺄 수 있다.
+        private func secret(_ p: CGPoint) -> Int? { drawing && model.hunt == nil && model.secretOpen && model.pickedSign == nil && room.contains(p) ? signs.secret(at: flat(p), model).flatMap { $0 < 0 ? nil : $0 } : nil }
         private func pull(_ d: (id: UUID?, knob: Int?, from: CGPoint, a: CGPoint, b: CGPoint, moved: Bool), to p: CGPoint, even: Bool) {
             guard let kind = model.pickedMark?.kind else { return }
             let s = source(p), f = source(d.from), dx = s.x - f.x, dy = s.y - f.y, w = model.size.width, h = model.size.height
@@ -439,6 +441,8 @@ struct MovieStage: NSViewRepresentable {
         override func mouseMoved(with e: NSEvent) {
             let p = convert(e.locationInWindow, from: nil)
             if model.cropping { handed = true; if model.progress == nil { (handle(p)?.cursor ?? .crosshair).set() }; return }
+            let hot = secret(p); if model.secretOver != hot { model.secretOver = hot }
+            if hot != nil { over = false; words.over = false; words.captions.over = false; handed = true; NSCursor.pointingHand.set(); return }
             if drawing || sight(p) != nil {
                 let hit = sight(p)
                 over = false; words.over = false; words.captions.over = false; handed = true
@@ -451,7 +455,7 @@ struct MovieStage: NSViewRepresentable {
             if noteSpot != nil, let g = words.grip(words.convert(p, from: self)) { words.over = true; Self.slant(g).set(); handed = true; return }
             hand(words.over || aiming && room.contains(p) && !over && faceSpot?.contains(p) != true && knob?.contains(p) != true)
         }
-        override func mouseExited(with e: NSEvent) { over = false; words.over = false; words.captions.over = false; hand(false) }
+        override func mouseExited(with e: NSEvent) { if model.secretOver != nil { model.secretOver = nil }; over = false; words.over = false; words.captions.over = false; hand(false) }
 
         // MARK: 손
 
@@ -527,7 +531,7 @@ struct MovieStage: NSViewRepresentable {
                 if !d.moved {
                     guard hypot(p.x - d.from.x, p.y - d.from.y) > (d.id == nil ? 4 : 3) else { return }
                     d.moved = true; draft = d
-                    if let id = d.id { if model.pickedSign != id { model.pickedSign = id }; model.beginEdit(); if d.knob == nil { NSCursor.closedHand.set() } } else { model.startSign(at: d.a) }
+                    if let id = d.id { if model.pickedSign != id { model.pickedSign = id }; model.beginEdit(); if d.knob == nil { NSCursor.closedHand.set() } } else if !model.startSign(at: d.a) { draft = nil; return }
                 }
                 pull(d, to: p, even: e.modifierFlags.contains(.shift))
                 return
@@ -602,6 +606,8 @@ struct MovieStage: NSViewRepresentable {
             if let d = draft {
                 draft = nil
                 let p = convert(e.locationInWindow, from: nil)
+                if !d.moved, d.id == nil, let w = secret(p) { model.toggleSecret(w); return }
+                if !d.moved, d.id == nil, drawing, !model.secretOpen, model.pickedSign == nil, sight(p, inside: true) == nil, signs.secret(at: flat(p), model) != nil { model.openSecrets(); return }
                 if d.moved { if d.id == nil { model.finishSign() } else { model.endEdit() }; if model.pickedSign != nil { model.follow(.sign) }; (d.id == nil ? NSCursor.crosshair : .openHand).set() }
                 else if let id = d.id ?? sight(p, inside: true)?.id { model.pickedSign = id; model.follow(.sign) }
                 else if model.pickedSign != nil { model.pickedSign = nil } else { model.togglePlay() }

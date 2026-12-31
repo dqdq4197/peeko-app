@@ -33,11 +33,11 @@ struct Glide: Codable, Equatable, Sendable {
         }
     }
 
-    /// 파일의 r 동안을 읽는다. 다른 방향으로 돌려 찍은 영상은 스크롤이 없는 것으로 본다.
+    /// 파일의 r 동안을 읽는다. 비스듬히 돌린 영상은 스크롤이 없는 것으로 본다.
     static func scan(_ url: URL, _ r: ClosedRange<Double>, tell: @Sendable (Double) -> Void = { _ in }) async -> [Step]? {
         let asset = AVURLAsset(url: url)
         guard let track = try? await asset.loadTracks(withMediaType: .video).first, let turn = try? await track.load(.preferredTransform) else { return nil }
-        guard turn.isIdentity else { return [] }
+        guard GlideWatch.squared(turn) else { return [] }
         let range = CMTimeRange(start: CMTime(seconds: max(0, r.lowerBound - 0.05), preferredTimescale: 600_000), end: CMTime(seconds: r.upperBound + 0.05, preferredTimescale: 600_000))
         var watch = GlideWatch()
         do {
@@ -45,7 +45,7 @@ struct Glide: Codable, Equatable, Sendable {
             while let s = try await tape.next() {
                 guard let b = s.imageBuffer else { continue }
                 let t = s.presentationTimeStamp.seconds
-                autoreleasepool { watch.see(b, t) }
+                if let sheet = autoreleasepool(invoking: { GlideWatch.sheet(b, turn) }) { watch.see(sheet, t) }
                 tell(min(1, max(0, (t - r.lowerBound) / max(0.01, r.upperBound - r.lowerBound))))
             }
         } catch { return nil }
@@ -96,7 +96,24 @@ struct GlideWatch {
         guard let p = CVPixelBufferGetBaseAddressOfPlane(b, 0)?.assumingMemoryBound(to: UInt8.self) else { return Sheet() }
         return sheet(p, w, h, row)
     }
-    static func sheet(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ row: Int) -> Sheet {
+    /// 직각으로만 돌렸거나 뒤집은 것인지.
+    static func squared(_ t: CGAffineTransform) -> Bool {
+        let all = [t.a, t.b, t.c, t.d]
+        return all.allSatisfy { abs($0 - $0.rounded()) < 1e-3 && abs($0) < 1.5 } && abs(abs(t.a * t.d - t.b * t.c) - 1) < 1e-3
+    }
+    /// 돌려 찍은 영상을 바로 세운 화면. 저장된 화소를 세워진 차례로 읽는다.
+    static func sheet(_ b: CVPixelBuffer, _ turn: CGAffineTransform) -> Sheet? {
+        guard !turn.isIdentity else { return sheet(b) }
+        guard squared(turn) else { return nil }
+        CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+        let w = CVPixelBufferGetWidthOfPlane(b, 0), h = CVPixelBufferGetHeightOfPlane(b, 0), row = CVPixelBufferGetBytesPerRowOfPlane(b, 0)
+        guard let p = CVPixelBufferGetBaseAddressOfPlane(b, 0)?.assumingMemoryBound(to: UInt8.self) else { return Sheet() }
+        let up = CGRect(x: 0, y: 0, width: w, height: h).applying(turn), back = turn.inverted(), o = CGPoint(x: up.minX + 0.5, y: up.minY + 0.5).applying(back)
+        let right = Int(back.a.rounded()) + Int(back.b.rounded()) * row, down = Int(back.c.rounded()) + Int(back.d.rounded()) * row
+        return sheet(p + Int(o.y.rounded(.down)) * row + Int(o.x.rounded(.down)), Int(up.width.rounded()), Int(up.height.rounded()), down, right)
+    }
+    /// row는 아래로, step은 오른쪽으로 한 화소 가는 거리.
+    static func sheet(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ row: Int, _ step: Int = 1) -> Sheet {
         var v = [UInt8](repeating: 0, count: cols * h)
         let edge = (0...cols).map { $0 * w / cols }
         v.withUnsafeMutableBufferPointer { v in
@@ -104,7 +121,7 @@ struct GlideWatch {
                 let q = p + y * row
                 for c in 0..<cols {
                     var sum = 0, n = 0, x = edge[c]
-                    while x < edge[c + 1] { sum += Int(q[x]); n += 1; x += 3 }
+                    while x < edge[c + 1] { sum += Int(q[x * step]); n += 1; x += 3 }
                     v[y * cols + c] = UInt8(sum / max(1, n))
                 }
             }
@@ -224,6 +241,14 @@ struct Ride: Equatable, Sendable {
     }
 
     private init() {}
+    /// 여러 토막의 길을 이은 것. 처음 것은 아주 옛날부터다.
+    init(_ parts: [(t: Double, spot: Spot)]) {
+        all = []
+        for p in parts where all.last?.spot != p.spot { all.append((all.isEmpty ? -.infinity : p.t, p.spot)) }
+        if all.isEmpty { all = [(-.infinity, Spot())] }
+    }
+    /// a부터 b까지의 길을 by만큼 옮긴 때로.
+    func part(_ a: Double, _ b: Double, by: Double) -> [(t: Double, spot: Spot)] { [(a + by, at(a))] + all.filter { $0.t > a + 1e-6 && $0.t < b - 1e-6 }.map { ($0.t + by, $0.spot) } }
     /// at은 표시의 자리를 정한 때, p는 표시가 가리키는 곳.
     init(_ steps: [Glide.Step], at: Double, p: CGPoint) {
         let steps = Self.joined(steps), n = steps.firstIndex { $0.t > at + 1e-6 } ?? steps.count

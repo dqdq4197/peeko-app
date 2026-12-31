@@ -6,26 +6,30 @@ extension Color { static let sign = Color(red: 0.12, green: 0.6, blue: 0.54) }
 
 /// 표시를 넣고 고치는 일.
 extension MovieModel {
-    var showsSigns: Bool { side == .sign || !signs.isEmpty }
+    var showsSigns: Bool { side == .sign || !signs.isEmpty || hasSecrets }
     var pickedMark: Sign? { signs.first { $0.id == pickedSign } }
     func joined(_ s: Sign) -> (start: Double, end: Double) { (reel.joined(s.start), reel.joined(s.end)) }
-    /// 이은 때로 옮긴 표시와 화면을 따라간 길. 거의 다 지워진 것은 뺀다.
+    /// 이은 때로 옮긴 표시와 화면을 따라간 길. 거의 다 지워진 것은 뺀다. 가림막은 아무리 짧아도 남긴다.
     var signItems: [SignFilm.Item] {
         let all = signs, key = Placed.SignKey(reel: reelTurn, signs: settled.signs, glide: glideTurn, stock: stock)
         if let m = settled.items, m.key == key { return m.all }
         let made = all.compactMap { s -> SignFilm.Item? in
-            let j = joined(s); guard j.end - j.start >= 0.2 else { return nil }
+            let j = joined(s); guard j.end - j.start >= (s.kind == .veil ? 1e-6 : 0.2) else { return nil }
             return .init(sign: s, ride: ride(s), from: j.start, to: j.end >= reel.total - 0.02 ? .infinity : j.end)
         }.sorted { $0.sign.kind.rank < $1.sign.kind.rank }
         settled.items = (key, made); return made
     }
-    func signFilm(card: CGSize, space: CGColorSpace) -> SignFilm? { SignFilm(signItems, reel: Reel(duration: duration, clips: reel.runs), card: card, source: size, space: space, still: false) }
+    func signFilm(card: CGSize, space: CGColorSpace) -> SignFilm? { SignFilm(secretItems.on + signItems, reel: Reel(duration: duration, clips: reel.runs), card: card, source: size, space: space, still: false, slack: pointerFilm == nil ? 0 : Self.drift) }
+    /// 포인터 없는 화면은 따로 찍은 것이라, 같은 순간의 장면이 한두 장면 먼저 나오거나 늦게 나올 수 있다.
+    static let drift = 0.05
     /// 시간 줄에서 놓일 줄.
     var signRows: [UUID: Int] {
         let all = signs, key = Placed.NoteKey(reel: 0, notes: settled.signs)
         if let m = settled.rows, m.key == key { return m.rows }
         let rows = Sign.rows(all, held: signHeld); settled.rows = (key, rows); return rows
     }
+    /// 찾은 개인정보는 몇 곳이든 맨 아래 한 줄이다.
+    var signRoom: Int { hasSecrets ? (signs.isEmpty ? 1 : signTiers + 1) : signTiers }
     var signTiers: Int { min(SignLane.most, max(1, (signRows.values.max() ?? 0) + 1)) }
 
     // MARK: 넣고 고치기
@@ -37,13 +41,16 @@ extension MovieModel {
         return (reel.source(start), max(reel.source(start) + 1e-6, reel.source(end, before: true)))
     }
     /// 화면을 끌기 시작한 곳에 새 표시를 넣는다. 끄는 동안의 변화까지 한 번에 되돌린다.
-    func startSign(at p: CGPoint) {
-        guard progress == nil, take == nil, signs.count < Sign.most else { return }
+    /// 넣지 못했으면 false. 이어서 끌면 고른 다른 표시가 바뀐다.
+    @discardableResult func startSign(at p: CGPoint) -> Bool {
+        guard progress == nil, take == nil, !signsFull else { return false }
         stopPlaying(); beginEdit()
         let t = time, span = signSpan(signKind, at: t)
         let s = Sign(kind: signKind, start: span.0, end: span.1, ax: p.x, ay: p.y, bx: p.x, by: p.y, at: t, look: Self.lastSign)
         signs = (signs + [s]).sorted { $0.start < $1.start }; pickedSign = s.id
+        return true
     }
+    private var signsFull: Bool { if signs.count < Sign.most { return false }; HUD.show("표시는 \(Sign.most)개까지 넣을 수 있습니다"); return true }
     /// 다 끌었다. 누르기만 한 것처럼 작으면 넣지 않은 것으로 한다.
     func finishSign() {
         if let s = pickedMark, s.tiny { signs.removeAll { $0.id == s.id }; pickedSign = nil }
@@ -51,7 +58,7 @@ extension MovieModel {
     }
     /// 끌지 않고 넣는다. 클릭한 곳이나 포인터가 있던 곳을 가리킨다.
     func insertSign() {
-        guard progress == nil, take == nil, signs.count < Sign.most else { return }
+        guard progress == nil, take == nil, !signsFull else { return }
         finishWriting(); stopPlaying()
         let p = target(time, time + 1), v = view(reel.joined(time)), w = v.width * 0.13, h = v.height * 0.09
         func x(_ d: Double) -> Double { min(v.maxX - 0.01, max(v.minX + 0.01, d)) }; func y(_ d: Double) -> Double { min(v.maxY - 0.01, max(v.minY + 0.01, d)) }
@@ -74,7 +81,7 @@ extension MovieModel {
         if before != nil { signs[i] = s } else { edit { signs[i] = s } }
     }
     /// 지금 화면에 보이는 자리에 놓는다. 스크롤로 밀린 만큼은 이 때를 기준으로 다시 센다.
-    func placeSign(_ a: CGPoint, _ b: CGPoint) { let t = time; changeSign { $0.put(a, b); $0.at = t } }
+    func placeSign(_ a: CGPoint, _ b: CGPoint) { let t = time; changeSign { $0.put(a, b); $0.at = t; $0.root = nil } }
     /// 지금 보이는 자리(원본 화면의 0~1).
     func signSpot(_ s: Sign) -> (a: CGPoint, b: CGPoint) {
         let y = s.rides ? ride(s).at(time).y : 0
@@ -91,7 +98,7 @@ extension MovieModel {
         get { if let d = defaults?.data(forKey: "signLook"), let l = try? JSONDecoder().decode(Sign.Look.self, from: d) { return l.checked }; return keptSign }
         set { keptSign = newValue; defaults?.set(try? JSONEncoder().encode(newValue), forKey: "signLook") }
     }
-    func setRides(_ on: Bool) { let t = time; changeSign { s in let at = signSpot(s); s.put(at.a, at.b); s.at = t; s.rides = on } }
+    func setRides(_ on: Bool) { let t = time; changeSign { s in let at = signSpot(s); s.put(at.a, at.b); s.at = t; s.root = nil; s.rides = on } }
     func removeSign() {
         guard progress == nil, let p = pickedSign else { return }
         edit { signs.removeAll { $0.id == p } }; pickedSign = nil
@@ -109,41 +116,59 @@ extension MovieModel {
 
     // MARK: 스크롤 따라가기
 
-    /// 살펴본 것을 원본의 때와 자리로 옮겨 하나로 본다.
-    private var glideSteps: [Glide.Step] {
+    /// 토막마다 그 파일에서 살펴본 것을 놓인 자리로 옮긴 것. 때는 파일의 때 그대로다.
+    private var glideSteps: [[Glide.Step]] {
         let turn = glideTurn, stock = stock
         if let m = settled.glides, m.turn == turn, m.stock == stock { return m.all }
-        var all: [Glide.Step] = []
-        for (i, c) in stock.all.enumerated() {
-            let by = stock.at[i] - c.start, r = basis.seats[i]
-            // 다른 영상으로 넘어가는 곳은 화면이 바뀐 것이다.
-            if i > 0 {
-                // 사이에 다른 영상을 끼워 넣었다가 이어지는 곳이면, 떠났던 화면으로 돌아온 것이다.
-                let left = (0..<i - 1).last { stock.all[$0].file == c.file && abs(stock.all[$0].end - c.start) < 1e-3 }
-                all.append(.init(t: stock.at[i], kind: left == nil ? .cut : .back, rect: .unit, from: left.map { stock.at[$0 + 1] }))
-            }
-            all += basis.pieces[i].glide.steps.filter { $0.t > c.start + 1e-6 && $0.t < c.end }.map { s in
-                var s = s; s.t += by; s.dy *= r.height; s.from = s.from.map { $0 + by }
+        let all = stock.all.indices.map { i -> [Glide.Step] in
+            let r = basis.seats[i], steps = basis.pieces[i].glide.steps
+            return r == .unit ? steps : steps.map { s in
+                var s = s; s.dy *= r.height
                 s.rect = CGRect(x: r.minX + s.rect.minX * r.width, y: r.minY + s.rect.minY * r.height, width: s.rect.width * r.width, height: s.rect.height * r.height); return s
             }
         }
         settled.glides = (turn, stock, all); return all
     }
+    /// 토막마다 그 파일의 때로 따라간 길을 잇는다. 순서를 바꾸거나 사이를 빼도 자리를 정한 장면에서부터의 스크롤은 그대로다.
+    /// span을 주면 그동안에 든 것만 셈한다. 다른 파일이 나오는 동안에는 따라갈 것이 없어 멈춰 있다.
+    func path(_ root: Root, _ p: CGPoint, span: ClosedRange<Double>? = nil) -> Ride {
+        let steps = glideSteps, some = span.map { stock.index(at: $0.lowerBound)...max(stock.index(at: $0.lowerBound), stock.index(at: $0.upperBound - 2e-6)) } ?? 0...stock.all.count - 1
+        var out: [(t: Double, spot: Ride.Spot)] = [], idle: [Double] = []
+        for i in some {
+            let c = stock.all[i], by = stock.at[i] - c.start
+            guard stock.shows(i, root) else {
+                if var l = out.last?.spot { l.lost = true; out.append((stock.at[i], l)) } else { idle.append(stock.at[i]) }
+                continue
+            }
+            let lo = max(c.start, (span?.lowerBound ?? -.infinity) - by), hi = min(c.end, (span?.upperBound ?? .infinity) - by)
+            guard hi > lo else { continue }
+            let all = steps[i], a = span == nil ? 0 : Self.first(all, after: min(lo, root.t)), b = span == nil ? all.count : Self.first(all, after: max(hi, root.t))
+            let ride = Ride(Array(all[a..<max(a, b)]), at: root.t, p: p).part(lo, hi, by: by)
+            if !idle.isEmpty { var l = ride[0].spot; l.lost = true; out = idle.map { ($0, l) }; idle = [] }
+            out += ride
+        }
+        return Ride(out + idle.map { ($0, Ride.Spot(lost: true)) })
+    }
+    private static func first(_ s: [Glide.Step], after t: Double) -> Int {
+        var a = 0, b = s.count
+        while a < b { let m = (a + b) / 2; if s[m].t <= t + 1e-6 { a = m + 1 } else { b = m } }
+        return a
+    }
     func ride(_ s: Sign) -> Ride {
         guard s.rides else { return .still }
-        let key = Placed.RideKey(turn: glideTurn, stock: stock, at: s.at, p: s.focus)
+        let root = s.root ?? stock.root(s.at), key = Placed.RideKey(turn: glideTurn, stock: stock, root: root, p: s.focus)
         if let m = settled.rides[s.id], m.key == key { return m.ride }
-        let r = Ride(glideSteps, at: s.at, p: s.focus); settled.rides[s.id] = (key, r); return r
+        let r = path(root, s.focus); settled.rides[s.id] = (key, r); return r
     }
     /// 따라가지 못하고 제자리에 있는 동안(원본의 때).
     func signLost(_ s: Sign) -> [ClosedRange<Double>] { s.rides ? ride(s).lost(s.start, s.end) : [] }
-    /// 표시가 있는 동안에서 아직 살펴보지 않은 곳.
+    /// 표시를 따라가려면 봐야 하는데 아직 살펴보지 않은 곳. 자리를 정한 장면부터 보이는 데까지다.
     private var unseen: (piece: Piece, range: ClosedRange<Double>)? {
-        for s in signs where s.rides {
-            let a = min(s.start, s.at), b = max(s.end, s.at)
-            for (i, c) in stock.all.enumerated() {
+        let all = signs.filter(\.rides).map { ($0.start, $0.end, $0.root ?? stock.root($0.at)) } + (secrets?.spots ?? []).filter(\.rides).map { ($0.start, $0.end, $0.root ?? stock.root($0.at)) }
+        for (a, b, root) in all {
+            for (i, c) in stock.all.enumerated() where stock.shows(i, root) {
                 let by = c.start - stock.at[i], lo = max(c.start, a + by), hi = min(c.end, b + by), p = basis.pieces[i]
-                if hi > lo, let g = p.glide.gaps(lo, hi).first { return (p, g) }
+                if hi > lo, let g = p.glide.gaps(min(lo, root.t), max(hi, root.t)).first { return (p, g) }
             }
         }
         return nil
@@ -173,7 +198,7 @@ extension MovieModel {
     }
     private final class Told: @unchecked Sendable { private var last = 0.0; func passes(_ v: Double) -> Bool { guard v - last > 0.02 else { return false }; last = v; return true } }
     /// 저장하기 전에 다 살펴볼 때까지 기다린다. 따라가지 못한 채로 저장하면 가린 곳이 드러난다.
-    func glided() async throws { glide(); while gliding != nil { try Task.checkCancellation(); if glideWork == nil { break }; await Moment.pass(20) } }
+    func glided() async throws { try await hunted(); glide(); while gliding != nil { try Task.checkCancellation(); if glideWork == nil { break }; await Moment.pass(20) } }
 }
 
 extension MovieNote {

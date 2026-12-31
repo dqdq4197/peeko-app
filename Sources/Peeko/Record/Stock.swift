@@ -51,6 +51,10 @@ struct Stock: Equatable {
     /// 그때의 토막. 만나는 때는 뒤 토막이다.
     func index(at t: Double) -> Int { all.indices.last { at[$0] <= t + 1e-6 } ?? 0 }
     func range(_ i: Int) -> ClosedRange<Double> { at[i]...at[i + 1] }
+    /// 그때의 장면이 어느 파일의 언제인지.
+    func root(_ t: Double) -> Root { let i = index(at: t), c = all[i]; return Root(file: c.file, t: min(c.end, c.start + max(0, t - at[i])), fills: c.fills == true) }
+    /// i번째 토막이 같은 파일을 같은 모양으로 보여 주는지.
+    func shows(_ i: Int, _ r: Root) -> Bool { all[i].file == r.file && (all[i].fills == true) == r.fills }
 
     // MARK: 고치기
 
@@ -83,6 +87,14 @@ struct Stock: Equatable {
     }
 }
 
+/// 표시의 자리를 정한 장면. 원본의 때는 순서를 바꾸면 달라지고 그 장면을 빼면 사라지지만, 파일의 때는 그대로다.
+struct Root: Codable, Equatable, Sendable {
+    var file: String?
+    var t: Double
+    var fills = false
+    var checked: Root? { t.isFinite && file.map(Joined.valid) != false ? self : nil }
+}
+
 /// 원본의 차례가 달라졌을 때 옛 때를 새 때로 옮기는 법.
 struct Shift: Equatable {
     struct Part: Equatable { var from: Double, to: Double, at: Double }
@@ -109,7 +121,8 @@ struct Shift: Equatable {
 
 extension MovieNote.Work {
     /// 원본의 차례가 달라진 만큼 적어 둔 때를 모두 옮긴다. 배경 음악은 이은 때로 놓여 있어 그대로다.
-    mutating func move(_ s: Shift) {
+    /// was는 옮기기 전의 차례.
+    mutating func move(_ s: Shift, from was: Stock) {
         clips = clips?.compactMap { c in s.span(c.start, c.end).map { var c = c; c.start = $0.start; c.end = $0.end; return c } }.filter { $0.end > $0.start }.sorted { $0.start < $1.start }
         zooms = zooms.compactMap { z in
             guard let r = s.span(z.start, z.end), r.end - r.start >= 0.3 else { return nil }
@@ -125,8 +138,13 @@ extension MovieNote.Work {
             let at = s.time(g.at)
             // 가림막은 나뉜 곳을 모두 덮어야 한다. 한쪽만 따라가면 다른 쪽에서 가린 것이 드러난다.
             let all = g.kind == .veil ? s.all(g.start, g.end) : s.span(g.start, g.end).map { [($0.start, $0.end)] } ?? []
-            return all.filter { $0.1 - $0.0 >= (g.kind == .veil ? 0.01 : 0.3) }.enumerated().map { i, r in var g = g; if i > 0 { g.id = UUID() }; g.start = r.0; g.end = r.1; g.at = at ?? r.0; return g }
+            return all.filter { g.kind == .veil || $0.1 - $0.0 >= 0.3 }.enumerated().map { i, r in
+                var n = g; if i > 0 { n.id = UUID() }; n.start = r.0; n.end = r.1; n.at = at ?? r.0
+                if at == nil { n.root = g.root ?? was.root(g.at) }
+                return n
+            }
         }.sorted { $0.start < $1.start }
+        secrets?.move(s, from: was); if secrets?.spots.isEmpty == true { secrets = nil }
         if let spans = face?.spans { face?.spans = spans.compactMap { f in s.span(f.start, f.end).flatMap { r in r.end - r.start < 0.3 ? nil : { var f = f; f.start = r.start; f.end = r.end; return f }() } }.sorted { $0.start < $1.start } }
         if let hands = pan?.hands { pan?.hands = hands.compactMap { h in s.time(h.t).map { var h = h; h.t = $0; return h } }.sorted { $0.t < $1.t } }
         if let t = pan?.spot?.t { pan?.spot?.t = s.time(t) ?? 0 }
@@ -144,6 +162,32 @@ extension MovieNote.Work {
             }
             return lines.enumerated().map { i, l in var c = c; if i > 0 { c.id = UUID() }; c.words = l.words; return c }
         }
+    }
+    /// i번째 토막의 화면이 a에서 b로 옮겨 놓일 때, 그 위에 놓은 표시와 찾은 곳도 함께 옮긴다. was는 바꾸기 전의 차례.
+    mutating func refill(_ i: Int, _ was: Stock, from a: CGRect, to b: CGRect) {
+        let r = was.range(i), on = was.all[i].fills != true
+        func put(_ p: CGPoint) -> CGPoint { CGPoint(x: b.minX + (p.x - a.minX) / a.width * b.width, y: b.minY + (p.y - a.minY) / a.height * b.height) }
+        signs = signs?.flatMap { g -> [Sign] in
+            let home = g.root ?? was.root(g.at), lo = max(g.start, r.lowerBound), hi = min(g.end, r.upperBound)
+            guard was.shows(i, home) else { return [g] }
+            var stay = g, gone = g
+            stay.root = home; gone.put(put(g.a), put(g.b)); gone.root = Root(file: home.file, t: home.t, fills: on)
+            guard hi > lo + 1e-6 else { return [stay] }
+            // 같은 파일의 다른 토막에도 걸쳐 있으면, 옮겨 놓이는 데만 나눈다.
+            guard was.all.indices.contains(where: { $0 != i && was.shows($0, home) && min(g.end, was.at[$0 + 1]) > max(g.start, was.at[$0]) + 1e-6 }) else { return [gone] }
+            guard g.kind == .veil else { return [(hi - lo) * 2 >= g.length ? gone : stay] }
+            return [(stay, g.start, lo), (gone, lo, hi), (stay, hi, g.end)].filter { $0.2 - $0.1 > 1e-6 }.enumerated().map { n, p in var s = p.0; if n > 0 { s.id = UUID() }; s.start = p.1; s.end = p.2; return s }
+        }.sorted { $0.start < $1.start }
+        guard var all = secrets else { return }
+        for k in all.spots.indices {
+            let g = all.spots[k], home = g.root ?? was.root(g.at)
+            guard was.shows(i, home) else { continue }
+            all.spots[k].root = home
+            guard was.index(at: g.start) == i else { continue }
+            let p = put(g.rect.origin), q = put(CGPoint(x: g.rect.maxX, y: g.rect.maxY))
+            all.spots[k].put(CGRect(x: p.x, y: p.y, width: q.x - p.x, height: q.y - p.y)); all.spots[k].root = Root(file: home.file, t: home.t, fills: on)
+        }
+        secrets = all
     }
 }
 

@@ -32,8 +32,9 @@ struct Placed {
     var shown: (key: ZoomKey, all: [Zoom])?, laid: (key: NoteKey, all: [Zoom])?
     var words: (key: NoteKey, all: [Note], steps: [UUID: Int])?
     struct SignKey: Equatable { var reel: Int, signs: Int, glide: Int, stock: Stock }
-    struct RideKey: Equatable { var turn: Int, stock: Stock, at: Double, p: CGPoint }
+    struct RideKey: Equatable { var turn: Int, stock: Stock, root: Root, p: CGPoint }
+    var secrets: (key: SignKey, on: [SignFilm.Item], off: [SignFilm.Item])?
     var items: (key: SignKey, all: [SignFilm.Item])?, rows: (key: NoteKey, rows: [UUID: Int])?
-    var glides: (turn: Int, stock: Stock, all: [Glide.Step])?, rides: [UUID: (key: RideKey, ride: Ride)] = [:]
+    var glides: (turn: Int, stock: Stock, all: [[Glide.Step]])?, rides: [UUID: (key: RideKey, ride: Ride)] = [:]
     var boxes: (key: BoxKey, all: [(start: Double, end: Double, box: CGRect)])?
 }

@@ -78,7 +78,7 @@ extension MovieModel {
             }
             says = Say.split(says, reel, at: t)
             let (next, shift) = stock.adding(s, at: t)
-            var w = whole; w.move(shift); w.stock = next.all
+            var w = whole; w.move(shift, from: stock); w.stock = next.all
             w.clips = ((w.clips ?? []) + [Clip(id: made.id, start: t, end: t + s.length)]).sorted { $0.start < $1.start }
             wear(w)
         }
@@ -118,7 +118,7 @@ extension MovieModel {
             for t in b.dropFirst().dropLast() { says = Say.split(says, reel, at: t) }
             var order = Array(reel.clips.indices); order.remove(at: i); order.insert(i, at: to)
             let (next, shift) = stock.ordering(order.map { b[$0]...b[$0 + 1] })
-            var w = whole; w.move(shift); w.stock = next.isPlain ? nil : next.all
+            var w = whole; w.move(shift, from: stock); w.stock = next.isPlain ? nil : next.all
             wear(w)
         }
         pickClip(id)
@@ -134,7 +134,7 @@ extension MovieModel {
     func takeOut(_ i: Int) {
         let (next, shift) = stock.removing(i), r = stock.range(i)
         for t in [r.lowerBound, r.upperBound] where t > 0 && t < duration { says = Say.split(says, reel, at: t) }
-        var w = whole; w.move(shift); w.stock = next.isPlain ? nil : next.all
+        var w = whole; w.move(shift, from: stock); w.stock = next.isPlain ? nil : next.all
         wear(w)
     }
     /// 고른 조각의 이름과 화면. 이어 붙인 것이 없으면 이름은 창에 이미 있다.
@@ -145,7 +145,8 @@ extension MovieModel {
     }
     func setFills(_ i: Int, _ on: Bool) {
         guard progress == nil, stock.all.indices.contains(i), (stock.all[i].fills == true) != on else { return }
-        edit { var w = whole; let next = stock.filling(i, on); w.stock = next.all; wear(w) }
+        let p = basis.pieces[i], next = stock.filling(i, on)
+        edit { var w = whole; w.refill(i, stock, from: basis.seats[i], to: Piece.seat(p.size, in: size, fills: on)); w.stock = next.all; wear(w) }
     }
 }
 

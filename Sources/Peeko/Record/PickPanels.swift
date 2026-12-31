@@ -62,7 +62,7 @@ struct MovieKeys: View {
                 key(.escape) { model.dropPick() }
             } else if free, model.side != nil {
                 // 고른 것이 있으면 Esc는 그것을 먼저 놓고, 다음에 패널을 닫는다.
-                key(.escape) { model.side.map(model.toggle) }
+                key(.escape) { if model.side == .sign, model.secretOpen { model.closeSecrets() } else { model.side.map(model.toggle) } }
             }
         }.opacity(0).frame(width: 0, height: 0).accessibilityHidden(true) }
     }

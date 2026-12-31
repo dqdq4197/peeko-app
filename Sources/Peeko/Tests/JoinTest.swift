@@ -96,9 +96,9 @@ enum JoinTest {
         var w = MovieNote.Work(); w.clips = [Clip(start: 0, end: 10)]
         w.zooms = [Zoom(start: 7, end: 9, scale: 2, stops: [.init(t: 7, x: 0.3, y: 0.3)]), Zoom(start: 5, end: 6.8, scale: 2, stops: [.init(t: 5, x: 0.6, y: 0.6)])].sorted { $0.start < $1.start }
         w.captions = [Caption(words: [.init("앞", 5, 5.5), .init("뒤", 6.5, 7)])]; w.effects = [Effect(file: "x", name: "x", at: 8)]
-        w.move(move)
+        w.move(move, from: s)
         check("줌과 자막, 효과음이 제 장면을 따라감", w.zooms.map(\.start) == [5, 11] && w.zooms[0].end == 6 && w.captions?.map { $0.words[0].start } == [5, 10.5] && w.effects?.first?.at == 12, "\(w.zooms.map { [$0.start, $0.end] }) \(w.captions ?? [])")
-        var late = MovieNote.Work(); late.zooms = [Zoom(start: 5, end: 9, scale: 2, stops: [.init(t: 5, x: 0.2, y: 0.2), .init(t: 5.5, x: 0.4, y: 0.4), .init(t: 8, x: 0.8, y: 0.8)])]; late.move(move)
+        var late = MovieNote.Work(); late.zooms = [Zoom(start: 5, end: 9, scale: 2, stops: [.init(t: 5, x: 0.2, y: 0.2), .init(t: 5.5, x: 0.4, y: 0.4), .init(t: 8, x: 0.8, y: 0.8)])]; late.move(move, from: s)
         check("두 영상에 걸친 줌은 더 많이 걸친 쪽으로", late.zooms.first.map { $0.start == 10 && $0.end == 13 && $0.stops.map(\.t) == [10, 12] && $0.stops[0].x == 0.4 } == true, "\(late.zooms)")
         let r = Reel(duration: 14, clips: [Clip(start: 2, end: 12)], edges: [6, 10])
         check("조각은 두 영상에 걸치지 않음", r.clips.map(\.start) == [2, 6, 10] && !r.canJoin(0) && r.plan.isEmpty, "\(r.clips.map { [$0.start, $0.end] })")

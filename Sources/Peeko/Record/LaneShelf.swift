@@ -55,7 +55,7 @@ extension MovieModel {
         switch l {
         case .face: return face.spans.map(joined).filter { $0.length >= 0.3 }.compactMap { at($0.start, $0.end) }
         case .zoom: return laidZooms.compactMap { at($0.start, $0.end) }
-        case .sign: return signs.map(joined).filter { $0.end - $0.start >= 0.2 }.compactMap { at($0.start, $0.end) }
+        case .sign: return (hasSecrets ? [at(0, reel.total)].compactMap { $0 } : []) + signs.map(joined).filter { $0.end - $0.start >= 0.2 }.compactMap { at($0.start, $0.end) }
         case .note: return joinedNotes.compactMap { at($0.start, $0.end) }
         case .caption: return Crowd.join(shownCaptions.compactMap { at($0.start, $0.end, $0.end <= t.start + 0.02 || $0.start >= t.end - 0.02) })
         case .say: return spoken.compactMap { at($0.at, $0.at + $0.length, $0.at + $0.length <= t.start || $0.at >= t.end) }
@@ -89,7 +89,7 @@ struct LaneShelf: View {
         return nil
     }
     /// 제 높이로 볼 때의 높이. 겹친 표시가 있는 줄만 더 높다.
-    static func tall(_ m: MovieModel) -> (LaneKind) -> CGFloat { { l in l == .sign ? SignLane.height(m.signTiers) + gap : full } }
+    static func tall(_ m: MovieModel) -> (LaneKind) -> CGFloat { { l in l == .sign ? SignLane.height(m.signRoom) + gap : full } }
     static func height(_ n: Int, folds: Bool) -> CGFloat { folds ? full + thin * CGFloat(n - 1) : full * CGFloat(n) }
 
     var body: some View {

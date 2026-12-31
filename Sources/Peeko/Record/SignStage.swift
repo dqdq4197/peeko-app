@@ -24,6 +24,9 @@ final class SignLayers {
     /// 종류마다의 층. 저장할 때와 같은 차례로 겹친다.
     private let veils = CALayer(), boxes = CALayer(), arrows = CALayer()
     private(set) var sights: [SignSight] = []
+    /// 빼 놓아 가리지 않은 개인정보. 다시 누르면 가린다.
+    private(set) var spared: [SignSight] = []
+    private let dashes = CAShapeLayer(), hot = CAShapeLayer()
     private var output: AVPlayerItemVideoOutput?, frame: CVPixelBuffer?, reads = 0, asked = 0.0
     private weak var item: AVPlayerItem?
 
@@ -32,6 +35,8 @@ final class SignLayers {
         dim.fillRule = .evenOdd; dim.isHidden = true
         for l in [veils, dim, boxes, arrows] { layer.addSublayer(l) }
         line.fillColor = nil; line.lineWidth = 1.5; line.strokeColor = .white; line.isHidden = true; line.shadowOpacity = 0.6; line.shadowRadius = 1.5; line.shadowOffset = .zero; knobs.addSublayer(line)
+        for (l, w) in [(dashes, 1.6), (hot, 2.2)] { l.fillColor = nil; l.lineWidth = w; l.isHidden = true; layer.addSublayer(l) }
+        dashes.lineDashPattern = [4, 3]; dashes.strokeColor = CGColor(srgbRed: 0.6, green: 0.62, blue: 0.66, alpha: 1); hot.strokeColor = CGColor(srgbRed: 0.2, green: 0.47, blue: 0.96, alpha: 1)
         for d in dots {
             d.bounds = CGRect(x: 0, y: 0, width: 11, height: 11); d.cornerRadius = 5.5; d.backgroundColor = .white; d.borderWidth = 2; d.borderColor = CGColor(srgbRed: 0.12, green: 0.6, blue: 0.54, alpha: 1)
             d.shadowOpacity = 0.45; d.shadowRadius = 2; d.shadowOffset = .zero; d.isHidden = true; knobs.addSublayer(d)
@@ -45,9 +50,16 @@ final class SignLayers {
 
     func update(_ model: MovieModel, at u: Double, _ t: Double, view: CGRect, size: CGSize, live: Bool, still: Bool) {
         CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
-        let items = model.signItems, box = CGRect(origin: .zero, size: size)
+        let found = model.secretItems, items = found.on + model.signItems, box = CGRect(origin: .zero, size: size)
         if layer.frame != box { layer.frame = box }
         sights = items.isEmpty || size.width < 20 ? [] : SignFilm.shown(items, u, t, view: view, card: size, source: model.size, live: live, still: still, slack: live ? 0.034 : 0)
+        let picks = model.secretOpen && model.side == .sign && model.hunt == nil && !live && !model.playing && model.progress == nil && size.width >= 20
+        spared = picks ? SignFilm.shown(found.off, u, t, view: view, card: size, source: model.size, live: false) : []
+        ring(dashes, spared.filter { $0.word != model.secretOver }, size)
+        let over = picks ? model.secretOver.map { w in (sights + spared).filter { $0.word == w } } ?? [] : []
+        ring(hot, over, size)
+        // 포인터를 올린 곳은 비켜 주어, 무엇을 가렸는지 보고 정한다.
+        if !over.isEmpty { sights.removeAll { $0.word != nil && $0.word == model.secretOver } }
         look(model, u, live)
         let ids = Set(sights.map(\.id))
         for (id, o) in all where !ids.contains(id) { o.host.removeFromSuperlayer(); all[id] = nil }
@@ -56,6 +68,19 @@ final class SignLayers {
         if !spots.isEmpty { dim.frame = box; dim.path = SignArt.shadow(spots, size); dim.fillColor = CGColor(gray: 0, alpha: SignArt.dim(spots)) }
         for s in sights where s.kind != .spot { draw(s, size, model) }
         edge(live || model.playing || model.progress != nil || model.cropping ? nil : sights.first { $0.id == model.pickedSign })
+    }
+    /// 포인터가 비켜 준 것까지, 화면에 놓인 개인정보.
+    func secret(at p: CGPoint, _ model: MovieModel) -> Int? {
+        let all = sights.filter { $0.word != nil } + spared
+        if let s = all.first(where: { $0.rect.insetBy(dx: -3, dy: -3).contains(p) }) { return s.word }
+        return model.secretOver.flatMap { w in hotSpots.contains { $0.insetBy(dx: -3, dy: -3).contains(p) } ? w : nil }
+    }
+    private var hotSpots: [CGRect] = []
+    private func ring(_ l: CAShapeLayer, _ all: [SignSight], _ card: CGSize) {
+        if l === hot { hotSpots = all.map(\.rect) }
+        l.isHidden = all.isEmpty; guard !all.isEmpty else { return }
+        let p = CGMutablePath(); for s in all { let k = SignArt.corner(s.rect, card); p.addPath(CGPath(roundedRect: s.rect, cornerWidth: k, cornerHeight: k, transform: nil)) }
+        l.path = p
     }
     private func draw(_ s: SignSight, _ card: CGSize, _ model: MovieModel) {
         let o = all[s.id] ?? { let o = One(); o.host.addSublayer(o.rim); o.host.addSublayer(o.core); for l in [o.rim, o.core] { l.lineJoin = .round; l.lineCap = .round; l.fillColor = nil }; all[s.id] = o; return o }()

@@ -33,6 +33,8 @@ struct Sign: Codable, Equatable, Identifiable {
     var ax: Double, ay: Double, bx: Double, by: Double
     /// 자리를 정한 때. 스크롤을 따라갈 때 여기서부터 앞뒤로 센다.
     var at: Double
+    /// at의 장면이 빠졌거나 다른 모양으로 놓였을 때, 자리를 정한 장면.
+    var root: Root?
     var look = Look(), rides = true
     var length: Double { end - start }
     var a: CGPoint { CGPoint(x: ax, y: ay) }
@@ -47,8 +49,9 @@ struct Sign: Codable, Equatable, Identifiable {
     static func checked(_ all: [Sign], _ duration: Double) -> [Sign] {
         Array(all.compactMap { s -> Sign? in
             guard [s.start, s.end, s.at, s.ax, s.ay, s.bx, s.by].allSatisfy(\.isFinite), s.start >= 0, s.end <= duration + 0.01, s.length > 0, [s.ax, s.ay, s.bx, s.by].allSatisfy({ abs($0) < 20 }), !s.tiny else { return nil }
-            var s = s; s.look = s.look.checked; s.at = min(duration, max(0, s.at)); return s
-        }.sorted { $0.start < $1.start }.prefix(most))
+            var s = s; s.look = s.look.checked; s.at = min(duration, max(0, s.at)); s.root = s.root?.checked; return s
+        // 나뉘어 늘어난 것까지 버리면 가린 곳이 드러난다.
+        }.sorted { $0.start < $1.start }.prefix(most * 20))
     }
     /// 때가 겹치는 것을 다른 줄에 놓는다. held는 끄는 동안 제 줄에 붙잡아 둘 것.
     static func rows(_ all: [Sign], held: (id: UUID, row: Int)? = nil) -> [UUID: Int] {
@@ -69,6 +72,8 @@ struct SignSight: Equatable {
     var alpha: Double, grown: Double
     /// 원본 화면에서 차지하는 자리. 가릴 때 아래 그림을 읽는 데 쓴다.
     var part: CGRect
+    /// 찾은 개인정보면 그 글의 번호.
+    var word: Int?
     var rect: CGRect { CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y)) }
 }
 
@@ -167,23 +172,26 @@ enum SignArt {
 
 /// 저장할 때 얹는 표시. 때는 이은 때로 받아 원본의 때로 바꾼다.
 struct SignFilm: @unchecked Sendable {
-    struct Item: Equatable { var sign: Sign, ride: Ride, from: Double, to: Double }
+    struct Item: Equatable { var sign: Sign, ride: Ride, from: Double, to: Double, word: Int? = nil }
     static let rise = 0.32, fall = 0.2
     let items: [Item], reel: Reel, card: CGSize, source: CGSize
     var still = false
+    /// 살펴본 것과 다른 파일의 화면에 그릴 때, 두 파일의 장면이 어긋날 수 있는 만큼.
+    var slack = 0.0
     private let space: CGColorSpace, context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false]), memo = Memo()
     private final class Memo: @unchecked Sendable { var key: [SignSight] = [], image: CIImage? }
 
-    init?(_ items: [Item], reel: Reel, card: CGSize, source: CGSize, space: CGColorSpace, still: Bool = false) {
+    init?(_ items: [Item], reel: Reel, card: CGSize, source: CGSize, space: CGColorSpace, still: Bool = false, slack: Double = 0) {
         guard !items.isEmpty else { return nil }
-        self.items = items.sorted { $0.sign.kind.rank < $1.sign.kind.rank }; self.reel = reel; self.card = card; self.source = source; self.space = space; self.still = still
+        self.items = items.sorted { $0.sign.kind.rank < $1.sign.kind.rank }; self.reel = reel; self.card = card; self.source = source; self.space = space; self.still = still; self.slack = slack
     }
     /// 그때 보이는 표시. live가 아니면 멈춰 놓고 고치는 중이라 다 그려진 모습이다.
     /// slack은 장면이 조금 늦거나 이르게 보일 수 있는 미리보기에서 가림막이 덮고 있을 동안이다.
     static func shown(_ items: [Item], _ u: Double, _ t: Double, view v: CGRect, card: CGSize, source: CGSize, live: Bool = true, still: Bool = false, slack: Double = 0) -> [SignSight] {
         items.compactMap { i in
-            let s = i.sign, spot = s.rides ? i.ride.at(t) : Ride.Spot()
-            guard u >= i.from - 1e-6, u < i.to else { return nil }
+            let s = i.sign, near = slack > 0 && s.kind == .veil && t >= s.start - slack && t < s.end + slack
+            guard near || u >= i.from - 1e-6 && u < i.to else { return nil }
+            let spot = s.rides ? i.ride.at(t) : Ride.Spot()
             var alpha = 1.0, grown = 1.0
             if live, !still, s.kind != .veil {
                 let x = min(1, (u - i.from) / rise), out = Zoom.ease(min(1, (i.to - u) / fall))
@@ -202,13 +210,13 @@ struct SignFilm: @unchecked Sendable {
                 a = r.origin; b = CGPoint(x: r.maxX, y: r.maxY)
             }
             func put(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - v.minX) / v.width * card.width, y: (p.y - v.minY) / v.height * card.height) }
-            let out = SignSight(id: s.id, kind: s.kind, look: s.look, a: put(a), b: put(b), alpha: alpha, grown: grown, part: r)
+            let out = SignSight(id: s.id, kind: s.kind, look: s.look, a: put(a), b: put(b), alpha: alpha, grown: grown, part: r, word: i.word)
             // 화면 밖에 있으면 그리지 않는다. 스포트라이트는 비출 곳이 없으면 어둡게 하지도 않는다.
             return alpha > 0.002 && out.rect.insetBy(dx: -card.width * 0.05, dy: -card.width * 0.05).intersects(CGRect(origin: .zero, size: card)) ? out : nil
         }
     }
     /// ahead는 한 칸에 담기는 장면이 이보다 조금 뒤에 나온 것일 수 있는 만큼. 그 장면에서 움직인 자리를 써야 한 장면도 어긋나지 않는다.
-    func shown(_ u: Double, view: CGRect, ahead: Double = 0) -> [SignSight] { Self.shown(items, u, reel.source(min(reel.total, u + ahead)), view: view, card: card, source: source, still: still) }
+    func shown(_ u: Double, view: CGRect, ahead: Double = 0) -> [SignSight] { Self.shown(items, u, reel.source(min(reel.total, u + ahead)), view: view, card: card, source: source, still: still, slack: slack) }
 
     /// 왼쪽 아래가 0인 화면 그림에 얹는다.
     func lay(_ all: [SignSight], over under: CIImage) -> CIImage {

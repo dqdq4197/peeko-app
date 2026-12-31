@@ -24,7 +24,8 @@ enum SignTest {
     private static func pops(_ t: Double) -> Bool { t > 2 && t <= 2.5 }
 
     /// 머리글과 옆 막대는 가만히 있고 가운데 글만 스크롤되는 화면. 가릴 줄은 자홍색 줄무늬다.
-    private static func film(_ url: URL) async throws {
+    /// lag만큼 늦게 나오는 장면으로 만들면, 따로 찍은 화면이 어긋난 것과 같다.
+    private static func film(_ url: URL, lag: Int = 0) async throws {
         let w = Int(size.width), h = Int(size.height), long = 2400.0, wide = size.width - side
         guard let page = Renderer.bitmap(Int(wide), Int(long)), let writer = try? MovieWriter(url: url, width: w, height: h, fps: 30, tracks: []) else { throw CaptureError("점검용 영상을 만들지 못했습니다.") }
         func text(_ c: CGContext, _ s: String, _ x: Double, _ y: Double, _ z: Double) {
@@ -38,7 +39,8 @@ enum SignTest {
         page.setFillColor(CGColor(gray: 1, alpha: 1)); page.fill(CGRect(x: secret.minX - side - 10, y: long - (secret.maxY - head) - 8, width: secret.width + 20, height: secret.height + 16))
         for x in stride(from: 0.0, to: secret.width, by: 12) { page.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)); page.fill(CGRect(x: secret.minX - side + x, y: long - (secret.maxY - head), width: 6, height: secret.height)) }
         let sheet = page.makeImage()!
-        for i in 0..<count {
+        for n in 0..<count {
+            let i = min(count - 1, max(0, n - lag))
             var b: CVPixelBuffer?
             CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [String: Any]()] as CFDictionary, &b)
             CVPixelBufferLockBaseAddress(b!, [])
@@ -49,12 +51,12 @@ enum SignTest {
             c.setFillColor(CGColor(srgbRed: 0.2, green: 0.32, blue: 0.62, alpha: 1)); c.fill(CGRect(x: 0, y: size.height - head, width: size.width, height: head))
             if pops(Double(i) / 30) { c.setFillColor(CGColor(gray: 0, alpha: 0.5)); c.fill(CGRect(origin: .zero, size: size)); c.setFillColor(CGColor(gray: 1, alpha: 1)); c.fill(CGRect(x: 380, y: 220, width: 440, height: 300)); text(c, "정말 지울까요?", 480, 380, 30) }
             CVPixelBufferUnlockBaseAddress(b!, [])
-            try await writer.add(b!, at: CMTime(value: Int64(i), timescale: 30))
+            try await writer.add(b!, at: CMTime(value: Int64(n), timescale: 30))
         }
         try await writer.finish(at: CMTime(value: Int64(count), timescale: 30))
     }
     /// 그림에서 자홍색 화소의 수.
-    private static func pink(_ i: CGImage) -> Int {
+    nonisolated private static func pink(_ i: CGImage) -> Int {
         guard let c = Renderer.bitmap(i.width, i.height) else { return -1 }
         c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
         guard let p = c.data?.assumingMemoryBound(to: UInt8.self) else { return -1 }
@@ -83,6 +85,16 @@ enum SignTest {
         } catch { check("표시", false, "\(error)") }
     }
 
+    /// 자르고 이어 붙이는 것은 따로 돌린다.
+    static func cuts(dir: URL, check: (String, Bool, String) -> Void) async {
+        let was = (Ties.folder, RawStore.folder, Joined.folder), defaults = MovieModel.defaults, kept = MovieModel.keptSign, work = dir.appendingPathComponent("sign-cuts-\(getpid())", isDirectory: true)
+        MovieModel.defaults = nil; MovieModel.keptSign = .init(); try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        (Ties.folder, RawStore.folder, Joined.folder) = (work.appendingPathComponent("ties"), work.appendingPathComponent("raw"), work.appendingPathComponent("joined"))
+        defer { (Ties.folder, RawStore.folder, Joined.folder) = was; MovieModel.defaults = defaults; MovieModel.keptSign = kept; try? FileManager.default.removeItem(at: work) }
+        let url = work.appendingPathComponent("sign.mov")
+        do { try await film(url); try await cut(url, work, check) } catch { check("표시 자르기", false, "\(error)") }
+    }
+
     private static func sums(_ check: (String, Bool, String) -> Void) {
         let r = CGRect(x: 300, y: 300, width: 200, height: 100), all = [sign(.box, 0, 2, r), sign(.arrow, 1, 3, r), sign(.veil, 0, 10, r), sign(.spot, 2, 4, r)], rows = Sign.rows(all)
         check("겹치는 표시만 아래 줄로", rows[all[0].id] == 0 && rows[all[1].id] == 1 && rows[all[3].id] == 0 && rows[all[2].id] == 2, "\(all.map { rows[$0.id] ?? -1 })")
@@ -108,7 +120,7 @@ enum SignTest {
         let left: [ClosedRange<Double>] = [2.0...4.0, 6.0...7.0], none = g.gaps(0, 6).isEmpty
         check("본 곳은 다시 보지 않음", gaps == left && none && g.steps == steps && g.seen == [0.0...6.0], "\(gaps) \(g.seen)")
         // 이어 붙이느라 나뉘어도 가림막은 모두 덮는다.
-        var w = MovieNote.Work(); w.signs = [sign(.veil, 0, 10, r), sign(.arrow, 1, 5, r)]; w.move(Shift([(0, 4, 0), (4, 10, 7)]))
+        var w = MovieNote.Work(); w.signs = [sign(.veil, 0, 10, r), sign(.arrow, 1, 5, r)]; w.move(Shift([(0, 4, 0), (4, 10, 7)]), from: Stock(own: 10))
         let v = w.signs!.filter { $0.kind == .veil }, o = w.signs!.filter { $0.kind == .arrow }
         check("영상이 나뉘면 가림막도 나뉘어 덮음", v.map(\.start) == [0, 7] && v.map(\.end) == [4, 13] && Set(v.map(\.id)).count == 2 && o.map(\.start) == [1] && o.map(\.end) == [4], "\(v.map { [$0.start, $0.end] }) \(o.map { [$0.start, $0.end] })")
         let card = CGSize(width: 1200, height: 750)
@@ -143,9 +155,9 @@ enum SignTest {
         m.edit { m.signs = [sign(.veil, 0, m.duration, near, .init(cover: .solid))] }
         let out = dir.appendingPathComponent("sign-out.mov"); try await m.render(to: out)
         // 살펴본 것이 다 끝난 뒤에 저장되고, 스크롤되는 동안에도 한 장면도 새지 않는다.
-        let shown = try await frames(out, 1 / 30, 5.9).filter { !pops($0.t - 0.001) }, leak = shown.filter { pink($0.image) > 0 }
-        check("스크롤되는 동안에도 가린 것이 드러나지 않음", leak.isEmpty && shown.count > 150, "\(leak.prefix(6).map { String(format: "%.2f:%d", $0.t, pink($0.image)) })")
-        try? Library.writePNG(shown[60].image, to: dir.appendingPathComponent("sign-solid.png"), scale: 1)
+        let shown = try await FrameCount.all(out, 5.95, pink).filter { !pops($0.t) }, leak = shown.filter { $0.n > 0 }
+        check("스크롤되는 동안에도 가린 것이 드러나지 않음", leak.isEmpty && shown.count > 150, "\(leak.prefix(6).map { String(format: "%.2f:%d", $0.t, $0.n) })")
+        try? Library.writePNG(try await frames(out, 3, 3.1)[1].image, to: dir.appendingPathComponent("sign-solid.png"), scale: 1)
         m.pickedSign = m.signs[0].id; m.setRides(false); try await m.render(to: out)
         let loose = try await frames(out, 0.2, 5.9).filter { pink($0.image) > 50 }.count; check("따라가지 않게 하면 제자리에", loose > 3, "\(loose)"); m.undo()
         // 모자이크와 흐림은 줄무늬를 지운다.
@@ -175,6 +187,57 @@ enum SignTest {
         check("다시 열어도 표시가 그대로", again?.signs == work.signs && again?.changed == true, "\(again?.signs.count ?? -1)")
         check("살펴본 스크롤은 다시 읽지 않음", again?.main.glide.gaps(0, 6).isEmpty == true && again?.gliding == nil, "")
         again?.edit { again?.signs = [] }; again?.close()
+    }
+
+    /// 자르고, 순서를 바꾸고, 이어 붙이고, 포인터를 고쳐도 가린 것이 드러나지 않는다.
+    private static func cut(_ url: URL, _ dir: URL, _ check: (String, Bool, String) -> Void) async throws {
+        let out = dir.appendingPathComponent("sign-cut.mov"), near = secret.insetBy(dx: -8, dy: -6)
+        guard let m = await MovieModel.load(url) else { check("자를 영상 열기", false, ""); return }
+        m.edit { m.signs = [sign(.veil, 0, m.duration, near, .init(cover: .solid))]; m.reel.split(2.7) }
+        // 떴다 닫히는 창에 덮인 동안은 뺀다. slow는 완성본의 때를 원본의 때로 바꾼다.
+        func leaks(_ end: Double, least: Int? = nil, _ back: (Double) -> Double) async throws -> [String] {
+            let all = try await FrameCount.all(out, end, pink); guard all.count >= least ?? Int(end * 28) else { return ["장면 \(all.count)"] }
+            return all.filter { $0.n > 0 && !pops(back($0.t)) }.map { String(format: "%.2f:%d", $0.t, $0.n) }
+        }
+        m.moveClip(1, to: 0); try await m.render(to: out); let a = try await leaks(5.9) { $0 < 3.3 ? $0 + 2.7 : $0 - 3.3 }
+        check("스크롤된 뒤를 앞으로 옮겨도 가려짐", a.isEmpty && m.stock.all.count == 2, "\(a.prefix(8))")
+        m.removeClip(m.reel.clips[1].id); try await m.render(to: out); let b = try await leaks(3.2) { $0 + 2.7 }
+        check("자리를 정한 장면을 빼도 가려짐", b.isEmpty && abs(m.trim.length - 3.3) < 0.05, "\(b.prefix(8)) \(m.trim.length)")
+        m.undo(); m.undo()
+        // 짧은 가림막은 빨리 감아 더 짧아져도 남는다.
+        m.edit { m.signs = [sign(.veil, 0, 0.6, near, .init(cover: .solid)), sign(.box, 0, 0.6, near)]; m.reel.setRate(m.reel.clips[0].id, 4) }
+        try await m.render(to: out); let quick = try await leaks(0.13) { $0 * 4 }; check("빨리 감아 짧아진 가림막도 남음", m.signItems.map(\.sign.kind) == [.veil] && quick.isEmpty, "\(m.signItems.count) \(quick)")
+        // 같은 영상을 다시 쓰므로 편집을 남기지 않는다.
+        while m.canUndo { m.undo() }; check("처음대로 되돌림", m.reel.isWhole && m.stock.isPlain, ""); m.close()
+
+        // 모양이 다른 영상 뒤에 잇고 화면을 채운다.
+        let tall = dir.appendingPathComponent("sign-tall.mov"); try? FileManager.default.removeItem(at: tall); try await ZoomTest.movie(tall, 900, 750)
+        guard let j = await MovieModel.load(tall) else { check("이을 영상 열기", false, ""); return }
+        let base = j.duration; j.join([url]); await j.joinWork?.value
+        let seat = Piece.seat(size, in: j.size, fills: false); func put(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: seat.minX + x / size.width * seat.width, y: seat.minY + y / size.height * seat.height) }
+        var v = sign(.veil, 0, j.duration, near, at: base + 0.1, .init(cover: .solid)); v.put(put(near.minX, near.minY), put(near.maxX, near.maxY)); j.edit { j.signs = [v] }
+        try await j.render(to: out); let fit = try await leaks(j.duration - 0.1, least: 170) { $0 - base }
+        j.setFills(1, true); try await j.render(to: out); let full = try await leaks(j.duration - 0.1, least: 170) { $0 - base }
+        check("화면을 채워도 가려짐", fit.isEmpty && full.isEmpty && j.stock.all.count == 2 && j.signs[0].rect.width > v.rect.width * 1.2, "\(fit.prefix(8)) \(full.prefix(8))")
+        // 나눈 한쪽만 바꾸면 그쪽의 가림막만 옮겨진다.
+        j.edit { j.reel.split(base + 2.7) }; j.moveClip(2, to: 0); j.setFills(0, false); try await j.render(to: out)
+        let part = try await leaks(j.duration - 0.1, least: 170) { $0 < 3.3 ? $0 + 2.7 : $0 - 3.3 - base }
+        check("한쪽만 바꿔도 양쪽 모두 가려짐", part.isEmpty && j.signs.count > 1 && j.stock.all.count == 3, "\(part.prefix(8)) \(j.signs.count)")
+        // 자리를 정한 장면이 든 조각을 통째로 빼도, 그 장면에서부터 센다.
+        let home = j.reel.clips.last!.id; j.removeClip(home); try await j.render(to: out)
+        let gone = try await leaks(j.duration - 0.1, least: 95) { $0 + 2.7 }, kept = try? JSONDecoder().decode(MovieNote.Work.self, from: JSONEncoder().encode(j.now))
+        check("이어 붙인 조각을 빼도 가려짐", gone.isEmpty && j.stock.all.count == 2 && j.signs.allSatisfy { $0.root.map { abs($0.t - 0.1) < 1e-6 } == true } && kept?.signs == j.signs, "\(gone.prefix(8)) \(j.signs.map(\.root))"); j.undo()
+        j.undo(); j.undo(); j.undo(); j.undo(); check("되돌리면 가림막도 되돌아감", j.signs == [v], "\(j.signs.count)"); j.edit { j.signs = [] }; j.close()
+
+        // 포인터 없는 화면은 따로 찍어 한 장면씩 어긋나 있다.
+        for lag in [1, -1] {
+            let film = dir.appendingPathComponent("sign-lag\(lag).mov"); try? FileManager.default.removeItem(at: film); try FileManager.default.copyItem(at: url, to: film)
+            let raw = try RawStore.make(); try await Self.film(raw.screen, lag: lag); try RawStore.seal(raw, PointerShowTest.track(arrow: true), to: film)
+            guard let p = await MovieModel.load(film) else { check("포인터가 있는 영상", false, ""); return }
+            p.edit { p.signs = [sign(.veil, 0, p.duration, near, .init(cover: .solid))] }; p.changeLook { $0.size = 2 }
+            try await p.render(to: out); let bad = try await leaks(5.9, least: 140) { $0 - Double(lag) / 30 }
+            check("따로 찍은 화면이 \(lag > 0 ? "늦어도" : "일러도") 가려짐", p.pointerFilm != nil && p.reel.isWhole && bad.isEmpty, "\(p.pointerFilm != nil) \(bad.prefix(8))"); p.edit { p.signs = [] }; p.close()
+        }
     }
 
     private static func window(_ url: URL, _ dir: URL, _ check: (String, Bool, String) -> Void) async {
@@ -210,6 +273,10 @@ enum SignTest {
         for _ in 0..<SelfTest.patient(100) where m.gliding != nil { await run(50) }
         check("뒤에서 스크롤을 다 살펴봄", m.gliding == nil && !m.signLost(m.pickedMark!).isEmpty, "\(m.glideTurn)"); await run(300); snap("veil")
         check("겹친 표시는 줄이 나뉨", m.signTiers == 3, "\(m.signTiers)")
+        // 가득 찼으면 끌어도 고른 표시가 바뀌지 않는다.
+        let had = m.signs; m.edit { m.signs = had + (had.count..<Sign.most).map { _ in sign(.veil, 5, 6, CGRect(x: 20, y: 700, width: 30, height: 20)) } }
+        let full = m.signs; await drag(at(0.1, 0.55), at(0.2, 0.62)); check("가득 차면 끌어도 고른 것이 그대로", m.signs == full && full.count == Sign.most && m.before == nil, "\(m.signs.count)")
+        m.undo(); check("되돌리면 처음대로", m.signs == had, "\(m.signs.count)"); m.pickedSign = had.last { $0.kind == .veil }?.id; await run(100)
         // 스크롤된 뒤에 보이는 자리가 내용과 맞고, 그때 옮겨도 앞뒤가 이어진다.
         m.seek(1.9); await run(400); let v = m.pickedMark!, moved = m.signSpot(v).a.y - v.a.y
         check("스크롤된 만큼 따라가 있음", abs(moved * size.height + path[57]) < 3, "\(moved * size.height) \(path[57])"); snap("followed")
