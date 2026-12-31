@@ -11,13 +11,16 @@ let flags: [SwiftSetting] = tools ? [.define("TOOLS")] : []
 // 칩 두 개를 한 번에 빌드하면 Xcode의 빌드 방식이 스스로 적으므로 넣지 않는다. 함께 넣으면 부딪쳐 빌드가 실패한다.
 let intents = Context.environment["PEEKO_INTENTS"].map { ["-emit-const-values-path", $0, "-Xfrontend", "-const-gather-protocols-file", "-Xfrontend", Context.packageDirectory + "/Release/intents.json"] } ?? []
 
+// 화면에 보이는 문구를 컴파일러가 적어 두게 한다. build.sh가 적을 곳을 정하고 Release/words.py가 읽는다.
+let words = Context.environment["PEEKO_WORDS"].map { ["-emit-localized-strings", "-emit-localized-strings-path", $0] } ?? []
+
 let package = Package(
     name: "Peeko",
     platforms: [.macOS(.v14)],
     dependencies: [.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.1")],
     targets: [
         // -enable-testing은 점검이 앱의 안쪽을 볼 수 있게 한다.
-        .target(name: "PeekoCore", dependencies: [.product(name: "Sparkle", package: "Sparkle")], path: "Sources/Peeko", exclude: ["Tests", "Tools"], swiftSettings: flags + [.unsafeFlags(["-enable-testing"] + intents)]),
+        .target(name: "PeekoCore", dependencies: [.product(name: "Sparkle", package: "Sparkle")], path: "Sources/Peeko", exclude: ["Tests", "Tools"], swiftSettings: flags + [.unsafeFlags(["-enable-testing"] + intents + words)]),
         .target(name: "PeekoChecks", dependencies: ["PeekoCore"], path: "Sources/Peeko", sources: tools ? ["Tests", "Tools"] : ["Tests"], swiftSettings: flags + [.unsafeFlags(["-Onone"])]),
         .executableTarget(name: "Peeko", dependencies: ["PeekoCore", "PeekoChecks"], path: "Sources/Main", swiftSettings: flags,
                           linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),

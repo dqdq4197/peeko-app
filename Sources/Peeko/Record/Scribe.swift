@@ -20,19 +20,19 @@ final class LongSound: RandomAccessCollection, @unchecked Sendable {
     var endIndex: Int { count }
     subscript(i: Int) -> Int16 { base!.load(fromByteOffset: i * 2, as: Int16.self) }
     init() throws {
-        guard let f = tmpfile() else { throw CaptureError("소리를 읽을 자리를 만들지 못했습니다.") }
+        guard let f = tmpfile() else { throw CaptureError(L("소리를 읽을 자리를 만들지 못했습니다.")) }
         file = f
     }
     deinit { if let base { munmap(base, count * 2) }; fclose(file) }
     func add(_ d: [Int16]) throws {
-        guard fwrite(d, 2, d.count, file) == d.count else { throw CaptureError("저장 공간이 모자라 소리를 읽지 못했습니다.") }
+        guard fwrite(d, 2, d.count, file) == d.count else { throw CaptureError(L("저장 공간이 모자라 소리를 읽지 못했습니다.")) }
         count += d.count
     }
     /// 다 적은 뒤에 읽을 수 있게 연다.
     func seal() throws {
-        guard fflush(file) == 0 else { throw CaptureError("저장 공간이 모자라 소리를 읽지 못했습니다.") }
+        guard fflush(file) == 0 else { throw CaptureError(L("저장 공간이 모자라 소리를 읽지 못했습니다.")) }
         guard count > 0 else { return }
-        guard let p = mmap(nil, count * 2, PROT_READ, MAP_PRIVATE, fileno(file), 0), p != MAP_FAILED else { count = 0; throw CaptureError("소리를 읽을 수 없습니다.") }
+        guard let p = mmap(nil, count * 2, PROT_READ, MAP_PRIVATE, fileno(file), 0), p != MAP_FAILED else { count = 0; throw CaptureError(L("소리를 읽을 수 없습니다.")) }
         base = p
     }
 }
@@ -43,7 +43,7 @@ protocol Scribe: Sendable { func write(_ s: [Int16]) async throws -> [Heard] }
 enum Dictation {
     static let rate = 16_000
     /// 고를 수 있는 말. 이름은 그 말로 적는다.
-    static let tongues: [(id: String, name: String)] = [("ko-KR", "한국어"), ("en-US", "English"), ("ja-JP", "日本語"), ("zh-CN", "中文"), ("es-ES", "Español"), ("fr-FR", "Français"), ("de-DE", "Deutsch")]
+    static let tongues: [(id: String, name: String)] = [("ko-KR", L("한국어")), ("en-US", "English"), ("ja-JP", "日本語"), ("zh-CN", "中文"), ("es-ES", "Español"), ("fr-FR", "Français"), ("de-DE", "Deutsch")]
     static var usual: String { let l = Locale.preferredLanguages.first.map { String($0.prefix(2)) } ?? "ko"; return tongues.first { $0.id.hasPrefix(l) }?.id ?? "ko-KR" }
     static func tight(_ id: String) -> Bool { id.hasPrefix("ja") || id.hasPrefix("zh") }
 
@@ -69,7 +69,7 @@ enum Dictation {
         func blank(to n: Int) throws { while have < n { let k = min(n - have, rate * 10); try out.add([Int16](repeating: 0, count: k)); have += k } }
         for b in bits {
             let asset = AVURLAsset(url: b.url), all = try await asset.loadTracks(withMediaType: .audio)
-            guard all.indices.contains(b.track) else { throw CaptureError("소리를 읽을 수 없습니다.") }
+            guard all.indices.contains(b.track) else { throw CaptureError(L("소리를 읽을 수 없습니다.")) }
             let t = all[b.track], range = try await t.load(.timeRange)
             var part: CMTimeRange?
             var from = max(b.start, range.start.seconds), end = Int.max
@@ -193,9 +193,9 @@ struct NewScribe: Scribe {
 struct OldScribe: Scribe {
     let id: String
     static func open(_ id: String) async throws -> OldScribe {
-        guard let r = SFSpeechRecognizer(locale: Locale(identifier: id)), r.supportsOnDeviceRecognition else { throw CaptureError("이 Mac에는 고른 말의 받아쓰기 자료가 없습니다. 시스템 설정 > 키보드 > 받아쓰기에서 그 언어를 추가해 주세요.") }
+        guard let r = SFSpeechRecognizer(locale: Locale(identifier: id)), r.supportsOnDeviceRecognition else { throw CaptureError(L("이 Mac에는 고른 말의 받아쓰기 자료가 없습니다. 시스템 설정 > 키보드 > 받아쓰기에서 그 언어를 추가해 주세요.")) }
         let ok = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in SFSpeechRecognizer.requestAuthorization { @Sendable in c.resume(returning: $0 == .authorized) } }
-        guard ok else { await PermitCard.offer(.speech); throw CaptureError("음성 인식 권한이 꺼져 있습니다.") }
+        guard ok else { await PermitCard.offer(.speech); throw CaptureError(L("음성 인식 권한이 꺼져 있습니다.")) }
         return OldScribe(id: id)
     }
     private final class Once: @unchecked Sendable {

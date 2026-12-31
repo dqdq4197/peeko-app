@@ -10,7 +10,10 @@ extension MovieModel {
         return fine ? String(format: "%d:%02d.%d", s / 60, s % 60, n % 10) : String(format: "%d:%02d", s / 60, s % 60)
     }
     /// 딱 떨어지면 소수점을 적지 않는다: 20초, 13.4초, 1:05.
-    static func whole(_ t: Double) -> String { let s = seconds(t); return s.hasSuffix(".0초") ? s.dropLast(3) + "초" : s }
+    static func whole(_ t: Double) -> String {
+        guard t < 60 else { return seconds(t) }
+        let n = String(format: "%.1f", t); return L("\(n.hasSuffix(".0") ? String(n.dropLast(2)) : n)초")
+    }
 }
 
 /// 재생선에 맞추는 곳. 때에서는 분과 초의 가운데이고, 정하지 않은 것은 제 가운데다.
@@ -66,7 +69,7 @@ struct HeadTime: View {
             }
         }
         .fixedSize().padding(.leading, flipped ? 10 : 7).padding(.trailing, flipped ? 7 : 10).frame(height: Self.height)
-        .accessibilityElement(children: .ignore).accessibilityLabel((model.looping ? "되풀이 " : "") + (model.gait < 0 ? "거꾸로 " : "") + (abs(model.gait) == 1 ? "" : ZoomLane.name(abs(model.gait))))
+        .accessibilityElement(children: .ignore).accessibilityLabel((model.looping ? L("되풀이 ") : "") + (model.gait < 0 ? L("거꾸로 ") : "") + (abs(model.gait) == 1 ? "" : ZoomLane.name(abs(model.gait))))
         .transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.6, anchor: .leading)))
     }
     private var scissors: some View {

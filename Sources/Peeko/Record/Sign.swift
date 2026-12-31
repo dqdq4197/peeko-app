@@ -6,7 +6,7 @@ import SwiftUI
 struct Sign: Codable, Equatable, Identifiable {
     enum Kind: String, Codable, CaseIterable {
         case arrow, box, spot, veil
-        var name: String { switch self { case .arrow: "화살표"; case .box: "상자"; case .spot: "강조"; case .veil: "가리기" } }
+        var name: String { switch self { case .arrow: L("화살표"); case .box: L("상자"); case .spot: L("강조"); case .veil: L("가리기") } }
         var symbol: String { switch self { case .arrow: "arrow.up.right"; case .box: "rectangle"; case .spot: "circle.dashed"; case .veil: "square.grid.3x3.fill" } }
         /// 색과 굵기가 있는지.
         var inked: Bool { self == .arrow || self == .box }
@@ -15,7 +15,7 @@ struct Sign: Codable, Equatable, Identifiable {
     }
     enum Cover: String, Codable, CaseIterable {
         case mosaic, blur, solid
-        var name: String { switch self { case .mosaic: "모자이크"; case .blur: "흐림"; case .solid: "검게" } }
+        var name: String { switch self { case .mosaic: L("모자이크"); case .blur: L("흐림"); case .solid: L("검게") } }
     }
     /// 다음에 넣는 것도 이어서 쓰는 모양.
     struct Look: Codable, Equatable {
@@ -24,8 +24,8 @@ struct Sign: Codable, Equatable, Identifiable {
         var round = false, dim = 0.55, cover = Cover.mosaic
         var checked: Look { var l = self; l.ink = min(Sign.inks.count - 1, max(0, ink)); l.width = min(2, max(0, width)); l.dim = dim.isFinite ? min(Sign.dims.upperBound, max(Sign.dims.lowerBound, dim)) : 0.55; return l }
     }
-    static let inks: [(name: String, rgb: UInt32)] = [("빨강", 0xff3b30), ("주황", 0xff9500), ("노랑", 0xffd60a), ("초록", 0x34c759), ("파랑", 0x3478f6), ("하양", 0xffffff)]
-    static let widths = ["가늘게", "보통", "굵게"], thick: [CGFloat] = [0.7, 1, 1.45], dims = 0.25...0.85
+    static let inks: [(name: String, rgb: UInt32)] = [(L("빨강"), 0xff3b30), (L("주황"), 0xff9500), (L("노랑"), 0xffd60a), (L("초록"), 0x34c759), (L("파랑"), 0x3478f6), (L("하양"), 0xffffff)]
+    static let widths = [L("가늘게"), L("보통"), L("굵게")], thick: [CGFloat] = [0.7, 1, 1.45], dims = 0.25...0.85
     static let usual = 2.5, shortest = 0.4, most = 200
     var id = UUID(), kind: Kind
     var start: Double, end: Double

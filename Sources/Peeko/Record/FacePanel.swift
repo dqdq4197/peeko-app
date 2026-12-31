@@ -11,10 +11,10 @@ struct FacePanel: View {
     private var base: FaceLook { model.faceBase.look }
 
     var body: some View {
-        SidePanel(title: "내 모습", key: "F", reset: look.shown && changed ? { model.changeFace { let on = $0.shown; $0 = base; $0.shown = on } } : nil, close: close, needs: needs) { EmptyView() } content: {
+        SidePanel(title: L("내 모습"), key: "F", reset: look.shown && changed ? { model.changeFace { let on = $0.shown; $0 = base; $0.shown = on } } : nil, close: close, needs: needs) { EmptyView() } content: {
             VStack(alignment: .leading, spacing: 10) {
                 if look.shown { PickedSpan(model: model) }
-                PanelRow("영상에 보이기") { toggle("영상에 내 모습 보이기", \.shown) }
+                PanelRow(L("영상에 보이기")) { toggle(L("영상에 내 모습 보이기"), \.shown) }
                 if look.shown { sections.transition(.opacity) }
             }.font(.system(size: 12.5))
         }
@@ -25,18 +25,18 @@ struct FacePanel: View {
         PanelRule()
         HStack(spacing: 4) {
             ForEach(FaceLook.Shape.allCases, id: \.self) { s in
-                PictureTile(title: s.title, label: "모양 \(s.title)", on: look.shape == s) { model.changeFace { $0.shape = s } } picture: { _ in
+                PictureTile(title: s.title, label: L("모양 \(s.title)"), on: look.shape == s) { model.changeFace { $0.shape = s } } picture: { _ in
                     FaceThumb(image: model.raw?.face?.poster, shape: s, height: s == .wide ? 34 : 40, flipped: look.flipped).frame(maxWidth: .infinity).frame(height: 54)
                         .background(.primary.opacity(0.07)).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
             }
         }.padding(.horizontal, -3)
-        FillSlider(name: "테두리", value: bind(\.border), range: 0...1, normal: base.border)
-        PanelRow("좌우 뒤집기") { toggle("좌우 뒤집기", \.flipped) }
+        FillSlider(name: L("테두리"), value: bind(\.border), range: 0...1, normal: base.border)
+        PanelRow(L("좌우 뒤집기")) { toggle(L("좌우 뒤집기"), \.flipped) }
         PanelRule()
         CornerPad(look: look, aspect: model.layout.card.width / max(1, model.layout.card.height), image: model.raw?.face?.poster) { c in model.changeFace { $0.corner = c } }
-        FillSlider(name: "크기", value: bind(\.size), range: CGFloat(FaceLook.sizes.lowerBound)...CGFloat(FaceLook.sizes.upperBound), normal: base.size, text: { "\(Int(($0 * 100).rounded()))%" })
-        PanelRow("줌할 때 작게", help: PanelHelp(name: "줌할 때 작게", text: "화면이 다가가는 동안 내 모습을 줄여, 보여 주려는 내용을 덜 가립니다.", popup: model.popup, show: AnyView(ShrinkPicture(shape: look.shape, image: model.raw?.face?.poster, flipped: look.flipped)))) { toggle("줌할 때 작게", \.shrinks) }
+        FillSlider(name: L("크기"), value: bind(\.size), range: CGFloat(FaceLook.sizes.lowerBound)...CGFloat(FaceLook.sizes.upperBound), normal: base.size, text: { "\(Int(($0 * 100).rounded()))%" })
+        PanelRow(L("줌할 때 작게"), help: PanelHelp(name: L("줌할 때 작게"), text: L("화면이 다가가는 동안 내 모습을 줄여, 보여 주려는 내용을 덜 가립니다."), popup: model.popup, show: AnyView(ShrinkPicture(shape: look.shape, image: model.raw?.face?.poster, flipped: look.flipped)))) { toggle(L("줌할 때 작게"), \.shrinks) }
     }
     private func toggle(_ name: String, _ key: WritableKeyPath<FaceLook, Bool>) -> some View {
         Toggle(name, isOn: Binding(get: { model.face.look[keyPath: key] }, set: { v in model.changeFace { $0[keyPath: key] = v } })).labelsHidden().toggleStyle(.switch).controlSize(.mini)

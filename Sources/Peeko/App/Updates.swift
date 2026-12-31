@@ -39,13 +39,13 @@ final class Updates: NSObject, ObservableObject {
         #if TOOLS
         if let p = shared.pretend { return p }
         #endif
-        if Recorder.current != nil { return "녹화가" }
-        if ScrollCapture.isRunning { return "스크롤 캡처가" }
-        if MovieEditor.open.values.contains(where: { $0.model.progress != nil }) { return "저장이" }
-        if MovieEditor.open.values.contains(where: { $0.model.take != nil }) { return "목소리 녹음이" }
-        if MovieEditor.open.values.contains(where: { $0.model.scribing != nil }) { return "자막 만들기가" }
+        if Recorder.current != nil { return L("녹화가") }
+        if ScrollCapture.isRunning { return L("스크롤 캡처가") }
+        if MovieEditor.open.values.contains(where: { $0.model.progress != nil }) { return L("저장이") }
+        if MovieEditor.open.values.contains(where: { $0.model.take != nil }) { return L("목소리 녹음이") }
+        if MovieEditor.open.values.contains(where: { $0.model.scribing != nil }) { return L("자막 만들기가") }
         // 묻는 창이 떠 있으면 macOS가 앱을 끄지 않아, 껐다 켜기가 말없이 사라진다.
-        if NSApp.modalWindow != nil || NSApp.windows.contains(where: { $0.isVisible && $0.attachedSheet != nil }) { return "열어 둔 창에서 고르기가" }
+        if NSApp.modalWindow != nil || NSApp.windows.contains(where: { $0.isVisible && $0.attachedSheet != nil }) { return L("열어 둔 창에서 고르기가") }
         return nil
     }
     /// 하던 일이 끝나면 부른다. 바로 해도 되면 기다리지 않고 false.
@@ -59,7 +59,7 @@ final class Updates: NSObject, ObservableObject {
         RunLoop.main.add(waiting!, forMode: .common)
         return true
     }
-    static func promise(_ what: String) -> String { "\(what) 끝나면 새 버전으로 다시 켭니다" }
+    static func promise(_ what: String) -> String { L("\(what) 끝나면 새 버전으로 다시 켭니다") }
 }
 
 extension Updates: SPUUpdaterDelegate {

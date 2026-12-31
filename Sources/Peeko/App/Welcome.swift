@@ -67,7 +67,7 @@ enum WelcomeWindow {
         model = m
         let w = NSWindow(contentRect: CGRect(origin: .zero, size: WelcomeView.size), styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         window = w
-        w.title = "Peeko 시작하기"
+        w.title = L("Peeko 시작하기")
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
         w.isMovableByWindowBackground = true
@@ -175,9 +175,9 @@ struct WelcomeView: View {
     private var hello: some View {
         page {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 128, height: 128).accessibilityHidden(true)
-            heading("Peeko에 오신 것을 환영합니다", "화면을 찍고, 꾸미고, 녹화하는 메뉴 막대 앱입니다.\n1분이면 준비가 끝납니다.")
+            heading(L("Peeko에 오신 것을 환영합니다"), L("화면을 찍고, 꾸미고, 녹화하는 메뉴 막대 앱입니다.\n1분이면 준비가 끝납니다."))
             Spacer(minLength: 0)
-        } buttons: { main("시작하기") { model.go(.permission) } }
+        } buttons: { main(L("시작하기")) { model.go(.permission) } }
     }
 
     // MARK: 첫 캡처
@@ -185,18 +185,18 @@ struct WelcomeView: View {
     private var shot: some View {
         page {
             symbol("viewfinder", .accentColor)
-            heading("먼저 한 장 찍어 볼까요?", "이 창은 찍는 동안 잠시 사라집니다.")
+            heading(L("먼저 한 장 찍어 볼까요?"), L("이 창은 찍는 동안 잠시 사라집니다."))
             card {
                 VStack(alignment: .leading, spacing: 9) {
-                    line(1, "아래 버튼을 누르면 화면이 잠깐 멈춥니다.")
-                    line(2, "찍고 싶은 곳을 드래그하거나 창을 클릭합니다.")
-                    line(3, "화면 \(CardCorner.current.title)에 찍은 이미지가 카드로 나옵니다.")
+                    line(1, L("아래 버튼을 누르면 화면이 잠깐 멈춥니다."))
+                    line(2, L("찍고 싶은 곳을 드래그하거나 창을 클릭합니다."))
+                    line(3, L("화면 \(CardCorner.current.title)에 찍은 이미지가 카드로 나옵니다."))
                 }
             }
             if model.canceled { Text("찍지 않고 돌아왔습니다. 다시 해 보거나 건너뛰어도 됩니다.").note() }
         } buttons: {
-            second("건너뛰기") { model.go(.keys) }
-            main("찍어 보기") { Task { await model.take() } }
+            second(L("건너뛰기")) { model.go(.keys) }
+            main(L("찍어 보기")) { Task { await model.take() } }
         }
     }
 
@@ -205,17 +205,17 @@ struct WelcomeView: View {
     private var keys: some View {
         page {
             symbol(setup.state == .on ? "checkmark" : "command", setup.state == .on ? .green : .accentColor)
-            if setup.state == .on { heading("이제 기본 스크린샷 도구입니다", "macOS 대신 Peeko가 이 단축키를 받습니다.") }
-            else if model.shot { heading("잘 찍혔어요. 이제 ⇧⌘4로 찍을까요?", "\(CardCorner.current.title) 카드를 더블클릭하면 꾸밀 수 있고,\n끌면 다른 앱에 넣을 수 있습니다.") }
-            else { heading("기본 스크린샷 도구로 쓸까요?", "익숙한 macOS 단축키로 Peeko를 엽니다.") }
+            if setup.state == .on { heading(L("이제 기본 스크린샷 도구입니다"), L("macOS 대신 Peeko가 이 단축키를 받습니다.")) }
+            else if model.shot { heading(L("잘 찍혔어요. 이제 ⇧⌘4로 찍을까요?"), L("\(CardCorner.current.title) 카드를 더블클릭하면 꾸밀 수 있고,\n끌면 다른 앱에 넣을 수 있습니다.")) }
+            else { heading(L("기본 스크린샷 도구로 쓸까요?"), L("익숙한 macOS 단축키로 Peeko를 엽니다.")) }
             card {
                 if setup.state == .manual {
                     Text("macOS 단축키를 직접 꺼 주세요").font(.system(size: 14, weight: .semibold))
                     Text("자동으로 끄지 못했습니다. 끄면 여기서 바로 알아차립니다.").note()
                     VStack(alignment: .leading, spacing: 9) {
-                        line(1, "아래 버튼으로 키보드 설정을 엽니다.")
-                        line(2, "키보드 단축키… 를 누르고 스크린샷을 고릅니다.")
-                        line(3, "\(setup.conflicts.map(\.combo.title).joined(separator: ", "))를 끕니다.")
+                        line(1, L("아래 버튼으로 키보드 설정을 엽니다."))
+                        line(2, L("키보드 단축키… 를 누르고 스크린샷을 고릅니다."))
+                        line(3, L("\(setup.conflicts.map(\.combo.title).joined(separator: ", "))를 끕니다."))
                     }.padding(.vertical, 6)
                     HStack {
                         ProgressView().controlSize(.small)
@@ -233,13 +233,13 @@ struct WelcomeView: View {
             }
         } buttons: {
             switch setup.state {
-            case .on: main("계속") { model.go(.done) }
+            case .on: main(L("계속")) { model.go(.done) }
             case .off:
-                second("나중에") { model.go(.done) }
-                main("기본 도구로 쓰기") { setup.accept() }
+                second(L("나중에")) { model.go(.done) }
+                main(L("기본 도구로 쓰기")) { setup.accept() }
             case .manual:
-                second("건너뛰기") { setup.restore(); model.go(.done) }
-                main("키보드 설정 열기", action: KeySetup.openKeyboardSettings)
+                second(L("건너뛰기")) { setup.restore(); model.go(.done) }
+                main(L("키보드 설정 열기"), action: KeySetup.openKeyboardSettings)
             }
         }
     }
@@ -250,8 +250,8 @@ struct WelcomeView: View {
     private var permission: some View {
         page {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 92, height: 92).padding(.vertical, -4).accessibilityHidden(true)
-            heading(model.allowed ? "권한이 켜졌습니다" : "화면 기록 권한이 필요합니다", "화면을 찍고 녹화하는 데만 씁니다. 네트워크로 보내지 않습니다.")
-            PermitRow(.screen, spot, on: model.allowed, note: model.asked ? "켠 뒤 다시 열면 여기서 이어집니다" : nil, action: (model.asked ? "설정 열기…" : "허용…", ask))
+            heading(model.allowed ? L("권한이 켜졌습니다") : L("화면 기록 권한이 필요합니다"), L("화면을 찍고 녹화하는 데만 씁니다. 네트워크로 보내지 않습니다."))
+            PermitRow(.screen, spot, on: model.allowed, note: model.asked ? L("켠 뒤 다시 열면 여기서 이어집니다") : nil, action: (model.asked ? L("설정 열기…") : L("허용…"), ask))
             if !model.allowed {
                 if model.asked {
                     HStack {
@@ -264,7 +264,7 @@ struct WelcomeView: View {
             }
         } buttons: {
             if !model.allowed {
-                second("나중에") { model.go(.keys) }
+                second(L("나중에")) { model.go(.keys) }
             }
         }
     }
@@ -274,7 +274,7 @@ struct WelcomeView: View {
     private var done: some View {
         page {
             symbol("checkmark", .green)
-            heading("준비가 끝났습니다", "메뉴 막대의 카메라 아이콘에서 모든 기능을 쓸 수 있습니다.")
+            heading(L("준비가 끝났습니다"), L("메뉴 막대의 카메라 아이콘에서 모든 기능을 쓸 수 있습니다."))
             card {
                 VStack(spacing: 7) {
                     ForEach(["capture-area", "capture-fullscreen", "capture-adjust", "record-area"], id: \.self) { id in
@@ -291,7 +291,7 @@ struct WelcomeView: View {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("찍은 것을 두는 곳").font(.system(size: 13))
-                        Text(Vault.isSet ? VaultSections.name(Vault.chosen) : "기본 폴더에 두고, 캡처 기록에서 보여 줍니다").note().lineLimit(1).truncationMode(.middle)
+                        Text(Vault.isSet ? VaultSections.name(Vault.chosen) : L("기본 폴더에 두고, 캡처 기록에서 보여 줍니다")).note().lineLimit(1).truncationMode(.middle)
                     }
                     Spacer(minLength: 8)
                     Button("바꾸기…") { keeper.pick() }.disabled(keeper.moving != nil)
@@ -299,7 +299,7 @@ struct WelcomeView: View {
             }
             if !model.allowed { Text("화면 기록 권한은 처음 캡처할 때 다시 안내합니다.").note() }
         } buttons: {
-            main("완료", action: close)
+            main(L("완료"), action: close)
         }
     }
 

@@ -45,7 +45,7 @@ extension MovieModel {
             all.cover = secrets?.cover ?? .solid
             secretNames = made!.1
             edit { secrets = all }
-        } else { secretNone = made != nil; huntFailed = made == nil; if made == nil { HUD.show("영상을 읽지 못했습니다") } }
+        } else { secretNone = made != nil; huntFailed = made == nil; if made == nil { HUD.show(L("영상을 읽지 못했습니다")) } }
         hunt = nil; huntWork = nil
         if let back { seek(back) }
         glide()
@@ -93,7 +93,7 @@ extension MovieModel {
     func hunted() async throws {
         guard huntWork != nil else { return }
         while huntWork != nil { try Task.checkCancellation(); await Moment.pass(20) }
-        if huntFailed { throw CaptureError("영상을 읽지 못해 개인정보를 가리지 못했습니다. 다시 찾은 뒤 저장해 주세요.") }
+        if huntFailed { throw CaptureError(L("영상을 읽지 못해 개인정보를 가리지 못했습니다. 다시 찾은 뒤 저장해 주세요.")) }
     }
 
     // MARK: 고치기

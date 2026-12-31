@@ -154,10 +154,10 @@ struct Caption: Codable, Equatable, Identifiable {
 struct CaptionLook: Codable, Equatable {
     enum Style: String, Codable, CaseIterable {
         case plain, flow, spot
-        var name: String { switch self { case .plain: "기본"; case .flow: "차례로"; case .spot: "짚기" } }
+        var name: String { switch self { case .plain: L("기본"); case .flow: L("차례로"); case .spot: L("짚기") } }
     }
     /// 짚는 칸의 색과 그 위의 글자가 검은지.
-    static let tints: [(name: String, rgb: (Double, Double, Double), dark: Bool)] = [("분홍", (0.84, 0.27, 0.49), false), ("파랑", (0.16, 0.46, 0.95), false), ("초록", (0.13, 0.55, 0.36), false), ("노랑", (1, 0.8, 0.25), true), ("흰색", (0.97, 0.97, 0.97), true)]
+    static let tints: [(name: String, rgb: (Double, Double, Double), dark: Bool)] = [(L("분홍"), (0.84, 0.27, 0.49), false), (L("파랑"), (0.16, 0.46, 0.95), false), (L("초록"), (0.13, 0.55, 0.36), false), (L("노랑"), (1, 0.8, 0.25), true), (L("흰색"), (0.97, 0.97, 0.97), true)]
     var style = Style.plain, size = 1.0, y = 1.0, tint = 0
     /// 영상에 새길지. 끄면 자막 파일로만 쓴다.
     var burn = true

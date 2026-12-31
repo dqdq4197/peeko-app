@@ -39,7 +39,7 @@ struct FaceLane: View {
                     }
                 }
                 let all = Crowd.split(model.face.spans.compactMap { s in model.joined(s).length < 0.3 ? nil : { ruler.cut(x($0.0), x($0.1)) }(model.held(s.start, s.end)).map { Crowd.Seat(item: s, x: $0.x, w: $0.w) } }) { $0.id == model.pickedSpan || $0.id == held?.span.id }
-                CrowdBars(all: all.bars, color: .face, name: "내 모습 구간")
+                CrowdBars(all: all.bars, color: .face, name: L("내 모습 구간"))
                 ForEach(all.seats) { s in Own { block(s.item, s.w) }.offset(x: s.x).rides(model, { model.reel.joined(($0.0 + $0.1) / 2) }(model.held(s.item.start, s.item.end)), per).transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity)) }
             }
             .frame(width: g.size.width, height: Self.height, alignment: .topLeading).contentShape(Rectangle())
@@ -80,7 +80,7 @@ struct FaceLane: View {
                 Divider()
                 Button("구간 지우기", role: .destructive) { model.pickedSpan = s.id; model.removeSpan() }
             }
-            .accessibilityElement().accessibilityLabel("내 모습 \(s.kind.name)").accessibilityValue(String(format: "%.1f초부터 %.1f초까지", s.start, s.end))
+            .accessibilityElement().accessibilityLabel("내 모습 \(s.kind.name)").accessibilityValue(String(format: L("%.1f초부터 %.1f초까지"), s.start, s.end))
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityAction { model.pickSpan(s.id) }
             .accessibilityAction(named: "지우기") { model.pickedSpan = s.id; model.removeSpan() }
     }

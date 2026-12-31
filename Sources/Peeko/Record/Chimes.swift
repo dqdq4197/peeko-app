@@ -9,15 +9,15 @@ enum Chime: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     static let groups: [(name: String, all: [Chime])] = [
-        ("누름", [.click, .double, .tap, .key, .shutter, .toggle]), ("알림", [.ding, .chime, .notify, .bell, .done, .error]),
-        ("움직임", [.whoosh, .swoosh, .slide, .pop, .boing, .bounce]), ("강조", [.boom, .thud, .tada, .sparkle, .riser, .drum]),
+        (L("누름"), [.click, .double, .tap, .key, .shutter, .toggle]), (L("알림"), [.ding, .chime, .notify, .bell, .done, .error]),
+        (L("움직임"), [.whoosh, .swoosh, .slide, .pop, .boing, .bounce]), (L("강조"), [.boom, .thud, .tada, .sparkle, .riser, .drum]),
     ]
     var name: String {
         switch self {
-        case .click: "딸깍"; case .double: "따닥"; case .tap: "톡"; case .key: "키보드"; case .shutter: "찰칵"; case .toggle: "스위치"
-        case .ding: "딩동"; case .chime: "띠링"; case .notify: "퐁"; case .bell: "종"; case .done: "완료"; case .error: "오류"
-        case .whoosh: "휙"; case .swoosh: "슝"; case .slide: "스르륵"; case .pop: "뿅"; case .boing: "띠용"; case .bounce: "통통"
-        case .boom: "두둥"; case .thud: "쿵"; case .tada: "짠"; case .sparkle: "반짝"; case .riser: "고조"; case .drum: "두구두구"
+        case .click: L("딸깍"); case .double: L("따닥"); case .tap: L("톡"); case .key: L("키보드"); case .shutter: L("찰칵"); case .toggle: L("스위치")
+        case .ding: L("딩동"); case .chime: L("띠링"); case .notify: L("퐁"); case .bell: L("종"); case .done: L("완료"); case .error: L("오류")
+        case .whoosh: L("휙"); case .swoosh: L("슝"); case .slide: L("스르륵"); case .pop: L("뿅"); case .boing: L("띠용"); case .bounce: L("통통")
+        case .boom: L("두둥"); case .thud: L("쿵"); case .tada: L("짠"); case .sparkle: L("반짝"); case .riser: L("고조"); case .drum: L("두구두구")
         }
     }
 
@@ -43,7 +43,7 @@ enum Chime: String, CaseIterable, Identifiable {
     }
     private func write(_ url: URL) throws {
         let s = samples(), f = AVAudioFormat(standardFormatWithSampleRate: Synth.rate, channels: 1)!
-        guard let b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: AVAudioFrameCount(s.count)), let c = b.floatChannelData else { throw CaptureError("효과음을 만들 수 없습니다.") }
+        guard let b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: AVAudioFrameCount(s.count)), let c = b.floatChannelData else { throw CaptureError(L("효과음을 만들 수 없습니다.")) }
         b.frameLength = AVAudioFrameCount(s.count)
         for i in s.indices { c[0][i] = s[i] }
         try AVAudioFile(forWriting: url, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: Synth.rate, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]).write(from: b)

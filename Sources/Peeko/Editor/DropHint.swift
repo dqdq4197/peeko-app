@@ -81,8 +81,8 @@ extension CanvasView {
         commitText()
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]; panel.allowsMultipleSelection = true
-        panel.message = "함께 넣을 이미지를 고르세요. 여러 장을 고르면 차례로 붙습니다."
-        panel.prompt = "넣기"
+        panel.message = L("함께 넣을 이미지를 고르세요. 여러 장을 고르면 차례로 붙습니다.")
+        panel.prompt = L("넣기")
         guard panel.runModal() == .OK else { return }
         let urls = panel.urls
         load({ urls.compactMap { Insert.load($0) } }, side: nil, at: nil)

@@ -89,7 +89,7 @@ extension Library {
         if let failed { throw failed }
         // 편집 정보를 못 남겨도 찍은 것은 잃지 않는다.
         do {
-            guard let clean else { throw CaptureError("원본 이미지를 담지 못했습니다.") }
+            guard let clean else { throw CaptureError(L("원본 이미지를 담지 못했습니다.")) }
             try Project(scale: scale, png: clean, drawing: Drawing(marks: [mark]), untouched: true).write(to: given ?? Ties.make(url).image)
         } catch { NSLog("포인터를 따로 남기지 못했습니다: %@", error.localizedDescription) }
     }

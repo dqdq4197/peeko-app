@@ -100,7 +100,7 @@ final class CardView: NSView, NSDraggingSource {
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("캡처 카드 \(url.lastPathComponent)")
+        setAccessibilityLabel(L("캡처 카드 \(url.lastPathComponent)"))
     }
     required init?(coder: NSCoder) { fatalError() }
 

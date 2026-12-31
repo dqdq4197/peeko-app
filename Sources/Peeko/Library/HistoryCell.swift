@@ -120,7 +120,7 @@ final class HistoryCellView: NSView {
 
     func show(_ item: HistoryItem, facts: HistoryFacts) {
         self.item = item; pixels = facts.pixels
-        name = caption ?? item.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "ko_KR")))
+        name = caption ?? item.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: .words))
         label.stringValue = name; label.sizeToFit()
         badge.stringValue = item.isImage ? "" : item.isMovie ? "▶ " + (facts.length ?? "") : "GIF"
         badge.sizeToFit(); badgeBack.isHidden = item.isImage
@@ -129,18 +129,18 @@ final class HistoryCellView: NSView {
         if buttons.arrangedSubviews.isEmpty || buttons.arrangedSubviews.count != (item.isImage || item.isMovie ? 3 : 2) || named != role {
             named = role
             buttons.arrangedSubviews.forEach { $0.removeFromSuperview() }
-            buttons.addArrangedSubview(RoundButton("doc.on.doc", "복사") { [weak self] _ in self?.copy() })
-            if item.isImage || item.isMovie { buttons.addArrangedSubview(RoundButton("pencil", role == .film ? "이어서 편집" : "편집") { [weak self] _ in self?.open() }) }
-            buttons.addArrangedSubview(RoundButton("ellipsis", "더 보기") { [weak self] b in self?.more(b) })
+            buttons.addArrangedSubview(RoundButton("doc.on.doc", L("복사")) { [weak self] _ in self?.copy() })
+            if item.isImage || item.isMovie { buttons.addArrangedSubview(RoundButton("pencil", role == .film ? L("이어서 편집") : L("편집")) { [weak self] _ in self?.open() }) }
+            buttons.addArrangedSubview(RoundButton("ellipsis", L("더 보기")) { [weak self] b in self?.more(b) })
         }
-        let actions: [NSAccessibilityCustomAction] = [.init(name: "크게 보기") { [weak self] in self?.look(); return true }, .init(name: role == .film ? "이어서 편집" : item.opens) { [weak self] in self?.open(); return true },
-                                       .init(name: "복사") { [weak self] in self?.copy(); return true }, .init(name: "휴지통으로 옮기기") { [weak self] in self?.trash(); return true }]
+        let actions: [NSAccessibilityCustomAction] = [.init(name: L("크게 보기")) { [weak self] in self?.look(); return true }, .init(name: role == .film ? L("이어서 편집") : item.opens) { [weak self] in self?.open(); return true },
+                                       .init(name: L("복사")) { [weak self] in self?.copy(); return true }, .init(name: L("휴지통으로 옮기기")) { [weak self] in self?.trash(); return true }]
         setAccessibilityCustomActions(canTrash ? actions : Array(actions.dropLast()))
         describe(); needsLayout = true; needsDisplay = true
     }
     private func describe() {
         guard let item else { return }
-        setAccessibilityLabel("\(item.isImage ? "이미지" : item.isMovie ? "동영상" : "GIF"), \(name)\(role.map { ", " + $0.name } ?? "")\(selected ? ", 선택됨" : "")\(sent ? ", 끌어다 놓음" : "")")
+        setAccessibilityLabel("\(item.isImage ? L("이미지") : item.isMovie ? L("동영상") : "GIF"), \(name)\(role.map { ", " + $0.name } ?? "")\(selected ? L(", 선택됨") : "")\(sent ? L(", 끌어다 놓음") : "")")
     }
     override func accessibilityPerformPress() -> Bool { look(); return true }
 
@@ -250,5 +250,5 @@ final class HistoryHeader: NSView, NSCollectionViewElement {
                                      count.leadingAnchor.constraint(equalTo: title.trailingAnchor, constant: 6), count.firstBaselineAnchor.constraint(equalTo: title.firstBaselineAnchor)])
     }
     required init?(coder: NSCoder) { nil }
-    func show(_ t: String, _ n: Int) { title.stringValue = t; count.stringValue = "\(n)개" }
+    func show(_ t: String, _ n: Int) { title.stringValue = t; count.stringValue = L("\(n)개") }
 }

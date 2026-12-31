@@ -5,12 +5,12 @@ import SwiftUI
 /// 창을 찍을 때 둘레를 어떻게 할지.
 enum WindowStyle: String, CaseIterable {
     case plain, shadow, wallpaper
-    var title: String { switch self { case .plain: "창만"; case .shadow: "그림자"; case .wallpaper: "바탕화면" } }
+    var title: String { switch self { case .plain: L("창만"); case .shadow: L("그림자"); case .wallpaper: L("바탕화면") } }
     var note: String {
         switch self {
-        case .plain: "창 모양 그대로 찍습니다. 둥근 모서리 밖은 투명합니다."
-        case .shadow: "투명한 배경에 그림자를 넣습니다. 문서나 슬라이드에 얹기 좋습니다."
-        case .wallpaper: "지금 쓰는 바탕화면 위에 놓인 모습으로 찍습니다. 뒤에 있는 다른 창은 나오지 않습니다."
+        case .plain: L("창 모양 그대로 찍습니다. 둥근 모서리 밖은 투명합니다.")
+        case .shadow: L("투명한 배경에 그림자를 넣습니다. 문서나 슬라이드에 얹기 좋습니다.")
+        case .wallpaper: L("지금 쓰는 바탕화면 위에 놓인 모습으로 찍습니다. 뒤에 있는 다른 창은 나오지 않습니다.")
         }
     }
     /// ⇧를 누른 채 찍을 때 쓰는 모양.
@@ -52,7 +52,7 @@ extension Capture {
         let paper = style == .wallpaper ? await wallpaper(of: screen) : nil
         let d = UserDefaults.standard, saved = d.object(forKey: Pref.windowPadding) as? Double ?? WindowStyle.padding
         let padding = min(WindowStyle.paddings.upperBound, max(WindowStyle.paddings.lowerBound, saved))
-        guard let made = style.dress(window, scale: scale, padding: padding, paper: paper) else { throw CaptureError("창 둘레를 꾸미지 못했습니다.") }
+        guard let made = style.dress(window, scale: scale, padding: padding, paper: paper) else { throw CaptureError(L("창 둘레를 꾸미지 못했습니다.")) }
         return made
     }
     /// 아이콘과 창을 뺀 바탕화면. 움직이는 바탕화면도 보이는 그대로 찍힌다.
@@ -90,7 +90,7 @@ struct WindowStylePicker: View {
                 .frame(maxWidth: .infinity, minHeight: 16, alignment: .topLeading).id(style).transition(.opacity)
         } }
         if style == .wallpaper {
-            PageLine("여백") {
+            PageLine(L("여백")) {
                 HStack(spacing: 10) {
                     Slider(value: $padding, in: WindowStyle.paddings).frame(width: 190).accessibilityLabel("여백")
                     Text("\(Int(padding))pt").monospacedDigit().foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)

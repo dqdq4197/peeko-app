@@ -11,11 +11,11 @@ struct AgentGuide: View {
     static let beat = 2.4
 
     private var app: Bool { kind == .cursor || kind == .code }
-    private var name: String { kind?.title ?? "에이전트" }
+    private var name: String { kind?.title ?? L("에이전트") }
     var steps: [String] {
-        if app { return ["\(name)가 열립니다", "peeko의 설치를 누릅니다", "설치가 끝나면 연결됩니다"] }
-        if kind == nil { return ["에이전트의 MCP 설정을 엽니다", "⌘V로 붙여 넣고 저장합니다", "에이전트를 새로 열면 연결됩니다"] }
-        return ["터미널을 엽니다", "⌘V로 붙여 넣고 Return을 누릅니다", "\(name)를 새로 열면 연결됩니다"]
+        if app { return [L("\(name)가 열립니다"), L("peeko의 설치를 누릅니다"), L("설치가 끝나면 연결됩니다")] }
+        if kind == nil { return [L("에이전트의 MCP 설정을 엽니다"), L("⌘V로 붙여 넣고 저장합니다"), L("에이전트를 새로 열면 연결됩니다")] }
+        return [L("터미널을 엽니다"), L("⌘V로 붙여 넣고 Return을 누릅니다"), L("\(name)를 새로 열면 연결됩니다")]
     }
 
     var body: some View {

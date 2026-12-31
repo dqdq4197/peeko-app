@@ -15,16 +15,16 @@ enum FilmTurn: Equatable {
     var told: String {
         switch self {
         case .plain, .flat: ""
-        case .resumed(let touched): touched ? "고치던 편집을 이어 갑니다" : "저장할 때의 편집을 이어 갑니다"
-        case .lost: "원본이 없어 합쳐진 영상으로 열었습니다"
+        case .resumed(let touched): touched ? L("고치던 편집을 이어 갑니다") : L("저장할 때의 편집을 이어 갑니다")
+        case .lost: L("원본이 없어 합쳐진 영상으로 열었습니다")
         }
     }
     /// 여기서 바꿀 수 있는 것. 알림의 단추와 파일 메뉴가 같은 말을 쓴다.
     var offer: String {
         switch self {
-        case .plain, .resumed: "완성본으로 열기"
-        case .flat: "이어서 편집"
-        case .lost: "원본 찾기…"
+        case .plain, .resumed: L("완성본으로 열기")
+        case .flat: L("이어서 편집")
+        case .lost: L("원본 찾기…")
         }
     }
     /// 알림을 띄워 두는 동안(초). 원본이 없을 때는 읽고 고를 것이 있어 조금 길다.

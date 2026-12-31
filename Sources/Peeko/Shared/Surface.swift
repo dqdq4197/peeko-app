@@ -111,7 +111,7 @@ struct FillSlider: View {
             case .ended: hovering = false; NSCursor.arrow.set()
             }
         }
-        .help(normal == nil ? name : "\(name). 두 번 클릭하면 기본값")
+        .help(normal == nil ? name : L("\(name). 두 번 클릭하면 기본값"))
         .accessibilityRepresentation { Slider(value: $value, in: range) { Text(name) } }
     }
     /// 기본값 가까이에서는 살짝 붙는다.

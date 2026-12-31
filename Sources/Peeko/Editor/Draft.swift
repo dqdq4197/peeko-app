@@ -54,7 +54,7 @@ final class Draft {
         Self.pen.async {
             do {
                 if first {
-                    guard let png = Project.png(base) else { throw CaptureError("원본 이미지를 담지 못했습니다.") }
+                    guard let png = Project.png(base) else { throw CaptureError(L("원본 이미지를 담지 못했습니다.")) }
                     try png.write(to: place.appendingPathComponent("base.png"), options: .atomic)
                 }
                 try p.write(to: place.appendingPathComponent("drawing.plist"))

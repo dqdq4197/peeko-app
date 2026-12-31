@@ -420,7 +420,7 @@ final class Editor: ObservableObject {
 
     // MARK: 자르기
 
-    static let cropRatios = ["자유", "원본", "1:1", "4:3", "16:9"]
+    static let cropRatios = [L("자유"), L("원본"), "1:1", "4:3", "16:9"]
     /// 맞추는 중인 틀. 자르기를 마치기 전에는 그림을 바꾸지 않는다.
     @Published var cropDraft: CGRect? { didSet { if let r = cropDraft { cropShown = r } } }
     /// 막대에 보이는 틀. 마친 뒤 막대가 사라지는 동안에도 마지막 크기를 보여 준다.

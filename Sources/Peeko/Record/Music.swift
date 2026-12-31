@@ -113,7 +113,7 @@ enum MusicStore {
         var sum = SHA256()
         while let d = try autoreleasepool(invoking: { try h.read(upToCount: 1 << 20) }), !d.isEmpty { sum.update(data: d) }
         let name = sum.finalize().prefix(12).map { String(format: "%02x", $0) }.joined() + "." + from.pathExtension.lowercased(), fm = FileManager.default
-        guard valid(name) else { throw CaptureError("쓸 수 없는 파일입니다.") }
+        guard valid(name) else { throw CaptureError(L("쓸 수 없는 파일입니다.")) }
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         // 같은 디스크에서는 복제라 자리를 더 쓰지 않는다. 다 옮긴 뒤에 이름을 붙인다.
         if !fm.fileExists(atPath: url(name).path) {
@@ -156,8 +156,8 @@ struct Song: @unchecked Sendable {
     static func track(_ url: URL) async throws -> (AVURLAsset, AVAssetTrack) {
         // MP3는 길이를 어림하기도 해서 정확히 읽게 한다.
         let a = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-        if (try? await a.load(.hasProtectedContent)) == true { throw CaptureError("복사 방지가 된 곡이라 넣을 수 없습니다.") }
-        guard let t = try? await a.loadTracks(withMediaType: .audio).first, let r = try? await t.load(.timeRange), r.duration.seconds.isFinite, r.duration.seconds > 0.02 else { throw CaptureError("소리를 읽을 수 없는 파일입니다.") }
+        if (try? await a.load(.hasProtectedContent)) == true { throw CaptureError(L("복사 방지가 된 곡이라 넣을 수 없습니다.")) }
+        guard let t = try? await a.loadTracks(withMediaType: .audio).first, let r = try? await t.load(.timeRange), r.duration.seconds.isFinite, r.duration.seconds > 0.02 else { throw CaptureError(L("소리를 읽을 수 없는 파일입니다.")) }
         return (a, t)
     }
     static func load(_ url: URL) async throws -> Song {
@@ -184,7 +184,7 @@ extension Score.Point: Sendable {}
 extension Reel {
     /// 이은 동영상에 음악을 깐다. 곡이 짧으면 이어서 되풀이한다. 빨리 감은 곳에서도 음악은 원래 빠르기로 흐른다.
     static func lay(_ track: AVAssetTrack, _ s: Score, into film: AVMutableComposition) throws {
-        guard let c = film.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw CaptureError("음악을 넣을 수 없습니다.") }
+        guard let c = film.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw CaptureError(L("음악을 넣을 수 없습니다.")) }
         func time(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600_000) }
         let whole = track.timeRange, end = time(s.end)
         var at = time(s.at)
@@ -215,7 +215,7 @@ extension MovieModel {
     /// 파일을 보관하고 넣는다. 이미 넣은 음악이 있으면 바꾼다.
     func addMusic(_ url: URL) {
         guard progress == nil else { return }
-        guard MusicStore.canAdd(url) else { HUD.show("음악 파일만 넣을 수 있습니다"); incoming = nil; return }
+        guard MusicStore.canAdd(url) else { HUD.show(L("음악 파일만 넣을 수 있습니다")); incoming = nil; return }
         let name = Self.title(url), keep = keeps
         incoming = name
         adding?.cancel()
@@ -233,7 +233,7 @@ extension MovieModel {
                 edit { tune = t }
                 incoming = nil; pickedTune = t.id
                 NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-            } catch { if !Task.isCancelled { incoming = nil; HUD.show((error as? CaptureError)?.localizedDescription ?? "음악을 넣을 수 없습니다") } }
+            } catch { if !Task.isCancelled { incoming = nil; HUD.show((error as? CaptureError)?.localizedDescription ?? L("음악을 넣을 수 없습니다")) } }
         }
     }
     func removeMusic() { guard progress == nil, tune != nil else { return }; pickedTune = nil; edit { tune = nil } }

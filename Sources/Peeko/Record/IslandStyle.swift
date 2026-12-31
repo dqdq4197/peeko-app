@@ -4,12 +4,12 @@ import SwiftUI
 /// 녹화 상태와 알림을 어디에 보일지.
 enum IslandStyle: String, CaseIterable {
     case auto, island, bar
-    var title: String { switch self { case .auto: "자동"; case .island: "아일랜드"; case .bar: "막대" } }
+    var title: String { switch self { case .auto: L("자동"); case .island: L("아일랜드"); case .bar: L("막대") } }
     var note: String {
         switch self {
-        case .auto: "노치가 있는 화면에서는 아일랜드로, 일반 모니터에서는 녹화 영역 아래의 막대로 보입니다."
-        case .island: "화면 위쪽 가운데에 붙어 있고 옮길 수 없습니다. 일반 모니터에서는 알약 모양입니다."
-        case .bar: "녹화 영역 아래에 나오고 끌어서 옮길 수 있습니다. 알림은 화면 아래쪽에 나옵니다."
+        case .auto: L("노치가 있는 화면에서는 아일랜드로, 일반 모니터에서는 녹화 영역 아래의 막대로 보입니다.")
+        case .island: L("화면 위쪽 가운데에 붙어 있고 옮길 수 없습니다. 일반 모니터에서는 알약 모양입니다.")
+        case .bar: L("녹화 영역 아래에 나오고 끌어서 옮길 수 있습니다. 알림은 화면 아래쪽에 나옵니다.")
         }
     }
     func usesIsland(notch: Bool) -> Bool { self == .island || (self == .auto && notch) }

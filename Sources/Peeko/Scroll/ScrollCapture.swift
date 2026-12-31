@@ -158,8 +158,8 @@ final class ScrollCapture: ObservableObject {
         // 쓰던 앱이 키보드를 갖고 있으므로 Return도 전역으로 받는다. 첫 장면이 오기 전에 누른 것은 넘긴다.
         HotKeys.shared.holdReturn { [weak self] in if let self, self.pixels > 0 { self.finish(save: true) } }
         feed.onReport = { [weak self] in self?.take($0) }
-        feed.onError = { [weak self] in HUD.show("스크롤 캡처가 멈췄습니다: \($0.localizedDescription)"); self?.finish(save: true) }
-        activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "스크롤 캡처")
+        feed.onError = { [weak self] in HUD.show(L("스크롤 캡처가 멈췄습니다: \($0.localizedDescription)")); self?.finish(save: true) }
+        activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: L("스크롤 캡처"))
         Task {
             // 패널이 화면에 올라온 뒤 목록을 받아야 우리 앱을 캡처에서 뺄 수 있다.
             try? await Moment.wait(0.2)
@@ -180,7 +180,7 @@ final class ScrollCapture: ObservableObject {
                 stream = s
                 marks?.set(.active)
             } catch {
-                HUD.show("스크롤 캡처 오류: \(error.localizedDescription)")
+                HUD.show(L("스크롤 캡처 오류: \(error.localizedDescription)"))
                 finish(save: false)
             }
         }
@@ -233,7 +233,7 @@ final class ScrollCapture: ObservableObject {
         marks?.set(.full); marks?.shake()
         for p in panels { AreaMarks.shake(p.contentView?.layer) }
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-        if let host = panels.first?.contentView { NSAccessibility.post(element: host, notification: .announcementRequested, userInfo: [.announcement: "가득 찼습니다. 여기까지 저장합니다", .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
+        if let host = panels.first?.contentView { NSAccessibility.post(element: host, notification: .announcementRequested, userInfo: [.announcement: L("가득 찼습니다. 여기까지 저장합니다"), .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
         Task { try? await Moment.wait(1.5); finish(save: true) }
     }
     /// 점검에서 막대의 모습만 볼 때 쓴다.
@@ -353,7 +353,7 @@ final class ScrollCapture: ObservableObject {
             defer { slow.cancel(); fade() }
             let image = await feed.result(here: here)
             if let done = Self.onResult { done(image); return }
-            guard let image else { HUD.show("캡처된 내용이 없습니다"); return }
+            guard let image else { HUD.show(L("캡처된 내용이 없습니다")); return }
             await Actions.deliverLong(image, scale: scale)
         }
     }
@@ -371,26 +371,26 @@ struct ScrollPanel: View {
     private var text: (symbol: String, title: String, detail: String) {
         let up = model.aim.up
         return switch model.phase {
-        case .ready: ("arrow.up.arrow.down", "아래나 위로 스크롤하세요", "자동도 스크롤한 쪽으로 갑니다")
-        case .joining: ("checkmark", "이어 붙이는 중", "다 됐으면 완료나 return을 누르세요")
-        case .back: ("arrow.uturn.backward", "이미 찍은 곳입니다", "지나친 쪽을 자르려면 '여기까지'")
-        case .lost: ("exclamationmark.triangle", "이어지는 곳을 놓쳤습니다", up ? "아래로 조금 내리면 다시 이어집니다" : "위로 조금 올리면 다시 이어집니다")
-        case .auto: (up ? "arrow.up.to.line" : "arrow.down.to.line", up ? "자동으로 올라가는 중" : "자동으로 내려가는 중", "끝에 닿으면 저장합니다")
-        case .away: ("pause.fill", "잠시 멈췄습니다", "마우스를 영역 안에 두면 이어집니다")
-        case .waiting: ("ellipsis", "끝인지 확인하는 중", "더 불러오면 이어서 찍습니다")
-        case .stuck: ("exclamationmark.triangle", "스크롤되지 않는 곳입니다", "스크롤되는 부분을 골라 다시 찍어 보세요")
-        case .end: (up ? "arrow.up.to.line" : "arrow.down.to.line", up ? "더 올라갈 곳이 없습니다" : "더 내려갈 곳이 없습니다", "반대로 스크롤하면 방향이 바뀝니다")
-        case .permission: ("lock.fill", ControlAccess.scope == .some ? "모든 앱을 허용해야 합니다" : "자동 스크롤을 허용해 주세요", "켠 뒤 자동을 다시 누르세요")
-        case .full: ("exclamationmark.triangle", "가득 찼습니다", "여기까지 저장합니다. esc로 취소")
-        case .saving: ("square.and.arrow.down", "저장하는 중", "긴 그림이라 조금 걸립니다")
+        case .ready: ("arrow.up.arrow.down", L("아래나 위로 스크롤하세요"), L("자동도 스크롤한 쪽으로 갑니다"))
+        case .joining: ("checkmark", L("이어 붙이는 중"), L("다 됐으면 완료나 return을 누르세요"))
+        case .back: ("arrow.uturn.backward", L("이미 찍은 곳입니다"), L("지나친 쪽을 자르려면 '여기까지'"))
+        case .lost: ("exclamationmark.triangle", L("이어지는 곳을 놓쳤습니다"), up ? L("아래로 조금 내리면 다시 이어집니다") : L("위로 조금 올리면 다시 이어집니다"))
+        case .auto: (up ? "arrow.up.to.line" : "arrow.down.to.line", up ? L("자동으로 올라가는 중") : L("자동으로 내려가는 중"), L("끝에 닿으면 저장합니다"))
+        case .away: ("pause.fill", L("잠시 멈췄습니다"), L("마우스를 영역 안에 두면 이어집니다"))
+        case .waiting: ("ellipsis", L("끝인지 확인하는 중"), L("더 불러오면 이어서 찍습니다"))
+        case .stuck: ("exclamationmark.triangle", L("스크롤되지 않는 곳입니다"), L("스크롤되는 부분을 골라 다시 찍어 보세요"))
+        case .end: (up ? "arrow.up.to.line" : "arrow.down.to.line", up ? L("더 올라갈 곳이 없습니다") : L("더 내려갈 곳이 없습니다"), L("반대로 스크롤하면 방향이 바뀝니다"))
+        case .permission: ("lock.fill", ControlAccess.scope == .some ? L("모든 앱을 허용해야 합니다") : L("자동 스크롤을 허용해 주세요"), L("켠 뒤 자동을 다시 누르세요"))
+        case .full: ("exclamationmark.triangle", L("가득 찼습니다"), L("여기까지 저장합니다. esc로 취소"))
+        case .saving: ("square.and.arrow.down", L("저장하는 중"), L("긴 그림이라 조금 걸립니다"))
         }
     }
     /// 이어지는 중일 때만 길이를 말한다. 놓쳤다는 안내가 더 급하다.
     private var detail: String {
         guard model.phase == .joining || model.phase == .auto else { return text.detail }
         switch model.length {
-        case .nearly(let n): return "\(n.formatted()) px 더 담으면 저장합니다"
-        case .long where model.tellsLong: return "일부 앱에서는 줄여서 보일 수 있습니다"
+        case .nearly(let n): return L("\(n.formatted()) px 더 담으면 저장합니다")
+        case .long where model.tellsLong: return L("일부 앱에서는 줄여서 보일 수 있습니다")
         default: return text.detail
         }
     }
@@ -407,7 +407,7 @@ struct ScrollPanel: View {
             // 되돌아온 동안에는 길이 대신 여기서 끝내는 단추를 둔다. 막대의 폭은 그대로다.
             ZStack(alignment: .trailing) {
                 if model.canCut {
-                    button("여기까지", 0.2) { model.finish(save: true, here: true) }.fixedSize().transition(.opacity)
+                    button(L("여기까지"), 0.2) { model.finish(save: true, here: true) }.fixedSize().transition(.opacity)
                         .help(model.upward ? "지금 보는 화면보다 위는 잘라 내고 저장" : "지금 보는 화면보다 아래는 잘라 내고 저장")
                 } else {
             Text("\(model.pixels) px").font(.system(size: 11.5, weight: .medium).monospacedDigit()).foregroundStyle(model.length == .fine ? .white.opacity(0.8) : Self.amber)
@@ -419,7 +419,7 @@ struct ScrollPanel: View {
             Capsule().fill(.white.opacity(0.14)).frame(width: 1, height: 20)
             HStack(spacing: 4) {
                 autoButton.disabled(model.phase == .full).opacity(model.phase == .full ? 0.4 : 1)
-                button("취소", 0.08) { model.finish(save: false) }.help("저장하지 않고 닫기  esc")
+                button(L("취소"), 0.08) { model.finish(save: false) }.help("저장하지 않고 닫기  esc")
                 Button { model.finish(save: true) } label: { HStack(spacing: 5) { Text("완료"); Image(systemName: "return").font(.system(size: 10, weight: .bold)).opacity(0.75).accessibilityHidden(true) }.font(.system(size: 12.5, weight: .semibold)).padding(.horizontal, 13).frame(height: 28).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle()) }
                     .buttonStyle(BarButtonStyle(fill: 0)).help("여기까지 저장  return")
             }.disabled(model.phase == .saving).opacity(model.phase == .saving ? 0.4 : 1)
@@ -447,7 +447,7 @@ struct ScrollPanel: View {
             }.padding(.leading, 6).padding(.trailing, 10).frame(height: 28).contentShape(Rectangle())
         }
         .buttonStyle(BarButtonStyle(fill: model.auto ? 0.2 : 0.08))
-        .help(model.auto ? "자동 스크롤 멈추기" : "\(up ? "위로" : "아래로") 끝까지 스크롤하고 저장. 반대로 조금 스크롤하면 방향이 바뀝니다")
+        .help(model.auto ? "자동 스크롤 멈추기" : "\(up ? L("위로") : L("아래로")) 끝까지 스크롤하고 저장. 반대로 조금 스크롤하면 방향이 바뀝니다")
         .accessibilityLabel(model.auto ? "멈춤" : up ? "위로 자동 스크롤" : "아래로 자동 스크롤")
     }
     private func button(_ name: String, _ fill: Double, _ run: @escaping () -> Void) -> some View {

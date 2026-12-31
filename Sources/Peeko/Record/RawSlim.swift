@@ -66,7 +66,7 @@ enum RawSlim {
     /// 장면과 때를 그대로 옮긴다. 장면 수와 길이가 같을 때만 바꿔 놓고, 아니면 큰 파일을 그대로 쓴다.
     @discardableResult static func make(_ r: RawStore.Raw) async -> Bool {
         let part = r.folder.appendingPathComponent("part-\(UUID().uuidString).mov"), fm = FileManager.default
-        let activity = ProcessInfo.processInfo.beginActivity(options: .background, reason: "녹화 원본 줄이기")
+        let activity = ProcessInfo.processInfo.beginActivity(options: .background, reason: L("녹화 원본 줄이기"))
         defer { ProcessInfo.processInfo.endActivity(activity); try? fm.removeItem(at: part) }
         do {
             let asset = AVURLAsset(url: r.wide)

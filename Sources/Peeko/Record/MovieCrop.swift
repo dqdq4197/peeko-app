@@ -4,7 +4,7 @@ import SwiftUI
 /// 녹화 화면 자르기. 원본은 그대로 두고 남길 곳만 적어 둔다.
 /// 줌과 포인터, 말풍선은 원본의 자리로 적혀 있어서, 자르거나 되돌려도 가리키던 곳을 그대로 가리킨다.
 extension MovieModel {
-    static let cropRatios: [(name: String, value: CGFloat?)] = [("자유", nil), ("원본", 0), ("1:1", 1), ("4:3", 4.0 / 3), ("16:9", 16.0 / 9), ("9:16", 9.0 / 16)]
+    static let cropRatios: [(name: String, value: CGFloat?)] = [(L("자유"), nil), (L("원본"), 0), ("1:1", 1), ("4:3", 4.0 / 3), ("16:9", 16.0 / 9), ("9:16", 9.0 / 16)]
     /// 이보다 작게는 자르지 않는다(화소).
     static let leastCrop: CGFloat = 64
 
@@ -146,19 +146,19 @@ struct CropPanel: View {
     var close: () -> Void = {}, needs: (CGFloat) -> Void = { _ in }
     var body: some View {
         let b = model.cropBox
-        SidePanel(title: "자르기", key: "X", reset: model.crop == nil ? nil : { model.resetCrop() }, close: close, needs: needs) { EmptyView() } content: {
+        SidePanel(title: L("자르기"), key: "X", reset: model.crop == nil ? nil : { model.resetCrop() }, close: close, needs: needs) { EmptyView() } content: {
             VStack(alignment: .leading, spacing: 9) {
-                name("비율")
+                name(L("비율"))
                 Segments(count: MovieModel.cropRatios.count, selected: model.cropRatio, tint: .primary, cell: nil, name: { MovieModel.cropRatios[$0].name }, pick: { model.setCropRatio($0) }) { i in
                     Text(MovieModel.cropRatios[i].name).font(.system(size: 11.5, weight: .medium)).monospacedDigit().fixedSize()
                 }
-                name("크기").padding(.top, 5)
+                name(L("크기")).padding(.top, 5)
                 HStack(spacing: 8) {
-                    field("너비", Int(b.width)) { model.sizeCrop(width: $0) }
+                    field(L("너비"), Int(b.width)) { model.sizeCrop(width: $0) }
                     Text("×").foregroundStyle(.secondary)
-                    field("높이", Int(b.height)) { model.sizeCrop(height: $0) }
+                    field(L("높이"), Int(b.height)) { model.sizeCrop(height: $0) }
                 }
-                PanelHint(model.crop == nil ? "영상 위에서 끌어 남길 곳을 정합니다. 원본은 그대로 남습니다." : "원본 \(Int(model.size.width))×\(Int(model.size.height))은 그대로 남아 있어, 언제든 다시 열어 바꿀 수 있습니다.").padding(.top, 2)
+                PanelHint(model.crop == nil ? L("영상 위에서 끌어 남길 곳을 정합니다. 원본은 그대로 남습니다.") : L("원본 \(Int(model.size.width))×\(Int(model.size.height))은 그대로 남아 있어, 언제든 다시 열어 바꿀 수 있습니다.")).padding(.top, 2)
             }.font(.system(size: 12.5))
         }
     }

@@ -27,16 +27,16 @@ struct AdjustBar: View {
                 HStack(spacing: 3) {
                     Image(systemName: "timer").foregroundStyle(.secondary).accessibilityHidden(true)
                     ForEach([0, 3, 5, 10], id: \.self) { s in
-                        chip(s == 0 ? "바로" : "\(s)초", options.delay == s) { options.delay = s }
+                        chip(s == 0 ? L("바로") : L("\(s)초"), options.delay == s) { options.delay = s }
                     }
                 }
             }
             HStack(spacing: 8) {
-                button("캡처", "camera.fill", true) { run(.capture) }
-                button("녹화", "record.circle") { run(.record) }
-                button("스크롤", "arrow.up.and.down.square") { run(.scroll) }
-                button("텍스트", "text.viewfinder") { run(.text) }
-                button("취소", "xmark", action: cancel)
+                button(L("캡처"), "camera.fill", true) { run(.capture) }
+                button(L("녹화"), "record.circle") { run(.record) }
+                button(L("스크롤"), "arrow.up.and.down.square") { run(.scroll) }
+                button(L("텍스트"), "text.viewfinder") { run(.text) }
+                button(L("취소"), "xmark", action: cancel)
             }
         }
         .font(.system(size: 12, weight: .medium))

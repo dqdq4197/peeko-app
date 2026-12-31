@@ -14,16 +14,16 @@ final class MicEar: NSObject, Ear, AVCaptureAudioDataOutputSampleBufferDelegate,
     init(_ id: String) { self.id = id }
     static func device(_ id: String) -> AVCaptureDevice? { (id.isEmpty ? nil : AVCaptureDevice(uniqueID: id)) ?? AVCaptureDevice.default(for: .audio) }
     func start(_ heard: @escaping @Sendable ([Float], Double) -> Void) async throws {
-        guard await AVCaptureDevice.requestAccess(for: .audio) else { await PermitCard.offer(.mic); throw CaptureError("마이크 권한이 꺼져 있습니다.") }
-        guard let d = Self.device(id), let i = try? AVCaptureDeviceInput(device: d), session.canAddInput(i) else { throw CaptureError("마이크를 찾을 수 없습니다.") }
+        guard await AVCaptureDevice.requestAccess(for: .audio) else { await PermitCard.offer(.mic); throw CaptureError(L("마이크 권한이 꺼져 있습니다.")) }
+        guard let d = Self.device(id), let i = try? AVCaptureDeviceInput(device: d), session.canAddInput(i) else { throw CaptureError(L("마이크를 찾을 수 없습니다.")) }
         let o = AVCaptureAudioDataOutput()
         o.audioSettings = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: Polish.rate, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false]
-        guard session.canAddOutput(o) else { throw CaptureError("마이크를 켤 수 없습니다.") }
+        guard session.canAddOutput(o) else { throw CaptureError(L("마이크를 켤 수 없습니다.")) }
         session.addInput(i); session.addOutput(o)
         self.heard = heard
         o.setSampleBufferDelegate(self, queue: queue)
         await withCheckedContinuation { c in queue.async { self.session.startRunning(); c.resume() } }
-        guard session.isRunning else { throw CaptureError("마이크를 켤 수 없습니다.") }
+        guard session.isRunning else { throw CaptureError(L("마이크를 켤 수 없습니다.")) }
     }
     func captureOutput(_ output: AVCaptureOutput, didOutput b: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let d = b.dataBuffer else { return }
@@ -127,7 +127,7 @@ final class Recital {
                 spot = start - lead
                 let armed = await model.deck.arm(at: spot, until: end)
                 guard !done else { return }
-                guard armed else { throw CaptureError("영상을 재생할 수 없습니다.") }
+                guard armed else { throw CaptureError(L("영상을 재생할 수 없습니다.")) }
                 guard !done else { return }
                 model.beginEdit()
                 zero = Self.now + (lead > 0 ? 0.4 + lead : 3); begun = zero - lead
@@ -139,7 +139,7 @@ final class Recital {
             } catch { fail(error) }
         }
     }
-    private func fail(_ e: Error) { guard !done else { return }; cancel(); HUD.show((e as? CaptureError)?.localizedDescription ?? "목소리를 녹음할 수 없습니다") }
+    private func fail(_ e: Error) { guard !done else { return }; cancel(); HUD.show((e as? CaptureError)?.localizedDescription ?? L("목소리를 녹음할 수 없습니다")) }
     /// 영상이 지금 어디까지 갔는지.
     private var place: Double { min(end, max(spot, model.deck.now)) }
 
@@ -159,7 +159,7 @@ final class Recital {
             t.length = now - zero; t.ticks = s.ticks
             if hold == nil, playing, now > begun + 0.2, !model.deck.rolling { model.take = t; freeze(tail: true); return }
             // 마이크가 빠지면 거기까지만 쓴다.
-            if s.last < now - 2, now - zero > 2 { HUD.show("마이크가 끊겨 녹음을 멈췄습니다"); finish(); return }
+            if s.last < now - 2, now - zero > 2 { HUD.show(L("마이크가 끊겨 녹음을 멈췄습니다")); finish(); return }
             if t.tail, let h = hold, now - max(h.since, s.spoke) > Self.quiet { model.take = t; finish(); return }
         }
         if t != model.take { model.take = t }
@@ -292,7 +292,7 @@ extension MovieModel {
         // 끝까지 본 뒤에 누르면 처음부터 시작한다. 이미 입힌 목소리가 있으면 이어서 말할 수 있게 그 자리에 둔다.
         var u = min(trim.end, max(trim.start, reel.joined(time)))
         if says.isEmpty, u > trim.end - 0.05 { u = trim.start }
-        do { recital = try Recital(self, from: u, ear: Self.ears?() ?? MicEar(micID), monitor: monitors); recital?.open() } catch { take = nil; HUD.show("목소리를 녹음할 수 없습니다") }
+        do { recital = try Recital(self, from: u, ear: Self.ears?() ?? MicEar(micID), monitor: monitors); recital?.open() } catch { take = nil; HUD.show(L("목소리를 녹음할 수 없습니다")) }
     }
     /// 점검할 때 마이크 대신 쓸 소리.
     static var ears: (() -> any Ear)?

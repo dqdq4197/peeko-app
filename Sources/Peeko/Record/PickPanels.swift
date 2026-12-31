@@ -155,25 +155,25 @@ struct ZoomPanel: View {
     static let scales = [1.5, 2, 2.5, 3]
     var body: some View {
         let z = model.zoomOn ? model.pickedZoom : nil
-        SidePanel(title: "줌", key: "Z", aside: z.map { MovieModel.seconds(model.reel.joined($0).length) }, close: close, needs: needs) { EmptyView() } content: {
+        SidePanel(title: L("줌"), key: "Z", aside: z.map { MovieModel.seconds(model.reel.joined($0).length) }, close: close, needs: needs) { EmptyView() } content: {
             VStack(alignment: .leading, spacing: 10) {
                 if let z { picked(z).transition(.opacity) } else {
-                    PanelRow("영상에 줌 쓰기") { PanelSwitch(name: "영상에 줌 쓰기", on: Binding(get: { model.zoomOn }, set: { model.setZoom($0) })) }
-                    if model.zoomOn { idle.transition(.opacity) } else { PanelHint(model.clicks.isEmpty ? "원하는 곳을 크게 보여 줍니다." : "클릭한 곳으로 다가갔다 돌아옵니다.").transition(.opacity) }
+                    PanelRow(L("영상에 줌 쓰기")) { PanelSwitch(name: L("영상에 줌 쓰기"), on: Binding(get: { model.zoomOn }, set: { model.setZoom($0) })) }
+                    if model.zoomOn { idle.transition(.opacity) } else { PanelHint(model.clicks.isEmpty ? L("원하는 곳을 크게 보여 줍니다.") : L("클릭한 곳으로 다가갔다 돌아옵니다.")).transition(.opacity) }
                 }
             }.font(.system(size: 12.5))
         }
         .animation(still ? nil : .snappy(duration: 0.22), value: model.zoomOn).animation(still ? nil : .easeOut(duration: 0.16), value: model.pickedZoom == nil)
     }
     @ViewBuilder private func picked(_ z: Zoom) -> some View {
-        PanelChoice(name: "확대", all: Self.scales, value: Self.scales.first { abs($0 - z.scale) < 0.05 }, title: ZoomLane.name) { s in model.edit { model.setScale(s) } }
+        PanelChoice(name: L("확대"), all: Self.scales, value: Self.scales.first { abs($0 - z.scale) < 0.05 }, title: ZoomLane.name) { s in model.edit { model.setScale(s) } }
         AimPad(model: model, zoom: z)
-        PanelDelete(title: "이 줌 지우기") { model.removePicked() }
+        PanelDelete(title: L("이 줌 지우기")) { model.removePicked() }
     }
     @ViewBuilder private var idle: some View {
-        PanelHint(model.zooms.isEmpty ? "시간 줄 아래 빈 줄을 누르면 그 자리에 줌이 생깁니다." : "시간 줄의 줌 칸을 누르면 배율과 보여 줄 곳을 고칠 수 있습니다.")
-        Own { PanelButton(title: "재생선 자리에 줌 넣기", symbol: "plus", main: true) { model.insertZoom() }.disabled(model.gap(at: model.time) == nil) }
-        if !model.clicks.isEmpty, model.strayed { PanelButton(title: "클릭한 곳대로 되돌리기", symbol: "arrow.counterclockwise") { model.resetZooms() } }
+        PanelHint(model.zooms.isEmpty ? L("시간 줄 아래 빈 줄을 누르면 그 자리에 줌이 생깁니다.") : L("시간 줄의 줌 칸을 누르면 배율과 보여 줄 곳을 고칠 수 있습니다."))
+        Own { PanelButton(title: L("재생선 자리에 줌 넣기"), symbol: "plus", main: true) { model.insertZoom() }.disabled(model.gap(at: model.time) == nil) }
+        if !model.clicks.isEmpty, model.strayed { PanelButton(title: L("클릭한 곳대로 되돌리기"), symbol: "arrow.counterclockwise") { model.resetZooms() } }
     }
 }
 
@@ -220,7 +220,7 @@ struct AimPad: View {
                 }
                 .frame(maxWidth: .infinity).animation(still || grip != nil ? nil : .snappy(duration: 0.24), value: r)
             }.aspectRatio(max(1.2, aspect), contentMode: .fit)
-            if many { PanelHint("보여 줄 곳 \(n + 1)/\(zoom.stops.count). 재생선을 옮기면 다음 자리를 맞춥니다.") }
+            if many { PanelHint(L("보여 줄 곳 \(n + 1)/\(zoom.stops.count). 재생선을 옮기면 다음 자리를 맞춥니다.")) }
         }
         .task(id: [zoom.id.hashValue, n, Int(zoom.held.lowerBound * 4)]) { await load(n) }
         .accessibilityElement(children: .ignore).accessibilityLabel("보여 줄 곳").accessibilityValue("가로 \(Int(zoom.stops[n].x * 100))%, 세로 \(Int(zoom.stops[n].y * 100))%")
@@ -248,27 +248,27 @@ struct ClipPanel: View {
     var close: () -> Void = {}, needs: (CGFloat) -> Void = { _ in }
     private var clip: Clip? { model.reel.clips.first { $0.id == model.pickedClip } }
     var body: some View {
-        SidePanel(title: clip?.isHold == true ? "멈춘 장면" : "조각", key: "C", aside: clip.flatMap { $0.isHold ? nil : MovieModel.seconds($0.length) }, close: close, needs: needs) { EmptyView() } content: {
+        SidePanel(title: clip?.isHold == true ? L("멈춘 장면") : L("조각"), key: "C", aside: clip.flatMap { $0.isHold ? nil : MovieModel.seconds($0.length) }, close: close, needs: needs) { EmptyView() } content: {
             VStack(alignment: .leading, spacing: 10) {
                 if let c = clip, c.isHold {
                     // 짧은 시간을 고르기 쉽게 두 배씩 늘어나는 막대로 둔다.
-                    FillSlider(name: "멈춰 두는 시간", value: Binding(get: { log2(CGFloat(model.pickedHold?.length ?? 2)) }, set: { model.setHold(c.id, (Double(exp2($0)) * 10).rounded() / 10) }), range: -1...log2(CGFloat(max(16, c.length.rounded(.up)))), normal: 1,
+                    FillSlider(name: L("멈춰 두는 시간"), value: Binding(get: { log2(CGFloat(model.pickedHold?.length ?? 2)) }, set: { model.setHold(c.id, (Double(exp2($0)) * 10).rounded() / 10) }), range: -1...log2(CGFloat(max(16, c.length.rounded(.up)))), normal: 1,
                                text: { MovieModel.seconds((Double(exp2($0)) * 10).rounded() / 10) }, held: { $0 ? model.beginEdit() : model.endEdit() })
-                    PanelHint("화면만 멈추고 목소리와 음악은 이어집니다.")
+                    PanelHint(L("화면만 멈추고 목소리와 음악은 이어집니다."))
                 } else if let c = clip {
                     let from = model.source(of: c)
                     if let from { Text(from.name).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(from.name) }
-                    PanelChoice(name: "빠르기", all: Clip.rates, value: c.rate, title: ZoomLane.name) { model.setRate(c.id, $0) }
-                    if let from, from.odd { PanelChoice(name: "화면", all: [false, true], value: from.fills, title: { $0 ? "꽉 채우기" : "모두 보이기" }) { model.setFills(from.index, $0) } }
+                    PanelChoice(name: L("빠르기"), all: Clip.rates, value: c.rate, title: ZoomLane.name) { model.setRate(c.id, $0) }
+                    if let from, from.odd { PanelChoice(name: L("화면"), all: [false, true], value: from.fills, title: { $0 ? L("꽉 채우기") : L("모두 보이기") }) { model.setFills(from.index, $0) } }
                 } else {
-                    PanelHint(model.reel.clips.count > 1 ? "필름에서 조각을 누르면 빠르기를 바꾸거나 지울 수 있습니다." : "영상을 나누면 조각마다 빠르기를 바꾸거나 지울 수 있습니다.")
+                    PanelHint(model.reel.clips.count > 1 ? L("필름에서 조각을 누르면 빠르기를 바꾸거나 지울 수 있습니다.") : L("영상을 나누면 조각마다 빠르기를 바꾸거나 지울 수 있습니다."))
                 }
                 if clip != nil { PanelRule() }
                 VStack(spacing: 2) {
-                    PanelButton(title: "재생선에서 나누기", symbol: "scissors", key: "S", main: clip == nil) { model.split() }.disabled(!model.splits)
-                    PanelButton(title: "재생선에서 멈춰 두기", symbol: "pause.rectangle", key: "H") { model.freeze() }
+                    PanelButton(title: L("재생선에서 나누기"), symbol: "scissors", key: "S", main: clip == nil) { model.split() }.disabled(!model.splits)
+                    PanelButton(title: L("재생선에서 멈춰 두기"), symbol: "pause.rectangle", key: "H") { model.freeze() }
                 }
-                if let c = clip { PanelDelete(title: c.isHold ? "멈춤 빼기" : model.alone(c.id) != nil ? "이 조각 빼기" : "이 조각 지우기") { model.removeClip(c.id) }.disabled(!model.canRemoveClip) }
+                if let c = clip { PanelDelete(title: c.isHold ? L("멈춤 빼기") : model.alone(c.id) != nil ? L("이 조각 빼기") : L("이 조각 지우기")) { model.removeClip(c.id) }.disabled(!model.canRemoveClip) }
             }.font(.system(size: 12.5))
         }
     }
@@ -280,8 +280,8 @@ struct PickedSpan: View {
     let model: MovieModel
     var body: some View {
         if let s = model.pickedPart {
-            PanelChoice(name: "이 구간에서", all: FaceSpan.Kind.allCases, value: s.kind, title: \.title) { model.setSpan($0) }
-            PanelButton(title: "이 구간 지우기", symbol: "trash", key: "⌫", quiet: true) { model.removeSpan() }
+            PanelChoice(name: L("이 구간에서"), all: FaceSpan.Kind.allCases, value: s.kind, title: \.title) { model.setSpan($0) }
+            PanelButton(title: L("이 구간 지우기"), symbol: "trash", key: "⌫", quiet: true) { model.removeSpan() }
             PanelRule()
         }
     }

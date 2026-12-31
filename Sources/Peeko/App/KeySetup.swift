@@ -37,9 +37,9 @@ struct SystemKeys {
 final class KeySetup: ObservableObject {
     struct Target { let id: String, title: String, combo: KeyCombo, system: Int, character: Int }
     nonisolated static let targets = [
-        Target(id: "capture-fullscreen", title: "전체 화면 캡처", combo: KeyCombo(kVK_ANSI_3, [.command, .shift]), system: 28, character: 51),
-        Target(id: "capture-area", title: "영역 캡처", combo: KeyCombo(kVK_ANSI_4, [.command, .shift]), system: 30, character: 52),
-        Target(id: "capture-adjust", title: "영역 조절, 녹화", combo: KeyCombo(kVK_ANSI_5, [.command, .shift]), system: 184, character: 53),
+        Target(id: "capture-fullscreen", title: L("전체 화면 캡처"), combo: KeyCombo(kVK_ANSI_3, [.command, .shift]), system: 28, character: 51),
+        Target(id: "capture-area", title: L("영역 캡처"), combo: KeyCombo(kVK_ANSI_4, [.command, .shift]), system: 30, character: 52),
+        Target(id: "capture-adjust", title: L("영역 조절, 녹화"), combo: KeyCombo(kVK_ANSI_5, [.command, .shift]), system: 184, character: 53),
     ]
     enum State { case off, manual, on }
     static let shared = KeySetup(shortcuts: .shared, system: .live, defaults: .standard, rivals: { runningRivals() })

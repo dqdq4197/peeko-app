@@ -175,14 +175,14 @@ struct FillPicker: View {
         VStack(spacing: 6) {
             HStack(spacing: 6) { card(false); card(true) }
             if model.filling {
-                PanelRow(model.clicks.isEmpty ? "포인터 따라가기" : "클릭한 곳 따라가기", note: model.panWork.follow ? nil : "영상을 끌어 자리를 고릅니다") {
+                PanelRow(model.clicks.isEmpty ? L("포인터 따라가기") : L("클릭한 곳 따라가기"), note: model.panWork.follow ? nil : L("영상을 끌어 자리를 고릅니다")) {
                     Toggle("클릭한 곳 따라가기", isOn: Binding(get: { model.panWork.follow }, set: { model.setFollow($0) })).labelsHidden().toggleStyle(.switch).controlSize(.mini)
                 }.transition(.opacity)
             }
         }
     }
     private func card(_ fill: Bool) -> some View {
-        let on = model.filling == fill, name = fill ? "채우기" : "맞추기", r = model.stage.ratio ?? 1, h: CGFloat = 22, w = min(34, h * r), a = model.frameSize.width / max(1, model.frameSize.height)
+        let on = model.filling == fill, name = fill ? L("채우기") : L("맞추기"), r = model.stage.ratio ?? 1, h: CGFloat = 22, w = min(34, h * r), a = model.frameSize.width / max(1, model.frameSize.height)
         let box = w < h * r ? CGSize(width: w, height: w / r) : CGSize(width: w, height: h), tall = min(box.height - 5, (box.width - 5) / a)
         return Button { model.setFill(fill) } label: {
             HStack(spacing: 8) {

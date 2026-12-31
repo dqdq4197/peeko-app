@@ -52,7 +52,7 @@ final class DialView: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        setAccessibilityElement(true); setAccessibilityRole(.slider); setAccessibilityLabel("기울기")
+        setAccessibilityElement(true); setAccessibilityRole(.slider); setAccessibilityLabel(L("기울기"))
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
     required init?(coder: NSCoder) { fatalError() }

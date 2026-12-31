@@ -15,14 +15,14 @@ struct BackdropPanel<Host: BackdropHost>: View {
     @Still private var still
 
     private static var grid: [GridItem] { Array(repeating: GridItem(.fixed(34), spacing: 6), count: 6) }
-    private static var ratios: [(String, CGFloat?)] { [("자동", nil), ("1:1", 1), ("4:3", 4.0 / 3), ("3:2", 1.5), ("16:9", 16.0 / 9), ("9:16", 9.0 / 16)] }
+    private static var ratios: [(String, CGFloat?)] { [(L("자동"), nil), ("1:1", 1), ("4:3", 4.0 / 3), ("3:2", 1.5), ("16:9", 16.0 / 9), ("9:16", 9.0 / 16)] }
     private var stage: Stage { editor.stage }
     private var on: Bool { stage.backdrop != nil }
-    private var noun: String { editor.moves ? "영상" : "이미지" }
+    private var noun: String { editor.moves ? L("영상") : L("이미지") }
 
     var body: some View {
-        SidePanel(title: "배경", key: "B", close: close, needs: needs) {
-            if !on, let last = presets.last { PanelChip(name: "지난 배경", hint: "마지막에 쓴 배경과 설정으로") { apply(last) }.transition(.opacity) }
+        SidePanel(title: L("배경"), key: "B", close: close, needs: needs) {
+            if !on, let last = presets.last { PanelChip(name: L("지난 배경"), hint: L("마지막에 쓴 배경과 설정으로")) { apply(last) }.transition(.opacity) }
         } content: { sections }
             .overlay { if dropping { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor, lineWidth: 2).padding(4).allowsHitTesting(false) } }
             .onDrop(of: [.fileURL], isTargeted: $dropping) { items in
@@ -41,17 +41,17 @@ struct BackdropPanel<Host: BackdropHost>: View {
             if editor.moves { ratio; PanelRule() }
             VStack(alignment: .leading, spacing: 8) {
                 LazyVGrid(columns: Self.grid, spacing: 6) {
-                    tile("없음", stage.backdrop == nil, glance: with(nil)) { Image(systemName: "nosign").foregroundStyle(.secondary) } action: { pick(nil) }
-                    fill("\(noun)에서 뽑은 색", Stage.autoColor, badge: "eyedropper.halffull")
-                    fill(editor.moves ? "영상을 흐리게" : "이미지를 흐리게", Stage.selfBlur, badge: "drop.fill")
+                    tile(L("없음"), stage.backdrop == nil, glance: with(nil)) { Image(systemName: "nosign").foregroundStyle(.secondary) } action: { pick(nil) }
+                    fill(L("\(noun)에서 뽑은 색"), Stage.autoColor, badge: "eyedropper.halffull")
+                    fill(editor.moves ? L("영상을 흐리게") : L("이미지를 흐리게"), Stage.selfBlur, badge: "drop.fill")
                     ForEach(Drawing.backdrops.indices, id: \.self) { fill(Drawing.backdrops[$0].name, $0) }
-                    tile("단색", stage.backdrop == Drawing.solid, glance: with(Drawing.solid)) {
+                    tile(L("단색"), stage.backdrop == Drawing.solid, glance: with(Drawing.solid)) {
                         solid
                         Image(systemName: "paintpalette.fill").font(.system(size: 11)).foregroundStyle(.white).shadow(color: .black.opacity(0.6), radius: 2)
                     } action: { pick(Drawing.solid) }
                 }
                 if stage.backdrop == Drawing.solid {
-                    PanelRow("색 고르기") {
+                    PanelRow(L("색 고르기")) {
                         Button { picking.toggle() } label: {
                             HStack(spacing: 7) {
                                 Text("#\(HSB.hex(solid))").font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(.secondary)
@@ -69,46 +69,46 @@ struct BackdropPanel<Host: BackdropHost>: View {
                 }
             }
             PanelRule()
-            PanelSection("사진") {
+            PanelSection(L("사진")) {
                 LazyVGrid(columns: Self.grid, spacing: 6) {
-                    tile("지금 바탕화면", false) { Image(systemName: "desktopcomputer").foregroundStyle(.secondary) } action: { useDesktop() }
-                    tile("사진 고르기…", false) { Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary) } action: { choose() }
+                    tile(L("지금 바탕화면"), false) { Image(systemName: "desktopcomputer").foregroundStyle(.secondary) } action: { useDesktop() }
+                    tile(L("사진 고르기…"), false) { Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary) } action: { choose() }
                     ForEach(editor.pictures, id: \.self) { name in
-                        Removable(name: "이 사진 빼기") { editor.removePicture(name) } content: {
-                            tile("배경 사진", stage.backdrop == Stage.picked && stage.picture == name, glance: with(Stage.picked, name)) { image(Stage(backdrop: Stage.picked, picture: name)) } action: {
+                        Removable(name: L("이 사진 빼기")) { editor.removePicture(name) } content: {
+                            tile(L("배경 사진"), stage.backdrop == Stage.picked && stage.picture == name, glance: with(Stage.picked, name)) { image(Stage(backdrop: Stage.picked, picture: name)) } action: {
                                 editor.changeStage { $0.picture = name; $0.backdrop = Stage.picked }
                             }
                         }.transition(.scale(scale: 0.8).combined(with: .opacity))
                     }
                 }
-                if stage.backdrop == Stage.picked { slider("흐리게", \.blur, 0...1).transition(.opacity) }
+                if stage.backdrop == Stage.picked { slider(L("흐리게"), \.blur, 0...1).transition(.opacity) }
             }
             PanelRule()
             PanelSection(noun, reset: shaped ? { editor.changeStage { d in Self.shapes.forEach { d[keyPath: $0] = Stage()[keyPath: $0] }; d.balance = false } } : nil) {
                 VStack(spacing: 4) {
-                    slider("여백", \.padding, 0...0.3)
-                    if !editor.moves { slider("안쪽 여백", \.inset, 0...0.2).disabled(clear) }
-                    slider("모서리", \.corner, 0...0.12).disabled(clear)
-                    slider("그림자", \.shadow, 0...0.9)
+                    slider(L("여백"), \.padding, 0...0.3)
+                    if !editor.moves { slider(L("안쪽 여백"), \.inset, 0...0.2).disabled(clear) }
+                    slider(L("모서리"), \.corner, 0...0.12).disabled(clear)
+                    slider(L("그림자"), \.shadow, 0...0.9)
                 }.disabled(!on).opacity(on ? 1 : 0.45)
                 // 꽉 채우면 남는 곳이 없어 자리를 고를 것이 없다. 배경을 고를 때 칸이 밀리지 않게 여기에 둔다.
                 if editor.moves, stage.fills != true { align(on || stage.ratio != nil) }
                 if !editor.moves {
-                    PanelRow("내용을 가운데로", note: clear ? "창 캡처는 창 모양을 그대로 둡니다" : even ? nil : "둘레가 한 가지 색이어야 합니다") {
+                    PanelRow(L("내용을 가운데로"), note: clear ? L("창 캡처는 창 모양을 그대로 둡니다") : even ? nil : L("둘레가 한 가지 색이어야 합니다")) {
                         Toggle("내용을 가운데로", isOn: bind(\.balance)).labelsHidden().toggleStyle(.switch).controlSize(.mini).disabled(!even)
                     }.help("빈 둘레를 네 방향 똑같이 맞춥니다")
                 }
             }.disabled(!on && !editor.moves)
             if !editor.moves { PanelRule(); ratio }
             PanelRule()
-            PanelSection("내 설정") { mine }
+            PanelSection(L("내 설정")) { mine }
         }.font(.system(size: 12.5))
     }
     /// 영상에서는 배경이 없어도 비율을 바꿀 수 있어 맨 위에 둔다.
     private var ratio: some View {
         let movie = editor as? MovieModel, on = on || movie != nil
-        return PanelSection(movie == nil ? "비율과 위치" : "비율", reset: stage.ratio != nil || stage.align != 4 ? { editor.changeStage { $0.ratio = nil; $0.align = 4; $0.fills = nil }; if let movie, movie.panWork != PanWork() { movie.resetPan() } } : nil) {
-                Segments(count: Self.ratios.count, selected: Self.ratios.firstIndex { same($0.1, stage.ratio) }, tint: .primary, cell: nil, name: { "비율 \(Self.ratios[$0].0)" },
+        return PanelSection(movie == nil ? L("비율과 위치") : L("비율"), reset: stage.ratio != nil || stage.align != 4 ? { editor.changeStage { $0.ratio = nil; $0.align = 4; $0.fills = nil }; if let movie, movie.panWork != PanWork() { movie.resetPan() } } : nil) {
+                Segments(count: Self.ratios.count, selected: Self.ratios.firstIndex { same($0.1, stage.ratio) }, tint: .primary, cell: nil, name: { L("비율 \(Self.ratios[$0].0)") },
                          pick: { i in choose(Self.ratios[i].1) }) { Text(Self.ratios[$0].0).font(.system(size: 11, weight: .medium)).monospacedDigit() }
                 if let movie, stage.ratio != nil { FillPicker(model: movie).transition(.opacity) }
                 if movie == nil { align(true) }
@@ -138,8 +138,8 @@ struct BackdropPanel<Host: BackdropHost>: View {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(74), spacing: 6), count: 3), spacing: 6) {
                 ForEach(presets.presets) { p in
                     let chosen = p.id == now?.id, auto = !editor.moves && presets.auto?.id == p.id
-                    Removable(name: "이 설정 빼기") { presets.remove(p.id) } content: {
-                        tile(auto ? "내 설정, 자동으로 입힘" : "내 설정", chosen, size: CGSize(width: 74, height: 52), glance: p.stage) {
+                    Removable(name: L("이 설정 빼기")) { presets.remove(p.id) } content: {
+                        tile(auto ? L("내 설정, 자동으로 입힘") : L("내 설정"), chosen, size: CGSize(width: 74, height: 52), glance: p.stage) {
                             if let t = editor.thumb(p.stage, size: CGSize(width: 74, height: 52), whole: true) { Image(decorative: t, scale: 2) }
                         } action: { apply(p.stage) }
                             .overlay(alignment: .bottomLeading) {
@@ -156,7 +156,7 @@ struct BackdropPanel<Host: BackdropHost>: View {
                 }
             }
             if let now, !editor.moves {
-                PanelRow("새 이미지에 자동으로") {
+                PanelRow(L("새 이미지에 자동으로")) {
                     Toggle("새 이미지에 자동으로", isOn: Binding(get: { presets.auto?.id == now.id }, set: { presets.setAuto($0 ? now.id : nil) })).labelsHidden().toggleStyle(.switch).controlSize(.mini)
                 }.transition(.opacity)
             } else if !on, presets.presets.isEmpty {
@@ -175,7 +175,7 @@ struct BackdropPanel<Host: BackdropHost>: View {
         if p.runModal() == .OK, let u = p.url { editor.usePicture(u) }
     }
     private func useDesktop() {
-        guard let screen = NSApp.keyWindow?.screen ?? NSScreen.main, let u = NSWorkspace.shared.desktopImageURL(for: screen) else { HUD.show("바탕화면 사진을 찾을 수 없습니다"); return }
+        guard let screen = NSApp.keyWindow?.screen ?? NSScreen.main, let u = NSWorkspace.shared.desktopImageURL(for: screen) else { HUD.show(L("바탕화면 사진을 찾을 수 없습니다")); return }
         editor.usePicture(u)
     }
     private var edge: Edge { editor.renderer.edge(editor.renderer.contentRect(editor.canvasDrawing), editor.canvasDrawing) }
@@ -240,7 +240,7 @@ private struct AlignPicker: View {
     let selected: Int, pick: (Int) -> Void
     @Namespace private var space
     @Still private var still
-    private static let names = ["왼쪽 위", "위", "오른쪽 위", "왼쪽", "가운데", "오른쪽", "왼쪽 아래", "아래", "오른쪽 아래"]
+    private static let names = [L("왼쪽 위"), L("위"), L("오른쪽 위"), L("왼쪽"), L("가운데"), L("오른쪽"), L("왼쪽 아래"), L("아래"), L("오른쪽 아래")]
     var body: some View {
         VStack(spacing: 2) {
             ForEach(0..<3, id: \.self) { row in

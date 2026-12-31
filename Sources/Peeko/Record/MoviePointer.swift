@@ -38,8 +38,8 @@ struct PointerFilm: Sendable {
 extension MovieModel {
     enum Side: CaseIterable {
         case crop, backdrop, pointer, zoom, note, sign, clip, sound, face
-        var title: String { switch self { case .crop: "자르기"; case .backdrop: "배경"; case .pointer: "포인터"; case .face: "내 모습"; case .zoom: "줌"; case .note: "글"; case .sign: "표시"; case .clip: "조각"; case .sound: "소리" } }
-        var hint: String { switch self { case .crop: "화면 자르기"; case .backdrop: "배경과 여백"; case .pointer: "포인터 크기와 강조"; case .face: "내 모습의 자리와 모양"; case .zoom: "화면을 크게 보여 주기"; case .note: "설명 글"; case .sign: "화살표, 상자, 강조, 가리기"; case .clip: "조각의 빠르기"; case .sound: "소리, 음악, 효과음" } }
+        var title: String { switch self { case .crop: L("자르기"); case .backdrop: L("배경"); case .pointer: L("포인터"); case .face: L("내 모습"); case .zoom: L("줌"); case .note: L("글"); case .sign: L("표시"); case .clip: L("조각"); case .sound: L("소리") } }
+        var hint: String { switch self { case .crop: L("화면 자르기"); case .backdrop: L("배경과 여백"); case .pointer: L("포인터 크기와 강조"); case .face: L("내 모습의 자리와 모양"); case .zoom: L("화면을 크게 보여 주기"); case .note: L("설명 글"); case .sign: L("화살표, 상자, 강조, 가리기"); case .clip: L("조각의 빠르기"); case .sound: L("소리, 음악, 효과음") } }
         var symbol: String { switch self { case .crop: "crop"; case .backdrop: "photo.artframe"; case .pointer: "cursorarrow"; case .face: "person.crop.circle"; case .zoom: "plus.magnifyingglass"; case .note: "textformat"; case .sign: "arrow.up.right.square"; case .clip: "film"; case .sound: "speaker.wave.2" } }
         var key: Character { switch self { case .crop: "x"; case .backdrop: "b"; case .pointer: "p"; case .face: "f"; case .zoom: "z"; case .note: "t"; case .sign: "d"; case .clip: "c"; case .sound: "a" } }
     }
@@ -151,9 +151,9 @@ struct PointerPanel: View {
     private var base: PointerLook { model.base }
 
     var body: some View {
-        SidePanel(title: "포인터", key: "P", reset: model.raw != nil && (moved || marked) ? { model.changeLook { $0 = base } } : nil, close: close, needs: needs) {
+        SidePanel(title: L("포인터"), key: "P", reset: model.raw != nil && (moved || marked) ? { model.changeLook { $0 = base } } : nil, close: close, needs: needs) {
             if model.raw != nil, model.look == nil {
-                PanelChip(name: "추천 모습", hint: "포인터를 조금 키우고 움직임을 부드럽게") { model.changeLook { $0.size = 1.6; $0.smooth = 0.5 } }.transition(.opacity)
+                PanelChip(name: L("추천 모습"), hint: L("포인터를 조금 키우고 움직임을 부드럽게")) { model.changeLook { $0.size = 1.6; $0.smooth = 0.5 } }.transition(.opacity)
             }
         } content: {
             if model.raw != nil { sections } else { missing }
@@ -164,22 +164,22 @@ struct PointerPanel: View {
 
     private var sections: some View {
         VStack(alignment: .leading, spacing: 8) {
-            FillSlider(name: "크기", value: bind(\.size), range: 1...3, normal: base.size, text: { String(format: "%.1f배", $0) })
-            FillSlider(name: "부드럽게", value: bind(\.smooth), range: 0...1, normal: base.smooth, held: { model.smoothing = $0 })
-            PanelRow("2초 멈추면 숨기기") { PanelSwitch(name: "2초 멈추면 숨기기", on: Binding(get: { look.hide }, set: { v in model.changeLook { $0.hide = v } })) }
+            FillSlider(name: L("크기"), value: bind(\.size), range: 1...3, normal: base.size, text: { String(format: L("%.1f배"), $0) })
+            FillSlider(name: L("부드럽게"), value: bind(\.smooth), range: 0...1, normal: base.smooth, held: { model.smoothing = $0 })
+            PanelRow(L("2초 멈추면 숨기기")) { PanelSwitch(name: L("2초 멈추면 숨기기"), on: Binding(get: { look.hide }, set: { v in model.changeLook { $0.hide = v } })) }
             PanelRule()
-            PanelChoice(name: "강조", all: PointerStyle.Mode.allCases, value: look.mode, title: \.title) { m in model.changeLook { $0.mode = m } }
+            PanelChoice(name: L("강조"), all: PointerStyle.Mode.allCases, value: look.mode, title: \.title) { m in model.changeLook { $0.mode = m } }
             if look.mode != .off {
                 HStack(spacing: 4) {
                     ForEach(PointerStyle.Shape.allCases, id: \.self) { s in
-                        PictureTile(title: s.title, label: "강조 모양 \(s.title)", on: look.shape == s) { model.changeLook { $0.shape = s } } picture: { _ in
+                        PictureTile(title: s.title, label: L("강조 모양 \(s.title)"), on: look.shape == s) { model.changeLook { $0.shape = s } } picture: { _ in
                             PointerThumb(shape: s, tint: look.tint, mode: look.mode, zoom: 0.8).frame(maxWidth: .infinity).frame(height: 50)
                                 .background(.primary.opacity(0.07)).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         }
                     }
                 }.padding(.horizontal, -3).transition(.opacity)
                 PointerTints(selected: look.tint, ring: .accentColor) { t in model.changeLook { $0.tint = t } }.frame(maxWidth: .infinity).padding(.vertical, 1).transition(.opacity)
-                FillSlider(name: "강조 크기", value: bind(\.radius), range: 12...44, normal: base.radius, shown: { Int((($0 - 12) / 32 * 100).rounded()) }).transition(.opacity)
+                FillSlider(name: L("강조 크기"), value: bind(\.radius), range: 12...44, normal: base.radius, shown: { Int((($0 - 12) / 32 * 100).rounded()) }).transition(.opacity)
             }
         }.font(.system(size: 12.5))
     }
@@ -197,7 +197,7 @@ struct PointerPanel: View {
             Text(keeps ? "포인터가 화면과 함께 찍힌 녹화입니다. 새로 녹화한 영상부터 크기와 움직임을 바꿀 수 있습니다."
                  : "포인터가 화면과 함께 찍힌 녹화입니다. 아래를 켜고 새로 녹화하면 크기와 움직임을 바꿀 수 있습니다.")
                 .font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            if !keeps { PanelRow("다음 녹화부터 켜기") { Toggle("다음 녹화부터 포인터를 나중에 고칠 수 있게", isOn: $keeps).labelsHidden().toggleStyle(.switch).controlSize(.mini) }.font(.system(size: 12.5)).padding(.top, 6) }
+            if !keeps { PanelRow(L("다음 녹화부터 켜기")) { Toggle("다음 녹화부터 포인터를 나중에 고칠 수 있게", isOn: $keeps).labelsHidden().toggleStyle(.switch).controlSize(.mini) }.font(.system(size: 12.5)).padding(.top, 6) }
         }.frame(maxWidth: .infinity).padding(.horizontal, 14).padding(.top, 60)
     }
 }

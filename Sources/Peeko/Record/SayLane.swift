@@ -134,7 +134,7 @@ struct TakeCard: View {
             Meter(loud: take.loud, ticks: take.hot ? take.ticks : []).frame(height: 34).padding(.horizontal, 4)
             if take.phase == .ending { ProgressView().controlSize(.small).frame(maxWidth: .infinity).frame(height: 34) } else {
                 VStack(spacing: 6) {
-                    PanelButton(title: take.holding ? "장면 다시 재생" : "장면 멈춰 두기", symbol: take.holding ? "play.fill" : "pause.rectangle", key: "H", main: take.holding) { model.recital?.toggle() }.disabled(!take.hot || take.tail)
+                    PanelButton(title: take.holding ? L("장면 다시 재생") : L("장면 멈춰 두기"), symbol: take.holding ? "play.fill" : "pause.rectangle", key: "H", main: take.holding) { model.recital?.toggle() }.disabled(!take.hot || take.tail)
                     Button { if take.hot { model.recital?.finish() } else { model.recital?.cancel() } } label: {
                         HStack(spacing: 8) {
                             Image(systemName: take.hot ? "stop.fill" : "xmark").font(.system(size: 12, weight: .bold)).frame(width: 16)
@@ -142,12 +142,12 @@ struct TakeCard: View {
                         }.foregroundStyle(.white).padding(.horizontal, 12).frame(height: 32).background(Color.take, in: RoundedRectangle(cornerRadius: 9, style: .continuous)).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
-                PanelHint(take.hot ? "Esc를 누르면 녹음을 버립니다." : "말해 보세요. 막대가 움직이면 잘 들리는 것입니다.").padding(.horizontal, 4)
+                PanelHint(take.hot ? L("Esc를 누르면 녹음을 버립니다.") : L("말해 보세요. 막대가 움직이면 잘 들리는 것입니다.")).padding(.horizontal, 4)
             }
         }.padding(8).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 11, style: .continuous)).padding(.horizontal, -10)
     }
     private var title: String {
-        switch take.phase { case .opening: "마이크 켜는 중"; case .counting, .leading: "곧 녹음합니다"; case .rolling: take.holding ? "장면을 멈추고 녹음 중" : "녹음 중"; case .ending: "목소리 다듬는 중" }
+        switch take.phase { case .opening: L("마이크 켜는 중"); case .counting, .leading: L("곧 녹음합니다"); case .rolling: take.holding ? L("장면을 멈추고 녹음 중") : L("녹음 중"); case .ending: L("목소리 다듬는 중") }
     }
     /// 들어온 소리. 시작하기 전에는 지금 크기만 보여 마이크가 듣는지 알 수 있다.
     struct Meter: View {
@@ -177,10 +177,10 @@ struct TakeStage: View {
                 // 녹음하는 동안에는 영상을 눌러도 멈추지 않는다.
                 Color.black.opacity(t.phase == .counting || t.phase == .opening ? 0.3 : 0.001).contentShape(Rectangle())
                 if t.hot { Rectangle().strokeBorder(t.holding ? Color.clip : .take, lineWidth: 3).allowsHitTesting(false).transition(.opacity) }
-                if t.phase == .counting { VStack(spacing: 18) { dial(t, 128); pill("숫자가 끝나면 말하세요", nil) }.transition(.opacity) }
-                if t.phase == .leading { VStack(spacing: 10) { Spacer(); dial(t, 84); pill("앞의 말을 듣고 이어서 말하세요", nil) }.padding(.bottom, 18).transition(.opacity) }
+                if t.phase == .counting { VStack(spacing: 18) { dial(t, 128); pill(L("숫자가 끝나면 말하세요"), nil) }.transition(.opacity) }
+                if t.phase == .leading { VStack(spacing: 10) { Spacer(); dial(t, 84); pill(L("앞의 말을 듣고 이어서 말하세요"), nil) }.padding(.bottom, 18).transition(.opacity) }
                 if t.hot {
-                    VStack { Spacer(); if t.tail { pill("영상이 끝나 마지막 장면에 멈췄습니다. 계속 말해도 됩니다", "pause.fill") } else if t.holding { pill("장면이 멈췄습니다. H를 누르면 이어집니다", "pause.fill") } else if t.length < 5 { pill("말이 길어지면 H로 장면을 멈춰 두세요", nil) } }.padding(.bottom, 16).allowsHitTesting(false).transition(.opacity)
+                    VStack { Spacer(); if t.tail { pill(L("영상이 끝나 마지막 장면에 멈췄습니다. 계속 말해도 됩니다"), "pause.fill") } else if t.holding { pill(L("장면이 멈췄습니다. H를 누르면 이어집니다"), "pause.fill") } else if t.length < 5 { pill(L("말이 길어지면 H로 장면을 멈춰 두세요"), nil) } }.padding(.bottom, 16).allowsHitTesting(false).transition(.opacity)
                 }
             }
         }

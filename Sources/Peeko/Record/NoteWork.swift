@@ -129,7 +129,7 @@ extension MovieModel {
         finishWriting()
         stopPlaying()
         if let n = note(at: reel.joined(t)) { follow(.note); write(n.id); return }
-        guard let g = noteGap(at: t) else { HUD.show("글을 넣을 자리가 좁습니다"); return }
+        guard let g = noteGap(at: t) else { HUD.show(L("글을 넣을 자리가 좁습니다")); return }
         let from = reel.source(g.lowerBound), last = Self.lastNote
         var n = Note(start: from, end: max(from + 1e-7, reel.source(g.upperBound, before: true)), style: last.style, size: last.size)
         n.y = n.style.rest
@@ -233,7 +233,7 @@ extension MovieModel {
         let board = to ?? Self.board
         guard let n = pickedWords, let d = try? JSONEncoder().encode(n) else { return }
         board.clearContents(); board.setData(d, forType: Self.noteType); board.setString(n.text, forType: .string)
-        HUD.show("글을 복사했습니다. ⌘V로 재생선 자리에 붙입니다")
+        HUD.show(L("글을 복사했습니다. ⌘V로 재생선 자리에 붙입니다"))
     }
     /// 복사한 글이나 다른 앱에서 복사한 글자를 재생선 자리에 붙인다.
     @discardableResult func pasteNote(_ from: NSPasteboard? = nil) -> Bool {
@@ -248,7 +248,7 @@ extension MovieModel {
         // 글 위에서 붙이면 그 글의 바로 뒤에 놓는다.
         var u = reel.joined(time)
         if let on = note(at: u) { u = on.end }
-        guard u < reel.total - 0.05, let g = noteGap(at: reel.source(u)) else { HUD.show("글을 넣을 자리가 좁습니다"); return true }
+        guard u < reel.total - 0.05, let g = noteGap(at: reel.source(u)) else { HUD.show(L("글을 넣을 자리가 좁습니다")); return true }
         let end = min(g.lowerBound + max(Note.shortest, n.length), joinedNotes.map(\.start).filter { $0 >= g.lowerBound }.min() ?? reel.total)
         n.id = UUID(); n.start = reel.source(g.lowerBound); n.end = max(n.start + 1e-7, reel.source(end, before: true)); n = pointed(n)
         edit { notes = (notes + [n]).sorted { $0.start < $1.start } }

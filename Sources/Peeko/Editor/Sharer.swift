@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 final class Sharer: NSObject, ObservableObject {
     enum Way: CaseIterable { case airdrop, message, mail, more
-        var name: String { switch self { case .airdrop: "AirDrop"; case .message: "메시지"; case .mail: "메일"; case .more: "더 보기" } }
+        var name: String { switch self { case .airdrop: "AirDrop"; case .message: L("메시지"); case .mail: L("메일"); case .more: L("더 보기") } }
         var service: NSSharingService? {
             switch self { case .airdrop: NSSharingService(named: .sendViaAirDrop); case .message: NSSharingService(named: .composeMessage); case .mail: NSSharingService(named: .composeEmail); case .more: nil }
         }
@@ -58,7 +58,7 @@ final class Sharer: NSObject, ObservableObject {
             let file = await make()
             guard !Task.isCancelled else { return }
             waiting = nil
-            guard let file else { if !long { HUD.show("공유할 파일을 만들지 못했습니다") }; return }
+            guard let file else { if !long { HUD.show(L("공유할 파일을 만들지 못했습니다")) }; return }
             if !long { close() }
             // 팝업이 접힌 다음에 떠야 보내는 창이 가려지거나 함께 닫히지 않는다.
             try? await Moment.wait(0.22)
@@ -78,7 +78,7 @@ final class Sharer: NSObject, ObservableObject {
             p.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
             return
         }
-        guard s.canPerform(withItems: [file]) else { HUD.show("이 Mac에서 \(way.name)을(를) 쓸 수 없습니다"); return }
+        guard s.canPerform(withItems: [file]) else { HUD.show(L("이 Mac에서 \(way.name)을(를) 쓸 수 없습니다")); return }
         s.delegate = self
         service = s
         s.perform(withItems: [file])
@@ -87,12 +87,12 @@ final class Sharer: NSObject, ObservableObject {
 
 extension Sharer: @preconcurrency NSSharingServicePickerDelegate, @preconcurrency NSSharingServiceDelegate {
     func sharingServicePicker(_ p: NSSharingServicePicker, delegateFor service: NSSharingService) -> NSSharingServiceDelegate? { self }
-    func sharingService(_ s: NSSharingService, didShareItems items: [Any]) { service = nil; shared(); HUD.show("공유했습니다") }
+    func sharingService(_ s: NSSharingService, didShareItems items: [Any]) { service = nil; shared(); HUD.show(L("공유했습니다")) }
     func sharingService(_ s: NSSharingService, didFailToShareItems items: [Any], error: Error) {
         service = nil
         let e = error as NSError
         if e.domain == NSCocoaErrorDomain, e.code == NSUserCancelledError { return }   // 직접 그만둔 것은 알릴 일이 아니다.
-        HUD.show("공유하지 못했습니다: \(e.localizedDescription)")
+        HUD.show(L("공유하지 못했습니다: \(e.localizedDescription)"))
     }
     func sharingService(_ s: NSSharingService, sourceFrameOnScreenForShareItem item: Any) -> NSRect { frame() }
     func sharingService(_ s: NSSharingService, transitionImageForShareItem item: Any, contentRect: UnsafeMutablePointer<NSRect>) -> NSImage? {
@@ -125,8 +125,8 @@ struct SharePanel: View {
         VStack(alignment: .leading, spacing: 12) {
             // 무엇을 고르든 위의 것은 제자리에 있고 맨 아래 줄만 바뀐다. 누른 줄이 손 밑에서 움직이지 않게 한다.
             ExportPreview(exporter: exporter, still: sharer.what == .work)
-            ShareChoice(sharer: sharer, finished: ("photo", "누구나 열 수 있는 \(o.format.name)"), work: "Peeko가 있는 Mac에서 이어서",
-                        safe: "가리거나 잘라 낸 부분의 원본은 들어가지 않습니다.", warning: "가리거나 잘라 낸 부분의 원본도 들어갑니다.\n믿을 수 있는 사람에게만 보내세요.")
+            ShareChoice(sharer: sharer, finished: ("photo", L("누구나 열 수 있는 \(o.format.name)")), work: L("Peeko가 있는 Mac에서 이어서"),
+                        safe: L("가리거나 잘라 낸 부분의 원본은 들어가지 않습니다."), warning: L("가리거나 잘라 낸 부분의 원본도 들어갑니다.\n믿을 수 있는 사람에게만 보내세요."))
             ShareTiles(sharer: sharer, close: close)
             if sharer.what == .work { SaveWorkRow(action: saveWork) } else { VStack(alignment: .leading, spacing: 12) {
                 Button { adjusting.toggle() } label: {
@@ -161,8 +161,8 @@ struct ShareChoice: View {
     @Still private var still
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            row(.finished, finished.symbol, "완성본", finished.note)
-            row(.work, "square.and.pencil", "이어서 편집할 파일", work)
+            row(.finished, finished.symbol, L("완성본"), finished.note)
+            row(.work, "square.and.pencil", L("이어서 편집할 파일"), work)
             Group {
                 if sharer.what == .work { Label { Text(warning) } icon: { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange) } } else { Text(safe) }
             }.font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2).frame(maxWidth: .infinity, minHeight: 28, maxHeight: 28, alignment: .topLeading).padding(.top, 4).id(sharer.what).transition(.opacity)
@@ -220,8 +220,8 @@ struct FilmSharePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             FilmPreview(image: model.renderer.base, seconds: model.trim.end - model.trim.start)
-            ShareChoice(sharer: sharer, finished: ("film", "누구나 볼 수 있는 동영상\(model.size(.movie(model.quality, model.rate(model.quality))).map { " · \($0)" } ?? "")"), work: "Peeko가 있는 Mac에서 이어서\(size > 0 ? " · \(DiskRoom.text(size))" : "")",
-                        safe: "잘라 낸 장면과 소리는 들어가지 않습니다.", warning: "잘라 낸 장면과 소리의 원본도 들어갑니다.\n믿을 수 있는 사람에게만 보내세요.")
+            ShareChoice(sharer: sharer, finished: ("film", L("누구나 볼 수 있는 동영상\(model.size(.movie(model.quality, model.rate(model.quality))).map { " · \($0)" } ?? "")")), work: L("Peeko가 있는 Mac에서 이어서\(size > 0 ? " · \(DiskRoom.text(size))" : "")"),
+                        safe: L("잘라 낸 장면과 소리는 들어가지 않습니다."), warning: L("잘라 낸 장면과 소리의 원본도 들어갑니다.\n믿을 수 있는 사람에게만 보내세요."))
             ShareTiles(sharer: sharer, close: close)
             if sharer.what == .work { SaveWorkRow { close(); model.saveWork() } } else {
                 Menu {

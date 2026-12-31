@@ -91,26 +91,26 @@ final class RecordBarModel: ObservableObject {
         seen = mine; if now != shut { shut = now }
     }
     /// 마우스를 올렸을 때 보여 줄 이름과 지금 상태.
-    func label(_ i: Item) -> String { blocked(i) ? "\(i == .camera ? "카메라" : i == .microphone ? "마이크" : "입력 모니터링") 권한이 꺼져 있어 담기지 않음" : state(i) }
+    func label(_ i: Item) -> String { blocked(i) ? L("\(i == .camera ? L("카메라") : i == .microphone ? L("마이크") : L("입력 모니터링")) 권한이 꺼져 있어 담기지 않음") : state(i) }
     private func state(_ i: Item) -> String {
         switch i {
-        case .close: "취소  Esc"
-        case .area: "창을 따라가지 않고 이 자리를 녹화"
-        case .full: isFull ? "원래 크기로" : "전체 화면"
-        case .ratio: "비율: \(AreaMath.ratios[ratioIndex].name)"
-        case .camera: camera.map { id in "내 모습: \(cameras.first { $0.id == id }?.name ?? "")" } ?? "내 모습 끔"
+        case .close: L("취소  Esc")
+        case .area: L("창을 따라가지 않고 이 자리를 녹화")
+        case .full: isFull ? L("원래 크기로") : L("전체 화면")
+        case .ratio: L("비율: \(AreaMath.ratios[ratioIndex].name)")
+        case .camera: camera.map { id in L("내 모습: \(cameras.first { $0.id == id }?.name ?? "")") } ?? L("내 모습 끔")
         case .microphone:
             switch microphone {
-            case nil: "마이크 끔"
-            case "": "마이크: 시스템 기본"
-            case let id?: "마이크: \(microphones.first { $0.id == id }?.name ?? "")"
+            case nil: L("마이크 끔")
+            case "": L("마이크: 시스템 기본")
+            case let id?: L("마이크: \(microphones.first { $0.id == id }?.name ?? "")")
             }
-        case .sound: systemAudio ? "컴퓨터 소리 켬" : "컴퓨터 소리 끔"
-        case .pointer: "포인터 강조: \(pointer.mode.title)"
-        case .keys: ["키 표시 끔", "키 표시: 단축키만", "키 표시: 모든 키"][keys == .off ? 0 : keys == .shortcuts ? 1 : 2]
-        case .more: "녹화 옵션"
-        case .gif: "GIF로 녹화 (소리 없음)  ⌥↩"
-        case .video: "동영상 녹화  ↩"
+        case .sound: systemAudio ? L("컴퓨터 소리 켬") : L("컴퓨터 소리 끔")
+        case .pointer: L("포인터 강조: \(pointer.mode.title)")
+        case .keys: [L("키 표시 끔"), L("키 표시: 단축키만"), L("키 표시: 모든 키")][keys == .off ? 0 : keys == .shortcuts ? 1 : 2]
+        case .more: L("녹화 옵션")
+        case .gif: L("GIF로 녹화 (소리 없음)  ⌥↩")
+        case .video: L("동영상 녹화  ↩")
         }
     }
     func toggle(_ d: Drawer) {
@@ -177,9 +177,9 @@ struct RecordBar: View {
         VStack(spacing: 8) {
             HStack(spacing: 4) {
                 if let w = model.window { window(w) } else {
-                    field("너비", model.width) { model.onResize($0, nil) }
+                    field(L("너비"), model.width) { model.onResize($0, nil) }
                     Text("×").font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
-                    field("높이", model.height) { model.onResize(nil, $0) }
+                    field(L("높이"), model.height) { model.onResize(nil, $0) }
                     icon(.full, model.isFull ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", on: model.isFull) { model.onFull() }
                     icon(.ratio, "aspectratio", text: model.ratioIndex == 0 ? nil : AreaMath.ratios[model.ratioIndex].name, on: model.ratioIndex != 0, open: .ratio) { model.toggle(.ratio) }
                 }
@@ -198,8 +198,8 @@ struct RecordBar: View {
             }
             .padding(3).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
             HStack(spacing: 8) {
-                start(.gif, "GIF 녹화", .white.opacity(0.14)) { run(.recordGIF) }
-                start(.video, "동영상 녹화", Color(red: 0.87, green: 0.23, blue: 0.21)) { run(.record) }
+                start(.gif, L("GIF 녹화"), .white.opacity(0.14)) { run(.recordGIF) }
+                start(.video, L("동영상 녹화"), Color(red: 0.87, green: 0.23, blue: 0.21)) { run(.record) }
             }
         }
         .frame(width: 316)
@@ -375,43 +375,43 @@ struct RecordPopup: View {
         VStack(alignment: .leading, spacing: 8) {
             switch d {
             case .ratio:
-                title("비율")
+                title(L("비율"))
                 segments(AreaMath.ratios.map(\.name), model.ratioIndex) { model.ratioIndex = $0; model.drawer = nil }
             case .camera:
-                title("내 모습")
+                title(L("내 모습"))
                 if model.cameras.count > 4 { ScrollView { cameras }.frame(height: 135) } else { cameras }
                 if model.refused {
-                    note("카메라 권한이 꺼져 있습니다. 시스템 설정에서 Peeko를 켜면 내 모습을 함께 찍을 수 있습니다.")
-                    leave("닫고 시스템 설정 열기…", model.onCameraSettings)
+                    note(L("카메라 권한이 꺼져 있습니다. 시스템 설정에서 Peeko를 켜면 내 모습을 함께 찍을 수 있습니다."))
+                    leave(L("닫고 시스템 설정 열기…"), model.onCameraSettings)
                 } else if !model.cameras.isEmpty {
                     Rectangle().fill(.white.opacity(0.12)).frame(height: 1)
                     Toggle(isOn: Binding(get: { model.mirror }, set: { model.mirror = $0 })) { Text("거울처럼 보기").frame(maxWidth: .infinity, alignment: .leading) }
                         .toggleStyle(.switch).controlSize(.mini).padding(.horizontal, 6)
                 }
             case .microphone:
-                title("마이크")
+                title(L("마이크"))
                 if model.microphones.count > 5 { ScrollView { microphones }.frame(height: 180) } else { microphones }
                 if MicAccess.denied {
-                    note("마이크 권한이 꺼져 있습니다. 시스템 설정에서 Peeko를 켜면 목소리를 함께 담을 수 있습니다.")
-                    leave("닫고 시스템 설정 열기…", model.onMicSettings)
+                    note(L("마이크 권한이 꺼져 있습니다. 시스템 설정에서 Peeko를 켜면 목소리를 함께 담을 수 있습니다."))
+                    leave(L("닫고 시스템 설정 열기…"), model.onMicSettings)
                 }
             case .pointer:
-                title("포인터 강조")
+                title(L("포인터 강조"))
                 segments(PointerStyle.Mode.allCases.map(\.title), model.pointer.mode.rawValue) { model.pointer.mode = .allCases[$0] }
                 if model.pointer.mode != .off { looks.transition(.opacity) }
             case .keys:
-                title("키 표시")
-                segments(["끔", "단축키만", "모든 키"], model.keys == .off ? 0 : model.keys == .shortcuts ? 1 : 2) { model.keys = [.off, .shortcuts, .all][$0] }
-                if model.keys == .all { note("입력한 글자가 영상에 그대로 남습니다.") }
+                title(L("키 표시"))
+                segments([L("끔"), L("단축키만"), L("모든 키")], model.keys == .off ? 0 : model.keys == .shortcuts ? 1 : 2) { model.keys = [.off, .shortcuts, .all][$0] }
+                if model.keys == .all { note(L("입력한 글자가 영상에 그대로 남습니다.")) }
                 if model.keys != .off, !allowed {
-                    note("입력 모니터링 권한이 필요합니다. " + KeyAccess.hint)
-                    leave("닫고 허용하기…", model.onPermission)
+                    note(L("입력 모니터링 권한이 필요합니다. ") + KeyAccess.hint)
+                    leave(L("닫고 허용하기…"), model.onPermission)
                 }
             case .more:
-                title("카운트다운")
-                segments(["끔", "3초", "5초", "10초"], [0, 3, 5, 10].firstIndex(of: model.countdown) ?? -1) { model.countdown = [0, 3, 5, 10][$0] }
-                title("초당 장수").padding(.top, 4)
-                segments(model.rates.map { "\($0)장" }, model.rates.firstIndex(of: model.rate) ?? -1) { model.rate = model.rates[$0] }
+                title(L("카운트다운"))
+                segments([L("끔"), L("3초"), L("5초"), L("10초")], [0, 3, 5, 10].firstIndex(of: model.countdown) ?? -1) { model.countdown = [0, 3, 5, 10][$0] }
+                title(L("초당 장수")).padding(.top, 4)
+                segments(model.rates.map { L("\($0)장") }, model.rates.firstIndex(of: model.rate) ?? -1) { model.rate = model.rates[$0] }
                 Toggle(isOn: Binding(get: { model.dim }, set: { model.dim = $0 })) { Text("영역 밖 어둡게").frame(maxWidth: .infinity, alignment: .leading) }
                     .toggleStyle(.switch).controlSize(.mini).padding(.top, 2)
             }
@@ -438,16 +438,16 @@ struct RecordPopup: View {
     }
     private var cameras: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if model.cameras.isEmpty { note("연결된 카메라가 없습니다.") } else {
-                row("사용 안 함", model.camera == nil) { Task { await model.pick(camera: nil) } }
+            if model.cameras.isEmpty { note(L("연결된 카메라가 없습니다.")) } else {
+                row(L("사용 안 함"), model.camera == nil) { Task { await model.pick(camera: nil) } }
                 ForEach(model.cameras) { c in row(c.name, model.camera == c.id, closes: false) { Task { await model.pick(camera: c.id) } } }
             }
         }
     }
     private var microphones: some View {
         VStack(alignment: .leading, spacing: 0) {
-            row("사용 안 함", model.microphone == nil) { model.microphone = nil }
-            row("시스템 기본", model.microphone == "") { model.microphone = "" }
+            row(L("사용 안 함"), model.microphone == nil) { model.microphone = nil }
+            row(L("시스템 기본"), model.microphone == "") { model.microphone = "" }
             ForEach(model.microphones) { m in row(m.name, model.microphone == m.id) { model.microphone = m.id } }
         }
     }

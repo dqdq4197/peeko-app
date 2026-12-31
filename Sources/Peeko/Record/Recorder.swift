@@ -92,7 +92,7 @@ final class Recorder: ObservableObject {
     /// 따라가며 녹화하는 창.
     private(set) var target: FilmTarget?
     /// 무엇을 녹화하는지. 창 하나를 녹화할 때만 있다.
-    var caption: String? { target.map { away ? "창이 숨어 있음" : $0.name } }
+    var caption: String? { target.map { away ? L("창이 숨어 있음") : $0.name } }
     private var follow: WindowWatch?, rig: WindowRig?
     private let options: RecordOptions
     /// 점검할 때만 정한다. 정하면 카드를 띄우지 않는다.
@@ -165,12 +165,12 @@ final class Recorder: ObservableObject {
         if window == nil { r.marks = AreaMarks(rect, limit: screen.frame) }
         if options.countdown > 0, !(await Countdown.run(options.countdown, over: rect, marks: r.marks)) {
             r.close()
-            if !returning { HUD.show("녹화를 취소했습니다") }
+            if !returning { HUD.show(L("녹화를 취소했습니다")) }
             return false
         }
         do { try await r.begin() } catch {
             await r.rig?.stop(); r.close(); trouble = error.localizedDescription
-            HUD.show("녹화를 시작할 수 없습니다: \(error.localizedDescription)")
+            HUD.show(L("녹화를 시작할 수 없습니다: \(error.localizedDescription)"))
         }
         return true
     }
@@ -181,8 +181,8 @@ final class Recorder: ObservableObject {
             roomy = DiskRoom.level(n) == .fine; free = n
             switch DiskRoom.level(n) {
             case .fine: break
-            case .low: HUD.show("저장 공간이 \(DiskRoom.text(n)) 남아 녹화가 일찍 끝날 수 있습니다"); warned = true
-            case .full: throw CaptureError("저장 공간이 \(DiskRoom.text(n))밖에 남지 않았습니다.")
+            case .low: HUD.show(L("저장 공간이 \(DiskRoom.text(n)) 남아 녹화가 일찍 끝날 수 있습니다")); warned = true
+            case .full: throw CaptureError(L("저장 공간이 \(DiskRoom.text(n))밖에 남지 않았습니다."))
             }
         }
         let systemAudio = options.systemAudio && !options.gif
@@ -193,8 +193,8 @@ final class Recorder: ObservableObject {
         }
         if target != nil {
             for _ in 0..<20 where follow?.passing == true { try await Task.sleep(for: .milliseconds(20)) }
-            guard let w = follow, w.state != .gone else { throw CaptureError("녹화할 창이 닫혔습니다.") }
-            guard w.seen else { throw CaptureError("녹화할 창이 숨어 있습니다. 창을 꺼낸 뒤 다시 녹화하세요.") }
+            guard let w = follow, w.state != .gone else { throw CaptureError(L("녹화할 창이 닫혔습니다.")) }
+            guard w.seen else { throw CaptureError(L("녹화할 창이 숨어 있습니다. 창을 꺼낸 뒤 다시 녹화하세요.")) }
             carry(to: w.frame)
         }
         if options.style.usesIsland(on: screen) { Island.on(screen).attach(self) } else {
@@ -214,7 +214,7 @@ final class Recorder: ObservableObject {
             overlay = RecordOverlay(rect: rect, scale: screen.backingScaleFactor, pointer: options.pointer, keys: keys)
             if follow != nil { carry(to: rect) }
         }
-        if let cam = FaceCam.current, cam.recording, !(await cam.wait()) { FaceCam.end(); HUD.show("카메라가 켜지지 않아 내 모습 없이 녹화합니다") }
+        if let cam = FaceCam.current, cam.recording, !(await cam.wait()) { FaceCam.end(); HUD.show(L("카메라가 켜지지 않아 내 모습 없이 녹화합니다")) }
         hears = microphone
         #if TOOLS
         if Self.hearsAnyway { hears = true }
@@ -258,7 +258,7 @@ final class Recorder: ObservableObject {
         let sink = StreamSink(writer: try MovieWriter(url: url, width: width, height: height, fps: fps, tracks: tracks), queue: queue)
         sink.onError = { [weak self] error in
             Task { @MainActor in
-                HUD.show("녹화가 중단됐습니다: \(error.localizedDescription)")
+                HUD.show(L("녹화가 중단됐습니다: \(error.localizedDescription)"))
                 await self?.stop()
             }
         }
@@ -278,12 +278,12 @@ final class Recorder: ObservableObject {
     // MARK: 창 하나만
 
     private func beginWindow(systemAudio: Bool, microphone: Bool, rung: Double, free: Int64, roomy: Bool) async throws {
-        guard let watch = follow else { throw CaptureError("녹화할 창이 닫혔습니다.") }
+        guard let watch = follow else { throw CaptureError(L("녹화할 창이 닫혔습니다.")) }
         var made: StreamSink?
         let queue = DispatchQueue(label: "peeko.recorder")
         let rig = try WindowRig(watch, gear: .init(
             stream: { [weak self] filter, config, types in
-                guard let self, let made else { throw CaptureError("녹화를 준비하지 못했습니다.") }
+                guard let self, let made else { throw CaptureError(L("녹화를 준비하지 못했습니다.")) }
                 return try makeStream(filter, config, made, types)
             },
             sounds: Self.sounds(systemAudio, microphone), tune: { [weak self] in self?.hear($0, systemAudio: systemAudio, microphone: microphone) },
@@ -318,7 +318,7 @@ final class Recorder: ObservableObject {
     private func turned(_ s: WindowWatch.State) {
         guard halt != nil else { return }
         away = s == .hidden && follow?.passing != true; Island.showing(self)?.objectWillChange.send(); overlay?.asleep = s != .here
-        if s == .gone { Task { await stop(); if custom == nil { HUD.show("창이 닫혀 녹화를 끝내고 저장했습니다") } } }
+        if s == .gone { Task { await stop(); if custom == nil { HUD.show(L("창이 닫혀 녹화를 끝내고 저장했습니다")) } } }
     }
 
     private func run(_ sink: StreamSink, rung: Double, start: () async throws -> Void, halt: @escaping () async -> Void) async throws {
@@ -332,7 +332,7 @@ final class Recorder: ObservableObject {
         marks?.set(.active)   // 실제로 녹화가 시작된 순간
         since = CACurrentMediaTime()
         // 뒤에 있는 앱이라고 macOS가 타이머를 늦추지 않게 한다.
-        activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "화면 녹화")
+        activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: L("화면 녹화"))
         let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.count() } }
         RunLoop.main.add(t, forMode: .common)
         timer = t
@@ -458,10 +458,10 @@ final class Recorder: ObservableObject {
             case .low:
                 // 남은 자리를 본 영상에 쓴다.
                 if let sink { sink.queue.async { sink.dropClean() } }
-                if !warned { warned = true; HUD.show("저장 공간이 \(DiskRoom.text(n)) 남았습니다") }
+                if !warned { warned = true; HUD.show(L("저장 공간이 \(DiskRoom.text(n)) 남았습니다")) }
             case .full:
                 await stop()
-                HUD.show("저장 공간이 부족해 녹화를 끝내고 저장했습니다")
+                HUD.show(L("저장 공간이 부족해 녹화를 끝내고 저장했습니다"))
             }
         }
     }
@@ -523,16 +523,16 @@ final class Recorder: ObservableObject {
             dropRaw()
             defer { sink.map { s in MovieNote.setClicks(s.queue.sync { s.clicks }, url) }; if custom == nil { Ties.shot(url) } }
             // 마무리하지 못했어도 그때까지 적힌 만큼은 살린다.
-            guard let s = await Rescue.repair(url) else { HUD.show("녹화 저장 실패: \(error.localizedDescription)"); return nil }
+            guard let s = await Rescue.repair(url) else { HUD.show(L("녹화 저장 실패: \(error.localizedDescription)")); return nil }
             if custom == nil { QuickAccess.shared.show(url) }
-            HUD.show("녹화가 끊겼지만 \(Rescue.length(s))까지 저장했습니다")
+            HUD.show(L("녹화가 끊겼지만 \(Rescue.length(s))까지 저장했습니다"))
             return url
         }
     }
     /// 변환이 끝난 뒤에만 동영상을 지운다. 실패하거나 도중에 앱이 꺼져도 동영상은 캡처 기록에 남는다.
     private func makeGIF() async -> URL {
         let out = custom?.deletingPathExtension().appendingPathExtension("gif") ?? Library.newURL("gif")
-        if custom == nil { HUD.show("GIF로 만드는 중…") }
+        if custom == nil { HUD.show(L("GIF로 만드는 중…")) }
         do {
             try await GIF.convert(url, to: out, fps: Double(Pace.loadGIF(.standard)))
             try? FileManager.default.removeItem(at: url)
@@ -540,7 +540,7 @@ final class Recorder: ObservableObject {
             return out
         } catch {
             try? FileManager.default.removeItem(at: out)
-            HUD.show("GIF로 만들지 못해 동영상으로 남겼습니다: \(error.localizedDescription)")
+            HUD.show(L("GIF로 만들지 못해 동영상으로 남겼습니다: \(error.localizedDescription)"))
             if custom == nil { QuickAccess.shared.show(url) }
             return url
         }
@@ -554,15 +554,15 @@ final class Recorder: ObservableObject {
         if custom != nil { try? FileManager.default.removeItem(at: url) }
         else if FileManager.default.fileExists(atPath: url.path) {
             do { try Trash.put(url) }
-            catch { HUD.show("휴지통으로 옮기지 못해 캡처 기록에 남겨 두었습니다") }
+            catch { HUD.show(L("휴지통으로 옮기지 못해 캡처 기록에 남겨 두었습니다")) }
         }
         if restart {
             Self.controlsOrigin = origin
-            if let target, FilmTarget.of(target.id) == nil { HUD.show("녹화하던 창이 닫혀 다시 녹화할 수 없습니다"); return }
+            if let target, FilmTarget.of(target.id) == nil { HUD.show(L("녹화하던 창이 닫혀 다시 녹화할 수 없습니다")); return }
             await Self.start(rect, on: screen, options: options, url: custom, window: target)
             Self.controlsOrigin = nil
         }
-        else { HUD.show("녹화를 휴지통으로 옮겼습니다") }
+        else { HUD.show(L("녹화를 휴지통으로 옮겼습니다")) }
     }
     /// quietly면 끝나는 소리를 내지 않는다. 곧바로 다시 녹화할 때다.
     private func finish(quietly: Bool = false) async throws {
@@ -634,15 +634,15 @@ struct RecorderPanel: View {
                 Text(c).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.tail).foregroundStyle(model.away ? Self.amber : .white.opacity(0.7))
                     .frame(width: 80, alignment: .leading).padding(.trailing, 2)
             }
-            button(model.paused ? "play.fill" : "pause.fill", model.paused ? "계속 녹화" : "일시정지") { model.togglePause() }
+            button(model.paused ? "play.fill" : "pause.fill", model.paused ? L("계속 녹화") : L("일시정지")) { model.togglePause() }
             Button { Task { await model.stop() } } label: {
                 RoundedRectangle(cornerRadius: 2.5).fill(.white).frame(width: 10, height: 10).frame(width: 30, height: 26)
                     .background(Color(red: 0.87, green: 0.23, blue: 0.21), in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
             }
             .buttonStyle(BarButtonStyle(fill: 0)).help("녹화 끝내고 저장").accessibilityLabel("녹화 끝내고 저장")
             Rectangle().fill(.white.opacity(0.14)).frame(width: 1, height: 16).padding(.horizontal, 5)
-            button("arrow.counterclockwise", "처음부터 다시 녹화") { Task { await model.discard(restart: true) } }
-            button("trash", "녹화 버리기") { Task { await model.discard(restart: false) } }
+            button("arrow.counterclockwise", L("처음부터 다시 녹화")) { Task { await model.discard(restart: true) } }
+            button("trash", L("녹화 버리기")) { Task { await model.discard(restart: false) } }
             grip
         }
         .disabled(!model.ready)

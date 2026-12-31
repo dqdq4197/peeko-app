@@ -22,7 +22,7 @@ enum SettingsWindow {
     }
     private static let single = SingleWindow {
         let w = NSWindow(contentRect: CGRect(origin: .zero, size: size(UserDefaults.standard.string(forKey: sizeKey), room: NSScreen.main?.visibleFrame.size ?? SettingsView.size)), styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-        w.title = "Peeko 설정"
+        w.title = L("Peeko 설정")
         // 왼쪽 메뉴가 창 단추 뒤까지 이어지고, 제목은 오른쪽에 고른 이름으로 나온다.
         w.titlebarAppearsTransparent = true
         w.titleVisibility = .hidden
@@ -47,10 +47,10 @@ enum SettingsWindow {
 enum SettingsPane: String, CaseIterable, Identifiable {
     case general, keys, agent, capture, record, card, file
     /// 왼쪽 메뉴의 묶음.
-    static let groups: [(title: String, panes: [SettingsPane])] = [("앱", [.general, .keys, .agent]), ("촬영", [.capture, .record]), ("결과물", [.card, .file])]
+    static let groups: [(title: String, panes: [SettingsPane])] = [(L("앱"), [.general, .keys, .agent]), (L("촬영"), [.capture, .record]), (L("결과물"), [.card, .file])]
     var id: Self { self }
     var title: String {
-        switch self { case .general: "일반"; case .capture: "캡처"; case .file: "파일"; case .record: "녹화"; case .card: "카드"; case .keys: "단축키"; case .agent: "AI 에이전트" }
+        switch self { case .general: L("일반"); case .capture: L("캡처"); case .file: L("파일"); case .record: L("녹화"); case .card: L("카드"); case .keys: L("단축키"); case .agent: L("AI 에이전트") }
     }
     var symbol: String {
         switch self { case .general: "gearshape"; case .capture: "camera.viewfinder"; case .file: "folder"; case .record: "record.circle"; case .card: "rectangle.stack"; case .keys: "command"; case .agent: "sparkles" }

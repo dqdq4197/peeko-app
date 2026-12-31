@@ -26,7 +26,7 @@ final class AgentGate {
 
     /// 해도 되면 nil, 아니면 에이전트에게 돌려줄 말.
     func check(_ tool: String, _ args: [String: Any], _ from: String?, _ who: AgentCaller) async -> AgentReply? {
-        let said = from ?? "", place = "설정 › \(SettingsPane.agent.title)"
+        let said = from ?? "", place = L("설정 › \(SettingsPane.agent.title)")
         book.met(said, used: false, who: who)
         var answer: Answer
         switch book.allowed(who) {
@@ -34,13 +34,13 @@ final class AgentGate {
         case false?: answer = .no
         case nil:
             // 이름을 바꿔 가며 창을 쌓지 못하게 한다.
-            guard line.contains(where: { $0.who.key == who.key }) || line.count < 4 else { return .fail("허용을 기다리는 프로그램이 너무 많다") }
+            guard line.contains(where: { $0.who.key == who.key }) || line.count < 4 else { return .fail(L("허용을 기다리는 프로그램이 너무 많다")) }
             answer = await ask(Ask(who: who, said: AgentBook.clean(said), work: Self.work(tool, args)))
         }
         switch answer {
         case .yes: book.met(said, used: true, who: who); return nil
-        case .no: return .fail("사용자가 이 프로그램의 사용을 막았다. 다시 시도하지 말고, 쓰려면 Peeko의 \(place)에서 허용해 달라고 알린다")
-        case .later: return .fail("Peeko가 사용자에게 허용할지 묻는 창을 띄우고 답을 기다린다. 아직 아무 일도 하지 않았다. 그 창에서 답한 뒤 다시 시켜 달라고 알린다")
+        case .no: return .fail(L("사용자가 이 프로그램의 사용을 막았다. 다시 시도하지 말고, 쓰려면 Peeko의 \(place)에서 허용해 달라고 알린다"))
+        case .later: return .fail(L("Peeko가 사용자에게 허용할지 묻는 창을 띄우고 답을 기다린다. 아직 아무 일도 하지 않았다. 그 창에서 답한 뒤 다시 시켜 달라고 알린다"))
         }
     }
     private func ask(_ a: Ask) async -> Answer {
@@ -86,18 +86,18 @@ final class AgentGate {
         func text(_ k: String) -> String? { (args[k] as? String).map { AgentBook.clean($0, 200) }.flatMap { $0.isEmpty ? nil : $0 } }
         let window = text("window").map { AgentBook.clean(app($0) ?? $0, 30) }, file = text("path").map { AgentBook.clean(($0 as NSString).lastPathComponent, 40) }
         switch tool {
-        case "windows": return "열린 창 목록 보기"
-        case "capture": return window.map { "\($0) 창 찍기" } ?? "전체 화면 찍기"
-        case "open": return file.map { "\($0) 열기" } ?? "파일 열기"
-        case "look": return "편집 중인 그림 보기"
-        case "annotate": return "그림에 표시 넣기"
-        case "hide_private": return "그림의 개인정보 가리기"
-        case "record_start": return window.map { "\($0) 창 녹화하기" } ?? "전체 화면 녹화하기"
-        case "record_stop": return "녹화 끝내기"
-        case "watch": return "편집 중인 동영상 보기"
-        case "edit_video": return "동영상 고치기"
-        case "subtitles": return "동영상에 자막 넣기"
-        case "export": return file.map { "\($0) 저장하기" } ?? "편집한 것 저장하기"
+        case "windows": return L("열린 창 목록 보기")
+        case "capture": return window.map { L("\($0) 창 찍기") } ?? L("전체 화면 찍기")
+        case "open": return file.map { L("\($0) 열기") } ?? L("파일 열기")
+        case "look": return L("편집 중인 그림 보기")
+        case "annotate": return L("그림에 표시 넣기")
+        case "hide_private": return L("그림의 개인정보 가리기")
+        case "record_start": return window.map { L("\($0) 창 녹화하기") } ?? L("전체 화면 녹화하기")
+        case "record_stop": return L("녹화 끝내기")
+        case "watch": return L("편집 중인 동영상 보기")
+        case "edit_video": return L("동영상 고치기")
+        case "subtitles": return L("동영상에 자막 넣기")
+        case "export": return file.map { L("\($0) 저장하기") } ?? L("편집한 것 저장하기")
         default: return AgentBook.clean(tool)
         }
     }
@@ -105,9 +105,9 @@ final class AgentGate {
 
 extension AgentGate.Ask {
     var sure: Bool { who.maker != nil }
-    var title: String { "\(sure ? who.name : "확인되지 않은 프로그램")에서 Peeko를 사용하려고 합니다" }
+    var title: String { L("\(sure ? who.name : L("확인되지 않은 프로그램"))에서 Peeko를 사용하려고 합니다") }
     /// 집은 ~로 줄인다. 긴 것은 화면에서 가운데를 줄이고, 마우스를 올리면 모두 보인다.
-    var place: String { (who.file.map { ($0 as NSString).abbreviatingWithTildeInPath }).map { AgentBook.clean($0, 1000) } ?? "알 수 없음" }
+    var place: String { (who.file.map { ($0 as NSString).abbreviatingWithTildeInPath }).map { AgentBook.clean($0, 1000) } ?? L("알 수 없음") }
 }
 
 /// macOS가 권한을 물을 때의 모양을 따른다. 아이콘 하나, 굵은 한 문장, 조용한 설명, 나란한 단추 둘.
@@ -125,10 +125,10 @@ struct AgentGateView: View {
                  : "직접 시킨 일이 아니라면 허용하지 마세요. 허용하면 화면을 찍고 녹화할 수 있습니다.")
                 .font(.system(size: 12.5)).foregroundStyle(GateLook.quiet).lineSpacing(2.5).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
             VStack(alignment: .leading, spacing: 9) {
-                line("지금 하려는 일", ask.work)
-                if let maker = ask.who.maker { line("개발자", maker, mark: true) } else {
-                    if !ask.said.isEmpty { line("스스로 밝힌 이름", ask.said) }
-                    line("위치", ask.place, rows: 2).help(ask.place)
+                line(L("지금 하려는 일"), ask.work)
+                if let maker = ask.who.maker { line(L("개발자"), maker, mark: true) } else {
+                    if !ask.said.isEmpty { line(L("스스로 밝힌 이름"), ask.said) }
+                    line(L("위치"), ask.place, rows: 2).help(ask.place)
                 }
             }.padding(.top, 14)
             // 자리는 늘 같고, 권하는 쪽만 파랗다.

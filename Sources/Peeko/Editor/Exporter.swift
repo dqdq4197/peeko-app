@@ -9,7 +9,7 @@ struct ExportOptions: Codable, Equatable {
         var name: String { rawValue.uppercased() }
         var ext: String { self == .jpeg ? "jpg" : rawValue }
         var type: UTType { switch self { case .png: .png; case .jpeg: .jpeg; case .heic: .heic } }
-        var hint: String { switch self { case .png: "원본 그대로, 투명한 곳 유지"; case .jpeg: "어디서나 열림, 투명한 곳은 흰색"; case .heic: "가장 작음, 투명한 곳 유지" } }
+        var hint: String { switch self { case .png: L("원본 그대로, 투명한 곳 유지"); case .jpeg: L("어디서나 열림, 투명한 곳은 흰색"); case .heic: L("가장 작음, 투명한 곳 유지") } }
     }
     var format = Format.png
     var quality: CGFloat = 0.85
@@ -163,7 +163,7 @@ struct ExportControls: View {
                 Text(o.format.hint).font(.system(size: 10.5)).foregroundStyle(.secondary)
             }
             if lossy {
-                FillSlider(name: "품질", value: $exporter.options.quality, range: 0.3...1, normal: 0.85, shown: { Int(($0 * 100).rounded()) }).transition(.opacity)
+                FillSlider(name: L("품질"), value: $exporter.options.quality, range: 0.3...1, normal: 0.85, shown: { Int(($0 * 100).rounded()) }).transition(.opacity)
             }
             HStack(spacing: 8) {
                 Text("크기").frame(width: 32, alignment: .leading)

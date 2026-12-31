@@ -23,7 +23,7 @@ struct TextPicker: View {
 
 /// 서체는 견주어 볼 수 있게 골라도 닫지 않고, 크기는 고르면 닫는다.
 struct TextPanel: View {
-    static let fonts = ["기본", "둥근", "고정폭", "명조"]
+    static let fonts = [L("기본"), L("둥근"), L("고정폭"), L("명조")]
     static func face(_ i: Int, _ size: CGFloat, bold: Bool = true) -> Font { Font(Mark.font(i, size, bold ? nil : 0) as CTFont) }
     @ObservedObject var editor: Editor
     var close: () -> Void = {}
@@ -38,12 +38,12 @@ struct TextPanel: View {
                             Text(Self.fonts[i]).font(.system(size: 10, weight: .medium)).foregroundStyle(on ? Color.accentColor : .secondary)
                         }.frame(width: 48, height: 46)
                             .background(on ? Color.accentColor.opacity(0.13) : .primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
-                    }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).accessibilityLabel(Self.fonts[i] + " 서체").accessibilityAddTraits(on ? .isSelected : [])
+                    }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).accessibilityLabel(Self.fonts[i] + L(" 서체")).accessibilityAddTraits(on ? .isSelected : [])
                 }
             }.frame(width: 204).padding(.top, 12)
             HStack(spacing: 8) {
-                Segments(count: 2, selected: editor.bold ? 1 : 0, tint: .primary, cell: nil, name: { ["보통", "굵게"][$0] }, pick: { editor.bold = $0 == 1 }) { i in Text(["보통", "굵게"][i]).font(.system(size: 12, weight: i == 0 ? .regular : .bold)) }
-                Segments(count: 3, selected: editor.align, tint: .primary, cell: nil, name: { ["왼쪽 맞춤", "가운데 맞춤", "오른쪽 맞춤"][$0] }, pick: { editor.align = $0 }) { i in Image(systemName: ["text.alignleft", "text.aligncenter", "text.alignright"][i]).font(.system(size: 12, weight: .medium)) }
+                Segments(count: 2, selected: editor.bold ? 1 : 0, tint: .primary, cell: nil, name: { [L("보통"), L("굵게")][$0] }, pick: { editor.bold = $0 == 1 }) { i in Text(["보통", "굵게"][i]).font(.system(size: 12, weight: i == 0 ? .regular : .bold)) }
+                Segments(count: 3, selected: editor.align, tint: .primary, cell: nil, name: { [L("왼쪽 맞춤"), L("가운데 맞춤"), L("오른쪽 맞춤")][$0] }, pick: { editor.align = $0 }) { i in Image(systemName: ["text.alignleft", "text.aligncenter", "text.alignright"][i]).font(.system(size: 12, weight: .medium)) }
             }.frame(width: 204).padding(.top, 10)
             TextSizeList(editor: editor, close: close)
         }

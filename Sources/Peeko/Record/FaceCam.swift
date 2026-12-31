@@ -4,7 +4,7 @@ import AppKit
 struct CameraDevice: Identifiable, Equatable {
     let id: String, name: String
     static func all() -> [CameraDevice] {
-        if CameraFeed.fake != nil { return [CameraDevice(id: "face", name: "FaceTime HD 카메라"), CameraDevice(id: "phone", name: "iPhone 카메라")] }
+        if CameraFeed.fake != nil { return [CameraDevice(id: "face", name: L("FaceTime HD 카메라")), CameraDevice(id: "phone", name: L("iPhone 카메라"))] }
         return AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera], mediaType: .video, position: .unspecified)
             .devices.map { CameraDevice(id: $0.uniqueID, name: $0.localizedName) }
     }
@@ -105,7 +105,7 @@ final class FaceCam {
         seats = panel(); film = panel(); touch = panel()
         touch.contentView = hands; hands.cam = self
         seats.contentView?.layer?.addSublayer(art.back); film.contentView?.layer?.addSublayer(art.box); hands.layer?.addSublayer(art.front)
-        tip.contentsScale = 2; tip.opacity = 0; tip.set("끌어서 옮기기  ·  구석에 붙습니다"); hands.layer?.addSublayer(tip)
+        tip.contentsScale = 2; tip.opacity = 0; tip.set(L("끌어서 옮기기  ·  구석에 붙습니다")); hands.layer?.addSublayer(tip)
         // 카메라가 켜지는 동안 빈 동그라미로 두지 않는다.
         wait.contents = NSImage(systemSymbolName: "person.fill", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 60, weight: .regular).applying(.init(paletteColors: [.white.withAlphaComponent(0.35)])))
         wait.contentsGravity = .resizeAspect; art.box.addSublayer(wait)
@@ -258,7 +258,7 @@ final class FaceCam {
     /// 얼굴 위에 마우스가 있을 때만 클릭을 받는다.
     final class Hands: NSView {
         fileprivate weak var cam: FaceCam?
-        override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true; setAccessibilityElement(true); setAccessibilityLabel("내 모습") }
+        override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true; setAccessibilityElement(true); setAccessibilityLabel(L("내 모습")) }
         required init?(coder: NSCoder) { fatalError() }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func updateTrackingAreas() {

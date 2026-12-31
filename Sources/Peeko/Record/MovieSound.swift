@@ -48,7 +48,7 @@ enum Loudness {
 extension MovieModel {
     /// 소리마다의 이름. 컴퓨터 소리(두 채널)와 마이크(한 채널)가 함께 있을 때만 구분할 수 있다.
     static func names(_ channels: [Int]) -> [String] {
-        channels == [2, 1] ? ["컴퓨터 소리", "마이크"] : channels.count == 1 ? ["소리"] : channels.indices.map { "소리 \($0 + 1)" }
+        channels == [2, 1] ? [L("컴퓨터 소리"), L("마이크")] : channels.count == 1 ? [L("소리")] : channels.indices.map { L("소리 \($0 + 1)") }
     }
     /// 소리를 모두 껐는지. 다시 켜면 끄기 전의 크기로 돌아온다.
     var muted: Bool {

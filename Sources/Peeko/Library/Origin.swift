@@ -3,8 +3,8 @@ import AppKit
 /// 완성본과 원본의 사이. 완성본은 어느 원본에서 어떤 편집으로 나왔는지만 적어 둔다. 원본을 한 벌 더 두지 않는다.
 enum Role {
     case film, source
-    var name: String { self == .film ? "완성본" : "원본" }
-    var note: String { self == .film ? "편집해서 만든 영상. 열면 이어서 편집합니다" : "이 원본으로 만든 완성본이 있습니다" }
+    var name: String { self == .film ? L("완성본") : L("원본") }
+    var note: String { self == .film ? L("편집해서 만든 영상. 열면 이어서 편집합니다") : L("이 원본으로 만든 완성본이 있습니다") }
 }
 
 extension Tie {
@@ -32,7 +32,7 @@ extension Ties {
 
     /// out이 source에서 나왔다고 적고 그 자리를 돌려준다. 적을 것이 없으면 nil.
     @discardableResult static func link(_ out: URL, from source: URL, work: Data? = nil, quality: String? = nil, pace: Int? = nil) throws -> Tie? {
-        guard let p = print(source) else { throw CaptureError("원본을 읽을 수 없습니다.") }
+        guard let p = print(source) else { throw CaptureError(L("원본을 읽을 수 없습니다.")) }
         let t = try make(out)
         // 고친 것이 없어 똑같은 파일이면 완성본이 아니다.
         guard t.card.print != p else { return nil }
@@ -99,10 +99,10 @@ enum RoleMenu {
     static func items(_ u: URL, _ role: Role?, flat: @escaping (URL) -> Void, reveal: @escaping ([URL]) -> Void) -> [NSMenuItem] {
         switch role {
         case nil: []
-        case .source: [RunItem("완성본 보기", "film.stack") { reveal(Ties.films(of: u)) }]
+        case .source: [RunItem(L("완성본 보기"), "film.stack") { reveal(Ties.films(of: u)) }]
         case .film:
-            [RunItem("완성본으로 열기", "film") { flat(u) },
-             RunItem("원본 보기", "arrow.turn.up.left") { if case .here(let s) = Ties.origin(u) { reveal([s]) } else { HUD.show("원본을 찾을 수 없습니다. 완성본을 열면 원본을 직접 고를 수 있습니다") } }]
+            [RunItem(L("완성본으로 열기"), "film") { flat(u) },
+             RunItem(L("원본 보기"), "arrow.turn.up.left") { if case .here(let s) = Ties.origin(u) { reveal([s]) } else { HUD.show(L("원본을 찾을 수 없습니다. 완성본을 열면 원본을 직접 고를 수 있습니다")) } }]
         }
     }
 }

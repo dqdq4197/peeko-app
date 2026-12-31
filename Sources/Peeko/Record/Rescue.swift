@@ -68,10 +68,10 @@ enum Rescue {
             case .none, .busy: break
             case let .saved(url, s):
                 QuickAccess.shared.show(url)
-                HUD.show("중간에 끊긴 녹화를 되살렸습니다 (\(length(s)))")
+                HUD.show(L("중간에 끊긴 녹화를 되살렸습니다 (\(length(s)))"))
             case let .lost(url):
                 try? Trash.put(url)
-                HUD.show("끊긴 녹화가 너무 짧거나 손상되어 되살리지 못했습니다")
+                HUD.show(L("끊긴 녹화가 너무 짧거나 손상되어 되살리지 못했습니다"))
             }
         }
     }

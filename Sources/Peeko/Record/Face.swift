@@ -5,14 +5,14 @@ import CoreGraphics
 struct FaceLook: Codable, Equatable {
     enum Shape: String, Codable, CaseIterable {
         case circle, square, wide
-        var title: String { switch self { case .circle: "동그라미"; case .square: "네모"; case .wide: "넓게" } }
+        var title: String { switch self { case .circle: L("동그라미"); case .square: L("네모"); case .wide: L("넓게") } }
         /// 높이에 대한 너비.
         var aspect: CGFloat { self == .wide ? 1.6 : 1 }
         func radius(_ s: CGSize) -> CGFloat { self == .circle ? s.height / 2 : min(s.width, s.height) * 0.2 }
     }
     enum Corner: String, Codable, CaseIterable {
         case topLeft, topRight, bottomLeft, bottomRight
-        var title: String { switch self { case .topLeft: "왼쪽 위"; case .topRight: "오른쪽 위"; case .bottomLeft: "왼쪽 아래"; case .bottomRight: "오른쪽 아래" } }
+        var title: String { switch self { case .topLeft: L("왼쪽 위"); case .topRight: L("오른쪽 위"); case .bottomLeft: L("왼쪽 아래"); case .bottomRight: L("오른쪽 아래") } }
         var right: Bool { self == .topRight || self == .bottomRight }
         var bottom: Bool { self == .bottomLeft || self == .bottomRight }
         static func at(right: Bool, bottom: Bool) -> Corner { bottom ? (right ? .bottomRight : .bottomLeft) : right ? .topRight : .topLeft }
@@ -51,7 +51,7 @@ struct FaceLook: Codable, Equatable {
 
 /// 내 모습을 화면 가득 보여 주거나 숨기는 구간. 때는 원본의 때.
 struct FaceSpan: Codable, Equatable, Identifiable {
-    enum Kind: String, Codable, CaseIterable { case big, hidden; var title: String { self == .big ? "크게" : "숨기기" }; var name: String { self == .big ? "크게" : "숨김" }; var symbol: String { self == .big ? "person.fill" : "eye.slash.fill" } }
+    enum Kind: String, Codable, CaseIterable { case big, hidden; var title: String { self == .big ? L("크게") : L("숨기기") }; var name: String { self == .big ? L("크게") : L("숨김") }; var symbol: String { self == .big ? "person.fill" : "eye.slash.fill" } }
     static let shortest = 0.6
     var id = UUID()
     var start: Double, end: Double, kind = Kind.big

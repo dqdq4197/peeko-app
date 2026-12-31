@@ -26,7 +26,7 @@ enum HistoryWindow {
                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         let c = HistoryController(model: HistoryModel(folder: folder))
         grid = c
-        w.title = "캡처 기록"
+        w.title = L("캡처 기록")
         w.contentViewController = c
         w.setContentSize(CGSize(width: 900, height: 620))
         w.contentMinSize = CGSize(width: 640, height: 400)
@@ -44,7 +44,7 @@ struct HistoryItem: Identifiable, Equatable {
     var id: URL { url }
     var isImage: Bool { url.pathExtension == "png" }
     var isMovie: Bool { url.pathExtension == "mov" }
-    var opens: String { isImage || isMovie ? "편집" : "열기" }
+    var opens: String { isImage || isMovie ? L("편집") : L("열기") }
 }
 
 /// 썸네일 자리를 미리 잡기 위한 크기와 동영상 길이.
@@ -56,7 +56,10 @@ struct HistoryFacts: Equatable {
 
 @MainActor
 final class HistoryModel: ObservableObject {
-    enum Kind: String, CaseIterable { case all = "모두", image = "이미지", movie = "동영상과 GIF" }
+    enum Kind: CaseIterable {
+        case all, image, movie
+        var name: String { switch self { case .all: L("모두"); case .image: L("이미지"); case .movie: L("동영상과 GIF") } }
+    }
 
     @Published private(set) var items: [HistoryItem] = []
     @Published var kind = Kind.all
@@ -153,12 +156,12 @@ final class HistoryModel: ObservableObject {
     func sections(now: Date = Date(), calendar: Calendar = .current) -> [(title: String, items: [HistoryItem])] {
         let shown = items.filter { (kind == .all || (kind == .image) == $0.isImage) && (query.isEmpty || text.matches($0, query)) }
         let f = DateFormatter()
-        f.locale = Locale(identifier: "ko_KR")
+        f.locale = .words
         var out: [(title: String, items: [HistoryItem])] = []
         for item in shown {
             let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: item.date), to: calendar.startOfDay(for: now)).day ?? 0
-            f.dateFormat = calendar.isDate(item.date, equalTo: now, toGranularity: .year) ? "M월 d일 EEEE" : "yyyy년 M월 d일"
-            let title = days == 0 ? "오늘" : days == 1 ? "어제" : f.string(from: item.date)
+            f.dateFormat = calendar.isDate(item.date, equalTo: now, toGranularity: .year) ? L("M월 d일 EEEE") : L("yyyy년 M월 d일")
+            let title = days == 0 ? L("오늘") : days == 1 ? L("어제") : f.string(from: item.date)
             if out.last?.title == title { out[out.count - 1].items.append(item) } else { out.append((title, [item])) }
         }
         return out
@@ -172,8 +175,8 @@ final class HistoryModel: ObservableObject {
         Trash.put(list.map(\.url) + sides) { moved, error in
             if !moved.isEmpty { self.trashed.append(moved.map { (from: $0.key, trash: $0.value) }) }
             self.reload()
-            if let error { HUD.show("휴지통으로 옮기지 못했습니다: \(error.localizedDescription)") }
-            else { HUD.show(list.count == 1 ? "휴지통으로 옮겼습니다. ⌘Z로 되돌립니다" : "\(list.count)개를 휴지통으로 옮겼습니다. ⌘Z로 되돌립니다") }
+            if let error { HUD.show(L("휴지통으로 옮기지 못했습니다: \(error.localizedDescription)")) }
+            else { HUD.show(list.count == 1 ? L("휴지통으로 옮겼습니다. ⌘Z로 되돌립니다") : L("\(list.count)개를 휴지통으로 옮겼습니다. ⌘Z로 되돌립니다")) }
         }
     }
     /// 마지막에 버린 것을 제자리로 돌려놓고, 돌아온 파일을 알려 준다. 그사이 같은 이름이 생겼으면 덮어쓰지 않는다.
@@ -184,7 +187,7 @@ final class HistoryModel: ObservableObject {
             do { try FileManager.default.moveItem(at: m.trash, to: m.from); back.append(m.from) } catch { left.append(m) }
         }
         reload()
-        HUD.show(left.isEmpty ? "되돌렸습니다" : "\(left.count)개를 되돌리지 못했습니다. Finder의 휴지통에서 꺼내 주세요")
+        HUD.show(left.isEmpty ? L("되돌렸습니다") : L("\(left.count)개를 되돌리지 못했습니다. Finder의 휴지통에서 꺼내 주세요"))
         return back
     }
 }

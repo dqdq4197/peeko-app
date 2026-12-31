@@ -4,7 +4,7 @@ import AppKit
 enum Order: Int, CaseIterable {
     case front, forward, backward, back
 
-    var name: String { ["맨 앞으로", "앞으로", "뒤로", "맨 뒤로"][rawValue] }
+    var name: String { [L("맨 앞으로"), L("앞으로"), L("뒤로"), L("맨 뒤로")][rawValue] }
     var symbol: String { ["square.3.layers.3d.top.filled", "square.2.layers.3d.top.filled", "square.2.layers.3d.bottom.filled", "square.3.layers.3d.bottom.filled"][rawValue] }
     var key: String { rawValue < 2 ? "]" : "[" }
     var far: Bool { self == .front || self == .back }
@@ -76,7 +76,7 @@ extension CanvasView {
             m.addItem(item)
         }
         if e.group.count > 1 {
-            let sub = NSMenu(), parent = NSMenuItem(title: "정렬", action: nil, keyEquivalent: "")
+            let sub = NSMenu(), parent = NSMenuItem(title: L("정렬"), action: nil, keyEquivalent: "")
             sub.autoenablesItems = false
             for a in Align.lines + (e.group.count > 2 ? Align.gaps : []) {
                 if a == .top || a == .across { sub.addItem(.separator()) }
@@ -89,15 +89,15 @@ extension CanvasView {
         }
         if e.selectedMark?.tool == .image {
             m.addItem(.separator())
-            m.addItem(RunItem("오른쪽으로 돌리기", "rotate.right") { e.turnSelected(.right) })
-            m.addItem(RunItem("왼쪽으로 돌리기", "rotate.left") { e.turnSelected(.left) })
-            m.addItem(RunItem("좌우 뒤집기", "arrow.left.and.right.righttriangle.left.righttriangle.right") { e.turnSelected(.across) })
-            m.addItem(RunItem("상하 뒤집기", "arrow.up.and.down.righttriangle.up.righttriangle.down") { e.turnSelected(.down) })
+            m.addItem(RunItem(L("오른쪽으로 돌리기"), "rotate.right") { e.turnSelected(.right) })
+            m.addItem(RunItem(L("왼쪽으로 돌리기"), "rotate.left") { e.turnSelected(.left) })
+            m.addItem(RunItem(L("좌우 뒤집기"), "arrow.left.and.right.righttriangle.left.righttriangle.right") { e.turnSelected(.across) })
+            m.addItem(RunItem(L("상하 뒤집기"), "arrow.up.and.down.righttriangle.up.righttriangle.down") { e.turnSelected(.down) })
         }
         m.addItem(.separator())
-        m.addItem(RunItem("복사", "doc.on.doc", key: "c", .command) { [weak self] in self?.copyAll() })
-        m.addItem(RunItem("복제", "plus.square.on.square", key: "d", .command) { e.duplicateSelected() })
-        m.addItem(RunItem("삭제", "trash", key: "\u{8}", []) { e.deleteSelected() })
+        m.addItem(RunItem(L("복사"), "doc.on.doc", key: "c", .command) { [weak self] in self?.copyAll() })
+        m.addItem(RunItem(L("복제"), "plus.square.on.square", key: "d", .command) { e.duplicateSelected() })
+        m.addItem(RunItem(L("삭제"), "trash", key: "\u{8}", []) { e.deleteSelected() })
         return m
     }
     /// ⌘] ⌘[ 로 한 단계, ⌥를 함께 누르면 끝까지.

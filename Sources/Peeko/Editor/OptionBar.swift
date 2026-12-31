@@ -28,8 +28,8 @@ struct OptionBar: View {
                      dim: t == .spotlight && editor.style != Lens.style, strength: t == .pixelate && editor.style != 2, image: t == .image && !many, many: many, rim: t == .counter || t == .text && (editor.style == 2 || editor.style == 4), lens: t == .spotlight && editor.style == Lens.style, pointer: t == .pointer && !many, styles: picks ? t : nil)
     }
     private static let palette: [(String, Color)] = [
-        ("빨강", Color(red: 0.95, green: 0.2, blue: 0.2)), ("주황", Color(red: 1, green: 0.55, blue: 0.1)), ("노랑", Color(red: 1, green: 0.84, blue: 0.1)),
-        ("초록", Color(red: 0.2, green: 0.75, blue: 0.35)), ("파랑", Color(red: 0.15, green: 0.5, blue: 1)), ("검정", Color(red: 0.1, green: 0.1, blue: 0.11)), ("하양", Color(red: 1, green: 1, blue: 1)),
+        (L("빨강"), Color(red: 0.95, green: 0.2, blue: 0.2)), (L("주황"), Color(red: 1, green: 0.55, blue: 0.1)), (L("노랑"), Color(red: 1, green: 0.84, blue: 0.1)),
+        (L("초록"), Color(red: 0.2, green: 0.75, blue: 0.35)), (L("파랑"), Color(red: 0.15, green: 0.5, blue: 1)), (L("검정"), Color(red: 0.1, green: 0.1, blue: 0.11)), (L("하양"), Color(red: 1, green: 1, blue: 1)),
     ]
 
     var body: some View {
@@ -76,10 +76,10 @@ struct OptionBar: View {
             if s.selected {
                 line.transition(Self.swap)
                 HStack(spacing: 2) {
-                    if s.styles == .arrow { small("arrow.left.arrow.right", "방향 뒤집기") { editor.changeSelected { $0.flip() } } }
+                    if s.styles == .arrow { small("arrow.left.arrow.right", L("방향 뒤집기")) { editor.changeSelected { $0.flip() } } }
                     if s.many { AlignMenu(editor: editor, scheme: scheme) }
-                    small("plus.square.on.square", "복제  ⌘D") { editor.duplicateSelected() }
-                    small("trash", "삭제  ⌫") { editor.deleteSelected() }
+                    small("plus.square.on.square", L("복제  ⌘D")) { editor.duplicateSelected() }
+                    small("trash", L("삭제  ⌫")) { editor.deleteSelected() }
                 }.transition(Self.swap)
             }
         }
@@ -99,24 +99,24 @@ struct OptionBar: View {
         if s.image { ImageOptions(editor: editor).transition(Self.swap) }
     }
     private var strength: some View {
-        slide("circle.grid.3x3", "circle.grid.2x2", "세기  [  ]", Binding(get: { editor.strength }, set: { editor.strength = $0 }), 0...1)
+        slide("circle.grid.3x3", "circle.grid.2x2", L("세기  [  ]"), Binding(get: { editor.strength }, set: { editor.strength = $0 }), 0...1)
     }
     private var dim: some View {
-        slide("sun.max", "moon.fill", "바깥 어둡기", Binding(get: { editor.drawing.dim }, set: { v in editor.changeBackdrop { $0.dim = v } }), 0.2...0.9)
+        slide("sun.max", "moon.fill", L("바깥 어둡기"), Binding(get: { editor.drawing.dim }, set: { v in editor.changeBackdrop { $0.dim = v } }), 0.2...0.9)
     }
     /// 짚는 곳은 그대로 두고 크기만 바꾼다. 찍을 때의 크기 가까이에서는 1배로 붙는다.
     private var pointerSize: some View {
         let now = editor.selectedMark?.pointerSize ?? 1
         let value = Binding<CGFloat>(get: { log2(min(4, max(0.5, now))) }, set: { v in let k: CGFloat = abs(v) < 0.08 ? 1 : exp2(v); editor.changeSelected { $0.resizePointer(k) } })
         return HStack(spacing: 2) {
-            slide("minus", "plus", "포인터 크기", value, -1...2)
-            Text(String(format: "%.1f배", now)).monospacedDigit().frame(width: 40, alignment: .trailing).padding(.trailing, 4).accessibilityHidden(true)
+            slide("minus", "plus", L("포인터 크기"), value, -1...2)
+            Text(String(format: L("%.1f배"), now)).monospacedDigit().frame(width: 40, alignment: .trailing).padding(.trailing, 4).accessibilityHidden(true)
         }
     }
     private var power: some View {
         HStack(spacing: 2) {
-            slide("minus.magnifyingglass", "plus.magnifyingglass", "배율  [  ]", Binding(get: { editor.power }, set: { editor.setPower($0) }), Lens.powers)
-            Text(String(format: "%.1f배", editor.power)).monospacedDigit().frame(width: 40, alignment: .trailing).padding(.trailing, 4).accessibilityHidden(true)
+            slide("minus.magnifyingglass", "plus.magnifyingglass", L("배율  [  ]"), Binding(get: { editor.power }, set: { editor.setPower($0) }), Lens.powers)
+            Text(String(format: L("%.1f배"), editor.power)).monospacedDigit().frame(width: 40, alignment: .trailing).padding(.trailing, 4).accessibilityHidden(true)
         }
     }
     private func slide(_ low: String, _ high: String, _ name: String, _ value: Binding<CGFloat>, _ range: ClosedRange<CGFloat>) -> some View {
@@ -138,7 +138,7 @@ struct OptionBar: View {
             ForEach(Self.palette.indices, id: \.self) { i in
                 swatch(Self.palette[i].0, picked == i) { Circle().fill(Self.palette[i].1) } action: { editor.color = Self.palette[i].1 }
             }
-            swatch("다른 색…", picked == nil) {
+            swatch(L("다른 색…"), picked == nil) {
                 ZStack {
                     Circle().fill(AngularGradient(colors: [.red, .yellow, .green, .cyan, .blue, .purple, .red], center: .center))
                     if picked == nil { Circle().fill(editor.color).padding(3.5) }
@@ -168,7 +168,7 @@ struct OptionBar: View {
     private var fill: some View {
         HStack(spacing: 2) {
             // 채운 모양에는 점선이 없어서 넷 가운데 하나를 고른다.
-            Segments(count: 4, selected: editor.fillKind, cell: 28, name: { ["테두리만", "점선 테두리", "비치게 채우기", "꽉 채우기"][$0] }, pick: { editor.pickFill($0) }) { i in
+            Segments(count: 4, selected: editor.fillKind, cell: 28, name: { [L("테두리만"), L("점선 테두리"), L("비치게 채우기"), L("꽉 채우기")][$0] }, pick: { editor.pickFill($0) }) { i in
                 FillIcon(kind: i, round: editor.styledTool == .ellipse)
             }
         }
@@ -241,7 +241,7 @@ private struct VariantPicker: View {
         case .rect: m.start = CGPoint(x: 7.5, y: 7.5); m.end = CGPoint(x: 24.5, y: 20.5); if style == 1 { m.width = 2 }
         case .arrow: if style == 1 { m.bend = CGPoint(x: 0, y: 0.26) }
         case .text:
-            m.text = "가"; m.width = style >= 2 ? 2 : 2.5; m.start = style >= 2 ? CGPoint(x: 8.5, y: 9.8) : CGPoint(x: 7, y: 8.8)
+            m.text = L("가"); m.width = style >= 2 ? 2 : 2.5; m.start = style >= 2 ? CGPoint(x: 8.5, y: 9.8) : CGPoint(x: 7, y: 8.8)
             if style == 5 { m.text = "⌘"; m.start.x = 4; m.width = 2.1 }
         case .counter: m.number = 1; m.width = 2.2; m.start = CGPoint(x: 16, y: 14)
         default: break
@@ -302,11 +302,11 @@ private struct NumberStepper: View {
     let focus: () -> Void
     var body: some View {
         HStack(spacing: 0) {
-            step("minus", "번호 줄이기", -1).disabled(editor.shownNumber <= 0)
+            step("minus", L("번호 줄이기"), -1).disabled(editor.shownNumber <= 0)
             TextField("번호", value: Binding(get: { editor.shownNumber }, set: { if $0 != editor.shownNumber { editor.setNumber($0) } }), format: .number.grouping(.never))
                 .textFieldStyle(.plain).multilineTextAlignment(.center).monospacedDigit().labelsHidden().frame(width: 30, height: 28).onSubmit(focus)
                 .accessibilityLabel(editor.selectedMark == nil ? "다음 번호" : "번호")
-            step("plus", "번호 늘리기", 1)
+            step("plus", L("번호 늘리기"), 1)
         }
         .padding(2).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
         .help(editor.selectedMark == nil ? "다음에 놓을 번호" : "이 표시의 번호")

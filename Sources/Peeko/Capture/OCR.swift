@@ -60,11 +60,11 @@ enum OCR {
     @MainActor static func copyText(from image: CGImage, breaks: Bool = true) async {
         do {
             let found = try await read(image), text = found.text(breaks: breaks)
-            guard !text.isEmpty else { HUD.show("텍스트를 찾지 못했습니다"); return }
+            guard !text.isEmpty else { HUD.show(L("텍스트를 찾지 못했습니다")); return }
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
-            if found.links.isEmpty { HUD.show("텍스트를 복사했습니다: \(text.prefix(60))") } else { LinkPrompt.show(found.links) }
-        } catch { HUD.show("텍스트 인식 실패: \(error.localizedDescription)") }
+            if found.links.isEmpty { HUD.show(L("텍스트를 복사했습니다: \(text.prefix(60))")) } else { LinkPrompt.show(found.links) }
+        } catch { HUD.show(L("텍스트 인식 실패: \(error.localizedDescription)")) }
     }
 }
 

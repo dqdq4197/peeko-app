@@ -37,7 +37,7 @@ struct Project: Codable {
         if !used.isEmpty {
             var all: [String: Data] = [:]
             for i in used where all[i.id] == nil {
-                guard let d = i.png else { throw CaptureError("넣은 이미지를 담지 못했습니다.") }
+                guard let d = i.png else { throw CaptureError(L("넣은 이미지를 담지 못했습니다.")) }
                 all[i.id] = d
             }
             p.inserts = all
@@ -56,10 +56,10 @@ struct Project: Codable {
     /// base를 주면 원본 그림을 거기서 읽는다.
     static func load(_ url: URL, base: Data? = nil) throws -> (image: CGImage, scale: CGFloat, drawing: Drawing, untouched: Bool) {
         let p = try PropertyListDecoder().decode(Project.self, from: Data(contentsOf: url))
-        guard (1...4).contains(p.version) else { throw CaptureError("더 새로운 Peeko에서 만든 파일입니다.") }
+        guard (1...4).contains(p.version) else { throw CaptureError(L("더 새로운 Peeko에서 만든 파일입니다.")) }
         guard let src = CGImageSourceCreateWithData((base ?? p.png) as CFData, nil), let image = CGImageSourceCreateImageAtIndex(src, 0, nil),
               p.scale.isFinite, var drawing = p.drawing.attached(p.inserts ?? [:]).checked(in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        else { throw CaptureError("파일이 손상되었습니다.") }
+        else { throw CaptureError(L("파일이 손상되었습니다.")) }
         if drawing.backdrop == Stage.picked, let name = drawing.stage.picture {
             let embedded = p.picture.map { PictureStore.embed($0, as: name) } ?? false
             // 사진을 찾을 수 없으면 이미지 색으로 대신한다.
@@ -213,7 +213,7 @@ extension Mark: Codable {
         try c.encodeIfPresent(heft, forKey: .heft)
         if align != 0 { try c.encode(align, forKey: .align) }
         if let patch {
-            guard let data = patch.png else { throw CaptureError("고친 글자의 바탕을 담지 못했습니다.") }
+            guard let data = patch.png else { throw CaptureError(L("고친 글자의 바탕을 담지 못했습니다.")) }
             try c.encode(patch.rect, forKey: .patchRect); try c.encode(data, forKey: .patch)
             if patch.tilt != 0 { try c.encode(patch.tilt, forKey: .patchTilt) }
         }

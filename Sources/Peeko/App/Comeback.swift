@@ -86,8 +86,8 @@ enum Comeback {
         if book.active { front?() }
         // 창이 그대로 돌아온 것은 알리지 않는다. 돌아오지 못한 것만 알린다.
         let lost = gone + bare
-        if lost.count > 1 { HUD.show("창 \(lost.count)개를 그대로 되살리지 못했습니다") }
-        else if let n = lost.first { HUD.show(bare.isEmpty ? "다시 열지 못했습니다: \(n)" : "편집하던 것을 되살리지 못해 파일만 열었습니다: \(n)") }
+        if lost.count > 1 { HUD.show(L("창 \(lost.count)개를 그대로 되살리지 못했습니다")) }
+        else if let n = lost.first { HUD.show(bare.isEmpty ? L("다시 열지 못했습니다: \(n)") : L("편집하던 것을 되살리지 못해 파일만 열었습니다: \(n)")) }
         return lost
     }
 

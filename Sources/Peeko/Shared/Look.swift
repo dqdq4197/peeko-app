@@ -4,7 +4,7 @@ import SwiftUI
 /// 창의 모양. 고르지 않으면 Mac의 라이트, 다크 설정을 따라간다.
 enum Look: String, CaseIterable {
     case system, light, dark
-    var title: String { switch self { case .system: "시스템"; case .light: "라이트"; case .dark: "다크" } }
+    var title: String { switch self { case .system: L("시스템"); case .light: L("라이트"); case .dark: L("다크") } }
     private var appearance: NSAppearance? { switch self { case .system: nil; case .light: NSAppearance(named: .aqua); case .dark: NSAppearance(named: .darkAqua) } }
 
     @MainActor private(set) static var current = Look.system
@@ -71,7 +71,7 @@ struct LookPicker: View {
     var body: some View {
         HStack(spacing: 12) {
             ForEach(Look.allCases, id: \.self) { l in
-                PictureTile(title: l.title, label: "모양 \(l.title)", on: l == (Look(rawValue: choice) ?? .system), pick: { choice = l.rawValue }) { _ in MiniWindow(look: l) }
+                PictureTile(title: l.title, label: L("모양 \(l.title)"), on: l == (Look(rawValue: choice) ?? .system), pick: { choice = l.rawValue }) { _ in MiniWindow(look: l) }
             }
         }
     }

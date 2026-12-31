@@ -18,13 +18,13 @@ struct CaptionPanel: View {
 
     @ViewBuilder private var empty: some View {
         if model.captionSources.isEmpty {
-            PanelHint(model.hasSound ? "영상의 소리가 꺼져 있습니다. 소리를 켜거나 목소리를 입히면 자막을 만들 수 있습니다." : "이 영상에는 소리가 없습니다. 목소리를 입히면 그 말로 자막을 만들 수 있습니다.")
-            PanelButton(title: "목소리 입히기", symbol: "mic.fill", key: "V", main: true) { model.record() }
+            PanelHint(model.hasSound ? L("영상의 소리가 꺼져 있습니다. 소리를 켜거나 목소리를 입히면 자막을 만들 수 있습니다.") : L("이 영상에는 소리가 없습니다. 목소리를 입히면 그 말로 자막을 만들 수 있습니다."))
+            PanelButton(title: L("목소리 입히기"), symbol: "mic.fill", key: "V", main: true) { model.record() }
         } else {
-            PanelHint("영상 속 말을 받아 적어 때에 맞춰 보여 줍니다. 소리는 이 Mac 밖으로 나가지 않습니다.")
-            PanelButton(title: "말소리로 자막 만들기", symbol: "captions.bubble", main: true) { model.makeCaptions() }
-            PanelRow("말하는 언어") { TonguePicker(model: model).labelsHidden().fixedSize().controlSize(.small) }
-            if model.sounds.count > 1 { PanelRow("받아 적을 소리") { TrackPicker(model: model).labelsHidden().fixedSize().controlSize(.small) } }
+            PanelHint(L("영상 속 말을 받아 적어 때에 맞춰 보여 줍니다. 소리는 이 Mac 밖으로 나가지 않습니다."))
+            PanelButton(title: L("말소리로 자막 만들기"), symbol: "captions.bubble", main: true) { model.makeCaptions() }
+            PanelRow(L("말하는 언어")) { TonguePicker(model: model).labelsHidden().fixedSize().controlSize(.small) }
+            if model.sounds.count > 1 { PanelRow(L("받아 적을 소리")) { TrackPicker(model: model).labelsHidden().fixedSize().controlSize(.small) } }
         }
     }
     @ViewBuilder private func working(_ w: Writing) -> some View {
@@ -35,7 +35,7 @@ struct CaptionPanel: View {
             Button("취소") { model.stopScribing() }.buttonStyle(.plain).foregroundStyle(Color.linkText)
         }
         if w.waiting { ProgressView().progressViewStyle(.linear) } else { ProgressView(value: min(1, w.done)).animation(.linear(duration: 0.2), value: w.done) }
-        if w.waiting { PanelHint("고른 언어를 처음 쓸 때 한 번만 받습니다.") }
+        if w.waiting { PanelHint(L("고른 언어를 처음 쓸 때 한 번만 받습니다.")) }
         VStack(alignment: .leading, spacing: 8) { ForEach(Array(w.lines.enumerated()), id: \.offset) { i, l in Text(l).lineLimit(1).opacity(i + 1 == w.lines.count ? 1 : 0.55).frame(height: 22) } }
     }
 
@@ -49,8 +49,8 @@ struct CaptionPanel: View {
                     HStack(spacing: 5) { Text("확인할 곳 \(doubts)"); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)) }.font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Color.doubt).padding(.horizontal, 10).frame(height: 23).background(Color.doubt.opacity(0.16), in: Capsule()).contentShape(Capsule())
                 }.buttonStyle(.plain).help("잘 못 들은 말로 가기").transition(.opacity)
             }
-            if all.isEmpty { PanelHint("보이는 자막이 없습니다. 말이 든 장면을 되살리면 다시 나옵니다.") } else { list(all) }
-            if !model.unheard.isEmpty { PanelButton(title: "새로 녹음한 말도 받아 적기", symbol: "waveform.badge.plus", main: true) { model.makeCaptions(model.unheard) } }
+            if all.isEmpty { PanelHint(L("보이는 자막이 없습니다. 말이 든 장면을 되살리면 다시 나옵니다.")) } else { list(all) }
+            if !model.unheard.isEmpty { PanelButton(title: L("새로 녹음한 말도 받아 적기"), symbol: "waveform.badge.plus", main: true) { model.makeCaptions(model.unheard) } }
         }.animation(still ? nil : .easeOut(duration: 0.15), value: doubts)
     }
     private func list(_ all: [Caption.Shown]) -> some View {
@@ -79,7 +79,7 @@ struct CaptionPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 4) { ForEach(CaptionLook.Style.allCases, id: \.self) { StyleCard(style: $0, tint: model.captionLook.tint, on: model.captionLook.style == $0, look: { model.glance($0) }) { s in model.changeCaptions { $0.style = s } } } }.padding(.horizontal, -3)
             if model.captionLook.style == .spot {
-                PanelRow("짚는 색") {
+                PanelRow(L("짚는 색")) {
                     HStack(spacing: 2) {
                         ForEach(CaptionLook.tints.indices, id: \.self) { i in
                             let on = model.captionLook.tint == i
@@ -91,13 +91,13 @@ struct CaptionPanel: View {
                     }.padding(.trailing, -1)
                 }.transition(.opacity)
             }
-            PanelChoice(name: "크기", all: Note.sizes, value: model.captionLook.size, title: Note.name) { v in model.changeCaptions { $0.size = v } }
-            PanelChoice(name: "자리", all: [0, 0.5, 1], value: model.captionLook.y, title: { $0 == 1 ? "아래" : $0 == 0 ? "위" : "가운데" }) { v in model.changeCaptions { $0.y = v } }
+            PanelChoice(name: L("크기"), all: Note.sizes, value: model.captionLook.size, title: Note.name) { v in model.changeCaptions { $0.size = v } }
+            PanelChoice(name: L("자리"), all: [0, 0.5, 1], value: model.captionLook.y, title: { $0 == 1 ? L("아래") : $0 == 0 ? L("위") : L("가운데") }) { v in model.changeCaptions { $0.y = v } }
         }.animation(still ? nil : .snappy(duration: 0.2), value: model.captionLook.style).disabled(!model.captionLook.burn).opacity(model.captionLook.burn ? 1 : 0.45)
     }
     private var burn: some View {
-        PanelRow("영상에 새기기", note: model.captionLook.burn ? nil : "영상에는 보이지 않습니다", help: PanelHelp(name: "영상에 새기기", text: "자막을 화면의 일부로 저장합니다. 유튜브처럼 자막을 켜고 끄는 곳에 올릴 때는 끄고, ⋯ 메뉴에서 자막 파일을 따로 저장하세요.", popup: model.popup)) {
-            PanelSwitch(name: "영상에 새기기", on: Binding(get: { model.captionLook.burn }, set: { v in model.changeCaptions { $0.burn = v } }))
+        PanelRow(L("영상에 새기기"), note: model.captionLook.burn ? nil : L("영상에는 보이지 않습니다"), help: PanelHelp(name: L("영상에 새기기"), text: L("자막을 화면의 일부로 저장합니다. 유튜브처럼 자막을 켜고 끄는 곳에 올릴 때는 끄고, ⋯ 메뉴에서 자막 파일을 따로 저장하세요."), popup: model.popup)) {
+            PanelSwitch(name: L("영상에 새기기"), on: Binding(get: { model.captionLook.burn }, set: { v in model.changeCaptions { $0.burn = v } }))
         }
     }
 }
@@ -139,7 +139,7 @@ private struct StyleCard: View {
     @LocalState private var over = false
     @Still private var still
     var body: some View {
-        PictureTile(title: style.name, label: "모양 \(style.name)", on: on) { pick(style) } picture: { _ in
+        PictureTile(title: style.name, label: L("모양 \(style.name)"), on: on) { pick(style) } picture: { _ in
             RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(white: 0.62)).frame(height: 44).overlay {
                 TimelineView(.animation(minimumInterval: 1 / 30, paused: !over || still || style == .plain)) { t in
                     sample(over && !still ? Int(t.date.timeIntervalSinceReferenceDate / 0.5) % 3 : 1)
@@ -150,7 +150,7 @@ private struct StyleCard: View {
     }
     private func sample(_ n: Int) -> some View {
         HStack(spacing: style == .spot ? 0 : 2.5) {
-            ForEach(Array(["말한", "대로", "글이"].enumerated()), id: \.offset) { i, w in
+            ForEach(Array([L("말한"), L("대로"), L("글이")].enumerated()), id: \.offset) { i, w in
                 let hit = style == .spot && i == n
                 Text(w).font(.system(size: 8, weight: .semibold)).foregroundStyle(hit && CaptionLook.tints[tint].dark ? .black : .white).opacity(style == .flow && i > n ? 0.42 : 1)
                     .padding(.horizontal, style == .spot ? 2 : 0).frame(height: 12).background(CaptionLook.color(tint).opacity(hit ? 1 : 0), in: RoundedRectangle(cornerRadius: 3.5))
@@ -281,7 +281,7 @@ final class LinePen: NSTextView {
         isAutomaticQuoteSubstitutionEnabled = false; isAutomaticDashSubstitutionEnabled = false; isAutomaticTextReplacementEnabled = false; isContinuousSpellCheckingEnabled = false
         let p = NSMutableParagraphStyle(); p.minimumLineHeight = 17; p.maximumLineHeight = 17; p.lineBreakStrategy = .hangulWordPriority
         font = .systemFont(ofSize: 12.5); textColor = .labelColor; defaultParagraphStyle = p; typingAttributes = [.font: NSFont.systemFont(ofSize: 12.5), .foregroundColor: NSColor.labelColor, .paragraphStyle: p]
-        setAccessibilityLabel("자막 고치기")
+        setAccessibilityLabel(L("자막 고치기"))
     }
     func tall(_ w: CGFloat) -> CGFloat {
         guard let m = layoutManager, let c = textContainer else { return 19 }
@@ -334,7 +334,7 @@ struct CaptionLane: View {
                     let a = ruler.x(s.start), b = max(a + 3, ruler.x(s.end) - 1.5)
                     return ruler.cut(a, b).map { Crowd.Seat(item: s, x: $0.x, w: $0.w, faint: faint(s)) }
                 }) { $0.id == model.pickedCaption || $0.id == over }
-                CrowdBars(all: all.bars, color: .note.opacity(0.78), name: "자막").opacity(clear)
+                CrowdBars(all: all.bars, color: .note.opacity(0.78), name: L("자막")).opacity(clear)
                 ForEach(all.seats) { s in
                     CaptionChip(line: s.item, width: max(3, s.w), on: s.id == model.pickedCaption, over: over == s.id, model: model).equatable().offset(x: s.x).rides(model, (s.item.start + s.item.end) / 2, ruler.per).opacity(s.faint ? 0.35 : clear)
                 }

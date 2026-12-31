@@ -85,14 +85,14 @@ final class AgentPort: @unchecked Sendable {
 
     /// 에이전트 쪽에서 요청 하나를 보내고 기다린다.
     static func ask(_ tool: String, _ args: [String: Any], from: String? = nil, path: String = AgentPort.path) -> [String: Any] {
-        let off = AgentReply.fail("Peeko에 연결하지 못했다. Peeko를 열고 설정 › \(SettingsPane.agent.title)에서 '\(AgentSettings.allow)'를 켜 달라고 사용자에게 부탁한다").result
+        let off = AgentReply.fail(L("Peeko에 연결하지 못했다. Peeko를 열고 설정 › \(SettingsPane.agent.title)에서 '\(AgentSettings.allow)'를 켜 달라고 사용자에게 부탁한다")).result
         guard let a = address(path) else { return off }
         let c = socket(AF_UNIX, SOCK_STREAM, 0); defer { close(c) }
         var on: Int32 = 1; setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
         // 인사는 에이전트가 켜질 때 하므로, 앱이 바빠도 오래 붙잡지 않는다.
         if tool == hello { var wait = timeval(tv_sec: 2, tv_usec: 0); setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size)) }
         guard call(a, { connect(c, $0, $1) }) == 0, send(c, ["tool": tool, "arguments": args].merging(from.map { ["from": $0] } ?? [:]) { $1 }) else { return off }
-        guard let d = line(c), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return AgentReply.fail("Peeko가 대답하지 않았다").result }
+        guard let d = line(c), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return AgentReply.fail(L("Peeko가 대답하지 않았다")).result }
         return o
     }
 }
@@ -110,8 +110,8 @@ enum AgentRelay {
             return 0
         case "agent":
             let a = Array(args.dropFirst(2)), names = AgentTools.list.compactMap { $0["name"] as? String }
-            guard let tool = a.first, names.contains(tool) else { print("쓰는 법: Peeko agent <\(names.joined(separator: "|"))> '<JSON>'"); return 2 }
-            guard let o = try? JSONSerialization.jsonObject(with: Data((a.count > 1 ? a[1] : "{}").utf8)) as? [String: Any] else { print("JSON을 읽을 수 없습니다"); return 2 }
+            guard let tool = a.first, names.contains(tool) else { print(L("쓰는 법: Peeko agent <\(names.joined(separator: "|"))> '<JSON>'")); return 2 }
+            guard let o = try? JSONSerialization.jsonObject(with: Data((a.count > 1 ? a[1] : "{}").utf8)) as? [String: Any] else { print(L("JSON을 읽을 수 없습니다")); return 2 }
             let r = AgentPort.ask(tool, o)
             for c in r["content"] as? [[String: Any]] ?? [] { if let t = c["text"] as? String { print(t) } }
             return r["isError"] as? Bool == true ? 1 : 0
@@ -133,7 +133,7 @@ enum AgentRelay {
     static func answer(_ line: String, path: String = AgentPort.path) -> String? {
         func out(_ o: [String: Any]) -> String? { (try? JSONSerialization.data(withJSONObject: o, options: .withoutEscapingSlashes)).map { String(decoding: $0, as: UTF8.self) } }
         guard let o = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else {
-            return line.trimmingCharacters(in: .whitespaces).isEmpty ? nil : out(["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32700, "message": "JSON이 아니다"]])
+            return line.trimmingCharacters(in: .whitespaces).isEmpty ? nil : out(["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32700, "message": L("JSON이 아니다")]])
         }
         guard let id = o["id"], !(id is NSNull) else { return nil }
         let method = o["method"] as? String ?? "", p = o["params"] as? [String: Any] ?? [:], meta = p["_meta"] as? [String: Any] ?? [:], key = "io.modelcontextprotocol/"
@@ -150,9 +150,9 @@ enum AgentRelay {
             return out(["jsonrpc": "2.0", "id": id, "error": e])
         }
         if modern {
-            guard let asked else { return bad(-32602, "_meta에 \(key)protocolVersion이 없다") }
+            guard let asked else { return bad(-32602, L("_meta에 \(key)protocolVersion이 없다")) }
             guard asked == latest else { return bad(-32022, "Unsupported protocol version", ["supported": [latest], "requested": asked]) }
-            guard meta[key + "clientCapabilities"] is [String: Any] else { return bad(-32602, "_meta에 \(key)clientCapabilities가 없다") }
+            guard meta[key + "clientCapabilities"] is [String: Any] else { return bad(-32602, L("_meta에 \(key)clientCapabilities가 없다")) }
         }
         let able: [String: Any] = ["tools": [String: Any]()], named = (meta[key + "clientInfo"] ?? p["clientInfo"]) as? [String: Any]
         if let n = named?["name"] as? String, client.withLock({ let new = $0 != n; $0 = n; return new }) { greet(path: path) }
@@ -164,9 +164,9 @@ enum AgentRelay {
         case "ping" where !modern: return ok([:])
         case "tools/list": return ok(["tools": AgentTools.list], keeps: true)
         case "tools/call":
-            guard let n = p["name"] as? String, AgentTools.list.contains(where: { $0["name"] as? String == n }) else { return bad(-32602, "없는 도구다") }
+            guard let n = p["name"] as? String, AgentTools.list.contains(where: { $0["name"] as? String == n }) else { return bad(-32602, L("없는 도구다")) }
             return ok(AgentPort.ask(n, p["arguments"] as? [String: Any] ?? [:], from: client.withLock { $0 }, path: path))
-        default: return bad(-32601, "모르는 요청이다")
+        default: return bad(-32601, L("모르는 요청이다"))
         }
     }
 }

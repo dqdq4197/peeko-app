@@ -39,7 +39,7 @@ extension MovieModel {
         guard progress == nil, take == nil else { return }
         stopPlaying()
         let p = NSOpenPanel()
-        p.allowedContentTypes = MovieEditor.types; p.allowsMultipleSelection = true; p.message = "뒤에 이어 붙일 동영상을 고르세요"; p.prompt = "이어 붙이기"
+        p.allowedContentTypes = MovieEditor.types; p.allowsMultipleSelection = true; p.message = L("뒤에 이어 붙일 동영상을 고르세요"); p.prompt = L("이어 붙이기")
         if p.runModal() == .OK { join(p.urls) }
     }
     /// 고른 차례대로 넣는다. 자리를 주지 않으면 맨 뒤에 붙인다. 하나씩 취소할 수 있다.
@@ -58,12 +58,12 @@ extension MovieModel {
                 do {
                     let name = try await Task.detached(priority: .userInitiated) { try Joined.add(f) }.value
                     if self.pieces[name] == nil { self.pieces[name] = await Piece.load(Joined.url(name), joined: true) }
-                    guard let p = self.pieces[name] else { throw CaptureError("읽을 수 없는 동영상입니다.") }
+                    guard let p = self.pieces[name] else { throw CaptureError(L("읽을 수 없는 동영상입니다.")) }
                     guard !self.closed, self.progress == nil else { break }
                     self.insert(Splice(file: name, name: MovieModel.title(f), start: 0, end: p.seconds), at: gate)
                     // 여럿을 한자리에 넣으면 고른 차례대로 놓인다.
                     if let g = gate { gate = Gate(at: self.joints[g.index + 1], index: g.index + 1) }
-                } catch { HUD.show("이어 붙이지 못했습니다: \((error as? CaptureError)?.localizedDescription ?? error.localizedDescription)") }
+                } catch { HUD.show(L("이어 붙이지 못했습니다: \((error as? CaptureError)?.localizedDescription ?? error.localizedDescription)")) }
             }
             self?.joining = nil; self?.gate = nil
         }
@@ -141,7 +141,7 @@ extension MovieModel {
     func source(of c: Clip) -> (index: Int, name: String, odd: Bool, fills: Bool)? {
         guard !stock.isPlain else { return nil }
         let i = stock.index(at: (c.start + c.end) / 2), s = stock.all[i], p = basis.pieces[i]
-        return (i, s.file == nil ? MovieModel.title(url) : s.name ?? "동영상", Piece.seat(p.size, in: size, fills: false) != .unit, s.fills == true)
+        return (i, s.file == nil ? MovieModel.title(url) : s.name ?? L("동영상"), Piece.seat(p.size, in: size, fills: false) != .unit, s.fills == true)
     }
     func setFills(_ i: Int, _ on: Bool) {
         guard progress == nil, stock.all.indices.contains(i), (stock.all[i].fills == true) != on else { return }

@@ -32,7 +32,7 @@ final class Insert: Equatable {
 
 /// 이미지를 붙이는 쪽. over는 위에 얹기.
 enum Side: CaseIterable { case left, right, top, bottom, over
-    var name: String { switch self { case .left: "왼쪽에 붙이기"; case .right: "오른쪽에 붙이기"; case .top: "위에 붙이기"; case .bottom: "아래에 붙이기"; case .over: "위에 얹기" } }
+    var name: String { switch self { case .left: L("왼쪽에 붙이기"); case .right: L("오른쪽에 붙이기"); case .top: L("위에 붙이기"); case .bottom: L("아래에 붙이기"); case .over: L("위에 얹기") } }
 }
 
 /// 원본과 넣은 이미지를 합친 종이. 표시, 자르기, 배경은 모두 이 종이를 기준으로 한다.
@@ -161,10 +161,10 @@ extension Editor {
 
     /// 이미지를 넣고 고른 상태로 둔다. side가 없으면 어울리는 쪽에 붙인다.
     func insert(_ images: [Insert], _ side: Side? = nil, at p: CGPoint? = nil) {
-        guard !images.isEmpty else { HUD.show("이미지를 읽을 수 없습니다"); return }
+        guard !images.isEmpty else { HUD.show(L("이미지를 읽을 수 없습니다")); return }
         settleCrop()
         var d = drawing, last: UUID?, all = true
-        guard d.bakeCrop(renderer) else { HUD.show("자르기를 되돌린 뒤에 이미지를 넣어 주세요"); return }
+        guard d.bakeCrop(renderer) else { HUD.show(L("자르기를 되돌린 뒤에 이미지를 넣어 주세요")); return }
         for (n, i) in images.enumerated() {
             let own = renderer.paper(d), size = CGSize(width: i.image.width, height: i.image.height)
             let natural = CGSize(width: size.width * scale / i.scale, height: size.height * scale / i.scale)
@@ -175,7 +175,7 @@ extension Editor {
             d.marks.append(m)
             last = m.id
         }
-        if !all { HUD.show("너무 커져서 넣지 못한 이미지가 있습니다") }
+        if !all { HUD.show(L("너무 커져서 넣지 못한 이미지가 있습니다")) }
         guard let last else { return }
         renderer.warm(d)
         checkpoint()
@@ -191,14 +191,14 @@ extension Editor {
         var rest = drawing
         rest.marks.removeAll { $0.id == m.id }
         let r = Self.beside(renderer.paper(rest), m.pixels, side)
-        guard Self.fits(renderer.paper(rest).union(r)) else { HUD.show("이미지가 너무 커집니다"); return }
+        guard Self.fits(renderer.paper(rest).union(r)) else { HUD.show(L("이미지가 너무 커집니다")); return }
         changeSelected { $0.place = r }
     }
     /// 고른 이미지를 화면에서 보던 크기로 되돌린다. 왼쪽 위를 지킨다.
     func resetSelectedSize() {
         guard let m = selectedMark, let i = m.insert else { return }
         let w = (m.pixels.width * scale / i.scale).rounded(), h = (m.pixels.height * scale / i.scale).rounded(), r = CGRect(x: m.rect.minX, y: m.rect.maxY - h, width: w, height: h)
-        guard Self.fits(paper.union(r)) else { HUD.show("이미지가 너무 커집니다"); return }
+        guard Self.fits(paper.union(r)) else { HUD.show(L("이미지가 너무 커집니다")); return }
         changeSelected { $0.place = r }
     }
     /// 옮기거나 키우는 이미지가 나머지에서 너무 멀어져 종이가 끝없이 넓어지지 않게 한다.

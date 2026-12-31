@@ -243,7 +243,7 @@ final class NoteStage: NSView, NSTextViewDelegate {
 
 /// 영상 위에서 바로 쓰는 글상자.
 final class NotePen: NSTextView {
-    static let hint = "설명을 적어 주세요"
+    static let hint = L("설명을 적어 주세요")
     weak var model: MovieModel?
     private var worn: (Note.Style, CGFloat, CGFloat)?
     override convenience init(frame: CGRect) {
@@ -256,7 +256,7 @@ final class NotePen: NSTextView {
         isAutomaticQuoteSubstitutionEnabled = false; isAutomaticDashSubstitutionEnabled = false; isAutomaticTextReplacementEnabled = false; isContinuousSpellCheckingEnabled = false
         insertionPointColor = .white; selectedTextAttributes = [.backgroundColor: NSColor(srgbRed: 0.3, green: 0.55, blue: 1, alpha: 0.6)]
         appearance = NSAppearance(named: .darkAqua)
-        setAccessibilityLabel("설명 글")
+        setAccessibilityLabel(L("설명 글"))
     }
     private var held: NSTextStorage?, lefty = false
     /// 모양이나 크기가 바뀌었을 때만 다시 입힌다. 조합하는 중인 한글은 건드리지 않는다.
