@@ -57,7 +57,14 @@ struct Glide: Codable, Equatable, Sendable {
 struct GlideWatch {
     /// 가로로 나눈 칸의 수. 세로는 화소 줄 그대로다.
     static let cols = 48
-    struct Sheet { var h = 0, v: [UInt8] = [] }
+    /// 세로 h줄인 화면. 일부만 떼어 낸 것이면 top은 그 첫 줄이다.
+    struct Sheet { var h = 0, v: [UInt8] = [], top = 0
+        /// r에 걸친 줄만 남긴 것. 자리는 화면에서의 자리 그대로다.
+        func part(_ r: CGRect) -> Sheet {
+            let a = max(0, Int(r.minY * Double(h)) - 1), b = min(h, Int((r.maxY * Double(h)).rounded(.up)) + 1)
+            return b > a ? Sheet(h: h, v: Array(v[a * GlideWatch.cols..<b * GlideWatch.cols]), top: a) : Sheet()
+        }
+    }
     private(set) var steps: [Glide.Step] = []
     private var old: Sheet?, last = 0
     /// 조금씩 어긋난 것이 쌓이지 않게 다시 맞춰 보는 장면과, 거기서부터 온 만큼.

@@ -46,7 +46,7 @@ enum SelfTest {
 
     /// 걸리는 때(초). 묶음을 비슷한 길이로 나누는 데만 쓰므로 정확하지 않아도 된다. 여기에 없으면 1초로 친다. 끝에 나오는 TIME 줄을 보고 고친다.
     static let costs: [String: Double] = [
-        "voice": 38, "glance": 28, "scroll": 25, "sheet": 23, "reel": 23, "stretch": 22, "deck": 19, "shuttle": 24, "swell": 12, "show": 19, "lanes": 19, "tone": 16, "face": 15, "note": 14, "sign": 30, "signcut": 30, "secret": 40, "secretmix": 40,
+        "voice": 38, "glance": 28, "scroll": 25, "sheet": 23, "reel": 23, "stretch": 22, "deck": 19, "shuttle": 24, "swell": 12, "show": 19, "lanes": 19, "tone": 16, "face": 15, "note": 14, "sign": 30, "signcut": 30, "secret": 40, "secretmix": 40, "secretshake": 20,
         "size": 12, "join": 12, "film": 12, "back": 6, "rule": 8, "editor": 12, "shelf": 12, "music": 10, "fill": 10, "tilt": 10, "call": 9, "turn": 9, "effect": 9, "rewrite": 8, "zoom": 8, "welcome": 8, "settings": 8,
         "privacy": 7, "selection": 7, "stage": 7, "combine": 7, "history": 7, "pointer": 7, "camera": 6, "bar": 6, "palette": 6, "pin": 4, "boxTail": 4, "gate": 4, "url": 9, "open": 5, "menu": 4, "intent": 4, "crop": 8, "agent": 6, "lens": 4,
         "movie": 3, "rescue": 3, "cue": 2, "pen": 12, "shape": 5, "group": 3, "permission": 3, "permit": 14, "seat": 8, "caption": 3, "align": 2, "snap": 2, "tail": 2,
@@ -211,6 +211,7 @@ enum SelfTest {
             ("fill", { await FillTest.run(dir: dir, check: check) }),
             ("note", { await NoteTest.run(dir: dir, check: check) }),
             ("secret", { await SecretTest.run(dir: dir, check: check) }),
+            ("secretshake", { await SecretTest.shaken(dir: dir, check: check) }),
             ("secretmix", { await SecretTest.mixes(dir: dir, check: check) }),
             ("signcut", { await SignTest.cuts(dir: dir, check: check) }),
             ("sign", { await SignTest.run(dir: dir, check: check) }),

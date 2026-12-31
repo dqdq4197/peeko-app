@@ -104,6 +104,75 @@ enum SecretTest {
         let url = dir.appendingPathComponent("secret.mov"); try? FileManager.default.removeItem(at: url)
         do { try await film(url); try await window(url, dir, check) } catch { check("영상 개인정보", false, "\(error)") }
     }
+    /// 여러 스레드에서 차례로 담는다.
+    private final class Box<T>: @unchecked Sendable {
+        private var all: [T] = [], next = 0; private let lock = NSLock()
+        func add(_ v: T) -> Int { lock.withLock { all.append(v); return all.count - 1 } }
+        func take() -> T? { lock.withLock { next < all.count ? { next += 1; return all[next - 1] }() : nil } }
+        var items: [T] { lock.withLock { all } }
+    }
+    /// 글자 인식은 Mac마다, 때마다 조금씩 다르다. 몇 줄을 놓치고 상자가 흔들려도 드러나지 않아야 한다.
+    /// 읽은 것을 한 번 담아 두고, 틀리는 모양만 바꿔 가며 되풀이한다.
+    static func shaken(dir: URL, check: (String, Bool, String) -> Void) async {
+        let url = dir.appendingPathComponent("secret-shaken.mov"), read = Box<[Privacy.Finding]>(), ink = Box<[CGPoint]>(), times0 = Box<Double>(); try? FileManager.default.removeItem(at: url)
+        do {
+            try await film(url)
+            guard await SecretScan.run(url, 0...9, book: .init(), read: { let f = await Privacy.scan($0); _ = read.add(f); return f }, tell: { r in _ = times0.add(r.t) }) != nil else { check("흔들어 볼 영상", false, ""); return }
+            let frames = try await FrameCount.all(url, 8.95) { i in ink.add(points(i)) }.map { (t: $0.0, at: ink.items[$0.1]) }
+            check("드러날 글이 있는 장면", frames.filter { !$0.at.isEmpty }.count > 150, "\(frames.count)")
+            let times = times0.items
+            let all = read.items, frame = frames, seeds = ProcessInfo.processInfo.environment["PEEKO_SEED"].flatMap(Int.init).map { [$0] } ?? Array(0...30).map { $0 + 31 * (Int(ProcessInfo.processInfo.environment["PEEKO_SEEDS"] ?? "") ?? 0) }
+            // 서로 상관없으므로 몇씩 함께 돌린다.
+            let runs = await withTaskGroup(of: Shaken?.self) { g in
+                var out: [Shaken] = [], next = 0
+                func more() { if next < seeds.count { let n = seeds[next]; next += 1; g.addTask { await shake(url, n, all, times, frame, told: seeds.count == 1) } } }
+                for _ in 0..<4 { more() }
+                while let r = await g.next() { if let r { out.append(r) }; more() }
+                return out.sorted { $0.seed < $1.seed }
+            }
+            let worst = runs.compactMap { r in r.bad.first.map { "\(r.seed)번 \(r.bad.count)장 \($0) \(r.bad.last!)" } }, odd = runs.flatMap(\.odd), few = runs.map(\.count).min() ?? 0, most = runs.map(\.count).max() ?? 0
+            check("흔들어 본 것이 모두 끝남", runs.count == seeds.count, "\(runs.count)")
+            check("인식이 놓치고 흔들려도 드러나지 않음", worst.isEmpty, "\(worst.count)가지 \(worst)")
+            check("인식이 흔들려도 수는 거의 같음", few >= 53 && most <= 58, "\(few)~\(most) \(runs.filter { $0.count > 58 || $0.count < 53 }.map { "\($0.seed)번" })")
+            check("훑어볼 장면의 곳은 그때 모두 덮여 있음", odd.isEmpty, "\(odd.prefix(8))")
+        } catch { check("흔들어 볼 영상", false, "\(error)") }
+    }
+    private struct Shaken: Sendable { var seed: Int, count: Int, bad: [String], odd: [String] }
+    /// 읽은 것에서 몇을 빼고 상자를 흔들어 다시 찾고, 가림막 밖에 남은 비밀을 센다.
+    nonisolated private static func shake(_ url: URL, _ seed: Int, _ read: [[Privacy.Finding]], _ times: [Double], _ frames: [(t: Double, at: [CGPoint])], told: Bool) async -> Shaken? {
+        var n = UInt64(seed) &* 0x9E37_79B9_7F4A_7C15
+        func dice() -> Double { n ^= n >> 12; n ^= n << 25; n ^= n >> 27; return Double((n &* 2_685_821_657_736_338_717) >> 11) / 9_007_199_254_740_992 }
+        let miss = seed == 0 ? 0 : seed % 3 == 0 ? 0.25 : seed % 3 == 1 ? 0.05 : 0.12, faulty = Box<[Privacy.Finding]>()
+        // 한 번도 읽히지 않은 글은 알 길이 없다. 그 자리에서 한 번은 읽히고, 세 번 잇달아 놓치지는 않는다.
+        func key(_ f: Privacy.Finding) -> String { "\(f.text) \(Int(f.rect.minX / 20))" }
+        var left: [String: Int] = [:], row: [String: Int] = [:]; for f in read.joined() { left[key(f), default: 0] += 1 }
+        for all in read {
+            let kept = all.filter { f in let k = key(f); if dice() >= miss || left[k]! < 2 || row[k, default: 0] > 1 { row[k] = 0; return true }; left[k]! -= 1; row[k, default: 0] += 1; return false }
+            _ = faulty.add(seed == 0 ? kept : kept.map { var f = $0; f.rect = f.rect.offsetBy(dx: (dice() - 0.5) * 4, dy: (dice() - 0.5) * f.rect.height * 0.2); return f })
+        }
+        guard let r = await SecretScan.run(url, 0...9, book: .init(), read: { _ in faulty.take() ?? [] }) else { return nil }
+        let s = r.found
+        let bad = frames.compactMap { f -> String? in
+            let over = s.spots.filter { $0.start <= f.t && $0.end > f.t }.map { k in (k.rides ? SecretTrail.move(k.rect, r.steps, from: k.at, to: f.t).0 : k.rect).insetBy(dx: -0.001, dy: -0.001) }
+            let left = f.at.filter { p in !over.contains { $0.contains(p) } }
+            return left.count > 12 ? String(format: "%.2f:%d(%.2f,%.2f)", f.t, left.count, left.map(\.x).min()!, left.map(\.y).min()!) : nil
+        }
+        if told {
+            for v in r.steps where v.kind != .move { print("STEP", v.t, v.kind, v.rect) }
+            for (n, all) in faulty.items.enumerated() { print("READ", n, times[n], "뺌", read[n].filter { f in !all.contains { $0.text == f.text } }.map { "\($0.text) \($0.rect.minY)" }) }
+            for k in s.spots { print("SPOT", r.book.names[k.word] ?? "-", k.start, k.end, k.at, k.y, k.rides) }
+        }
+        let odd = s.shots.filter { v in !v.places.isSubset(of: Set(s.spots.filter { $0.rides && $0.start <= v.t && $0.end > v.t }.map(\.place))) }.map { "\(seed)번 \($0.t)" }
+        return Shaken(seed: seed, count: s.count, bad: bad, odd: odd)
+    }
+    /// 비밀의 색이 있는 자리(0~1). 가로세로 하나씩 건너 본다.
+    nonisolated private static func points(_ i: CGImage) -> [CGPoint] {
+        guard let c = Renderer.bitmap(i.width, i.height) else { return [] }
+        c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height)); guard let p = c.data?.assumingMemoryBound(to: UInt8.self) else { return [] }
+        var out: [CGPoint] = []
+        for y in stride(from: 0, to: i.height, by: 2) { for x in stride(from: 0, to: i.width, by: 2) { let q = y * c.bytesPerRow + x * 4, g = Int(p[q + 1]); if Int(p[q]) - g > 45, Int(p[q + 2]) - g > 45 { out.append(CGPoint(x: (Double(x) + 0.5) / Double(i.width), y: (Double(y) + 0.5) / Double(i.height))) } } }
+        return out
+    }
     /// 이어 붙이고 돌려 찍은 것은 따로 돌린다.
     static func mixes(dir: URL, check: (String, Bool, String) -> Void) async {
         let was = (Ties.folder, RawStore.folder, Joined.folder), defaults = MovieModel.defaults, kept = MovieModel.keptSign, work = dir.appendingPathComponent("secret-mixes-\(getpid())", isDirectory: true)
@@ -172,11 +241,6 @@ enum SecretTest {
         // 1초와 4초에 멈춰 있고 그 사이는 넘어가는 중이다. 5는 넘어가는 동안에만 보인다.
         let b = SecretTrail.shots([(1, 2, [1, 2], []), (2.1, 2.1, [1, 2, 3], []), (2.4, 2.45, [3, 5], []), (4, 4.2, [3, 4], [])])
         check("멈춰 있는 장면을 먼저 고름", b.map(\.t) == [1.1, 2.4, 4.1] && b.map(\.places) == [[1, 2], [3, 5], [3, 4]], "\(b)")
-        // 1초부터 1.3초까지 멈춰 있고, 1.12초까지는 앞에서 넘어온 것도 함께 덮는다.
-        let over = [(0.5, 1.12, 7), (0.9, 5.0, 1)].map { Secret(kind: 0, word: $0.2, place: $0.2, start: $0.0, end: $0.1, at: 1, x: 0, y: 0, w: 0.1, h: 0.1) }
-        check("훑어볼 장면은 넘어가는 사이를 피함", SecretTrail.clean(.init(t: 1.1, places: [1]), 1...1.3, over).t == 1.15 && SecretTrail.clean(.init(t: 1.2, places: [1]), 1...1.3, over).t == 1.2, "\(SecretTrail.clean(.init(t: 1.1, places: [1]), 1...1.3, over).t)")
-        let short = [Secret(kind: 0, word: 1, place: 1, start: 0.9, end: 1.26, at: 1, x: 0, y: 0, w: 0.1, h: 0.1)]
-        check("가림막이 빠진 때는 고르지 않음", SecretTrail.clean(.init(t: 1.28, places: [1]), 1...1.3, short).t < 1.26, "")
         // 지나간 줄은 화면이 바뀌어도 다시 덮지 않는다. 보이던 줄만 덮는다.
         let pane = CGRect(x: 0, y: 0.1, width: 1, height: 0.9), sheet = GlideWatch.Sheet(h: 100, v: [UInt8](repeating: 250, count: 100 * GlideWatch.cols))
         func f(_ n: Int, _ y: Double) -> SecretTrail.Found { .init(kind: .email, text: "user\(n)@moa.travel", rect: CGRect(x: 0.2, y: y, width: 0.2, height: 0.03)) }
@@ -185,6 +249,7 @@ enum SecretTest {
         trail.see(3.2, sheet, [], steps: steps, stir: 2.9) { _ in 2.9 }
         let wide = trail.result(to: 4, done: true).spots.filter { $0.h > 0.5 && $0.end > 2 }
         check("오래전에 지나간 줄은 다시 덮지 않음", wide.isEmpty, "\(wide.count)")
+        links(check)
         func s(_ w: Int, _ p: Int, _ k: Privacy.Kind, _ a: Double, _ b: Double) -> Secret { Secret(kind: k.rawValue, word: w, place: p, start: a, end: b, at: a, x: 0.1, y: 0.1, w: 0.2, h: 0.05) }
         var all = Secrets(); all.spots = [s(0, 0, .email, 0, 4), s(0, 0, .email, 6, 8), s(1, 1, .email, 0, 9), s(2, 2, .phone, 2, 5)]; all.seen = [.init(start: 0, end: 10)]; all.shots = [.init(t: 3, places: [0, 2])]
         check("장면마다 보이는 곳을 셈", all.count(all.shots[0]) == 2, "")
@@ -203,6 +268,42 @@ enum SecretTest {
         var bad = all; bad.spots[1].x = .nan; bad.spots[2].end = 99; bad.spots[3].kind = 88
         check("깨진 것은 버림", bad.checked(10)?.spots.map(\.id) == [all.spots[0].id], "")
         let old = try? JSONDecoder().decode(MovieNote.Work.self, from: JSONEncoder().encode(w)); check("적었다 읽어도 같음", old == w, "")
+    }
+
+    /// 읽지 못한 때를 화소와 스크롤로 잇는 셈. 글마다 무늬가 다른 작은 화면으로 본다.
+    private static func links(_ check: (String, Bool, String) -> Void) {
+        let h = 400, high = 24.0 / 400
+        func page(_ all: [(n: Int, row: Int)]) -> GlideWatch.Sheet {
+            var v = [UInt8](repeating: 250, count: h * GlideWatch.cols)
+            for (n, row) in all { for y in 0..<24 where row + y < h { for x in 0..<12 { var k = UInt64(n * 7919 + y / 3 * 131 + x * 17 + 5) &* 0x9E37_79B9_7F4A_7C15; k ^= k >> 29; v[(row + y) * GlideWatch.cols + 10 + x] = UInt8(60 + k % 180) } } }
+            return .init(h: h, v: v)
+        }
+        func f(_ n: Int, _ row: Int) -> SecretTrail.Found { .init(kind: .email, text: "user\(n)@moa.travel", rect: CGRect(x: 10.0 / 48, y: Double(row) / 400, width: 0.25, height: high)) }
+        func over(_ t: SecretTrail, _ at: Double, _ steps: [Glide.Step] = []) -> [CGRect] { t.result(to: 9, done: true).spots.filter { $0.start <= at && $0.end > at }.map { $0.rides ? SecretTrail.move($0.rect, steps, from: $0.at, to: at).0 : $0.rect } }
+        func covers(_ r: [CGRect], _ row: Int) -> Bool { r.contains { $0.minY <= Double(row) / 400 + 1e-6 && $0.maxY >= Double(row) / 400 + high - 1e-6 } }
+        let turn = Glide.Step(t: 1, kind: .cut, rect: .unit), pane = CGRect(x: 0, y: 0.1, width: 1, height: 0.9)
+        // 창이 떴다 닫힌 뒤 글이 조금 어긋난 자리에 있고, 인식은 놓쳤다.
+        var a = SecretTrail(from: 0, book: .init()); a.see(0, page([(1, 120)]), [f(1, 120)], steps: [], stir: nil) { _ in nil }
+        a.see(1.2, page([]), [], steps: [turn], stir: 1) { _ in 1 }; a.see(2.2, page([(1, 126)]), [], steps: [turn, .init(t: 2, kind: .cut, rect: .unit)], stir: 2) { _ in 2 }
+        check("어긋난 만큼 가림막도 옮김", covers(over(a, 2.5), 126) && over(a, 1.5).isEmpty, "\(over(a, 2.5)) \(over(a, 1.5))")
+        // 스크롤로 올라간 줄이 화면과 함께 옆으로 넘어갔다.
+        var b = SecretTrail(from: 0, book: .init()); let up = Glide.Step(t: 1, kind: .move, dy: -0.3, rect: pane), turns = [up] + (0..<5).map { Glide.Step(t: 2 + Double($0) * 0.1, kind: .cut, rect: .unit) }
+        b.see(0, page([(1, 240)]), [f(1, 240)], steps: [], stir: nil) { _ in nil }; b.see(1.1, page([(1, 120)]), [f(1, 120)], steps: [up], stir: 1) { _ in 1 }; b.see(2.5, page([]), [], steps: turns, stir: 2) { _ in 2 }
+        let row = b.result(to: 9, done: true).spots.filter { !$0.rides && $0.w == 1 }
+        check("넘어가는 동안에는 스크롤된 자리의 줄을 덮음", !row.isEmpty && row.allSatisfy { abs($0.y - 0.3) < 0.01 }, "\(row.map(\.y))")
+        // 머리글이 있던 화면에서 다른 화면이 되었다. 머리글이 있던 자리의 글도 놓치면 이어야 한다.
+        var c = SecretTrail(from: 0, book: .init()); let first = [Glide.Step(t: 0.5, kind: .move, dy: -0.3, rect: pane), turn], then = first + [.init(t: 2, kind: .cut, rect: CGRect(x: 0, y: 0, width: 1, height: 0.5))]
+        c.see(0, page([(2, 300)]), [f(2, 300)], steps: [], stir: nil) { _ in nil }; c.see(1.2, page([(1, 12)]), [f(1, 12)], steps: first, stir: 1) { _ in 1 }; c.see(2.2, page([(1, 12), (3, 200)]), [], steps: then, stir: 2) { _ in 2 }
+        check("화면이 바뀌면 머리글이 있던 자리도 이음", covers(over(c, 3), 12), "\(over(c, 3))")
+        // 머리글 뒤에 거의 숨은 줄은 머리글이 그대로여도 남은 것이 아니다.
+        let bar = [(n: 9, row: 16)], hide = [Glide.Step(t: 1, kind: .move, dy: -0.2, rect: pane)]
+        var d = SecretTrail(from: 0, book: .init()); d.see(0, page(bar + [(1, 105)]), [f(1, 105)], steps: [], stir: nil) { _ in nil }; d.see(1.2, page(bar), [], steps: hide, stir: 1) { _ in 1 }
+        d.see(2.2, page(bar + [(4, 200)]), [f(4, 200)], steps: hide + [.init(t: 2, kind: .cut, rect: .unit)], stir: 2) { _ in 2 }
+        check("머리글 무늬를 숨은 글로 보지 않음", over(d, 3).allSatisfy { $0.minY > 0.3 }, "\(over(d, 3))")
+        if ProcessInfo.processInfo.environment["PEEKO_SEED"] != nil {
+            var e = SecretTrail(from: 0, book: .init()), steps: [Glide.Step] = []; let from = ProcessInfo.processInfo.systemUptime
+            for i in 0..<120 { let all = (0..<10).map { (n: i * 10 + $0, row: 10 + $0 * 38) }; if i > 0 { steps.append(.init(t: Double(i), kind: .cut, rect: .unit)) }; e.see(Double(i) + 0.1, page(all), all.map { f($0.n, $0.row) }, steps: steps, stir: i > 0 ? Double(i) : nil) { _ in Double(i) }; if i % 30 == 29 { print("LONG", i, ProcessInfo.processInfo.systemUptime - from) }; _ = e.result(to: Double(i) + 0.1) }
+        }
     }
 
     private static func window(_ url: URL, _ dir: URL, _ check: (String, Bool, String) -> Void) async throws {
@@ -237,9 +338,12 @@ enum SecretTest {
         check("종류마다 찾음", Set(s.kinds.map(\.rawValue)) == Set([Privacy.Kind.email, .phone, .card, .id].map(\.rawValue)), "\(s.kinds)")
         check("같은 곳을 두 번 세지 않음", s.count == 55 && s.count(.email) == 28 && s.count(.phone) == 25 && s.count(.card) == 1, "\(s.count) \(s.count(.phone))")
         check("장면은 몇 개로 추림", (3...8).contains(s.shots.count), "\(s.shots.map(\.t))")
-        // 화면이 바뀌는 사이에는 앞뒤를 함께 덮지만, 훑어볼 장면에는 그 장면의 것만 보여야 한다.
-        let doubled = s.shots.map { v in SignFilm.shown(m.secretItems.on.filter { $0.word! >= 0 }, m.reel.joined(v.t), v.t, view: .unit, card: size, source: size, live: false).count - s.count(v) }
-        check("훑어볼 장면은 깨끗함", doubled.allSatisfy { $0 == 0 } && s.shots.allSatisfy { s.count($0) > 0 && s.count($0) <= 30 }, "\(doubled) \(s.shots.map { s.count($0) })")
+        // 화면이 바뀌는 사이에는 앞뒤를 함께 덮지만, 훑어볼 그림에는 그 장면의 것만 한 번씩 보여야 한다.
+        let drawn = s.shots.map { v in SignFilm.shown(m.secretItems(v).filter { $0.word! >= 0 }, m.reel.joined(v.t), v.t, view: .unit, card: size, source: size, live: false).count }, told = s.shots.map { s.count($0) }
+        check("훑어볼 그림에는 그 장면의 것만", drawn == told && told.allSatisfy { $0 > 0 && $0 <= 30 }, "\(drawn) \(told) \(s.shots.map(\.t))")
+        // 같은 글이 두 줄에 있으면 두 줄 모두 가린다.
+        var twin = s; let first = s.spots.first { $0.rides && $0.place >= 0 && s.shots[0].places.contains($0.place) && $0.start <= s.shots[0].t && $0.end > s.shots[0].t + 0.1 }!; var two = first; two.id = UUID(); two.x = 0.8; two.at += 0.001; twin.spots.append(two)
+        m.secrets = twin; check("같은 글이 두 줄이면 그림에서도 둘 다 가림", Set(m.secretItems(s.shots[0]).map(\.sign.id)).isSuperset(of: [first.id, two.id]), ""); m.secrets = s
         check("찾은 것은 한 번에 되돌림", m.done.count == 1, "\(m.done.count)"); m.undo(); check("되돌리면 모두 풀림", m.secrets == nil && !m.changed, ""); m.redo(); check("다시 하면 돌아옴", m.secrets == s, "")
         check("보던 스크롤 기록도 채워짐", m.main.glide.gaps(0, m.duration).isEmpty && m.gliding == nil, "\(m.main.glide.seen)")
         m.openSecrets(); await run(900); snap("found")

@@ -134,6 +134,14 @@ extension MovieModel {
         let all = (shownSecrets?.shots ?? []).filter { s in reel.clips.contains { s.t >= $0.start && s.t < $0.end - 0.02 } }
         return hunt != nil ? all : all.filter(\.doubt) + all.filter { !$0.doubt }
     }
+    /// 그 장면에 있던 곳을 한 번씩만 덮은 모습. 화면이 넘어가는 동안 지나온 길까지 덮는 것은 영상에만 있고, 훑어볼 그림에는 없다.
+    func secretItems(_ v: Secrets.Shot) -> [SignFilm.Item] {
+        guard let s = shownSecrets else { return [] }
+        let here = s.spots.filter { $0.rides && $0.start <= v.t && $0.end > v.t && ($0.place < 0 || v.places.contains($0.place)) }
+        // 때마다 앞뒤로 조금씩 더 덮어 두어, 막 끝나는 앞의 것이 새것과 겹친다. 같은 글이 여러 줄에 있는 것은 모두 남긴다.
+        let rest = Set(here.filter { p in p.place < 0 || !here.contains { $0.place == p.place && $0.at > p.at && p.end <= v.t + 0.03 } }.map(\.id))
+        return secretItems.on.filter { rest.contains($0.sign.id) }
+    }
     /// 보고 있는 때의 장면.
     var secretShot: Int? { let t = time; return secretShots.firstIndex { abs($0.t - t) < 0.02 } }
 

@@ -7,8 +7,8 @@ enum SecretScan {
     /// 화면이 멈춘 것으로 보는 동안과, 계속 바뀔 때 다시 읽는 사이. 글자를 치는 것처럼 조금씩 바뀔 때는 더 기다린다.
     static let calm = (big: 0.12, small: 0.5), wait = (big: 0.25, small: 1.0)
 
-    /// 파일의 r 동안에서 찾는다. 읽을 수 없으면 nil. 읽은 장면마다 tell을 부르고 기다린다.
-    static func run(_ url: URL, _ r: ClosedRange<Double>, book: SecretTrail.Book, tell: @Sendable (Report) async -> Void = { _ in }) async -> Report? {
+    /// 파일의 r 동안에서 찾는다. 글자는 eyes로 읽는다. 읽을 수 없으면 nil. 읽은 장면마다 tell을 부르고 기다린다.
+    static func run(_ url: URL, _ r: ClosedRange<Double>, book: SecretTrail.Book, read eyes: @Sendable (CGImage) async -> [Privacy.Finding] = Privacy.scan, tell: @Sendable (Report) async -> Void = { _ in }) async -> Report? {
         let asset = AVURLAsset(url: url)
         guard let track = try? await asset.loadTracks(withMediaType: .video).first, let turn = try? await track.load(.preferredTransform) else { return nil }
         let range = CMTimeRange(start: CMTime(seconds: max(0, r.lowerBound - 0.05), preferredTimescale: 600_000), end: CMTime(seconds: r.upperBound + 0.05, preferredTimescale: 600_000))
@@ -21,7 +21,7 @@ enum SecretScan {
             // 조금만 바뀌었으면 그 줄들만 다시 읽는다.
             let band = reads == 0 || stir.moved ? CGRect.unit : stir.band(sheet.h)
             guard let image = eye.image(b, band) else { return }
-            let all = await Privacy.scan(image).map { f -> SecretTrail.Found in
+            let all = await eyes(image).map { f -> SecretTrail.Found in
                 let w = CGFloat(image.width), h = CGFloat(image.height)
                 return .init(kind: f.kind, text: f.text, rect: CGRect(x: f.rect.minX / w, y: band.minY + (1 - f.rect.maxY / h) * band.height, width: f.rect.width / w, height: f.rect.height / h * band.height), sure: f.sure)
             }
@@ -142,7 +142,7 @@ extension GlideWatch {
             var n = 0, kept: [Int] = []
             for x in x0...x1 {
                 var u: [Double] = [], v: [Double] = [], off = 0
-                for y in y0...y1 { let w = y + by + d; guard w >= 0, w < b.h else { continue }; let p = Double(a.v[y * cols + x]), q = Double(b.v[w * cols + x]); u.append(p); v.append(q); if abs(p - q) > 8 { off += 1 } }
+                for y in y0...y1 { let i = (y - a.top) * cols + x, j = (y + by + d - b.top) * cols + x; guard i >= 0, i < a.v.count, j >= 0, j < b.v.count else { continue }; let p = Double(a.v[i]), q = Double(b.v[j]); u.append(p); v.append(q); if abs(p - q) > 8 { off += 1 } }
                 // 글자가 없는 칸은 무엇으로 덮여도 알 수 없다.
                 guard let lo = u.min(), let hi = u.max(), hi - lo > 10 else { continue }
                 n += 1
@@ -155,6 +155,40 @@ extension GlideWatch {
         guard let best = tries.max(by: { $0.kept.count < $1.kept.count }), let l = best.kept.first, let r = best.kept.last else { return nil }
         // 칸 하나에 걸쳐 덮인 것까지 가리도록 한 칸씩 넓힌다.
         return (Double(best.kept.count) / Double(best.n), max(rb.minX, Double(l - 1) / Double(cols))...min(rb.maxX, Double(r + 2) / Double(cols)))
+    }
+    /// 같은 글이 놓여 있는 몫. 어두워진 것도, 어두웠다가 밝아진 것도 같은 것으로 본다.
+    /// 스크롤은 한 줄보다 잘게도 움직여 글자의 위아래가 달리 번진다. 그래서 조금씩 밀어 보며 가장 잘 맞는 데서 견준다.
+    /// 머리글처럼 내용이 잘리는 곳의 바깥(ea와 eb의 밖)은 견주지 않는다.
+    /// need에 못 미치면 0으로 보고 일찍 그만둔다. off는 가장 잘 맞은 자리가 rb에서 아래로 떨어진 만큼(0~1)이다.
+    static func like(_ a: Sheet, _ ra: CGRect, _ ea: ClosedRange<Double>, _ b: Sheet, _ rb: CGRect, _ eb: ClosedRange<Double>, need: Double) -> (share: Double, off: Double) {
+        guard a.h == b.h, a.h > 0 else { return (0, 0) }
+        let h = Double(a.h), by = (rb.minY - ra.minY) * h, y0 = max(0, Int(ra.minY * h)), y1 = min(a.h - 1, Int((ra.maxY * h).rounded(.up)) - 1)
+        let x0 = max(0, Int(ra.minX * Double(cols))), x1 = min(cols - 1, Int((ra.maxX * Double(cols)).rounded(.up)) - 1)
+        guard x1 >= x0, y1 > y0 else { return (0, 0) }
+        let spare = Int(Double(x1 - x0 + 1) * (1 - need) + 1e-9); var u: [Double] = [], v: [Double] = []
+        func rows(_ e: ClosedRange<Double>) -> ClosedRange<Int> { let lo = max(0, Int((e.lowerBound * h).rounded(.up))); return lo...max(lo, min(a.h, Int(e.upperBound * h)) - 1) }
+        let ia = rows(ea), ib = rows(eb), least = max(3, (y1 - y0 + 1) / 4)
+        func at(_ s: Sheet, _ x: Int, _ y: Int, _ e: ClosedRange<Int>) -> Double? { let i = (y - s.top) * cols + x; return e.contains(y) && y >= s.top && i >= 0 && i < s.v.count ? Double(s.v[i]) : nil }
+        func share(_ d: Double) -> Double {
+            let low = Int((by + d).rounded(.down)), part = by + d - Double(low); var all = 0, kept = 0
+            for x in x0...x1 {
+                u.removeAll(keepingCapacity: true); v.removeAll(keepingCapacity: true)
+                for y in y0...y1 { if let p = at(a, x, y, ia), let q = at(b, x, y + low, ib), let r = at(b, x, y + low + 1, ib) { u.append(p); v.append(q + (r - q) * part) } }
+                guard u.count >= least, let lo = u.min(), let hi = u.max(), let l = v.min(), let g = v.max(), max(hi - lo, g - l) > 10 else { continue }
+                all += 1
+                // 밝기의 폭이 여섯 배 넘게 다르면 다른 것이다.
+                if zip(u, v).count(where: { abs($0 - $1) > 8 }) * 10 < u.count * 3 || alike(u[...], v[...]) || alike(v[...], u[...]) { kept += 1 } else if all - kept > spare { return 0 }
+            }
+            return all > 2 ? Double(kept) / Double(all) : 0
+        }
+        // 글자 상자는 때마다 글자 크기의 몇 할쯤 어긋난다. 줄 단위로 넓게 훑고, 가장 잘 맞는 곳의 둘레를 잘게 본다.
+        var most = 0.0, best = 0.0
+        func test(_ d: Double) -> Bool { let s = share(d); if s > most { (most, best) = (s, d) }; return most > 0.97 }
+        let base = by.rounded() - by, far = max(3, Int((ra.height * h * 0.35).rounded(.up)))
+        for n in 0...(far * 2) where test(base + Double((n + 1) / 2) * (n % 2 == 0 ? 1 : -1)) { return (most, best / h) }
+        let mid = best
+        for d in [-0.25, 0.25, -0.5, 0.5, -0.75, 0.75] where test(mid + d) { return (most, best / h) }
+        return (most, best / h)
     }
     /// 밝기만 고르게 달라진 같은 무늬인지.
     private static func alike(_ u: ArraySlice<Double>, _ v: ArraySlice<Double>) -> Bool {

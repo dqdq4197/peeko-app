@@ -89,7 +89,7 @@ struct SecretPanel: View {
                 let on = now.map { all[$0].t == s.t } == true
                 Button { model.tour = nil; model.stopPlaying(); model.seek(s.t) } label: {
                     VStack(spacing: 5) {
-                        SecretPicture(model: model, t: s.t).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        SecretPicture(model: model, shot: s).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                             .overlay { RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(.primary.opacity(0.12)) }
                             .overlay { if on { RoundedRectangle(cornerRadius: 9.5, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2.5).padding(-2.5) } }
                             .overlay(alignment: .topLeading) { if s.doubt { Text("확인").font(.system(size: 10, weight: .bold)).foregroundStyle(.black).padding(.horizontal, 5).frame(height: 16).background(.orange, in: Capsule()).padding(4) } }
@@ -138,7 +138,8 @@ struct SecretPanel: View {
 
 /// 그 장면의 작은 그림. 가린 곳은 여기서도 가려져 있다.
 struct SecretPicture: View {
-    let model: MovieModel, t: Double
+    let model: MovieModel, shot: Secrets.Shot
+    private var t: Double { shot.t }
     @LocalState private var image: CGImage?
     var body: some View {
         Color.black.aspectRatio(1.6, contentMode: .fit)
@@ -148,7 +149,7 @@ struct SecretPicture: View {
                     Image(decorative: image, scale: 1).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
                         .overlay {
                             Canvas { g, size in
-                                for s in SignFilm.shown(model.secretItems.on, model.reel.joined(t), t, view: .unit, card: size, source: model.size, live: false) { g.fill(Path(roundedRect: s.rect, cornerRadius: 1), with: .color(Color(white: s.look.cover == .solid ? 0.07 : 0.6))) }
+                                for s in SignFilm.shown(model.secretItems(shot), model.reel.joined(t), t, view: .unit, card: size, source: model.size, live: false) { g.fill(Path(roundedRect: s.rect, cornerRadius: 1), with: .color(Color(white: s.look.cover == .solid ? 0.07 : 0.6))) }
                             }
                         }
                 }
