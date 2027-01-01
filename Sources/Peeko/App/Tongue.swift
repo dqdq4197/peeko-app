@@ -13,8 +13,10 @@ final class Tongue: ObservableObject {
     nonisolated static let all: [String] = { let l = Bundle.main.localizations.filter { $0 != "Base" }.sorted(); return l.filter { $0 == "en" } + l.filter { $0 != "en" } }()
     /// 이름은 그 말로 적는다. 읽지 못하는 말로 바뀌어도 제 말을 찾을 수 있다.
     nonisolated static func name(_ t: String) -> String { let l = Locale(identifier: t); return l.localizedString(forIdentifier: t)?.capitalized(with: l) ?? t }
+    /// 점검할 때만 정한다. 점검하는 Mac의 언어에 따라 설정에 줄이 늘거나 받아쓰기의 언어가 달라지지 않게 한다.
+    nonisolated(unsafe) static var forced: [String]?
     /// Mac의 언어. 앱에서 따로 고른 것은 세지 않는다.
-    nonisolated static var mac: [String] { UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?[key] as? [String] ?? Locale.preferredLanguages }
+    nonisolated static var mac: [String] { forced ?? UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?[key] as? [String] ?? Locale.preferredLanguages }
     nonisolated static func fit(_ wants: [String]) -> String { Bundle.preferredLocalizations(from: all, forPreferences: wants).first ?? "en" }
 
     private let book: UserDefaults, domain: String, mac: () -> [String], busy: @MainActor (String) -> String?, again: @MainActor (@escaping () -> Void) -> Void, update: @MainActor () -> String?
