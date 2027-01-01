@@ -25,7 +25,7 @@ struct SizeGuess: Equatable {
     static func about(_ bytes: Double) -> String {
         guard bytes > 0, bytes.isFinite else { return "" }
         let k = pow(10, floor(log10(bytes)) - 1)
-        return L("약 ") + DiskRoom.text(Int64((bytes / k).rounded() * k))
+        return L("약 \(DiskRoom.text(Int64((bytes / k).rounded() * k)))")
     }
 }
 

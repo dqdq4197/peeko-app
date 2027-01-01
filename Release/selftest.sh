@@ -20,16 +20,20 @@ if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] && [ "$(lipo -archs "$AP
     clang -O2 -arch x86_64 -dynamiclib "$(dirname "$0")/rosetta.c" -o "$EVEN" || exit 1
 fi
 one() {
-    PEEKO_TEST=$1/$PARTS EVEN="$EVEN" perl -e 'alarm shift; $ENV{DYLD_INSERT_LIBRARIES} = $ENV{EVEN} if $ENV{EVEN}; exec @ARGV' "$LIMIT" "$APP" --self-test "$OUT/$1" > "$OUT/$1.log" 2>&1 & local p=$!
+    local tests="$1/$PARTS" tongue="${TONGUE:-ko}"
+    [ "$1" != en ] || { tests=bar; tongue=en; }
+    PEEKO_TEST=$tests EVEN="$EVEN" perl -e 'alarm shift; $ENV{DYLD_INSERT_LIBRARIES} = $ENV{EVEN} if $ENV{EVEN}; exec @ARGV' "$LIMIT" "$APP" -AppleLanguages "($tongue)" --self-test "$OUT/$1" > "$OUT/$1.log" 2>&1 & local p=$!
     # 영영 멈추면 끊기 전에 무엇을 기다리는지 남긴다. 앱이 끊는 신호를 받지 않고 계속 돌 때가 있어, 그래도 남아 있으면 강제로 끝낸다.
     ( trap 'kill $! 2>/dev/null; exit' TERM; sleep $((LIMIT - 60)) & wait $!; sample "$p" 3 -file "$OUT/$1.stuck" >/dev/null 2>&1; sleep 65 & wait $!; kill -9 "$p" 2>/dev/null ) & local w=$!
     wait "$p"; echo $? > "$OUT/$1.code"; kill "$w" 2>/dev/null
 }
+# 영어는 한국어보다 길다. 가장 작은 창에도 들어가는지는 막대 점검을 영어로 한 번 더 돌려 본다.
+[[ -n "${TONGUE:-}" || " $PART " != *" 1 "* ]] || PART="$PART en"
 for n in $PART; do one "$n" & done; wait
 bad=0
 for n in $PART; do
     log="$OUT/$n.log" code=$(cat "$OUT/$n.code")
-    echo "${n}번 묶음: 통과 $(grep -ac '^PASS' "$log")개, 실패 $(grep -ac '^FAIL' "$log")개"
+    echo "${n} 묶음: 통과 $(grep -ac '^PASS' "$log")개, 실패 $(grep -ac '^FAIL' "$log")개"
     grep -avE '^(PASS|TIME)' "$log"
     [ "$code" = 0 ] && continue
     bad=1; echo "--- 마지막 줄 (끝난 값 $code)"; tail -5 "$log"

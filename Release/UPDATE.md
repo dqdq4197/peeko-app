@@ -6,7 +6,7 @@
 
 `.build/artifacts/sparkle/Sparkle/bin/generate_keys -x ~/Desktop/peeko-update.key`
 
-업데이트 창의 바뀐 내용은 `CHANGELOG.md`의 그 버전 부분이다. `### 새로워진 것`, `### 고친 것`으로 나누고 `- **제목.** 설명`으로 적으면 `UpdateNote.swift`가 모양을 입힌다.
+업데이트 창의 바뀐 내용은 `CHANGELOG.md`와 `CHANGELOG.en.md`의 그 버전 부분이다. 앱이 보여 주는 말에 맞는 것이 나온다. `### 새로워진 것`, `### 고친 것`(영어는 `### New`, `### Fixed`)으로 나누고 `- **제목.** 설명`으로 적으면 `UpdateNote.swift`가 모양을 입힌다.
 
 **비밀 키를 잃어버리지 않는다.** 배포한 앱은 이 키로 서명한 새 버전만 받는다.
 

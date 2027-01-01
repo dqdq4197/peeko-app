@@ -18,5 +18,19 @@ enum WordsTest {
         let now = MovieExport.Quality.allCases
         check("화질은 말과 상관없는 값으로 적음", now.map(\.rawValue) == ["original", "small", "tiny"] && now.allSatisfy { MovieExport.Quality(saved: $0.rawValue) == $0 } && MovieExport.Quality(saved: "x") == nil, "\(now.map(\.rawValue))")
         check("화질의 이름은 그대로", now.map(\.name) == ["원본 화질", "작게", "아주 작게"], "\(now.map(\.name))")
+
+        let ko = Locale(identifier: "ko"), us = Locale(identifier: "en")
+        let first = [Dictation.usual(["ko-KR"], shown: ko), Dictation.usual(["fr-CA"], shown: us), Dictation.usual(["it-IT", "ko-KR"], shown: us), Dictation.usual([], shown: ko)]
+        check("받아쓰기는 Mac의 말로, 없으면 앱의 말로 시작", first == ["ko-KR", "fr-FR", "en-US", "ko-KR"], "\(first)")
+
+        // 점검은 한국어로 돌지만 영어 번역도 앱에 든 그대로 꺼내 본다. 영어 화면의 폭은 selftest.sh가 막대 점검을 영어로 한 번 더 돌려 잰다.
+        guard let en = Bundle.main.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:)) else { check("영어 번역이 앱에 있음", false, ""); return }
+        func E(_ w: String.LocalizationValue) -> String { String(localized: w, bundle: en, locale: Locale(identifier: "en_US_POSIX")) }
+        check("영어에서 하나와 여럿을 가림", E("\(1)개를 복사했습니다") == "Copied 1 item" && E("\(1200)개를 복사했습니다") == "Copied 1200 items", E("\(1)개를 복사했습니다") + ", " + E("\(1200)개를 복사했습니다"))
+        check("영어로 갈리는 말은 뜻에 맞게", E("굵게‖선") == "Thick" && E("굵게") == "Bold" && L("굵게‖선") == "굵게", "\(E("굵게‖선")) \(E("굵게")) \(L("굵게‖선"))")
+        check("끼워 넣은 이름의 ‖는 그대로", L("\("가‖나") 창") == "가‖나 창", L("\("가‖나") 창"))
+        let all = (en.path(forResource: "Localizable", ofType: "strings").flatMap { NSDictionary(contentsOfFile: $0) as? [String: String] }) ?? [:]
+        let hangul = all.filter { $0.value.contains("‖") || $0.value.unicodeScalars.contains { (0xAC00...0xD7A3).contains($0.value) } }.map(\.value)
+        check("영어 문구에 한글이나 뜻풀이가 남지 않음", all.count > 1500 && hangul.allSatisfy { !$0.contains("‖") } && hangul.count <= 3, "\(all.count) \(hangul.prefix(5))")
     }
 }

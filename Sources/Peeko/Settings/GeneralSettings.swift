@@ -20,13 +20,13 @@ struct GeneralSettings: View {
                 if let note = login.note { PageLine(note) { Button("시스템 설정 열기") { SMAppService.openSystemSettingsLoginItems() } } }
                 PageLine(L("시작 안내"), note: L("단축키와 권한을 처음부터 다시 봅니다")) { Button("다시 보기", action: WelcomeWindow.show) }
             }
-            PageGroup(L("모양")) {
+            PageGroup(L("모양‖앱")) {
                 PageLine(L("테마"), note: L("Peeko의 창에 적용됩니다. 캡처 카드는 늘 Mac의 모양을 따릅니다")) { LookPicker(choice: $look) }
             }
             if updating {
                 PageGroup(L("업데이트")) {
                     PageSwitch(L("새 버전을 자동으로 확인"), note: L("하루 한 번 GitHub에서 새 버전만 찾고, 캡처나 Mac의 정보는 보내지 않습니다"), isOn: Binding(get: { updates.automatic }, set: { updates.automatic = $0 }))
-                    PageLine(updates.pending != nil ? L("새 버전을 받아 두었습니다") : updates.found.map { L("새 버전 \($0)이 있습니다") } ?? L("지금 버전"), note: updates.pending.map(Updates.promise) ?? (updates.found == nil ? Self.version : nil)) { if updates.pending == nil { Button(updates.found == nil ? "지금 확인" : "설치…") { updates.check() } } }
+                    PageLine(updates.pending != nil ? L("새 버전을 받아 두었습니다") : updates.found.map { L("새 버전 \($0)이 있습니다") } ?? L("지금 버전"), note: updates.pending ?? (updates.found == nil ? Self.version : nil)) { if updates.pending == nil { Button(updates.found == nil ? "지금 확인" : "설치…") { updates.check() } } }
                 }
             }
             PageGroup(L("자동화")) {

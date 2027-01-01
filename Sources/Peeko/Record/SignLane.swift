@@ -200,7 +200,7 @@ struct SignPanel: View {
                     else if !model.signLost(s).isEmpty { PanelHint(s.kind == .veil ? L("화면이 바뀌는 곳이 있습니다. 시간 줄에 빗금 친 동안에는 처음 자리에 머무르니, 가려졌는지 확인하세요.") : L("화면이 바뀌는 곳이 있습니다. 시간 줄에 빗금 친 동안에는 따라가지 않고 제자리에 있습니다.")) }
                     PanelDelete(title: L("이 표시 지우기")) { model.removeSign() }
                 } else {
-                    PanelHint(kind == .veil ? L("이메일, 전화번호, 카드번호, 비밀 키 등을 찾아 가려 줍니다. 다른 곳은 영상 위를 끌어 덮으세요.") : model.signs.isEmpty ? L("영상 위를 끌면 \(Self.with(kind)) 들어갑니다.") : L("영상 위를 끌면 새로 들어가고, 표시를 누르면 고칠 수 있습니다."))
+                    PanelHint(kind == .veil ? L("이메일, 전화번호, 카드번호, 비밀 키 등을 찾아 가려 줍니다. 다른 곳은 영상 위를 끌어 덮으세요.") : model.signs.isEmpty ? Self.enter(kind) : L("영상 위를 끌면 새로 들어가고, 표시를 누르면 고칠 수 있습니다."))
                     PanelButton(title: L("화면에 넣기"), symbol: "plus", main: kind != .veil) { model.insertSign() }
                 }
             }.padding(.top, 4).font(.system(size: 12.5))
@@ -208,7 +208,7 @@ struct SignPanel: View {
         .animation(still ? nil : .easeOut(duration: 0.16), value: kind).animation(still ? nil : .easeOut(duration: 0.16), value: model.pickedSign == nil)
     }
     private var shown: Sign.Look { _ = model.settings; return model.pickedMark?.look ?? MovieModel.lastSign }
-    static func with(_ k: Sign.Kind) -> String { switch k { case .arrow, .box: L("\(k.name)가"); case .spot: L("밝게 비출 곳이"); case .veil: L("가림막이") } }
+    static func enter(_ k: Sign.Kind) -> String { switch k { case .arrow: L("영상 위를 끌면 화살표가 들어갑니다."); case .box: L("영상 위를 끌면 상자가 들어갑니다."); case .spot: L("영상 위를 끌면 밝게 비출 곳이 들어갑니다."); case .veil: L("영상 위를 끌면 가림막이 들어갑니다.") } }
     private func ink(_ i: Int, _ on: Bool) -> some View {
         Button { model.setSign { $0.ink = i } } label: {
             Circle().fill(Color(cgColor: SignArt.color(i))).overlay(Circle().strokeBorder(.primary.opacity(0.2), lineWidth: 1)).frame(width: 16, height: 16)

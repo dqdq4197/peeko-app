@@ -128,7 +128,7 @@ struct AgentGateView: View {
                 line(L("지금 하려는 일"), ask.work)
                 if let maker = ask.who.maker { line(L("개발자"), maker, mark: true) } else {
                     if !ask.said.isEmpty { line(L("스스로 밝힌 이름"), ask.said) }
-                    line(L("위치"), ask.place, rows: 2).help(ask.place)
+                    line(L("위치‖파일"), ask.place, rows: 2).help(ask.place)
                 }
             }.padding(.top, 14)
             // 자리는 늘 같고, 권하는 쪽만 파랗다.

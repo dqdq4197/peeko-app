@@ -42,9 +42,9 @@ enum Permit: String, CaseIterable, Identifiable {
     /// 시스템 설정에서 할 일. 켠 뒤 앱을 다시 열어야 하는 것은 macOS가 그때 묻는다.
     var steps: [String] {
         switch self {
-        case .screen: [L("목록에서 Peeko 켜기"), L("'종료하고 다시 열기' 누르기")]
+        case .screen: [L("목록에서 Peeko 켜기"), L("'종료 및 다시 열기' 누르기")]
         case .control: silent ? [L("+를 누르고 Peeko 고르기"), L("'시스템 보호 기능 오버라이드' 고르기"), L("경고를 읽고 허용하기")] : [L("목록에서 Peeko 켜기")]
-        case .keys: [L("목록에서 Peeko 켜기"), L("'종료하고 다시 열기' 누르기")]
+        case .keys: [L("목록에서 Peeko 켜기"), L("'종료 및 다시 열기' 누르기")]
         default: [L("목록에서 Peeko 켜기"), L("macOS가 물으면 다시 열기")]
         }
     }
@@ -86,7 +86,7 @@ enum RecordLack {
     static let note = L("꺼져 있어 담지 못했습니다")
     static func told(_ all: [Permit]) -> String? {
         guard !all.isEmpty else { return nil }
-        let what = all.map { switch $0 { case .mic: L("목소리"); case .camera: L("내 모습"); case .keys: L("누른 키"); default: $0.name } }
+        let what = all.map { switch $0 { case .mic: L("목소리‖담을 것"); case .camera: L("내 모습‖담을 것"); case .keys: L("누른 키"); default: $0.name } }
         return L("\(all.map(\.name).joined(separator: ", ")) 권한이 없어 \(what.joined(separator: ", ")) 없이 녹화합니다")
     }
     /// 녹화하는 중인지. 점검할 때만 바꾼다.

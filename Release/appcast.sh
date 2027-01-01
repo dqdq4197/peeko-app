@@ -19,9 +19,13 @@ let a = CommandLine.arguments, d = { (s: String) in Data(base64Encoded: s) ?? Da
 let ok = (try? Curve25519.Signing.PublicKey(rawRepresentation: d(a[1])))?.isValidSignature(d(a[2]), for: try! Data(contentsOf: URL(fileURLWithPath: a[3]))) ?? false
 exit(ok ? 0 : 1)
 S
-# 업데이트 창에는 CHANGELOG.md의 그 버전 부분을 보여 준다.
-NOTE=$(awk -v h="## $V (" 'index($0, h) == 1 { on = 1; next } on && /^## / { exit } on' CHANGELOG.md)
-[ -n "$NOTE" ] || { echo "CHANGELOG.md에 $V 항목이 없습니다." >&2; exit 1; }
+# 업데이트 창에는 변경 내용의 그 버전 부분을 보여 준다. 말마다 하나씩 적으면 Sparkle이 앱이 보여 주는 말로 고른다.
+note() {
+    local n; n=$(awk -v h="## $V (" 'index($0, h) == 1 { on = 1; next } on && /^## / { exit } on' "$2")
+    [ -n "$n" ] || { echo "$2에 $V 항목이 없습니다." >&2; return 1; }
+    echo "<description xml:lang=\"$1\" sparkle:format=\"markdown\"><![CDATA[${n//]]>/]] >}]]></description>"
+}
+KO=$(note ko CHANGELOG.md); EN=$(note en CHANGELOG.en.md)
 URL="${UPDATE_URL:-https://github.com/dqdq4197/peeko/releases/download/v$V/$(basename "$ZIP")}"
 cat > "$OUT" <<X
 <?xml version="1.0" encoding="utf-8"?>
@@ -34,7 +38,8 @@ cat > "$OUT" <<X
 <sparkle:version>$(get CFBundleVersion)</sparkle:version>
 <sparkle:shortVersionString>$V</sparkle:shortVersionString>
 <sparkle:minimumSystemVersion>$(get LSMinimumSystemVersion)</sparkle:minimumSystemVersion>
-<description sparkle:format="markdown"><![CDATA[${NOTE//]]>/]] >}]]></description>
+$EN
+$KO
 <enclosure url="$URL" sparkle:edSignature="$SIG" length="$(stat -f %z "$ZIP")" type="application/octet-stream"/>
 </item>
 </channel>

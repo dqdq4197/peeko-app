@@ -169,7 +169,7 @@ enum Agent {
         guard Recorder.current == nil, !ScrollCapture.isRunning else { throw AgentDesk.Problem(text: L("이미 녹화하는 중이다")) }
         let limit = (args["limit"] as? NSNumber)?.doubleValue ?? usual
         guard limit >= 1, limit <= longest else { throw AgentDesk.Problem(text: L("limit은 1부터 \(Int(longest))까지의 초다")) }
-        var all = try list(), rect: CGRect, name = L("화면"), target: FilmTarget?
+        var all = try list(), rect: CGRect, name: String?, target: FilmTarget?
         if let want = args["window"] as? String, !want.isEmpty {
             var w = try find(want, all)
             func hidden() -> Shown? { all.firstIndex { $0.id == w.id }.flatMap { cover($0, all.map(\.frame)) }.map { all[$0] } }
@@ -178,12 +178,12 @@ enum Agent {
                 NSRunningApplication(processIdentifier: w.pid)?.activate()
                 for _ in 0..<20 where hidden() != nil { try? await Moment.wait(0.1); all = try list(); w = try find("\(w.id)", all) }
             }
-            rect = w.frame; name = w.app + L(" 창"); target = FilmTarget.of(w.id)
+            rect = w.frame; name = w.app; target = FilmTarget.of(w.id)
             guard target != nil else { throw AgentDesk.Problem(text: L("\(w.app) 창이 닫혔다")) }
         } else { guard let s = NSScreen.screens.first else { throw AgentDesk.Problem(text: L("화면이 없다")) }; rect = s.frame }
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) }) else { throw AgentDesk.Problem(text: L("창이 화면 밖에 있다")) }
         if target == nil { rect = rect.intersection(screen.frame).integral }
-        HUD.show(L("에이전트가 \(name)을 녹화합니다. Esc를 누르면 취소됩니다"))
+        HUD.show(name.map { L("에이전트가 \($0) 창을 녹화합니다. Esc를 누르면 취소됩니다") } ?? L("에이전트가 화면을 녹화합니다. Esc를 누르면 취소됩니다"))
         guard await Recorder.start(rect, on: screen, options: options(.current, sound: args["sound"] as? Bool == true), window: target) else { throw AgentDesk.Problem(text: L("사용자가 녹화를 취소했다")) }
         guard let r = Recorder.current, r.ready else { throw AgentDesk.Problem(text: Recorder.trouble.map { L("녹화를 시작하지 못했다: \($0)") } ?? L("녹화를 시작하지 못했다")) }
         filming = (r, r.url); intruders = []
@@ -199,7 +199,7 @@ enum Agent {
         }
         // 확인 창은 녹화가 시작된 뒤에 뜬다.
         try? await Moment.wait(0.9)
-        var body: [String: Any] = ["recording": name, "size": [Int(rect.width), Int(rect.height)], "limit": limit, "note": L("보여 줄 일을 마치면 record_stop을 부른다")]
+        var body: [String: Any] = ["recording": name.map { L("\($0) 창") } ?? L("화면"), "size": [Int(rect.width), Int(rect.height)], "limit": limit, "note": L("보여 줄 일을 마치면 record_stop을 부른다")]
         if !intruders.isEmpty { body["warning"] = warning }
         return AgentReply(body: body)
     }

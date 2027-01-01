@@ -2,7 +2,11 @@ import SwiftUI
 
 /// 창 오른쪽 끝에서 옆 패널을 여는 아이콘 줄. 패널을 닫아도 제자리에 남아 있다.
 struct SideRail: View {
-    static let width: CGFloat = 64
+    /// 가장 긴 이름이 양옆에 여백을 두고 들어가는 폭.
+    static let width: CGFloat = {
+        let font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        return max(64, MovieModel.Side.allCases.map { ($0.title as NSString).size(withAttributes: [.font: font]).width.rounded(.up) }.max()! + 14)
+    }()
     /// 선 위에 있는 단추의 수. 화면을 꾸미는 것과 시간 줄에 넣는 것을 선으로 나눈다.
     static let first = 3
 

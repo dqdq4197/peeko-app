@@ -3,7 +3,7 @@ import AppKit
 /// 완성본과 원본의 사이. 완성본은 어느 원본에서 어떤 편집으로 나왔는지만 적어 둔다. 원본을 한 벌 더 두지 않는다.
 enum Role {
     case film, source
-    var name: String { self == .film ? L("완성본") : L("원본") }
+    var name: String { self == .film ? L("완성본‖꼬리표") : L("원본") }
     var note: String { self == .film ? L("편집해서 만든 영상. 열면 이어서 편집합니다") : L("이 원본으로 만든 완성본이 있습니다") }
 }
 

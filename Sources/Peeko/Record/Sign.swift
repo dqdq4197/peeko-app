@@ -25,7 +25,7 @@ struct Sign: Codable, Equatable, Identifiable {
         var checked: Look { var l = self; l.ink = min(Sign.inks.count - 1, max(0, ink)); l.width = min(2, max(0, width)); l.dim = dim.isFinite ? min(Sign.dims.upperBound, max(Sign.dims.lowerBound, dim)) : 0.55; return l }
     }
     static let inks: [(name: String, rgb: UInt32)] = [(L("빨강"), 0xff3b30), (L("주황"), 0xff9500), (L("노랑"), 0xffd60a), (L("초록"), 0x34c759), (L("파랑"), 0x3478f6), (L("하양"), 0xffffff)]
-    static let widths = [L("가늘게"), L("보통"), L("굵게")], thick: [CGFloat] = [0.7, 1, 1.45], dims = 0.25...0.85
+    static let widths = [L("가늘게"), L("보통"), L("굵게‖선")], thick: [CGFloat] = [0.7, 1, 1.45], dims = 0.25...0.85
     static let usual = 2.5, shortest = 0.4, most = 200
     var id = UUID(), kind: Kind
     var start: Double, end: Double

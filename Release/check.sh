@@ -14,7 +14,7 @@ LAST=$(git tag -l 'v[0-9]*' | grep -vxF "$TAG" | sort -V | tail -1)
 [ -n "$LAST" ] || no "앞 버전의 태그가 없어 빌드 번호를 견줄 수 없습니다"
 OLD=$(git show "$LAST:build.sh" | num) NEW=$(num < build.sh)
 [ "$NEW" -gt "$OLD" ] || no "build.sh의 CFBundleVersion($NEW)이 $LAST($OLD)보다 커야 합니다"
-grep -qF "## $V (" CHANGELOG.md || no "CHANGELOG.md에 $V 항목이 없습니다"
+for f in CHANGELOG.md CHANGELOG.en.md; do grep -qF "## $V (" "$f" || no "${f}에 $V 항목이 없습니다"; done
 [ -s "Release/notes/$V.md" ] || no "릴리즈 노트 Release/notes/$V.md가 없습니다"
 git merge-base --is-ancestor HEAD "${MAIN:-origin/main}" || no "main에 없는 커밋입니다"
 echo "배포할 수 있습니다: $V"

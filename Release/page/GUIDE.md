@@ -1,6 +1,6 @@
 # Peeko 사용 설명서
 
-[처음으로](README.md)
+[처음으로](README.md) · [English](GUIDE.en.md)
 
 ## 단축키
 

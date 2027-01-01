@@ -4,6 +4,7 @@ import Foundation
 /// Text("…")나 Button("…")처럼 SwiftUI가 바로 받는 문구는 스스로 찾으므로 감싸지 않는다. String으로 건네는 문구만 감싼다.
 /// 끼워 넣은 수에 자릿점이 붙지 않게 적는 방법을 고정한다(1920 × 1080). 소수는 자리가 늘어나므로 String(format:)으로 먼저 적어 넣는다.
 /// 빠진 문구는 Release/words.py가 찾는다.
+/// 한국어로는 같은 말이 다른 말에서는 갈릴 때 "굵게‖선"처럼 뒤에 뜻을 적는다. 앱에 넣는 번역 파일을 만들 때 ‖부터 떼므로 화면에는 보이지 않는다.
 func L(_ words: String.LocalizationValue) -> String { String(localized: words, locale: plain) }
 private let plain = Locale(identifier: "en_US_POSIX")
 

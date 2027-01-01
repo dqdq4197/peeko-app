@@ -166,7 +166,7 @@ struct ExportControls: View {
                 FillSlider(name: L("품질"), value: $exporter.options.quality, range: 0.3...1, normal: 0.85, shown: { Int(($0 * 100).rounded()) }).transition(.opacity)
             }
             HStack(spacing: 8) {
-                Text("크기").frame(width: 32, alignment: .leading)
+                Text("크기").frame(width: 36, alignment: .leading)
                 Segments(count: Self.percents.count, selected: exporter.width == nil ? Self.percents.firstIndex(of: o.percent) : nil, tint: .primary, cell: nil,
                          name: { "\(Self.percents[$0])%" }, pick: { exporter.width = nil; exporter.options.percent = Self.percents[$0] }) {
                     Text("\(Self.percents[$0])%").font(.system(size: 11, weight: .medium)).monospacedDigit()
@@ -175,7 +175,7 @@ struct ExportControls: View {
             if let s = exporter.source {
                 let now = o.size(s.width, s.height, width: exporter.width)
                 HStack(spacing: 6) {
-                    Text("너비").frame(width: 32, alignment: .leading)
+                    Text("너비").frame(width: 36, alignment: .leading)
                     TextField("너비", value: Binding(get: { now.w }, set: { if $0 != now.w { exporter.setWidth($0) } }), format: .number.grouping(.never))
                         .textFieldStyle(.plain).multilineTextAlignment(.center).monospacedDigit().labelsHidden()
                         .frame(width: 58, height: 24).background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 7)).accessibilityLabel("너비")
