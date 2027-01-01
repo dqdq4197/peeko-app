@@ -13,16 +13,19 @@ final class PermissionModel: ObservableObject {
     /// 밖에 영향을 주는 일. 점검에서는 가짜로 바꾼다.
     struct System {
         var allowed: () -> Bool = { CGPreflightScreenCaptureAccess() }
+        var turned: @MainActor () -> Bool = { PermitWatch.shared.turned(.screen) }
         var request: () -> Void = { _ = CGRequestScreenCaptureAccess() }
         var reset: () async -> Bool = { await PermissionModel.resetOwn() }
         var settings: () -> Void = { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!) }
-        var relaunch: @MainActor () -> Void = { WelcomeWindow.relaunch() }
+        var relaunch: @MainActor () -> Void = { Reopen.run() }
         var identity: () -> String? = { PermissionModel.identity }
     }
 
     @Published private(set) var step: Step
     @Published private(set) var reason: Reason
     @Published private(set) var working = false
+    /// 켰지만 앱을 다시 열어야 적용되는지.
+    @Published private(set) var turned = false
     private let system: System, defaults: UserDefaults
 
     init(system: System = System(), defaults: UserDefaults = .standard) {
@@ -77,7 +80,12 @@ final class PermissionModel: ObservableObject {
         defaults.set(true, forKey: Pref.permissionPending)
         if step != .manual { step = .waiting }
     }
-    func tick() { if step != .done, !working, system.allowed() { step = .done; remember() } }
+    func tick() {
+        guard step != .done, !working else { return }
+        if system.allowed() { step = .done; turned = false; remember(); return }
+        let t = step == .waiting && system.turned()
+        if t != turned { turned = t }
+    }
     /// 창을 닫으면 다음에 켤 때 다시 묻지 않는다.
     func closed() { defaults.removeObject(forKey: Pref.permissionPending) }
 
@@ -123,6 +131,7 @@ enum PermissionWindow {
         w.contentView = host
         return w
     }
+    static var isOpen: Bool { single.isOpen }
     static func show() { single.show() }
     static func atLaunch() {
         switch PermissionModel.atLaunch() {
@@ -151,7 +160,7 @@ struct PermissionView: View {
                 Text(detail).font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.multilineTextAlignment(.center)
             if model.step == .manual { card.transition(.opacity) } else {
-                PermitRow(.screen, PermissionWindow.spot, on: model.step == .done, busy: model.working, note: model.step == .waiting ? L("macOS가 물으면 '시스템 설정 열기'를 누르세요") : nil, action: model.step == .explain ? act : nil)
+                PermitRow(.screen, PermissionWindow.spot, on: model.step == .done, busy: model.working, note: model.step == .waiting && !model.turned ? L("macOS가 물으면 '시스템 설정 열기'를 누르세요") : nil, action: model.step == .explain ? act : nil)
             }
             Spacer(minLength: 0)
             if let link { Button(link.0, action: link.1).buttonStyle(.link).font(.system(size: 12)) }
@@ -178,7 +187,7 @@ struct PermissionView: View {
     private var title: String {
         switch model.step {
         case .done: L("권한이 켜졌습니다")
-        case .waiting: L("시스템 설정에서 Peeko를 켜 주세요")
+        case .waiting: model.turned ? L("켰습니다. 다시 열면 됩니다") : L("시스템 설정에서 Peeko를 켜 주세요")
         case .manual: L("목록에서 직접 바꿔 주세요")
         case .explain:
             switch model.reason {
@@ -192,7 +201,7 @@ struct PermissionView: View {
     private var detail: String {
         switch model.step {
         case .done: L("이제 바로 찍고 녹화할 수 있습니다.")
-        case .waiting: L("설정이 열리면 옆에서 안내합니다. 켜고 다시 열면 끝납니다.")
+        case .waiting: model.turned ? L("macOS는 앱을 다시 열어야 이 권한을 적용합니다.") : L("설정이 열리면 옆에서 안내합니다. 켜고 다시 열면 끝납니다.")
         case .manual: L("예전 권한을 자동으로 지우지 못했습니다.")
         case .explain:
             switch model.reason {
@@ -238,7 +247,7 @@ struct PermissionView: View {
         switch model.step {
         case .explain where model.reason == .off: (L("이미 켜져 있나요? 다시 허용하기"), { repair() })
         case .explain where model.reason == .stuck: (L("다시 허용해도 안 되나요?"), { model.showManual() })
-        case .waiting: (L("목록에 없거나 켜도 안 되나요?"), { model.showManual() })
+        case .waiting where !model.turned: (L("목록에 없거나 켜도 안 되나요?"), { model.showManual() })
         default: nil
         }
     }

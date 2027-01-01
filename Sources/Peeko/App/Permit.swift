@@ -60,6 +60,37 @@ enum Permit: String, CaseIterable, Identifiable {
     }
 }
 
+/// 켠 권한을 앱이 다시 열리기 전에 알아챈다.
+/// 화면 기록과 입력 모니터링은 앱이 처음 읽은 값이 끌 때까지 그대로다. 막 켠 Peeko는 새로 읽으므로, 잠깐 켜서 물어보고 끝낸다.
+/// 알아채지 못해도 할 일은 같다. 그때는 켜졌다고 말하지 않을 뿐이다.
+@MainActor
+final class PermitWatch {
+    static let shared = PermitWatch()
+    private static let word = "permit", gap = 1.0
+    private var on: Set<Permit> = [], asked: [Permit: Double] = [:], busy: Set<Permit> = []
+    /// 켜졌지만 아직 이 앱에는 적용되지 않았는지. 부를 때마다 다시 알아본다.
+    func turned(_ p: Permit) -> Bool {
+        guard p == .screen || p == .keys else { return false }
+        if !busy.contains(p), Moment.now - (asked[p] ?? -.infinity) >= Self.gap, let me = Bundle.main.executableURL {
+            let t = Process()
+            t.executableURL = me; t.arguments = [Self.word, p.rawValue]
+            t.standardInput = FileHandle.nullDevice; t.standardOutput = FileHandle.nullDevice; t.standardError = FileHandle.nullDevice
+            t.terminationHandler = { t in
+                let yes = t.terminationReason == .exit && t.terminationStatus == 0
+                DispatchQueue.main.async { MainActor.assumeIsolated { self.busy.remove(p); if yes { self.on.insert(p) } else { self.on.remove(p) } } }
+            }
+            asked[p] = Moment.now
+            if (try? t.run()) != nil { busy.insert(p) }
+        }
+        return on.contains(p)
+    }
+    /// 물어보려고 켠 것이면 답만 하고 끝낼 값을 돌려준다.
+    nonisolated static func answer(_ args: [String]) -> Int32? {
+        guard args.count == 3, args[1] == word, let p = Permit(rawValue: args[2]) else { return nil }
+        return p.allowed ? 0 : 1
+    }
+}
+
 /// 다른 앱을 다루는 권한. 자동 스크롤이 쓴다.
 enum ControlAccess {
     enum Scope { case none, some, all }

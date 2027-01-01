@@ -186,9 +186,9 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         if Vault.isSet, !other { HUD.show(L("보관함에 저장했습니다")); return }
         do {
             guard let (data, note) = encoded(u) else { throw CaptureError(L("이미지를 만들지 못했습니다.")) }
-            try data.write(to: Library.unique(Library.shelf.appendingPathComponent(u.deletingPathExtension().lastPathComponent).appendingPathExtension(editor.exporter.options.format.ext)), options: .atomic)
+            try Library.put { try data.write(to: Library.unique(Library.shelf.appendingPathComponent(u.deletingPathExtension().lastPathComponent).appendingPathExtension(editor.exporter.options.format.ext)), options: .atomic) }
             HUD.show(L("\(Library.shelfName)에 저장했습니다\(note)"))
-        } catch { HUD.show(error.localizedDescription) }
+        } catch { Library.failed(error) }
     }
     /// 고른 형식과 크기로 바꾼 파일 내용. 기본값이면 보관한 PNG를 그대로 쓴다.
     private func encoded(_ u: URL) -> (Data, String)? {

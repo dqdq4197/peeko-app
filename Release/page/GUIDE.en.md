@@ -7,26 +7,26 @@
 | Shortcut | Action | URL |
 |---|---|---|
 | ⌃⇧4 | Capture Area | `peeko://capture-area` |
-| ⌃⇧E | Capture Area and Edit | `peeko://capture-area-edit` |
-| ⌃⇧P | Capture Area and Pin | `peeko://capture-area-pin` |
-| ⌃⇧S | Capture Area and Save (to the desktop) | `peeko://capture-area-save` |
-| ⌃⇧1 | Capture Adjustable Area (aspect ratio, timer, or switch to recording, scrolling, text) | `peeko://capture-adjust` |
-| ⌃⇧8 | Capture Previous Area | `peeko://capture-previous-area` |
+| None | Capture Area and Edit | `peeko://capture-area-edit` |
+| None | Capture Area and Pin | `peeko://capture-area-pin` |
+| None | Capture Area and Save (to the desktop) | `peeko://capture-area-save` |
+| None | Capture Adjustable Area (aspect ratio, timer, or switch to recording, scrolling, text) | `peeko://capture-adjust` |
+| None | Capture Previous Area | `peeko://capture-previous-area` |
 | ⌃⇧7 | Capture Window | `peeko://capture-window` |
 | ⌃⇧3 | Capture Full Screen | `peeko://capture-fullscreen` |
 | ⌃⇧6 | Scrolling Capture | `peeko://scrolling-capture` |
 | ⌃⇧2 | Copy Text (OCR) and QR codes | `peeko://capture-text` |
-| ⌃⇧T | Copy Text Without Line Breaks | `peeko://capture-text-line` |
+| None | Copy Text Without Line Breaks | `peeko://capture-text-line` |
 | ⌃⇧5 | Record Area, or stop recording | `peeko://record-area` |
 | None | Record Full Screen | `peeko://record-screen` |
-| ⌃⇧9 | Hide Desktop Icons | `peeko://toggle-desktop-icons` |
-| ⌃⇧H | Show/Hide Pinned Images | `peeko://toggle-pins` |
-| ⌃⇧0 | Bring Back Last Card | `peeko://restore-last-capture` |
-| ⌃⇧R | Capture Shelf | `peeko://toggle-shelf` |
+| None | Hide Desktop Icons | `peeko://toggle-desktop-icons` |
+| None | Show/Hide Pinned Images | `peeko://toggle-pins` |
+| None | Bring Back Last Card | `peeko://restore-last-capture` |
+| None | Capture Shelf | `peeko://toggle-shelf` |
 | None | Capture History | `peeko://open-history` |
-| ⌃⇧V | Edit Clipboard Image | `peeko://edit-clipboard` |
+| None | Edit Clipboard Image | `peeko://edit-clipboard` |
 
-These are the defaults. Change or remove them in **Settings… > Shortcuts**.
+These are the defaults for new installs. If you’ve used Peeko 0.30 or earlier, you keep the shortcuts you had (⌃⇧E, ⌃⇧P, and so on). Change or remove them in **Settings… > Shortcuts**. “Use Default” appears next to a shortcut you’ve changed and resets just that one.
 
 Other apps, such as Shortcuts or Raycast, can run Peeko with the URLs above. Peeko asks the first time each action is requested. Turn on “Don’t ask again for this action” before allowing it, and that action runs right away from then on. In **Settings… > General > Automation** you can take back an action you allowed or block all requests from other apps.
 
@@ -41,10 +41,10 @@ Peeko asks once before capturing or recording the full screen and before stoppin
 
 ## First launch
 
-- A guide walks you through screen recording access, your first capture, shortcuts, and opening at login. You can skip any step and see it again in **Settings… > General > Welcome Guide**.
-- When you turn on access, a guide sits next to System Settings and shows what to click. It closes once access is on. If Peeko isn’t in the Screen & System Audio Recording, Input Monitoring, or Accessibility list, click “Is Peeko missing from the list?” and drag the icon into the list, or add Peeko with the + below the list.
-- “Use Peeko” turns off ⇧⌘3, ⇧⌘4, and ⇧⌘5 in macOS and assigns them to Capture Full Screen, Capture Area, and Capture Adjustable Area. Peeko never turns them off without asking. If they can’t be turned off automatically, you’re shown how to do it yourself, and Peeko picks up from there.
-- **Settings… > Shortcuts > Restore** turns the macOS shortcuts that Peeko turned off back on and returns to your previous ones. Deleting the app doesn’t turn them back on, so restore them first.
+- A guide walks you through screen recording access, shortcuts and your first capture, and opening at login. You can see that first capture up close and style it right away. You can skip any step and see it again in **Settings… > General > Welcome Guide**.
+- When you turn on access, a guide sits next to System Settings and shows what to click. Screen recording takes effect after Peeko reopens. Once it’s turned on, the guide shows a Reopen Peeko button. If Peeko isn’t in the Screen & System Audio Recording, Input Monitoring, or Accessibility list, click “Is Peeko missing from the list?” and drag the icon into the list, or add Peeko with the + below the list.
+- “Use These Keys” turns off ⇧⌘3, ⇧⌘4, and ⇧⌘5 in macOS and assigns them to Capture Full Screen, Capture Area, and Capture Adjustable Area. Peeko never turns them off without asking. If they can’t be turned off automatically, you’re shown how to do it yourself, and Peeko picks up from there.
+- Turning off **Settings… > Shortcuts > Use the macOS Shortcuts** turns the macOS shortcuts that Peeko turned off back on and returns to your previous ones. Deleting the app doesn’t turn them back on, so do this first.
 - If another capture app uses the same shortcuts, both may respond. Peeko tells you when a known one is running.
 
 ## Selecting an area
@@ -54,10 +54,10 @@ Peeko asks once before capturing or recording the full screen and before stoppin
 - Hold ⌃ while you release the drag or click a window to copy to the clipboard only. No file or card is made. If you’re still holding ⌃ from the shortcut, release it and press it again. In the adjustable area, hold ⌃ with Return, a double-click, or the Capture button. This doesn’t apply to the full screen or the previous area, which are captured immediately.
 - Turn on “Include Pointer” in **Settings… > Capture** to capture the pointer as it was when you pressed the shortcut, unless it was outside the selected area or window. In the editor you can drag it, resize it with its handle or the slider, and delete it with ⌫. Double-click the handle to return to the captured size. The pointer isn’t included in scrolling captures or text recognition.
 - In **Settings… > Capture**, choose how windows are captured: the window only, with a shadow on a transparent background, or on your current wallpaper. Hold ⇧ while clicking a window to switch between wallpaper and transparent just that once. Captures that go straight to the editor or a pin show the window only.
-- ⌃⇧E opens the editor, ⌃⇧P pins the capture where you took it, and ⌃⇧S saves it to the desktop. No card appears and nothing is copied automatically, but the image stays in Capture History.
+- **Capture Area, Then** in the menu opens the editor right away, pins the capture where you took it, or saves it to the desktop. Give the ones you use often a shortcut. No card appears and nothing is copied automatically, but the image stays in Capture History.
 - While dragging, hold Space to move the selection or Shift to make it square.
-- In the adjustable area (⌃⇧1), drag the handles to resize and the inside to move. Arrow keys move it by 1 pt, or 10 pt with Shift. Add ⌥ to resize instead. Press Return or double-click to capture.
-- To cancel the timer, click the number or press ⌃⇧1 again.
+- In the adjustable area (**Capture Adjustable Area**), drag the handles to resize and the inside to move. Arrow keys move it by 1 pt, or 10 pt with Shift. Add ⌥ to resize instead. Press Return or double-click to capture.
+- To cancel the timer, click the number or press the same shortcut again.
 
 ## Capture cards
 
@@ -83,11 +83,11 @@ Change the position, size, and closing time in **Settings… > Cards**.
 Set these in **Settings… > Files**. They apply to new captures.
 
 - Names are made from a prefix, the app name, and the date and time (or a number such as 001). “No Spaces” gives names like `Peeko_20261223_140509.png`.
-- “Reduce to 1×” saves Retina captures at the size you saw on screen. The original size isn’t kept. It doesn’t apply to recordings or images pinned right after capture (⌃⇧P).
+- “Reduce to 1×” saves Retina captures at the size you saw on screen. The original size isn’t kept. It doesn’t apply to recordings or images pinned right after capture.
 
 ### Copying text and QR codes
 
-- ⌃⇧2 keeps line breaks as shown, and ⌃⇧T joins the lines into one paragraph. On a card, both are in the right-click menu.
+- ⌃⇧2 keeps line breaks as shown, and **Copy Text Without Line Breaks** in the menu joins the lines into one paragraph. On a card, both are in the right-click menu.
 - If a QR code holds a web address, it’s copied and shown to you. It opens only when you click **Open in Browser**.
 
 ### Scrolling capture
@@ -107,12 +107,12 @@ Pinned images stay above other windows.
 
 - Drag to move, scroll to change the opacity, and double-click to close. Right-click to copy or edit.
 - Point at the image and click the lock to let clicks pass through to the window below. Click the lock in the same place to undo it.
-- ⌃⇧H hides or shows them all, keeping their position, opacity, and click-through. You can also manage them together from **Pinned Images** in the menu.
+- **Pinned Images** in the menu hides or shows them all, keeping their position, opacity, and click-through. You can also give this a shortcut.
 
 ### Recording
 
 - Select an area and a bar appears below it. Set the size, aspect ratio, microphone, computer audio, pointer highlight, and keystrokes, then press Return for a video or ⌥Return for a GIF. Next time, your last area is ready on the display with the pointer.
-- With several displays, drag the area to another one. It keeps its size and aspect ratio and shrinks if the display is smaller. An area can’t span two displays. The adjustable area (⌃⇧1) works the same way.
+- With several displays, drag the area to another one. It keeps its size and aspect ratio and shrinks if the display is smaller. An area can’t span two displays. The adjustable area works the same way.
 - **Record a single window:** Start recording and click a window. Only that window is followed and recorded.
   - You can move it or cover it with other windows. Sound from other apps is left out, though an app opened during the recording may be heard for the first second or two, and programs without windows may still be heard. Click “To Area” in the bar to record that spot instead.
   - In apps that use macOS tabs, such as Notes and Terminal, switching tabs follows the new tab.
@@ -213,7 +213,7 @@ Pinned images stay above other windows.
 - Right-click an image in Finder and choose **Open With > Peeko**. PNG, JPEG, HEIC, TIFF, WebP, AVIF, and BMP open here, and MOV, MP4, and M4V open in the video editor. Up to 10 files open at once. Saving makes a new file and keeps the original.
 - Reopen files from **File > Open Recent** or the menu bar menu, and clear the list with “Clear Menu”. Captures are in Capture History.
 - While typing, ⌘Z undoes your typing. ⌘C copies the selected text, or the image if no text is selected.
-- ⌃⇧V opens a copied image, including an image file copied in Finder.
+- **Edit Clipboard Image** in the menu opens a copied image, including an image file copied in Finder.
 - Drag an empty part of the toolbar to move the window. Its position and size are remembered.
 - ⌘P prints what you see. Large images are fitted to the page, and long scrolling captures are split between lines of text.
 - Tools are at the top. The bar at the bottom shows only the options for the current tool or selection. Colors and thickness are remembered for each tool.
@@ -279,11 +279,11 @@ For videos, the picture without the pointer and the pointer’s movement are kep
 
 ## Capture shelf
 
-- ⌃⇧R brings up your last 12 captures along the bottom of the screen. The newest is selected, so just press Return to copy it and close.
+- **Capture Shelf** in the menu, or a shortcut you give it, brings up your last 12 captures along the bottom of the screen. The newest is selected, so just press Return to copy it and close.
 - Move with ← and →. Hold ⇧ or ⌘ and click to select several, or press ⌘A for all.
 - Drag the selection into another app. The shelf steps aside while you drag and closes when you drop. Hold ⌥ when dropping to keep it.
-- Space opens Quick Look, and a double-click edits. Esc, ⌃⇧R, or a click elsewhere closes it.
-- To move several one by one, click the pin to **keep it open**. It stays after copying or dropping, and dropped images get a check mark. Drag it by the bottom row, and close it with ×, Esc, or ⌃⇧R.
+- Space opens Quick Look, and a double-click edits. Esc, the shelf shortcut, or a click elsewhere closes it.
+- To move several one by one, click the pin to **keep it open**. It stays after copying or dropping, and dropped images get a check mark. Drag it by the bottom row, and close it with × or Esc.
 - Captures can’t be deleted from the shelf. Open Capture History to find and organize them.
 
 ## Capture history

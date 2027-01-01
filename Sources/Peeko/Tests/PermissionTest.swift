@@ -8,8 +8,8 @@ enum PermissionTest {
     static func run(dir: URL, check: (String, Bool, String) -> Void) async {
         let suite = "peeko-permission-\(getpid())", d = UserDefaults.box(suite)
         defer { d.removePersistentDomain(forName: suite) }
-        var allowed = false, id = "v1", works = true, log: [String] = []
-        let s = PermissionModel.System(allowed: { allowed }, request: { log.append("요청") }, reset: { log.append("지움"); return works },
+        var allowed = false, half = false, id = "v1", works = true, log: [String] = []
+        let s = PermissionModel.System(allowed: { allowed }, turned: { half }, request: { log.append("요청") }, reset: { log.append("지움"); return works },
                                        settings: { log.append("설정") }, relaunch: { log.append("다시") }, identity: { id })
         func model() -> PermissionModel { PermissionModel(system: s, defaults: d) }
 
@@ -32,9 +32,10 @@ enum PermissionTest {
         m = model(); let resumed = m.step == .explain && m.reason == .stuck && opens == [.show, .show, .show] && log == ["지움", "요청"]
         check("다시 열 때마다 묻지 않기", resumed, "\(opens) \(log)")
         await m.repair(); let again = log == ["지움", "요청", "지움", "요청"] && m.step == .waiting
-        m.tick(); let still = m.step == .waiting
+        m.tick(); let still = m.step == .waiting && !m.turned
+        half = true; m.tick(); let knows = m.turned && m.step == .waiting; half = false
         allowed = true; m.tick()
-        check("다시 허용하고 이어서 하기", first && again && still && m.step == .done && d.string(forKey: Pref.permissionIdentity) == "v2" && !d.bool(forKey: Pref.permissionPending), "\(log)")
+        check("다시 허용하고 이어서 하기", first && again && still && knows && !m.turned && m.step == .done && d.string(forKey: Pref.permissionIdentity) == "v2" && !d.bool(forKey: Pref.permissionPending), "\(log)")
         allowed = false; d.set(true, forKey: Pref.permissionPending); allowed = true
         check("다시 열렸을 때 켜져 있으면 알리기", PermissionModel.atLaunch(s, d) == .back && PermissionModel.atLaunch(s, d) == .nothing, "")
 

@@ -116,12 +116,14 @@ final class Frames: NSObject {
     @objc private func tick(_ l: CADisplayLink) { run((l.targetTimestamp - l.timestamp, l.targetTimestamp)) }
     func invalidate() { link?.invalidate(); link = nil; Self.all.removeAll { $0.it == nil || $0.it === self } }
 
+    /// 창이 화면에 있는지. 점검에서는 쓰는 사람에게 보이지 않게 밖에 둔 창도 있는 것으로 친다.
+    static var seen: (NSWindow) -> Bool = { $0.screen != nil }
     fileprivate static func beat() {
         for h in all {
             guard let f = h.it, all.contains(where: { $0.it === f }) else { continue }
             let now = Moment.now, long = now - f.last
             // 화면에 없는 창은 macOS도 부르지 않는다.
-            guard long > 0, !f.bound || f.view?.window?.screen != nil && f.view?.window?.isVisible == true else { f.last = now; continue }
+            guard long > 0, !f.bound || f.view?.window.map({ $0.isVisible && seen($0) }) == true else { f.last = now; continue }
             f.last = now; f.run((long, now))
         }
         all.removeAll { $0.it == nil }

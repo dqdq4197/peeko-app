@@ -156,7 +156,7 @@ final class QuickAccess: NSObject, NSWindowDelegate {
         let copy = { Library.copyToPasteboard(url); HUD.show(L("복사했습니다")); close() }
         let save = {
             do { _ = try Library.keep(url); HUD.show(L("\(Library.shelfName)에 저장했습니다")); close() }
-            catch { HUD.show(error.localizedDescription) }
+            catch { Library.failed(error) }
         }
         let pin = { PinWindow.show(url); close() }
         let read = { OCR.copyText(from: url) }
@@ -272,8 +272,9 @@ final class QuickAccess: NSObject, NSWindowDelegate {
     }
     private func closeAll() { items.map(\.card).forEach { close($0) } }
     private func saveAll() {
-        var saved = 0
-        for item in items { if (try? Library.keep(item.card.url)) != nil { saved += 1; close(item.card) } }
+        var saved = 0, problem: ShelfProblem?
+        for item in items { do { _ = try Library.keep(item.card.url); saved += 1; close(item.card) } catch { problem = problem ?? error as? ShelfProblem } }
+        if let problem { Library.failed(problem); return }
         HUD.show(items.isEmpty ? L("\(Library.shelfName)에 \(saved)개 저장했습니다") : L("\(items.count)개는 저장하지 못했습니다"))
     }
 

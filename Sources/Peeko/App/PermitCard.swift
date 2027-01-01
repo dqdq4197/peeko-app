@@ -8,6 +8,9 @@ final class PermitCard {
     /// 밖을 보고 밖에 하는 일. 점검에서는 가짜로 바꾼다.
     struct World {
         var allowed: (Permit) -> Bool = { $0.allowed }
+        /// 켰지만 앱을 다시 열어야 적용되는지.
+        var turned: @MainActor (Permit) -> Bool = { PermitWatch.shared.turned($0) }
+        var reopen: @MainActor () -> Void = { Reopen.run() }
         var pane: @MainActor () -> CGRect? = { SystemSettings.frame() }
         var front: @MainActor () -> Bool = { SystemSettings.front }
         /// macOS가 권한을 묻는 창이 떠 있는지.
@@ -31,6 +34,8 @@ final class PermitCard {
         @Published var mix = 1.0
         /// 목록에 없을 때 끌어다 놓을 아이콘을 펼쳤는지.
         @Published var adding = false
+        /// 첫 일을 마쳤는지. 다시 여는 일만 남았다.
+        @Published fileprivate(set) var turned = false
         /// 권할 때 이름 아래에 적는 까닭.
         var note = L("꺼져 있습니다")
         init(_ p: Permit, _ f: Face) { permit = p; face = f; last = f }
@@ -113,12 +118,13 @@ final class PermitCard {
     }
     private final class Pane: NSPanel { override var canBecomeKey: Bool { false } }
 
-    enum Act { case open, close, add }
+    enum Act { case open, close, add, reopen }
     /// 카드의 단추를 누른다.
     func press(_ a: Act) {
         switch a {
         case .open: sent = true; begun = Moment.now; if Self.world.ask(look.permit) { wait() } else { Self.world.open(look.permit) }
         case .close: Task { await back(allowed: false) }
+        case .reopen: keep(); Self.world.reopen()
         case .add:
             look.adding.toggle()
             fly(to: { [weak self] in self?.seat() ?? .zero }, .guide, 0.26)
@@ -127,10 +133,10 @@ final class PermitCard {
 
     // MARK: 자리
 
-    static func size(_ f: Face, _ p: Permit, adding: Bool = false) -> CGSize {
+    static func size(_ f: Face, _ p: Permit, adding: Bool = false, turned: Bool = false) -> CGSize {
         switch f {
         case .done: CGSize(width: 184, height: 62)
-        case .guide: CGSize(width: p.silent ? 330 : 268, height: 56 + CGFloat(p.steps.count) * 40 + (!p.addable ? 0 : adding ? 118 : 24) + (p.aside == nil ? 0 : 40))
+        case .guide: CGSize(width: p.silent ? 330 : 268, height: 56 + CGFloat(p.steps.count) * 40 + (turned ? 42 : !p.addable ? 0 : adding ? 118 : 24) + (p.aside == nil ? 0 : 40))
         default: CGSize(width: 372, height: 64)
         }
     }
@@ -142,7 +148,7 @@ final class PermitCard {
         return CGRect(x: min(max(pane.maxX - size.width - 16, area.minX + 8), area.maxX - size.width - 8), y: max(pane.minY + 16, area.minY + 10), width: size.width, height: size.height)
     }
     private func seat(_ f: Face = .guide) -> CGRect {
-        let s = Self.size(f, look.permit, adding: look.adding)
+        let s = Self.size(f, look.permit, adding: look.adding, turned: look.turned)
         guard let pane else { return CGRect(x: panel.frame.minX, y: panel.frame.maxY - s.height, width: s.width, height: s.height) }
         return Self.seat(s, by: pane, in: Self.world.area(pane))
     }
@@ -158,6 +164,7 @@ final class PermitCard {
         if now - checked > 0.4 {
             checked = now
             if Self.world.allowed(look.permit) { finish(); return }
+            turn(Self.world.turned(look.permit))
         }
         let seen = Self.world.pane()
         guard out else {
@@ -166,7 +173,11 @@ final class PermitCard {
             else if now - begun > (sent ? 120 : 20) { close() }
             return
         }
-        guard let seen else { if panel.isVisible, wing == nil { panel.orderOut(nil) }; pane = nil; return }
+        guard let seen else {
+            // 켠 뒤에 설정을 닫아도 다시 여는 단추는 남긴다.
+            if !look.turned, panel.isVisible, wing == nil { panel.orderOut(nil) }
+            pane = nil; return
+        }
         let was = pane; pane = seen
         if !panel.isVisible { panel.setFrame(seat(), display: true); panel.orderFrontRegardless(); keep(); return }
         guard was != seen else { return }
@@ -174,6 +185,15 @@ final class PermitCard {
         let s = seat(), side = s.minX > seen.minX
         if side != right { right = side; fly(to: { [weak self] in self?.seat() ?? .zero }, .guide, 0.3) }
         else if wing == nil { panel.setFrameOrigin(s.origin); keep() }
+    }
+    /// 켠 것을 알아챘다. 첫 줄에 체크하고 다시 여는 단추를 꺼낸다.
+    private func turn(_ on: Bool) {
+        guard look.turned != on else { return }
+        look.turned = on; look.adding = false
+        guard out else { return }
+        if on, !panel.isVisible { panel.orderFrontRegardless() }
+        fly(to: { [weak self] in self?.seat() ?? .zero }, .guide, 0.26) { [weak self] in self?.keep() }
+        if on { NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: L("켜졌습니다. Peeko를 다시 열면 됩니다."), .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
     }
     /// 설정을 열라고 했는지. 권하기만 한 카드는 눌러야 떠난다.
     private(set) var sent = true
@@ -302,13 +322,15 @@ struct PermitRowFace: View {
 }
 /// 카드는 앞 창이 되지 않으므로, 앞 창이 아닐 때 색이 빠지는 macOS의 단추를 쓰지 않는다.
 private struct PermitButton: ButtonStyle {
-    func makeBody(configuration c: Configuration) -> some View { Look(c: c) }
+    /// 글 길이가 아니라 카드의 폭을 채운다.
+    var wide = false
+    func makeBody(configuration c: Configuration) -> some View { Look(c: c, wide: wide) }
     private struct Look: View {
-        let c: ButtonStyleConfiguration
+        let c: ButtonStyleConfiguration, wide: Bool
         @LocalState private var over = false
         @Environment(\.isEnabled) private var on
         var body: some View {
-            c.label.font(.system(size: 13, weight: .medium)).fixedSize().foregroundStyle(.white).padding(.horizontal, 13).frame(height: 29)
+            c.label.font(.system(size: 13, weight: .medium)).fixedSize(horizontal: !wide, vertical: true).foregroundStyle(.white).padding(.horizontal, 13).frame(height: 29)
                 .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8, style: .continuous)).brightness(c.isPressed ? -0.1 : over ? 0.06 : 0).opacity(on ? 1 : 0.4)
                 .contentShape(Rectangle()).onHover { over = $0 }
         }
@@ -371,18 +393,22 @@ struct PermitCardView: View {
                     Text("이 아이콘을 목록으로 끌어다 놓으세요").font(.system(size: 11.5)).foregroundStyle(GateLook.quiet)
                 }.frame(maxWidth: .infinity).frame(height: 86).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 11, style: .continuous)).padding(.bottom, 8)
             }
+            let now = look.turned ? 1 : 0
             ForEach(Array(look.permit.steps.enumerated()), id: \.offset) { i, t in
+                let here = i == now, past = i < now
                 HStack(spacing: 10) {
-                    Text("\(i + 1)").font(.system(size: 11.5, weight: .bold)).foregroundStyle(i == 0 ? Color.white : GateLook.quiet).frame(width: 21, height: 21)
-                        .background(i == 0 ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary.opacity(0.08)), in: Circle())
-                    Text(t).font(.system(size: 13, weight: i == 0 ? .medium : .regular)).foregroundStyle(i == 0 ? Color.primary : GateLook.quiet).lineLimit(1)
+                    Group { if past { Image(systemName: "checkmark").accessibilityLabel("마침") } else { Text("\(i + 1)") } }.font(.system(size: 11.5, weight: .bold)).foregroundStyle(here || past ? Color.white : GateLook.quiet).frame(width: 21, height: 21)
+                        .background(past ? AnyShapeStyle(.green) : here ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary.opacity(0.08)), in: Circle())
+                    Text(t).font(.system(size: 13, weight: here ? .medium : .regular)).foregroundStyle(here ? Color.primary : GateLook.quiet).lineLimit(1)
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 9).frame(height: 38).background(i == 0 ? Color.accentColor.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous)).padding(.bottom, 2)
+                .padding(.horizontal, 9).frame(height: 38).background(here ? Color.accentColor.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous)).padding(.bottom, 2)
                 .accessibilityElement(children: .combine)
             }
             if let a = look.permit.aside { Text(a).font(.system(size: 11.5)).foregroundStyle(GateLook.quiet).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 9).frame(height: 40, alignment: .center) }
-            if look.permit.addable {
+            if look.turned {
+                Button { act(.reopen) } label: { Text("Peeko 다시 열기").frame(maxWidth: .infinity) }.buttonStyle(PermitButton(wide: true)).padding(.top, 8)
+            } else if look.permit.addable {
                 Button(look.adding ? "접기" : "목록에 Peeko가 없나요?") { act(.add) }.buttonStyle(.link).font(.system(size: 11.5)).frame(height: 22).padding(.leading, 9)
             }
         }.padding(12)

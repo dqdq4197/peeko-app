@@ -9,4 +9,4 @@ import AppKit
 }
 
 /// 에이전트가 켠 것이면(`Peeko mcp`, `Peeko agent`) 그 일만 하고 끝낼 값을 돌려준다. 앱을 켤 것이면 nil.
-public func relayAgent(_ args: [String]) -> Int32? { AgentRelay.run(args) }
+public func relayAgent(_ args: [String]) -> Int32? { PermitWatch.answer(args) ?? AgentRelay.run(args) }

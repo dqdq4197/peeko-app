@@ -92,6 +92,23 @@ final class KeySetup: ObservableObject {
         state = .off
     }
 
+    /// 우리가 꺼 둔 macOS 단축키가 있는지. 앱을 지우기 전에 되돌려야 한다.
+    var holds: Bool { !(defaults.array(forKey: offKey) ?? []).isEmpty }
+    /// 지금 이 명령의 기본값. 넘겨받은 것은 macOS의 키가 기본값이다.
+    private func base(_ id: String) -> KeyCombo? {
+        if state == .on, defaults.dictionary(forKey: previousKey)?[id] != nil, let t = Self.targets.first(where: { $0.id == id }) { return t.combo }
+        return shortcuts.standard(id)
+    }
+    /// 직접 바꾼 단축키인지.
+    func changed(_ id: String) -> Bool { shortcuts.stored(id) != nil && shortcuts.combos[id] != base(id) }
+    /// 이 명령만 기본값으로 돌린다. 그 키를 다른 명령이 쓰고 있으면 바꾸지 않는다.
+    func revert(_ id: String) -> Shortcuts.Problem? {
+        let b = base(id)
+        if let p = shortcuts.set(id, b) { return p }
+        if b == shortcuts.standard(id) { shortcuts.forget(id) }
+        return nil
+    }
+
     /// 켜져 있는 다른 캡처 앱. 단축키가 겹쳐도 등록이 성공해서 앱 이름으로 알려 주는 수밖에 없다.
     static func runningRivals() -> [String] {
         let known = ["pl.maketheweb.cleanshotx", "cc.ffitch.shottr", "com.techsmith.snagit", "com.xnipapp.xnip", "com.monosnap.monosnap", "com.skillbrains.lightshot"]

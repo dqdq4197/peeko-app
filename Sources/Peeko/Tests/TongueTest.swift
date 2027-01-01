@@ -33,6 +33,12 @@ enum TongueTest {
         check("취소나 되돌리기를 고르면 켜지 않음", stopped && asked == 1 && t.pending == nil && box.persistentDomain(forName: name)?[Tongue.key] == nil, "\(asked)")
         t.choose("en"); news = "새 버전"; t.restart(every: 0.02); await Moment.pass(80)
         check("새 버전이 기다리면 따로 켜지 않음", asked == 1 && t.pending == nil && !t.leaving, "\(asked)"); news = nil
+        var job: String? = "저장", said: [String] = [], opened = 0
+        func press() -> Bool { Reopen.run(every: 0.02, busy: { job }, tell: { said.append($0) }) { opened += 1 } }
+        let at = press(); await Moment.pass(100); let hold = !at && opened == 0 && said == ["저장"]
+        let more = press(); await Moment.pass(100); let twice = !more && opened == 0 && said == ["저장", "저장"]
+        job = nil; await Moment.pass(200); let after = opened == 1
+        check("하던 일이 있으면 끝난 뒤에 한 번만 다시 열고, 없으면 바로 엶", hold && twice && after && press() && opened == 2, "\(hold) \(twice) \(opened) \(said)")
         work = "녹화"; let u = Updates.shared, p = Patience(); var told: [String?] = []
         let first = p.hold(every: 0.02, busy: { work }, told: { told.append($0) }) {}; work = nil
         check("다시 기다리게 했는데 일이 끝났으면 까닭을 지움", first && !p.hold(every: 0.02, busy: { work }, told: { told.append($0) }) {} && told == ["녹화", nil] && u.pending == nil, "\(told)")

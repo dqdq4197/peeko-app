@@ -77,7 +77,7 @@ enum SelfTest {
         let dir = place.real
         Library.apart = dir.appendingPathComponent("home-\(getpid())", isDirectory: true); Trash.bin = dir.appendingPathComponent("trash-\(getpid())", isDirectory: true)
         // 어느 점검부터 돌려도 앱이 준비되어 있게 한다.
-        await MainActor.run { _ = NSApplication.shared; MovieModel.defaults = nil; Cue.silent = true; OpenedFiles.trial = []
+        await MainActor.run { _ = NSApplication.shared; Aside.begin(); MovieModel.defaults = nil; Cue.silent = true; OpenedFiles.trial = []
             let own = "peeko-url-own-\(getpid())"; UrlBook.shared = UrlBook(UserDefaults.box(own)) }
         check("점검은 사용자의 보관함을 쓰지 않음", [Library.home, Vault.home, Library.folder, RawStore.folder, MusicStore.folder, Joined.folder].allSatisfy { $0.real.path.hasPrefix(dir.path) }, Library.folder.path)
         // 편집 정보도 사용자의 것과 섞이지 않게 점검 폴더에 둔다.

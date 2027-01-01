@@ -56,3 +56,18 @@ final class Patience {
     }
     func stop() { timer?.invalidate(); timer = nil }
 }
+
+/// 권한을 적용하려고 앱을 다시 연다. 저장이나 녹음을 하고 있으면 끝난 뒤에 연다.
+@MainActor
+enum Reopen {
+    private static let patience = Patience()
+    private static var told: String?
+    /// 바로 열었으면 true.
+    @discardableResult
+    static func run(every s: Double = 1, busy: @escaping @MainActor () -> String? = { Chore.now?.tongue(Tongue.shared.now) }, tell: @escaping @MainActor (String) -> Void = { HUD.show($0) },
+                    _ go: @escaping @MainActor () -> Void = { WelcomeWindow.relaunch() }) -> Bool {
+        told = nil   // 다시 눌렀으면 까닭도 다시 알린다
+        if patience.hold(every: s, busy: busy, told: { if $0 != told { told = $0; if let w = $0 { tell(w) } } }, { go() }) { return false }
+        go(); return true
+    }
+}

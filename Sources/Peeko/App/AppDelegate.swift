@@ -4,9 +4,13 @@ import Carbon.HIToolbox
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
+    /// 메뉴 막대의 아이콘.
+    private(set) static weak var icon: NSStatusBarButton?
     lazy var recent = RecentMenu { [weak self] in self?.edit($0) }
     struct Command { let title: String, url: String, key: Int?; var next: String? = nil; let run: () -> Void }
 
+    /// 처음부터 켜 두는 단축키. 나머지는 쓰는 사람이 정한다.
+    static let given: Set = ["capture-text", "capture-fullscreen", "capture-area", "record-area", "scrolling-capture", "capture-window"]
     lazy var commands: [Command] = [
         Command(title: L("영역 캡처"), url: "capture-area", key: kVK_ANSI_4, run: { Actions.area() }),
         Command(title: L("영역 캡처하고 편집"), url: "capture-area-edit", key: kVK_ANSI_E, next: L("편집"), run: { Actions.area(then: .edit) }),
@@ -46,13 +50,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.register(defaults: [Pref.autoCopy: true, Pref.systemAudio: true, Pref.loupe: true,
                                                  Pref.recordCountdown: 3, Pref.recordClicks: true, Pref.recordDim: true, Pref.recordRaw: true, Pref.recordBar: true, Pref.cardFollows: true])
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        Self.icon = statusItem.button
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
         updateIcon()
         Recorder.onChange = { [weak self] in self?.updateIcon() }
         Updates.shared.onFound = { [weak self] in self?.updateIcon() }
-        Shortcuts.shared.load(commands.map { c in .init(id: c.url, title: c.title, standard: c.key.map { KeyCombo($0) }, run: c.run) })
+        Shortcuts.shared.load(commands.map { c in .init(id: c.url, title: c.title, standard: Self.given.contains(c.url) ? c.key.map { KeyCombo($0) } : nil, older: c.key.map { KeyCombo($0) }, run: c.run) })
         installMainMenu()
         #if TOOLS
         Self.tools?(self, CommandLine.arguments, menu)
@@ -92,6 +97,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard url.scheme == "peeko", let c = commands.first(where: { $0.url == url.host }) else { continue }
             UrlGate.shared.take(c)
         }
+    }
+
+    /// 창이 다른 창 뒤나 스테이지 매니저의 줄에 있을 때 앱을 다시 열면 앞으로 나온다.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if trying { return true }
+        if WelcomeWindow.recall() { return false }
+        if PermissionWindow.isOpen { PermissionWindow.show(); return false }
+        return true
     }
 
     func applicationWillTerminate(_ note: Notification) { Comeback.leave() }
