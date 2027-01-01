@@ -159,7 +159,7 @@ struct AgentDesk {
 
     /// 요청 하나를 새 표시로 만든다. 화살표에 설명을 붙이면 둘이 된다.
     private func make(_ o: [String: Any], _ kind: String, _ lines: [(box: CGRect, words: [(String, CGRect)])], _ ground: Ground, _ next: inout Int) throws -> [Mark] {
-        let s = editor.scale, tint = try Self.color(o["color"] as? String) ?? (kind == "highlight" ? Self.yellow : Self.red)
+        let s = editor.unit, tint = try Self.color(o["color"] as? String) ?? (kind == "highlight" ? Self.yellow : Self.red)
         let text = (o["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let at = try numbers(o, "at", 2).map(point), from = try numbers(o, "from", 2).map(point)
         var spot: CGRect?

@@ -81,7 +81,7 @@ struct FileSettings: View {
                         Spacer(minLength: 0)
                     }.accessibilityElement(children: .combine).accessibilityLabel("이름 예시")
                 } }
-                PageLine(L("앞에 붙일 글자")) { TextField("앞에 붙일 글자", text: $prefix, prompt: Text("없음")).textFieldStyle(.roundedBorder).frame(width: 190) }
+                PageLine(L("앞에 붙일 글자")) { TextField("앞에 붙일 글자", text: $prefix, prompt: Text("없음")).textFieldStyle(.roundedBorder).frame(width: 190).accessibilityLabel("앞에 붙일 글자") }
                 PageSwitch(L("찍은 앱 이름 넣기"), isOn: $app)
                 PageLine(L("구분")) { Picker("구분", selection: $stamp) { ForEach(FileRule.Stamp.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) } }.pickerStyle(.segmented) }
                 if rule.stamp == .number {

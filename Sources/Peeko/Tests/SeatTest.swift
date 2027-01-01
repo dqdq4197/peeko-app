@@ -90,6 +90,8 @@ enum SeatTest {
     /// 진짜 편집 창을 옮기고 닫았다가 다시 연다.
     private static func real(_ dir: URL, _ check: (String, Bool, String) -> Void, _ on: String) async {
         let u = dir.appendingPathComponent("seat-\(getpid()).png"), v = dir.appendingPathComponent("seat2-\(getpid()).png"); defer { try? FileManager.default.removeItem(at: u); try? FileManager.default.removeItem(at: v) }
+        // 창은 포인터가 있는 모니터에 열린다. 점검하는 사람의 포인터가 어디 있든 첫 모니터에서 본다.
+        let locate = WindowSeat.locate; WindowSeat.locate = { CGPoint(x: WindowSeat.areas[0].midX, y: WindowSeat.areas[0].midY) }; defer { WindowSeat.locate = locate }
         try? Library.writePNG(page(600, 400), to: u, scale: 2); try? Library.writePNG(page(600, 400), to: v, scale: 2)
         func window(_ u: URL) -> NSWindow? { NSApp.windows.first { $0.isVisible && $0.title == u.lastPathComponent } }
         guard AnnotateWindow.open(u), let w = window(u) else { check("편집 창 자리" + on, false, "못 엶"); return }

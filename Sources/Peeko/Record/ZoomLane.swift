@@ -220,6 +220,8 @@ struct MovieStage: NSViewRepresentable {
             return (r, r.width / spot.out.width)
         }
         /// 영상이 놓인 자리.
+        /// 표시에 나온 손잡이의 수.
+        var grips: Int { signs.shown }
         var room: CGRect {
             let s = sheetPlace
             return CGRect(x: s.frame.minX + (spot.card.minX - spot.out.minX) * s.k, y: s.frame.minY + (spot.card.minY - spot.out.minY) * s.k, width: spot.card.width * s.k, height: spot.card.height * s.k)

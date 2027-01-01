@@ -251,7 +251,39 @@ enum RewriteTest {
         }
     }
     /// 실제 앱 화면처럼 작고 촘촘한 글. 모두 바꿔도 화면이 크게 달라지지 않아야 한다. 색이 있는 아이콘이나 단색 아이콘이 글 옆에 붙은 메뉴를 견본으로 그려서 쓴다.
+    /// 글자 인식이 아이콘과 옆 글을 두 줄로 나눠 준 때. 모니터의 색에 따라 그러기도 하므로, 나뉜 것을 직접 만들어 본다.
+    private static func lone(_ check: (String, Bool, String) -> Void) {
+        func line(_ s: String, _ size: CGFloat) -> CTLine { CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.white])) }
+        /// 왼쪽에 head를, 그 옆에 '파일'을 그리고 두 줄로 읽었다고 하면 남는 왼쪽 글.
+        func left(_ read: String, gap: CGFloat = 20, _ head: (CGContext) -> CGRect) -> String {
+            let c = CGContext(data: nil, width: 400, height: 100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.setFillColor(CGColor(gray: 0.12, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 400, height: 100)); c.setStrokeColor(CGColor(gray: 0.7, alpha: 1))
+            let a = head(c), word = line("파일", 26), g = CTLineGetBoundsWithOptions(word, .useGlyphPathBounds)
+            c.textPosition = CGPoint(x: a.maxX + gap - g.minX, y: 50 - g.midY); CTLineDraw(word, c)
+            let b = CGRect(x: a.maxX + gap, y: 50 - g.height / 2, width: g.width, height: g.height)
+            return TextLines.unlone([([b], ["파일"]), ([a], [read])], in: c.makeImage()!)[1][0]
+        }
+        let icon = { (c: CGContext) -> CGRect in let r = CGRect(x: 40, y: 36, width: 22, height: 28); c.setLineWidth(2.5); c.stroke(r.insetBy(dx: 1.25, dy: 1.25)); return r }
+        func word(_ s: String) -> (CGContext) -> CGRect { { c in let l = line(s, 26), g = CTLineGetBoundsWithOptions(l, .useGlyphPathBounds); c.textPosition = CGPoint(x: 40, y: 50 - g.midY); CTLineDraw(l, c); return CGRect(x: 40 + g.minX, y: 50 - g.height / 2, width: g.width, height: g.height) } }
+        check("따로 읽힌 아이콘도 글로 여기지 않음", left("L", icon) == "", left("L", icon))
+        check("따로 읽힌 진짜 글자와 번호는 그대로", ["L", "1", "2.", "A", "가"].allSatisfy { left($0, word($0)) == $0 }, "\(["L", "1", "2.", "A", "가"].map { left($0, word($0)) })")
+        check("멀리 떨어진 글과는 견주지 않음", left("L", gap: 120, icon) == "L", "")
+        // 작은 단위 옆의 큰 숫자는 아이콘만큼 크다. 서체가 달라도 글로 남아야 한다.
+        var least = 1.0, lost: [String] = []
+        for f in ["SF", "Helvetica", "Times New Roman", "Menlo", "Georgia", "AppleSDGothicNeo-Bold", "Palatino-Roman", "Courier New"] { for s in ["3", "7", "12", "A", "B", "L", "48", "O"] {
+            let big: (CGContext) -> CGRect = { c in
+                let l = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: NSFont(name: f, size: 38) ?? NSFont.systemFont(ofSize: 38), .foregroundColor: NSColor.white])), g = CTLineGetBoundsWithOptions(l, .useGlyphPathBounds)
+                c.textPosition = CGPoint(x: 40, y: 50 - g.midY); CTLineDraw(l, c); let r = CGRect(x: 40 + g.minX, y: 50 - g.height / 2, width: g.width, height: g.height)
+                least = min(least, TextLines.likeness(s, r, in: c.makeImage()!)); return r
+            }
+            if left(s, big) != s { lost.append(f + " " + s) }
+        } }
+        check("작은 글 옆의 큰 숫자는 글로 남음", lost.isEmpty, "\(lost) 가장 덜 닮은 것 \(least)"); 
+        let c = CGContext(data: nil, width: 400, height: 100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!; c.setStrokeColor(CGColor(gray: 0.7, alpha: 1)); let at = icon(c)
+        print("INFO  글자의 닮음 \(least), 아이콘을 글자로 볼 때 \(["L", "D", "O", "1", "0"].map { String(format: "%@ %.2f", $0, TextLines.likeness($0, at, in: c.makeImage()!)) })")
+    }
     static func screens(dir: URL, check: (String, Bool, String) -> Void) async {
+        lone(check)
         func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
         for name in ["light", "dark", "light-mono", "dark-mono"] {
             let host = NSHostingView(rootView: MenuSample(mono: name.hasSuffix("mono"))), w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 720, height: 600), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)

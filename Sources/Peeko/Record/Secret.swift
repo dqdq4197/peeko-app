@@ -130,8 +130,12 @@ struct SecretTrail {
     private struct Track { var spot: Secret, last: Double, rect: CGRect, sheet: GlideWatch.Sheet, ends: ClosedRange<Double>, open = true, reads = 1
         /// 글의 일부만 남은 것. 다시 읽히면 새로 센다.
         var part = false
+        /// 견줄 화면(sheet)에서의 자리. 없으면 rect와 같다.
+        var seat: CGRect?
     }
     private struct Look { var t: Double, sheet: GlideWatch.Sheet, places: Set<Int>, doubt: Set<Int>
+        /// 앞의 장면에서 이 장면으로 제자리에서 흐려지며 바뀐 곳들.
+        var melted: Set<Int>
         /// 다음에 화면이 바뀌기 시작한 때.
         var until: Double?
     }
@@ -149,6 +153,10 @@ struct SecretTrail {
 
     init(from: Double, book: Book) { self.from = from; self.book = book }
 
+    /// 앞서 읽은 뒤에 읽지 않고 지나간 화면들. 너무 많으면 세지 않는다.
+    private var passed: [(t: Double, sheet: GlideWatch.Sheet)] = []
+    private static let most = 40
+    mutating func pass(_ t: Double, _ sheet: GlideWatch.Sheet) { if passed.count <= Self.most { passed.append((t, sheet)) } }
     /// t의 화면에서 찾은 것을 잇는다. stir은 앞서 읽은 뒤 화면이 처음 바뀐 때, touched는 그 자리가 처음 바뀐 때.
     ///
     /// 글자 인식은 같은 그림에서도 이따금 한두 줄을 놓친다. 그래서 읽은 것만 믿지 않고, 앞서 읽은 모양이 화면에 있으면 있는 것으로 본다.
@@ -178,9 +186,9 @@ struct SecretTrail {
                 continue
             }
             // 머리글 뒤에 숨은 부분은 견주지 않는다. 머리글은 늘 그대로라, 글이 사라져도 남아 있는 것으로 보인다.
-            let was = k.ends, top = max(0, was.lowerBound - k.rect.minY), low = max(0, k.rect.maxY - was.upperBound), shown = k.rect.height - top - low, hidden = shown < k.rect.height * 0.25
+            let was = k.ends, seat = k.seat ?? k.rect, top = max(0, was.lowerBound - seat.minY), low = max(0, seat.maxY - was.upperBound), shown = seat.height - top - low, hidden = shown < k.rect.height * 0.25
             func bared(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: r.minY + top, width: r.width, height: max(0, shown)) }
-            let same = !swept && !hidden && GlideWatch.unlike(k.sheet, bared(k.rect), sheet, bared(q)) < 0.3
+            let same = !swept && !hidden && GlideWatch.unlike(k.sheet, bared(seat), sheet, bared(q)) < 0.3
             // 스크롤되는 곳의 끝에 걸친 것. 머리글에 반쯤 덮이면 읽히지도 앞의 무늬와 맞지도 않지만, 남은 반으로 짐작할 수 있다.
             let edge = !spot.lost && (q.minY < ends.lowerBound + q.height || q.maxY > ends.upperBound - q.height) && steps.contains { $0.kind == .move && $0.t > k.last + 1e-6 && $0.t <= t + 1e-6 }
             if k.spot.word < 0 {
@@ -197,16 +205,17 @@ struct SecretTrail {
                 // 글이 길어졌으면 처음 자리도 그만큼 넓힌다.
                 let wide = f.rect.offsetBy(dx: k.spot.x - q.minX, dy: k.spot.y - q.minY)
                 tracks[i].spot.put(k.spot.rect.union(wide)); if f.place == nil { tracks[i].reads += 1 }
-                tracks[i].last = t; tracks[i].rect = f.rect.union(q); tracks[i].sheet = sheet; tracks[i].ends = ends
+                tracks[i].last = t; tracks[i].rect = f.rect.union(q); tracks[i].sheet = sheet; tracks[i].seat = nil; tracks[i].ends = ends
                 continue
             }
             if edge, near.isEmpty, !same {
-                tracks[i].last = t; tracks[i].rect = q; tracks[i].sheet = sheet; tracks[i].ends = ends; here.insert(k.spot.place)
+                tracks[i].last = t; tracks[i].rect = q; tracks[i].sheet = sheet; tracks[i].seat = nil; tracks[i].ends = ends; here.insert(k.spot.place)
                 continue
             }
             if hidden, near.isEmpty, !spot.lost { continue }
+            // 일부만 남았던 글이 다시 온전히 읽혔으면 새로 읽은 것이 이어 간다.
             // 그 자리에서 다른 글을 읽었으면 바뀐 것이다. 가려지지 않게 두기로 한 글이 다른 사람의 것까지 드러내면 안 된다.
-            let rest = same || near.isEmpty && !swept && !hidden ? GlideWatch.rest(k.sheet, bared(k.rect), sheet, bared(q)) : nil
+            let rest = (same || !swept && !hidden) && near.isEmpty || same && !k.part ? GlideWatch.rest(k.sheet, bared(seat), sheet, bared(q)) : nil
             if let rest, rest.share >= 0.5 {
                 // 포인터가 지나가거나 어두워졌거나 한 번 못 읽었다. 견줄 화면은 읽은 때의 것을 그대로 둔다.
                 here.insert(k.spot.place)
@@ -214,7 +223,9 @@ struct SecretTrail {
             } else if let rest {
                 // 떠오른 창이 일부만 덮었다. 남은 글자만 가린다.
                 tracks[i].open = false; here.insert(k.spot.place)
-                add(k.spot, CGRect(x: rest.span.lowerBound, y: q.minY, width: rest.span.upperBound - rest.span.lowerBound, height: q.height), t, sheet, from: since, part: true, ends: k.ends)
+                // 사라지는 중일 수도 있으므로 지금 화면이 아니라 읽은 때의 화면과 계속 견준다.
+                func cut(_ r: CGRect) -> CGRect { CGRect(x: rest.span.lowerBound, y: r.minY, width: rest.span.upperBound - rest.span.lowerBound, height: r.height) }
+                add(k.spot, cut(q), t, k.sheet, from: since, part: true, ends: k.ends); tracks[tracks.count - 1].seat = cut(seat)
             } else { tracks[i].open = false; gone.append((k.spot, q, k.ends)) }
         }
         // 옆으로 넘기거나 창을 끌면, 읽힌 글이 옮겨 간 만큼 나머지도 함께 갔다. 화면 끝에 잘려 읽히지 않는 것도 그만큼 따라간다.
@@ -257,7 +268,18 @@ struct SecretTrail {
             s.start = began(r, t, sheet, steps, stir, touched); tracks.append(Track(spot: s, last: t, rect: r, sheet: sheet, ends: ends))
         }
         if !looks.isEmpty { looks[looks.count - 1].until = since }
-        looks.append(Look(t: t, sheet: sheet, places: here, doubt: Set(tracks.filter { $0.open && !$0.spot.sure && $0.reads < 2 }.map(\.spot.place)).intersection(here)))
+        let mid = passed; passed = []
+        var melted: Set<Int> = []
+        if let before = looks.last, mid.count <= Self.most {
+            for (place, s) in sights where t - s.t < 2 {
+                guard let mixed = GlideWatch.melts(before.sheet, sheet, mid.map(\.sheet), s.found.rect) else { continue }
+                melted.insert(place)
+                // 읽은 때가 아니라 다 사라진 때까지만 덮는다.
+                guard !here.contains(place), let n = mixed.firstIndex(where: { $0 > 0.98 }) else { continue }
+                for i in tracks.indices where tracks[i].spot.place == place && !tracks[i].open && tracks[i].spot.end == t && tracks[i].spot.start < mid[n].t { tracks[i].spot.end = mid[n].t }
+            }
+        }
+        looks.append(Look(t: t, sheet: sheet, places: here, doubt: Set(tracks.filter { $0.open && !$0.spot.sure && $0.reads < 2 }.map(\.spot.place)).intersection(here), melted: melted))
         if looks.count > Self.memory { looks[looks.count - 1 - Self.memory].sheet = GlideWatch.Sheet() }
     }
     private mutating func keep(_ f: Found, _ place: Int, _ t: Double, _ sheet: GlideWatch.Sheet) {
@@ -434,7 +456,8 @@ struct SecretTrail {
         for r in runs where r.n > 2 {
             let a = max(from, r.a - Secrets.lead), b = min(to, r.b + Secrets.lead), near = zip(looks, looks.dropFirst()).filter { ($0.until ?? $0.t) < b && $1.t > a }
             for (place, some) in Dictionary(grouping: all.filter { $0.word >= 0 && $0.start < b && $0.end > a }, by: \.place) {
-                for (l, n) in near where !l.places.contains(place) || !n.places.contains(place) {
+                for (l, n) in near where (!l.places.contains(place) || !n.places.contains(place)) && !n.melted.contains(place) {
+                    // 제자리에서 흐려진 것은 밀려 나간 것이 아니므로 있던 자리만 덮으면 된다(melted).
                     // 영상이 재생되는 화면처럼 오래 바뀌기만 할 수도 있으므로, 보인 때에서 1초까지만 덮는다.
                     let start = max(a, l.until ?? l.t), end = min(b, n.t)
                     func far(_ s: Secret) -> Double { max(0, s.start - end, start - s.end) }

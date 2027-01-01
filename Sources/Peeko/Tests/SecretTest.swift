@@ -100,7 +100,7 @@ enum SecretTest {
         let was = RawStore.folder, defaults = MovieModel.defaults, kept = MovieModel.keptSign; MovieModel.defaults = nil; MovieModel.keptSign = .init()
         RawStore.folder = dir.appendingPathComponent("secret-originals", isDirectory: true)
         defer { RawStore.folder = was; MovieModel.defaults = defaults; MovieModel.keptSign = kept }
-        rules(check); sums(check); await hard(dir, check)
+        rules(check); sums(check); await hard(dir, check); await melts(dir, check); await flick(dir, check)
         let url = dir.appendingPathComponent("secret.mov"); try? FileManager.default.removeItem(at: url)
         do { try await film(url); try await window(url, dir, check) } catch { check("영상 개인정보", false, "\(error)") }
     }
@@ -185,6 +185,60 @@ enum SecretTest {
         do { try await film(url); try await others(url, work, check) } catch { check("이어 붙인 영상의 개인정보", false, "\(error)") }
     }
 
+    /// 화면이 잇달아 바뀌던 끝에 한 장만 거쳐 옆으로 넘어간다. 그 한 장에서 밀려나 있는 글도 가려져야 한다.
+    private static func flick(_ dir: URL, _ check: (String, Bool, String) -> Void) async {
+        let url = dir.appendingPathComponent("secret-flick.mov"), W = 1120, H = 700; try? FileManager.default.removeItem(at: url)
+        func page(_ tone: CGFloat, _ words: String, _ bar: CGFloat) -> CGImage? {
+            guard let c = Renderer.bitmap(W, H) else { return nil }
+            c.setFillColor(CGColor(gray: tone, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: W, height: H)); c.setFillColor(CGColor(gray: bar, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: W, height: 420))
+            let l = CTLineCreateWithAttributedString(NSAttributedString(string: words, attributes: [.font: NSFont.systemFont(ofSize: 20, weight: .semibold), .foregroundColor: NSColor.black])); c.textPosition = CGPoint(x: 600, y: 560); CTLineDraw(l, c)
+            return c.makeImage()
+        }
+        do {
+            guard let writer = try? MovieWriter(url: url, width: W, height: H, fps: 30, tracks: []), let a = page(0.95, "seoyun@example.com", 0.8), let b = page(0.95, "seoyun@example.com", 0.5), let next = page(0.7, "오늘의 날씨", 0.9) else { check("한 장만 거쳐 넘어가는 화면", false, ""); return }
+            let all = CGRect(x: 0, y: 0, width: W, height: H), mid = 33, shift = 300
+            for i in 0..<75 {
+                guard let g = Renderer.bitmap(W, H) else { continue }; var p: CVPixelBuffer?
+                g.draw(i < 30 ? a : i <= mid ? b : next, in: all.offsetBy(dx: i == mid ? -CGFloat(shift) : 0, dy: 0)); if i == mid { g.draw(next, in: all.offsetBy(dx: CGFloat(W - shift), dy: 0)) }
+                CVPixelBufferCreate(nil, W, H, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [String: Any]()] as CFDictionary, &p); CVPixelBufferLockBaseAddress(p!, [])
+                let o = CGContext(data: CVPixelBufferGetBaseAddress(p!), width: W, height: H, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(p!), space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+                o.draw(g.makeImage()!, in: all); CVPixelBufferUnlockBaseAddress(p!, []); try await writer.add(p!, at: CMTime(value: Int64(i), timescale: 30))
+            }
+            try await writer.finish(at: CMTime(value: 75, timescale: 30))
+            guard let r = await SecretScan.run(url, 0...2.5, book: .init()) else { check("한 장만 거쳐 넘어가는 화면", false, "읽지 못함"); return }
+            let t = Double(mid) / 30, at = CGRect(x: 605.0 / Double(W) - Double(shift) / Double(W), y: 1 - 575.0 / Double(H), width: 0.1, height: 0.02)
+            let over = r.found.spots.filter { $0.start <= t && $0.end > t + 0.01 }.map(\.rect)
+            check("넘어가는 한 장에서 밀린 글도 가림", over.contains { $0.contains(at) }, "\(over) 단계 \(r.steps.map { ($0.t, $0.kind) }) 전체 \(r.found.spots.map { ($0.start, $0.end, $0.w) })")
+        } catch { check("한 장만 거쳐 넘어가는 화면", false, "\(error)") }
+    }
+    /// 얼룩진 어두운 바탕에 뜬 창이 제자리에서 서서히 사라진다. 창이 사라진 뒤에는 아무것도 가리지 않아야 한다.
+    private static func melts(_ dir: URL, _ check: (String, Bool, String) -> Void) async {
+        let url = dir.appendingPathComponent("secret-melt.mov"), W = 1120, H = 700, out = 1.5, end = 1.75; try? FileManager.default.removeItem(at: url)
+        do {
+            guard let writer = try? MovieWriter(url: url, width: W, height: H, fps: 60, tracks: []), let back = Renderer.bitmap(W, H), let card = Renderer.bitmap(W, H) else { check("사라지는 창", false, ""); return }
+            for x in 0..<56 { for y in 0..<35 { let g = 0.07 + 0.05 * sin(Double(x) * 0.21) * cos(Double(y) * 0.17) + 0.006 * Double((x * 7 + y * 13) % 5); back.setFillColor(CGColor(srgbRed: g, green: g * 1.1, blue: g * 1.5, alpha: 1)); back.fill(CGRect(x: x * 20, y: y * 20, width: 20, height: 20)) } }
+            card.setFillColor(CGColor(srgbRed: 0.095, green: 0.106, blue: 0.137, alpha: 1)); card.fill(CGRect(x: 470, y: 200, width: 322, height: 300))
+            for (i, s) in ["010-0000-1234", "seoyun@example.com", "4242 4242 4242 4242"].enumerated() {
+                let l = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: NSColor.white]))
+                card.textPosition = CGPoint(x: 768 - CTLineGetTypographicBounds(l, nil, nil, nil), y: 400 - Double(i) * 41); CTLineDraw(l, card)
+            }
+            let a = back.makeImage()!, b = card.makeImage()!, all = CGRect(x: 0, y: 0, width: W, height: H)
+            for i in 0..<180 {
+                let t = Double(i) / 60, k = max(0, min(1, (t - out) / (end - out))); var p: CVPixelBuffer?
+                CVPixelBufferCreate(nil, W, H, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [String: Any]()] as CFDictionary, &p); CVPixelBufferLockBaseAddress(p!, [])
+                let c = CGContext(data: CVPixelBufferGetBaseAddress(p!), width: W, height: H, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(p!), space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+                c.draw(a, in: all); c.setAlpha(1 - k * k * (3 - 2 * k)); if k < 1 { c.draw(b, in: all) }
+                CVPixelBufferUnlockBaseAddress(p!, []); try await writer.add(p!, at: CMTime(value: Int64(i), timescale: 60))
+            }
+            try await writer.finish(at: CMTime(value: 180, timescale: 60))
+            guard let r = await SecretScan.run(url, 0...3, book: .init()) else { check("사라지는 창", false, "읽지 못함"); return }
+            let all3 = r.found.spots, last = { (w: Int) in all3.filter { $0.word == w }.map(\.end).max() ?? 0 }
+            check("서서히 사라지는 창의 글 셋을 찾음", Set(all3.map(\.word)).count == 3, "\(all3.count)")
+            check("거의 사라질 때까지 가림", (0..<3).allSatisfy { last($0) > end - 0.07 }, "\((0..<3).map(last))")
+            check("창이 사라지면 가림도 끝남", all3.allSatisfy { $0.end < end + 0.05 }, "\(all3.map { ($0.end, $0.w) })")
+            check("제자리에서 사라지면 줄을 통째로 덮지 않음", all3.allSatisfy { $0.w < 0.5 }, "\(all3.map { ($0.start, $0.w) })")
+        } catch { check("사라지는 창", false, "\(error)") }
+    }
     /// 어두운 이름표에 바짝 붙은 글과, 조금 흐린 글. 글자는 자홍색이라 상자 밖에 남은 것을 화소로 센다.
     private static func hard(_ dir: URL, _ check: (String, Bool, String) -> Void) async {
         let W = 2400, H = 900; guard let c = Renderer.bitmap(W, H) else { return }

@@ -28,7 +28,7 @@ struct TextLines {
                 // 아이콘을 글자로 잘못 읽은 것은 글을 비워 고칠 수 없게 한다.
                 return (boxes, words.count == 1 && !plausible(texts[0], boxes[0]) ? [""] : texts)
             }
-            return TextLines(lines: read.map(\.words), texts: read.map(\.texts))
+            return TextLines(lines: read.map(\.words), texts: unlone(read, in: image))
         }.value
     }
 
@@ -91,6 +91,45 @@ struct TextLines {
         // 'l'이나 '1'처럼 가는 글자는 서체마다 너비가 크게 달라 가리지 않는다.
         guard g.width > g.height * 0.5 else { return true }
         return abs(log(box.width / box.height * g.height / g.width)) < 0.4
+    }
+
+    /// 아이콘은 옆 글과 다른 줄로 읽히기도 한다. 홀로 읽힌 한두 자도 바로 오른쪽 글과 견주어, 아이콘이면 글을 비운다.
+    static func unlone(_ read: [(words: [CGRect], texts: [String])], in image: CGImage) -> [[String]] {
+        read.map { one in
+            guard one.words.count == 1, (1...2).contains(one.texts[0].count) else { return one.texts }
+            let a = one.words[0]
+            let beside = read.filter { r in
+                guard let b = r.words.first, r.texts.contains(where: { !$0.isEmpty }) else { return false }
+                return b.minX >= a.maxX && b.minX - a.maxX < b.height * 2 && abs(b.midY - a.midY) < b.height * 0.5
+            }.min { $0.words[0].minX < $1.words[0].minX }
+            guard let beside, afterIcon([a] + beside.words, one.texts + beside.texts, in: image) != nil, likeness(one.texts[0], a, in: image) < 0.6 else { return one.texts }
+            return [""]
+        }
+    }
+
+    /// 그 자리의 그림이 읽은 글자와 얼마나 닮았는지(1이면 똑같다). 큰 숫자 옆의 작은 단위처럼 크기만으로는 아이콘과 가릴 수 없을 때 모양을 본다.
+    static func likeness(_ text: String, _ box: CGRect, in image: CGImage) -> Double {
+        let n = 20, all = CGRect(x: 0, y: 0, width: n, height: n)
+        func field(_ draw: (CGContext) -> Void) -> [Double]? {
+            guard let c = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0) else { return nil }
+            c.interpolationQuality = .high; draw(c)
+            return c.data.map { d in (0..<n * n).map { Double(d.assumingMemoryBound(to: UInt8.self)[$0]) } }
+        }
+        let r = CGRect(x: box.minX, y: CGFloat(image.height) - box.maxY, width: box.width, height: box.height).integral
+        guard r.width > 1, r.height > 1, let part = image.cropping(to: r), let u = field({ $0.draw(part, in: all) }) else { return 1 }
+        // 획의 굵기와 삐침이 서체마다 달라 몇 가지로 그려 보고 가장 닮은 것으로 본다.
+        let fonts = [NSFont.systemFont(ofSize: 100, weight: .medium)] + ["TimesNewRomanPSMT", "TimesNewRomanPS-BoldMT", "Georgia", "Menlo-Regular"].compactMap { NSFont(name: $0, size: 100) }
+        return fonts.map { font in
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.white])), g = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+            guard g.width > 1, g.height > 1, let v = field({ c in
+                c.scaleBy(x: CGFloat(n) / g.width, y: CGFloat(n) / g.height); c.textPosition = CGPoint(x: -g.minX, y: -g.minY); CTLineDraw(line, c)
+            }) else { return 1 }
+            let a = u.reduce(0, +) / Double(u.count), b = v.reduce(0, +) / Double(v.count)
+            var uu = 0.0, vv = 0.0, uv = 0.0
+            for (p, q) in zip(u, v) { uu += (p - a) * (p - a); vv += (q - b) * (q - b); uv += (p - a) * (q - b) }
+            // 밝은 바탕의 어두운 글은 부호만 반대다.
+            return uu > 0 && vv > 0 ? abs(uv) / (uu * vv).squareRoot() : 0
+        }.max() ?? 1
     }
 
     /// 줄 맨 앞의 한두 자가 옆에 놓인 아이콘을 잘못 읽은 것이면, 그것을 뺀 나머지 낱말의 상자를 준다. 글이면 nil.

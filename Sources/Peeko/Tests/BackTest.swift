@@ -135,11 +135,11 @@ enum BackTest {
         window(names[3])?.close(); AnnotateWindow.open(edited); image("고침.png")?.desk.editor.drawing.stage.shadow = 0.5
         _ = await restart(due: false)
         check("직접 끈 뒤에는 저장하지 않은 이미지만", order == ["고침.png"] && shadow("고침.png") == 0.5, "\(order)")
-        // 화면 밖으로 조금 나가게 둔 창도 그 자리다. 왼쪽은 스테이지 매니저가 새 창을 밀어내므로 오른쪽에서 본다.
+        // 화면 밖으로 조금 나가게 둔 창도 그 자리다. 왼쪽은 스테이지 매니저가 새 창을 밀어내므로 오른쪽에서 본다. 놓은 자리도 macOS가 조금 고치므로, 놓인 그대로 돌아오는지를 본다.
         AnnotateWindow.open(plain); let out = CGPoint(x: area.maxX - 300, y: area.minY + 40); window(plain.lastPathComponent)?.setFrameOrigin(out); await Moment.pass(100)
         let set = window(plain.lastPathComponent)?.frame, trail = Trail(plain.lastPathComponent)
         _ = await restart(due: true) { j in trail.note = "\((j["cards"] as? [[String: Any]])?.map { "\($0["title"] ?? "") \($0["frame"] ?? "없음")" } ?? []) 앞 \(j["active"] ?? "")" }; trail.end()
-        check("화면 밖으로 나가게 둔 창도 그 자리", set?.origin == out && window(plain.lastPathComponent)?.frame == set, "\(String(describing: set)) \(String(describing: window(plain.lastPathComponent)?.frame)) 화면 \(WindowSeat.areas) \(trail.text)")
+        check("화면 밖으로 나가게 둔 창도 그 자리", (set?.maxX ?? 0) > area.maxX + 100 && window(plain.lastPathComponent)?.frame == set, "\(String(describing: set)) \(String(describing: window(plain.lastPathComponent)?.frame)) 화면 \(WindowSeat.areas) \(trail.text)")
         // 메뉴 막대를 넘겨받는 짧은 사이에 연 창이 앞의 창에 가려지면 안 된다.
         quit(); let lacks = AppWindows.lacks; var asked = 0; AppWindows.lacks = { asked += 1; return true }; defer { AppWindows.lacks = lacks }
         AnnotateWindow.open(plain); Moment.after(0.17) { AnnotateWindow.open(kept) }; await Moment.pass(500)

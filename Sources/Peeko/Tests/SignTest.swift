@@ -296,10 +296,16 @@ enum SignTest {
         check("끈 것은 한 번에 되돌림", m.done.count == 1, "\(m.done.count)")
         await drag(at(0.5, 0.52), at(0.6, 0.4)); check("끝을 잡으면 끝만 옮겨짐", near(m.signs[0].bx, 0.6, 0.01) && near(m.signs[0].by, 0.4, 0.01) && near(m.signs[0].ax, 0.75), "\(m.signs[0])")
         await drag(at(0.675, 0.575), at(0.575, 0.575)); check("몸통을 잡으면 통째로", near(m.signs[0].bx, 0.5, 0.012) && near(m.signs[0].ax, 0.65, 0.012), "\(m.signs[0])")
-        m.pickedSign = nil; m.setSign(.box); await run(100)
+        // 화살표와 상자는 테두리 선 없이 점만 나온다. 놓거나 되돌리거나 재생하면 점도 함께 사라져야 한다.
+        let held = s.grips; m.pickedSign = nil; await run(100); let freed = s.grips
+        m.pickedSign = m.signs[0].id; await run(100); let again = s.grips; m.removeSign(); await run(100); let gone = s.grips; m.undo()
+        check("손잡이 점은 고른 동안에만", held == 2 && freed == 0 && again == 2 && gone == 0, "\(held) \(freed) \(again) \(gone)")
+        m.setSign(.box); await run(100)
         await drag(at(0.3, 0.2), at(0.5, 0.3), .shift); let b = m.signs.first { $0.kind == .box }
         check("⇧를 누르면 정사각형", b != nil && abs(b!.rect.width * size.width - b!.rect.height * size.height) < 6, "\(String(describing: b?.rect))")
         await drag(at(Double(b?.rect.maxX ?? 0), Double(b?.rect.maxY ?? 0)), at(0.6, 0.45)); check("모서리로 크기를 바꿈", near(Double(m.pickedMark?.rect.maxX ?? 0), 0.6, 0.01) && near(Double(m.pickedMark?.rect.minX ?? 0), 0.3, 0.01), "\(String(describing: m.pickedMark?.rect))"); snap("box")
+        let four = s.grips; m.togglePlay(); await run(150); let rolling = s.grips; m.stopPlaying(); m.seek(0.5); await run(200)
+        check("재생하는 동안 손잡이가 숨음", four == 4 && rolling == 0 && s.grips == 4, "\(four) \(rolling) \(s.grips)")
         let n = m.signs.count; m.pickedSign = nil; m.setSign(.veil)
         mouse(.leftMouseDown, at(0.8, 0.9)); mouse(.leftMouseUp, at(0.8, 0.9)); await run(150); check("그냥 누르면 표시가 생기지 않고 재생됨", m.signs.count == n && m.playing, ""); m.stopPlaying(); await run(200)
         m.seek(0.5); await run(300)

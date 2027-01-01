@@ -6,15 +6,15 @@ import AppKit
 final class MarkClip {
     static var current: MarkClip?
     let marks: [Mark]
-    /// 복사할 때 보이던 자리와 화면 배율.
-    let view: CGRect, scale: CGFloat
+    /// 복사할 때 보이던 자리와 표시의 1pt가 차지하던 화소.
+    let view: CGRect, unit: CGFloat
     /// 함께 넣은 이미지의 클립보드 번호. 그 뒤에 다른 것을 복사했으면 쓰지 않는다.
     private let board: NSPasteboard.Name, change: Int
     /// 창마다 붙여넣은 횟수. 같은 자리에 겹쳐 숨지 않게 조금씩 비켜 놓는다.
     private var pasted: [UUID: Int] = [:]
 
     private init(_ e: Editor, _ marks: [Mark], _ pb: NSPasteboard) {
-        self.marks = marks; view = e.renderer.contentRect(e.drawing); scale = e.scale
+        self.marks = marks; view = e.renderer.contentRect(e.drawing); unit = e.unit
         board = pb.name; change = pb.changeCount
         pasted[e.tag] = 1
     }
@@ -63,7 +63,7 @@ extension Editor {
         func box(_ m: [Mark]) -> CGRect { m.dropFirst().reduce(m[0].bounds) { $0.union($1.bounds) } }
         let was = box(new)
         // 이미지보다 크면 들어갈 만큼만 줄인다.
-        let k = scale / clip.scale, f = k * min(1, view.width / (was.width * k), view.height / (was.height * k))
+        let k = unit / clip.unit, f = k * min(1, view.width / (was.width * k), view.height / (was.height * k))
         new = new.map { $0.scaled(f) }
         var move = CGPoint(x: view.minX - clip.view.minX * f, y: view.maxY - clip.view.maxY * f)
         // 여백에 놓았던 표시는 여백에 두되, 아예 안 보이는 곳이면 안으로 들인다.

@@ -31,7 +31,7 @@ final class SignLayers {
     private weak var item: AVPlayerItem?
 
     init() {
-        layer.isGeometryFlipped = true; knobs.isGeometryFlipped = true; knobs.zPosition = 11
+        layer.isGeometryFlipped = true; knobs.isGeometryFlipped = true; knobs.zPosition = 11; knobs.isHidden = true
         dim.fillRule = .evenOdd; dim.isHidden = true
         for l in [veils, dim, boxes, arrows] { layer.addSublayer(l) }
         line.fillColor = nil; line.lineWidth = 1.5; line.strokeColor = .white; line.isHidden = true; line.shadowOpacity = 0.6; line.shadowRadius = 1.5; line.shadowOffset = .zero; knobs.addSublayer(line)
@@ -42,6 +42,8 @@ final class SignLayers {
             d.shadowOpacity = 0.45; d.shadowRadius = 2; d.shadowOffset = .zero; d.isHidden = true; knobs.addSublayer(d)
         }
     }
+    /// 지금 보이는 손잡이의 수.
+    var shown: Int { knobs.isHidden ? 0 : dots.filter { !$0.isHidden }.count }
     /// 손잡이가 있는 곳. 화살표는 꼬리와 끝, 나머지는 네 모서리다.
     static func knobs(_ s: SignSight) -> [CGPoint] {
         let r = s.rect
@@ -111,7 +113,9 @@ final class SignLayers {
         o.core.strokeColor = SignArt.color(s.look.ink); o.core.lineWidth = k.line; o.core.fillColor = k.fills ? SignArt.color(s.look.ink) : nil
     }
     private func edge(_ s: SignSight?) {
-        guard let s else { if !line.isHidden { line.isHidden = true; dots.forEach { $0.isHidden = true } }; return }
+        // 선과 점은 종류마다 나오는 것이 다르다. 놓으면 무엇이 나와 있었든 통째로 거둔다.
+        knobs.isHidden = s == nil
+        guard let s else { return }
         // 상자와 화살표는 제 선이 곧 테두리다.
         line.isHidden = s.kind.inked; line.path = s.look.round && s.kind == .spot ? CGPath(ellipseIn: s.rect, transform: nil) : CGPath(rect: s.rect, transform: nil)
         let k = Self.knobs(s)
