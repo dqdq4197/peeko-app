@@ -104,7 +104,10 @@ enum SheetTest {
         // 배경 칸을 눌러 고른다: 첫 줄은 없음, 영상 색, 흐리게, 그다음부터 색
         let left = 1000 - SideRail.width - PanelSize.width + 1 + PanelSize.inset, top = CGFloat(860) - TitleBar.height - 1 - 40 - 89 // 맨 위의 비율 칸
         func cell(_ i: Int) -> CGPoint { CGPoint(x: left + CGFloat(i % 6) * 40 + 17, y: top - CGFloat(i / 6) * 40 - 17) }
-        await click(cell(8)); let first = s.room.width; await ticks(1); let step = first - s.room.width; await ticks(60); snap("picked")
+        // 화면은 앱의 시계로 저절로 흐른다. 놓은 뒤 처음 달라진 한 걸음을 본다.
+        let first = s.room.width; mouse(.leftMouseDown, cell(8)); await nap(20); mouse(.leftMouseUp, cell(8))
+        for _ in 0..<60 where s.room.width >= first { await nap(8) }
+        let step = first - s.room.width; await nap(300); await ticks(60); snap("picked")
         check("눌러 고르면 영상이 부드럽게 줄어듦", m.stage.backdrop == 5 && step > 0 && (step < 30 || SelfTest.still) && s.spot == m.layout && s.air == 1 && s.room.width < first - 40, "\(m.stage.backdrop ?? -1), \(Int(first)) → \(Int(s.room.width)), 첫 걸음 \(String(format: "%.1f", step))")
         let ratio = s.room.width / s.room.height
         check("영상 비율은 그대로", abs(ratio - 1.6) < 0.01 && m.changed && m.frame(.original).width > m.size.width, "\(ratio), \(m.frame(.original))")

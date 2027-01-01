@@ -164,6 +164,7 @@ enum WelcomeTest {
         }
         // 창이 저절로 커지면 모서리가 모일 자리도 어긋난다.
         check("안내 창은 정한 크기 그대로", w.frame.size == WelcomeView.size, "\(w.frame.size)")
+        check("점검하는 창은 화면 밖에 머묾", w.screen == nil && w.isVisible, "\(w.frame)")
         let hidden = w.alphaValue == 0 && times == 0
         if let o = WelcomeOpening.current {
             for (i, t) in [0.2, 0.7, 1.0, 1.3, 1.6].enumerated() { if let v = o.stage { o.draw(t); picture(v, dir.appendingPathComponent("welcome-open-\(i).png")) } }

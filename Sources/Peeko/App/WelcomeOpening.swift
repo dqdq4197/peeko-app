@@ -69,7 +69,7 @@ final class WelcomeOpening {
         let a = min(1, t / Self.near), b = min(1, max(0, (t - Self.near) / Self.pull)), c = max(0, (t - Self.near - Self.pull - Self.rest) / Self.gather)
         if c <= 0 {
             dim.opacity = Float(min(1, a * 1.6)); cross.opacity = Float(min(1, a * 3))
-            let out = 1 - pow(1 - a, 3), k = Self.soft(b), r = CGRect(x: start.x, y: start.y - home.height * min(1, pow(k, 1.12)), width: home.width * k, height: home.height * min(1, pow(k, 1.12)))
+            let out = 1 - pow(1 - a, 3), k = b * b * (3 - 2 * b), r = CGRect(x: start.x, y: start.y - home.height * min(1, pow(k, 1.12)), width: home.width * k, height: home.height * min(1, pow(k, 1.12)))
             cross.position = b > 0 ? CGPoint(x: r.maxX, y: r.minY) : CGPoint(x: start.x - 70 * (1 - out), y: start.y + 34 * (1 - out))
             cut.path = CGPath(rect: r.offsetBy(dx: -home.minX, dy: -home.minY), transform: nil)
             edge.path = CGPath(rect: r, transform: nil); edge.isHidden = b <= 0
@@ -89,6 +89,10 @@ final class WelcomeOpening {
         window.alphaValue = 1
         for l in [picture, edge, cross, label] as [CALayer] { l.isHidden = true }
         corners.isHidden = false
+        // 드러난 창까지 어두워지지 않게 그 자리를 비운다.
+        let hole = CAShapeLayer(), p = CGMutablePath()
+        p.addRect(dim.bounds); p.addPath(CGPath(roundedRect: home, cornerWidth: 12, cornerHeight: 12, transform: nil))
+        hole.path = p; hole.fillRule = .evenOdd; dim.mask = hole
     }
     func finish() {
         guard !ended else { return }
@@ -96,7 +100,12 @@ final class WelcomeOpening {
         frames?.invalidate(); frames = nil
         if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
         window.alphaValue = 1
-        landed(); panel.close()
+        landed()
+        if passed >= Self.long {
+            // 아이콘에 모서리가 그려질 때까지 모인 모서리를 겹쳐 둔다. 먼저 치우면 한순간 사라졌다 나타난다.
+            draw(Self.long); panel.ignoresMouseEvents = true
+            Moment.after(0.2) { [panel] in panel.close() }
+        } else { panel.close() }
         if Self.current === self { Self.current = nil }
     }
 }
