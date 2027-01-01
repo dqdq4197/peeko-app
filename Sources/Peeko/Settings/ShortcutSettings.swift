@@ -10,19 +10,18 @@ struct ShortcutSettings: View {
     var body: some View {
         Page {
             PageGroup(L("기본 스크린샷 도구")) {
-                PageLine(L("macOS 단축키로 쓰기"), note: setup.state == .on ? L("⇧⌘3, ⇧⌘4, ⇧⌘5를 Peeko가 씁니다") : setup.state == .manual ? L("자동으로 끄지 못했습니다. 키보드 단축키… > 스크린샷에서 직접 끄면 이어집니다")
-                         : L("macOS의 ⇧⌘3, ⇧⌘4, ⇧⌘5를 끄고 Peeko에 지정합니다. 앱을 지우기 전에는 원래대로 돌려 두세요")) {
-                    switch setup.state {
-                    case .off: Button("바꾸기") { recorder.stop(); setup.accept() }
-                    case .manual: Button("키보드 설정 열기", action: KeySetup.openKeyboardSettings); Button("취소") { setup.restore() }
-                    case .on: Button("원래대로") { recorder.stop(); setup.restore() }
+                if setup.state == .manual {
+                    PageLine(L("macOS 단축키로 쓰기"), note: L("자동으로 끄지 못했습니다. 키보드 단축키… > 스크린샷에서 \(setup.conflicts.map(\.combo.title).joined(separator: ", "))를 끄면 바로 이어집니다")) {
+                        Button("키보드 설정 열기", action: KeySetup.openKeyboardSettings); Button("취소") { setup.restore() }
                     }
+                } else {
+                    PageSwitch(L("macOS 단축키로 쓰기"), note: note, isOn: Binding(get: { setup.state == .on }, set: { recorder.stop(); if $0 { setup.accept() } else { setup.restore() } }))
                 }
                 if !setup.rivals().isEmpty {
                     PageRow { Label("\(setup.rivals().joined(separator: ", "))도 켜져 있습니다. 같은 단축키를 쓰면 함께 실행될 수 있습니다.", systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.secondary) }
                 }
             }
-            PageNote(L("바꿀 단축키를 클릭하고 새 키를 누르세요. Esc는 취소, Delete는 없애기입니다."))
+            PageNote(L("자주 쓰는 것은 처음부터 지정되어 있습니다. 바꾸려면 단축키를 클릭하고 새 키를 누르세요. Esc는 취소, Delete는 없애기입니다."))
             ForEach(Shortcuts.Group.allCases, id: \.self) { g in
                 let list = shortcuts.entries.filter { Shortcuts.group($0.id) == g }
                 if !list.isEmpty { PageGroup(g.name) { ForEach(list, id: \.id, content: line) } }
@@ -34,6 +33,14 @@ struct ShortcutSettings: View {
         .onDisappear { recorder.stop() }
         .onReceive(clock) { _ in setup.check() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in recorder.stop() }
+    }
+    private var note: String {
+        if setup.state == .on { return setup.holds ? L("⇧⌘3, ⇧⌘4, ⇧⌘5를 macOS 대신 Peeko가 씁니다. Peeko를 지우기 전에는 꺼서 macOS에 돌려주세요") : L("⇧⌘3, ⇧⌘4, ⇧⌘5를 Peeko가 씁니다") }
+        return setup.conflicts.isEmpty ? L("macOS가 쓰지 않는 ⇧⌘3, ⇧⌘4, ⇧⌘5를 Peeko에 지정합니다") : L("macOS의 ⇧⌘3, ⇧⌘4, ⇧⌘5를 끄고 Peeko에 지정합니다")
+    }
+    private func revert(_ e: Shortcuts.Entry) {
+        recorder.stop()
+        if case .usedBy(let name)? = setup.revert(e.id) { HUD.show(L("기본 단축키를 '\(name)'에서 쓰고 있습니다")) }
     }
     private func line(_ e: Shortcuts.Entry) -> some View {
         let waiting = recorder.target == e.id
@@ -48,6 +55,9 @@ struct ShortcutSettings: View {
                 if shortcuts.blocked.contains(e.id) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help("다른 앱이 쓰고 있어 동작하지 않습니다")
                         .accessibilityLabel("다른 앱이 쓰고 있음")
+                }
+                if setup.changed(e.id), !waiting {
+                    Button("기본값으로") { revert(e) }.buttonStyle(.link).font(.system(size: 12)).accessibilityLabel("\(e.title) 단축키를 기본값으로").padding(.trailing, 4)
                 }
                 Button { recorder.toggle(e.id, shortcuts) } label: {
                     Text(waiting ? L("키를 누르세요") : shortcuts.combos[e.id]?.title ?? L("없음"))

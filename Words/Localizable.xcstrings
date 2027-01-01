@@ -271,6 +271,16 @@
         }
       }
     },
+    "%@ 단축키를 기본값으로" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use the default shortcut for %@"
+          }
+        }
+      }
+    },
     "%@ 더 보기" : {
       "localizations" : {
         "en" : {
@@ -1361,6 +1371,26 @@
         }
       }
     },
+    "'%@' 폴더가 없습니다(%@). 찍은 것을 둘 다른 폴더를 고른 뒤 다시 저장하세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The “%@” folder is missing (%@). Choose another folder for your captures, then save again."
+          }
+        }
+      }
+    },
+    "'%@' 폴더를 macOS가 막고 있습니다(%@). 시스템 설정의 개인정보 보호 및 보안에서 허용하거나, 다른 폴더를 고른 뒤 다시 저장하세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS is blocking the “%@” folder (%@). Allow it in System Settings > Privacy & Security, or choose another folder, then save again."
+          }
+        }
+      }
+    },
     "'%@'은 %lld곳에만 있다" : {
       "localizations" : {
         "en" : {
@@ -2071,6 +2101,16 @@
         }
       }
     },
+    "Peeko가 이 단축키를 받습니다. 설정에서 언제든 되돌릴 수 있습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peeko takes these shortcuts. You can undo this anytime in Settings."
+          }
+        }
+      }
+    },
     "Peeko가 있는 Mac에서 이어서" : {
       "localizations" : {
         "en" : {
@@ -2471,12 +2511,42 @@
         }
       }
     },
-    "macOS의 ⇧⌘3, ⇧⌘4, ⇧⌘5를 끄고 Peeko에 지정합니다. 앱을 지우기 전에는 원래대로 돌려 두세요" : {
+    "macOS가 쓰지 않는 ⇧⌘3, ⇧⌘4, ⇧⌘5를 Peeko에 지정합니다" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Turns off ⇧⌘3, ⇧⌘4, and ⇧⌘5 in macOS and assigns them to Peeko. Restore them before you uninstall the app"
+            "value" : "Assigns ⇧⌘3, ⇧⌘4, and ⇧⌘5 to Peeko. macOS isn’t using them"
+          }
+        }
+      }
+    },
+    "macOS는 앱을 다시 열어야 이 권한을 적용합니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS applies this access after the app reopens."
+          }
+        }
+      }
+    },
+    "macOS는 앱을 다시 열어야 이 권한을 적용합니다. 여기서 바로 이어집니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS applies this access after the app reopens. You’ll pick up right here."
+          }
+        }
+      }
+    },
+    "macOS의 ⇧⌘3, ⇧⌘4, ⇧⌘5를 끄고 Peeko에 지정합니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turns off ⇧⌘3, ⇧⌘4, and ⇧⌘5 in macOS and assigns them to Peeko"
           }
         }
       }
@@ -2717,6 +2787,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Peeko uses ⇧⌘3, ⇧⌘4, and ⇧⌘5"
+          }
+        }
+      }
+    },
+    "⇧⌘3, ⇧⌘4, ⇧⌘5를 macOS 대신 Peeko가 씁니다. Peeko를 지우기 전에는 꺼서 macOS에 돌려주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peeko uses ⇧⌘3, ⇧⌘4, and ⇧⌘5 instead of macOS. Before deleting Peeko, turn this off to give them back"
           }
         }
       }
@@ -4005,6 +4085,16 @@
         }
       }
     },
+    "기본 단축키를 '%@'에서 쓰고 있습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The default shortcut is in use by “%@”"
+          }
+        }
+      }
+    },
     "기본 스크린샷 도구" : {
       "localizations" : {
         "en" : {
@@ -4041,6 +4131,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "In the default folder"
+          }
+        }
+      }
+    },
+    "기본값으로" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Default"
           }
         }
       }
@@ -6875,6 +6975,16 @@
         }
       }
     },
+    "마침" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
+    },
     "마커" : {
       "localizations" : {
         "en" : {
@@ -7751,16 +7861,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn’t change it: %@"
-          }
-        }
-      }
-    },
-    "바꿀 단축키를 클릭하고 새 키를 누르세요. Esc는 취소, Delete는 없애기입니다." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Click a shortcut and press new keys. Esc cancels, Delete removes it."
           }
         }
       }
@@ -11787,16 +11887,6 @@
         }
       }
     },
-    "원래대로" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Restore"
-          }
-        }
-      }
-    },
     "원본" : {
       "localizations" : {
         "en" : {
@@ -13399,12 +13489,12 @@
         }
       }
     },
-    "자동으로 끄지 못했습니다. 키보드 단축키… > 스크린샷에서 직접 끄면 이어집니다" : {
+    "자동으로 끄지 못했습니다. 키보드 단축키… > 스크린샷에서 %@를 끄면 바로 이어집니다" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "They couldn’t be turned off automatically. Turn them off in Keyboard Shortcuts… > Screenshots to continue"
+            "value" : "They couldn’t be turned off automatically. Turn off %@ in Keyboard Shortcuts… > Screenshots to continue"
           }
         }
       }
@@ -13715,6 +13805,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Freehand"
+          }
+        }
+      }
+    },
+    "자주 쓰는 것은 처음부터 지정되어 있습니다. 바꾸려면 단축키를 클릭하고 새 키를 누르세요. Esc는 취소, Delete는 없애기입니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The most used actions come with shortcuts. To change one, click it and press new keys. Esc cancels, Delete removes it."
           }
         }
       }
@@ -14317,6 +14417,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Picking up the edits from when it was saved"
+          }
+        }
+      }
+    },
+    "저장할 폴더를 찾지 못했습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t find the folder to save to"
+          }
+        }
+      }
+    },
+    "저장할 폴더에 쓸 수 없습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can’t save to this folder"
           }
         }
       }
@@ -14973,6 +15093,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "지금은 아무도 쓰지 않는 키입니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These keys are free to use"
           }
         }
       }
@@ -16231,6 +16361,16 @@
         }
       }
     },
+    "켜졌습니다. Peeko를 다시 열면 됩니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Access is on. Reopen Peeko to finish."
+          }
+        }
+      }
+    },
     "켜짐" : {
       "localizations" : {
         "en" : {
@@ -16257,6 +16397,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Turned It On? Reopen Peeko"
+          }
+        }
+      }
+    },
+    "켰습니다. 다시 열면 됩니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It’s on. Just reopen Peeko"
           }
         }
       }
@@ -17279,6 +17429,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Slightly larger pointer with smoother motion"
+          }
+        }
+      }
+    },
+    "폴더 고르기…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Folder…"
           }
         }
       }

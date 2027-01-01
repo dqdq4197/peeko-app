@@ -13,7 +13,8 @@ enum PermitTest {
 
         let area = CGRect(x: -22000, y: -22000, width: 1600, height: 1000), row = CGRect(x: -20900, y: -21500, width: 344, height: 64)
         var on = false, pane: CGRect?, front = false, asking = false, opened: [Permit] = [], asked: [Permit] = [], told = 0
-        PermitCard.world = .init(allowed: { _ in on }, pane: { pane }, front: { front }, asking: { asking }, open: { opened.append($0) }, ask: { asked.append($0); return $0 == .keys }, defaults: d, level: .normal, area: { _ in area })
+        var half = false, reopened = 0
+        PermitCard.world = .init(allowed: { _ in on }, turned: { _ in half }, reopen: { reopened += 1 }, pane: { pane }, front: { front }, asking: { asking }, open: { opened.append($0) }, ask: { asked.append($0); return $0 == .keys }, defaults: d, level: .normal, area: { _ in area })
         func card() -> CGRect { PermitCard.current?.panel.frame ?? .null }
         func near(_ a: CGRect, _ b: CGRect) -> Bool { abs(a.minX - b.minX) < 1 && abs(a.minY - b.minY) < 1 && abs(a.width - b.width) < 1 && abs(a.height - b.height) < 1 }
         func seat(_ p: Permit = .screen) -> CGRect { PermitCard.seat(PermitCard.size(.guide, p), by: pane!, in: area) }
@@ -40,6 +41,25 @@ enum PermitTest {
         let done = PermitCard.current?.look.face == .done && told == 0
         await SelfTest.until(4000) { PermitCard.current == nil }
         check("켜지면 제자리로 돌아가 알림", done && told == 1 && PermitCard.current == nil && PermitCard.away.permit == nil && d.object(forKey: Pref.permitSeat) == nil, "\(done) \(told)")
+
+        // 켰지만 앱을 다시 열어야 할 때: 첫 줄에 체크하고, 설정을 닫아도 다시 여는 단추가 남는다.
+        on = false; PermitCard.lead(.screen); await SelfTest.until(3000) { PermitCard.current?.out == true && near(card(), seat()) }
+        let short = card().height; half = true; await SelfTest.until(2000) { PermitCard.current?.look.turned == true }; await Moment.pass(500)
+        let taller = card().height == PermitCard.size(.guide, .screen, turned: true).height && card().height > short && PermitCard.current?.look.face == .guide
+        if let v = PermitCard.current?.panel.contentView { EditorTest.snapshot(v, dir.appendingPathComponent("permit-turned.png")) }
+        let held = pane; pane = nil; await Moment.pass(700); let remains = PermitCard.current?.panel.isVisible == true
+        PermitCard.current?.press(.reopen); let seated = d.object(forKey: Pref.permitSeat) != nil
+        pane = held; half = false; await SelfTest.until(2000) { PermitCard.current?.look.turned == false }; await Moment.pass(500)
+        check("켠 것을 알아채고 다시 열기로 이어 감", taller && remains && seated && reopened == 1 && card().height == short, "\(taller) \(remains) \(seated) \(reopened) \(card())")
+        PermitCard.current?.close()
+        // 새로 켠 Peeko가 권한만 답하고 끝나는지. 창을 띄우거나 떠 있는 앱을 건드리지 않는다.
+        func ask(_ p: String) async -> Int32 { await withCheckedContinuation { c in
+            let t = Process(); t.executableURL = Bundle.main.executableURL; t.arguments = ["permit", p]; t.terminationHandler = { c.resume(returning: $0.terminationStatus) }
+            do { try t.run() } catch { c.resume(returning: -1) }
+        } }
+        let real = [Permit.screen, .keys].map { $0.allowed ? Int32(0) : 1 }, heard = [await ask("screen"), await ask("keys")]
+        check("새로 켠 Peeko에 권한을 물어봄", heard == real && PermitWatch.answer(["Peeko"]) == nil && PermitWatch.answer(["Peeko", "permit", "아무거나"]) == nil, "\(heard) \(real)")
+        on = true
 
         // 이미 켜져 있으면 아무것도 띄우지 않는다.
         opened = []; PermitCard.lead(.control) { told += 1 }

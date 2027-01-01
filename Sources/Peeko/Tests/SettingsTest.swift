@@ -47,6 +47,49 @@ enum SettingsTest {
         again.reset()
         check("기본값 복원", again.combos == ["a": KeyCombo(kVK_ANSI_4), "b": KeyCombo(kVK_ANSI_7)], "")
 
+        // 처음부터 켜 두는 것은 여섯이고, 쓰던 사람의 것은 그대로다.
+        let app = AppDelegate(), six = app.commands.map { c in Shortcuts.Entry(id: c.url, title: c.title, standard: AppDelegate.given.contains(c.url) ? c.key.map { KeyCombo($0) } : nil, older: c.key.map { KeyCombo($0) }) {} }
+        func person(_ name: String, _ set: (UserDefaults) -> Void) -> (Shortcuts, UserDefaults) {
+            let u = UserDefaults.box("\(suite)-\(name)"); set(u)
+            let s = Shortcuts(defaults: u, register: { _, _ in true }, removeAll: {}); s.load(six); return (s, u)
+        }
+        let (new, nu) = person("new") { _ in }, (used, ou) = person("old") { $0.set(true, forKey: Pref.welcomed) }
+        defer { nu.removePersistentDomain(forName: "\(suite)-new"); ou.removePersistentDomain(forName: "\(suite)-old") }
+        nu.set(true, forKey: Pref.welcomed); new.load(six)
+        check("새로 쓰는 사람은 여섯 개, 쓰던 사람은 그대로", Set(new.combos.keys) == AppDelegate.given && used.combos.count == 17 && used.combos["capture-area-edit"]?.title == "⌃⇧E", "\(new.combos.count) \(used.combos.count)")
+        // 한 줄만 기본값으로 돌린다.
+        var macs = true
+        let setup = KeySetup(shortcuts: new, system: SystemKeys(uses: { _ in macs }, turn: { _, on in macs = on }), defaults: nu, rivals: { [] })
+        let calm = six.allSatisfy { !setup.changed($0.id) }
+        _ = new.set("capture-window", mine); _ = new.set("capture-text", nil); _ = new.set("toggle-shelf", KeyCombo(kVK_ANSI_7))
+        let marks = ["capture-window", "capture-text", "toggle-shelf"].allSatisfy(setup.changed) && !setup.changed("capture-area")
+        let busy = setup.revert("capture-window") == .usedBy(new.title("toggle-shelf")!) && new.combos["capture-window"] == mine
+        let fixed = setup.revert("toggle-shelf") == nil && setup.revert("capture-window") == nil && setup.revert("capture-text") == nil && new.combos["toggle-shelf"] == nil && new.combos["capture-window"] == KeyCombo(kVK_ANSI_7) && new.combos["capture-text"] == KeyCombo(kVK_ANSI_2)
+        setup.accept(); let took = setup.holds && !setup.changed("capture-area") && new.combos["capture-area"] == KeySetup.targets[1].combo
+        _ = new.set("capture-area", mine); let moved = setup.changed("capture-area") && setup.revert("capture-area") == nil && new.combos["capture-area"] == KeySetup.targets[1].combo
+        setup.restore(); let home = Set(new.combos.keys) == AppDelegate.given && new.combos["capture-area"] == KeyCombo(kVK_ANSI_4)
+        check("바꾼 줄만 기본값으로", calm && marks && busy && fixed && took && moved && home, "\(calm) \(marks) \(busy) \(fixed) \(took) \(moved) \(home)")
+        macs = true; setup.accept(); _ = new.set("capture-window", mine)
+        for dark in [false, true] {
+            let host = NSHostingView(rootView: ShortcutSettings(shortcuts: new, setup: setup).background(Color(nsColor: .windowBackgroundColor)))
+            let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 540, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); w.contentView = host; w.orderFrontRegardless()
+            await Moment.pass(300); EditorTest.snapshot(host, dir.appendingPathComponent("settings-keys-mine-\(dark ? "dark" : "light").png")); w.close()
+        }
+        let odd = [kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow, kVK_Return, kVK_Delete, kVK_ForwardDelete, kVK_Tab, kVK_Escape, kVK_Home, kVK_End, kVK_PageUp, kVK_PageDown, kVK_ANSI_KeypadEnter, kVK_Space, kVK_F5].map { KeyCombo($0).menuKey }
+        check("메뉴에 글자가 아닌 키도 표시", odd.allSatisfy { $0.count == 1 } && Set(odd).count == odd.count, "\(odd)")
+
+        // 저장할 폴더가 없으면 어느 폴더인지 알린다.
+        let desk = Library.desk, file = dir.appendingPathComponent("keep-\(getpid()).png"), gone = dir.appendingPathComponent("없는 폴더-\(getpid())"), shut = dir.appendingPathComponent("막힌 폴더-\(getpid())")
+        try? Data([1]).write(to: file); try? FileManager.default.createDirectory(at: shut, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o500])
+        defer { Library.desk = desk; try? FileManager.default.removeItem(at: file); try? FileManager.default.removeItem(at: shut) }
+        func why(_ at: URL) -> ShelfProblem? { Library.desk = at; do { _ = try Library.put { try FileManager.default.copyItem(at: file, to: at.appendingPathComponent("a.png")) }; return nil } catch { return error as? ShelfProblem } }
+        if !Vault.isSet {
+            let a = why(gone), b = why(shut)
+            check("저장할 폴더의 문제를 밝힘", a?.kind == .gone && a?.advice.contains(gone.lastPathComponent) == true && b?.kind == .locked && ShelfProblem(CaptureError("x"), folder: dir) == nil, "\(a?.advice ?? "") \(String(describing: b?.kind))")
+        }
+        Library.desk = desk
+
         // 모양: 고르면 창은 바뀌고, 화면 위의 카드는 Mac의 모양을 따른다.
         let mac = NSApplication.shared.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), other = mac == .darkAqua ? Look.light : .dark
         let probe = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 60, height: 60), styleMask: [.titled], backing: .buffered, defer: false)

@@ -55,9 +55,15 @@ struct KeyCombo: Equatable {
     /// 메뉴에 표시할 키.
     var menuKey: String {
         if let i = functionIndex { return String(UnicodeScalar(UInt32(NSF1FunctionKey + i))!) }
-        if code == kVK_Space { return " " }
-        return Self.names[code] == nil ? character : ""
+        return Self.menuKeys[code] ?? character
     }
+    /// 글자가 아닌 키를 메뉴가 알아보는 글자.
+    private static let menuKeys: [Int: String] = {
+        func f(_ n: Int) -> String { String(UnicodeScalar(UInt32(n))!) }
+        return [kVK_Space: " ", kVK_Return: "\r", kVK_Escape: "\u{1b}", kVK_Delete: "\u{8}", kVK_Tab: "\t", kVK_ANSI_KeypadEnter: "\u{3}",
+                kVK_LeftArrow: f(NSLeftArrowFunctionKey), kVK_RightArrow: f(NSRightArrowFunctionKey), kVK_UpArrow: f(NSUpArrowFunctionKey), kVK_DownArrow: f(NSDownArrowFunctionKey),
+                kVK_Home: f(NSHomeFunctionKey), kVK_End: f(NSEndFunctionKey), kVK_PageUp: f(NSPageUpFunctionKey), kVK_PageDown: f(NSPageDownFunctionKey), kVK_ForwardDelete: f(NSDeleteFunctionKey)]
+    }()
     private var character: String {
         guard let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
               let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return "?" }
@@ -150,7 +156,8 @@ final class HotKeys {
 final class Shortcuts: ObservableObject {
     static let shared = Shortcuts(defaults: .standard, register: { HotKeys.shared.register($0, $1) }, removeAll: { HotKeys.shared.removeAll() })
 
-    struct Entry { let id: String, title: String, standard: KeyCombo?; let run: () -> Void }
+    /// older는 0.30까지 처음부터 켜 두던 키. 그때부터 쓰던 사람에게는 지금도 기본값이다.
+    struct Entry { let id: String, title: String, standard: KeyCombo?; var older: KeyCombo? = nil; let run: () -> Void }
     enum Group: CaseIterable {
         case capture, text, record, other
         var name: String { switch self { case .capture: L("캡처"); case .text: L("텍스트"); case .record: L("녹화"); case .other: L("카드, 고정 이미지, 편집") } }
@@ -178,13 +185,18 @@ final class Shortcuts: ObservableObject {
     func title(_ id: String) -> String? { entries.first { $0.id == id }?.title }
     func load(_ entries: [Entry]) {
         self.entries = entries
+        // 처음 켠 때 한 번 정한다. 쓰던 사람의 단축키는 하나도 바꾸지 않는다.
+        if defaults.object(forKey: Pref.keySet) == nil {
+            let used = defaults.bool(forKey: Pref.welcomed) || defaults.string(forKey: Pref.permissionIdentity) != nil
+            defaults.set(used ? 1 : 2, forKey: Pref.keySet)
+        }
         combos = [:]
         for e in entries {
             if let s = defaults.string(forKey: key(e.id)) { combos[e.id] = KeyCombo(stored: s) } // "none"이면 nil
         }
         // 새 버전에서 생긴 기본값이 이미 정해 둔 단축키와 겹치면 사용자가 정한 쪽을 남긴다.
         for e in entries where defaults.string(forKey: key(e.id)) == nil {
-            if let c = e.standard, !combos.values.contains(c) { combos[e.id] = c }
+            if let c = standard(e.id), !combos.values.contains(c) { combos[e.id] = c }
         }
         apply()
     }
@@ -203,6 +215,13 @@ final class Shortcuts: ObservableObject {
         entries.forEach { defaults.removeObject(forKey: key($0.id)) }
         load(entries)
     }
+    /// 이 사람의 기본값.
+    func standard(_ id: String) -> KeyCombo? {
+        guard let e = entries.first(where: { $0.id == id }) else { return nil }
+        return e.standard ?? (defaults.integer(forKey: Pref.keySet) == 1 ? e.older : nil)
+    }
+    /// 직접 정해 둔 값을 지워 기본값을 따르게 한다.
+    func forget(_ id: String) { defaults.removeObject(forKey: key(id)); load(entries) }
     /// 직접 정해 둔 값. 기본값을 쓰고 있으면 nil.
     func stored(_ id: String) -> String? { defaults.string(forKey: key(id)) }
     /// stored로 읽어 둔 값으로 돌린다. 빈 글자는 기본값이다.

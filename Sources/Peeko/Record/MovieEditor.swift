@@ -683,7 +683,7 @@ final class MovieModel: Observable {
         work = Task {
             do { try await job() }
             catch is CancellationError { HUD.show(L("내보내기를 취소했습니다")) }
-            catch { if !Task.isCancelled || crammed { HUD.show(L("내보내기 실패: \(error.localizedDescription)")) } }
+            catch { if !Task.isCancelled || crammed { Library.failed(error, L("내보내기 실패: \(error.localizedDescription)")) } }
             progress = nil; crammed = false
         }
     }

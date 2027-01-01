@@ -89,6 +89,16 @@ enum WelcomeTest {
         locked.go(.keys); k.accept(); let set = locked.keys == .set
         k.restore(); locked.skipKeys()
         check("권한이 없으면 찍어 보라고 하지 않음", set && locked.step == .done, "\(locked.step)")
+        // 켰지만 다시 열어야 하는 것을 알아채고, 권한을 켜기 전에 닫으면 다음에 하던 곳부터 나온다.
+        var half = false
+        d.set(1, forKey: Pref.welcomeStep)
+        let w0 = WelcomeModel(setup: k, defaults: d, permission: { false }, fresh: { half }, request: {}, capture: { .none })
+        w0.tick(); let notYet = !w0.turned; half = true; w0.tick(); let knows = w0.turned
+        w0.closed(); let kept0 = !d.bool(forKey: Pref.welcomed) && d.integer(forKey: Pref.welcomeStep) == 1
+        d.set(true, forKey: Pref.welcomed); w0.closed(); let review = d.object(forKey: Pref.welcomeStep) == nil
+        d.removeObject(forKey: Pref.welcomed); w0.go(.keys); w0.closed(); let chose = d.bool(forKey: Pref.welcomed); d.removeObject(forKey: Pref.welcomed)
+        check("켠 것을 바로 알아챔", notYet && knows, "\(notYet) \(knows)")
+        check("권한을 켜기 전에 닫으면 다음에 이어서 나옴", kept0 && review && chose, "\(kept0) \(review) \(chose)")
         m.finished()
         check("끝나면 다시 나오지 않음", d.bool(forKey: Pref.welcomed) && d.object(forKey: Pref.welcomeStep) == nil, "")
         await opens(k, d, dir, check)
@@ -101,6 +111,8 @@ enum WelcomeTest {
         }
         d.removeObject(forKey: Pref.welcomeStep)
 
+        await shots(k, d, step: 1, "turned", dir)
+        on = []; await shots(k, d, step: 2, "empty", dir); on = Set(ids)
         for (i, name) in [(0, "hello"), (1, "permission"), (2, "keys")] { await shots(k, d, step: i, name, dir) }
         k.accept()
         for (i, name) in [(1, "seen"), (2, "press"), (2, "took"), (3, "done")] { await shots(k, d, step: i, name, dir) }
@@ -198,12 +210,13 @@ enum WelcomeTest {
     private static func shots(_ k: KeySetup, _ d: UserDefaults, step: Int, _ name: String, _ dir: URL) async {
         for dark in [false, true] {
             d.set(step, forKey: Pref.welcomeStep)
-            let m = WelcomeModel(setup: k, defaults: d, permission: { step >= 1 && name != "permission" }, request: {}, capture: { .file(dir.appendingPathComponent("first.png")) })
+            let m = WelcomeModel(setup: k, defaults: d, permission: { step >= 1 && name != "permission" && name != "turned" }, fresh: { name == "turned" }, request: {}, capture: { .file(dir.appendingPathComponent("first.png")) })
             if name == "took" { await m.take() }
             let w = WelcomeWindow.make(m) { _ in }, host = w.contentView!
             w.isReleasedWhenClosed = false; w.setFrameOrigin(CGPoint(x: -20000, y: -20000))
             w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             w.orderFrontRegardless()
+            if name == "turned" { m.tick() }
             await Moment.pass(name == "seen" ? 1700 : 700)
             EditorTest.snapshot(host, dir.appendingPathComponent("welcome-\(name)-\(dark ? "dark" : "light").png"))
             w.close()

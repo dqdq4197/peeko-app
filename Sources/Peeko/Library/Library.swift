@@ -116,16 +116,53 @@ enum Library {
 
     /// '저장'을 누르면 두는 곳. 폴더를 골랐으면 그 폴더이고, 아니면 데스크탑이다.
     static var shelfName: String { Vault.isSet ? L("보관함") : L("데스크탑") }
-    static var shelf: URL { Vault.isSet ? folder : FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0] }
+    static var shelf: URL { Vault.isSet ? folder : desk }
+    /// 점검할 때만 바꾼다.
+    static var desk = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+    /// shelf에 쓴다. 폴더가 없거나 막혀 있으면 macOS의 말 대신 어느 폴더의 문제인지 알린다.
+    static func put<T>(_ write: () throws -> T) throws -> T {
+        do { return try write() } catch { throw ShelfProblem(error) ?? error }
+    }
+    /// 저장하지 못한 까닭을 알린다. 둘 곳이 문제이면 다른 곳을 고를 수 있게 한다.
+    @MainActor static func failed(_ error: Error, _ words: String? = nil) {
+        guard let p = error as? ShelfProblem else { HUD.show(words ?? error.localizedDescription); return }
+        let a = NSAlert()
+        a.messageText = p.title; a.informativeText = p.advice
+        a.addButton(withTitle: L("폴더 고르기…")); a.addButton(withTitle: L("취소"))
+        Task { if await VaultKeeper.ask(a) == .alertFirstButtonReturn { VaultKeeper.shared.pick() } }
+    }
     /// 보관함을 고른 뒤에는 찍은 것이 이미 거기에 있으므로 한 벌 더 만들지 않는다.
     static func keep(_ url: URL) throws -> URL {
         Ties.keep(url)
         if Vault.isSet, Vault.owns(url) { return url }
         let target = unique(shelf.appendingPathComponent(url.lastPathComponent))
         if Vault.isSet { Vault.claim(target) }
-        try FileManager.default.copyItem(at: url, to: target)
+        try put { try FileManager.default.copyItem(at: url, to: target) }
         // 보관함의 것을 지워도 꺼내 둔 완성본에서 이어 편집할 수 있게 따로 적는다.
         if url.pathExtension == "mov", Ties.find(url)?.card.from != nil { _ = try? Ties.make(target) }
         return target
     }
+}
+
+/// '저장'이 두는 폴더에 쓰지 못하는 까닭.
+struct ShelfProblem: LocalizedError {
+    /// 폴더가 없다. 폴더는 있는데 쓸 수 없다.
+    enum Kind { case gone, locked }
+    let kind: Kind, folder: URL
+    init?(_ error: Error, folder: URL = Library.shelf) {
+        self.folder = folder
+        var dir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &dir), dir.boolValue else { kind = .gone; return }
+        let e = error as NSError
+        guard e.domain == NSCocoaErrorDomain, [NSFileWriteNoPermissionError, NSFileReadNoPermissionError, NSFileWriteVolumeReadOnlyError].contains(e.code) else { return nil }
+        kind = .locked
+    }
+    private var name: String { FileManager.default.displayName(atPath: folder.path) }
+    var title: String { kind == .gone ? L("저장할 폴더를 찾지 못했습니다") : L("저장할 폴더에 쓸 수 없습니다") }
+    var advice: String {
+        let at = (folder.path as NSString).abbreviatingWithTildeInPath
+        return kind == .gone ? L("'\(name)' 폴더가 없습니다(\(at)). 찍은 것을 둘 다른 폴더를 고른 뒤 다시 저장하세요.")
+            : L("'\(name)' 폴더를 macOS가 막고 있습니다(\(at)). 시스템 설정의 개인정보 보호 및 보안에서 허용하거나, 다른 폴더를 고른 뒤 다시 저장하세요.")
+    }
+    var errorDescription: String? { title }
 }

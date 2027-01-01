@@ -39,6 +39,7 @@ struct WelcomeView: View {
         .animation(still ? nil : .snappy(duration: 0.3), value: setup.state)
         .animation(still ? nil : .snappy(duration: 0.3), value: model.keys)
         .animation(still ? nil : .snappy(duration: 0.3), value: model.returned)
+        .animation(still ? nil : .snappy(duration: 0.3), value: model.turned)
         .animation(still ? .easeOut(duration: 0.15) : .easeOut(duration: 0.45), value: model.opening)
         .onAppear { rivals = setup.rivals() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in model.away() }
@@ -93,11 +94,12 @@ struct WelcomeView: View {
         case .hello: Say(title: "", note: "")
         case .permission:
             if model.allowed { Say(title: L("이제 화면이 보입니다"), note: L("화면 기록 권한이 켜졌습니다.")) }
+            else if model.turned { Say(title: L("켰습니다. 다시 열면 됩니다"), note: L("macOS는 앱을 다시 열어야 이 권한을 적용합니다. 여기서 바로 이어집니다.")) }
             else if model.asked { Say(title: L("시스템 설정에서 Peeko를 켜 주세요"), note: L("Peeko가 한 번 다시 열릴 수 있습니다. 그래도 여기서 이어집니다.")) }
             else { Say(title: L("눈을 뜨려면 권한이 필요합니다"), note: L("Peeko는 찍은 것을 어디로도 보내지 않습니다.")) }
         case .keys:
             switch model.keys {
-            case .offer: Say(title: L("쓰던 키를 그대로 쓸까요?"), note: L("macOS 대신 Peeko가 이 단축키를 받습니다. 설정에서 언제든 되돌릴 수 있습니다."))
+            case .offer: Say(title: L("쓰던 키를 그대로 쓸까요?"), note: setup.conflicts.isEmpty ? L("Peeko가 이 단축키를 받습니다. 설정에서 언제든 되돌릴 수 있습니다.") : L("macOS 대신 Peeko가 이 단축키를 받습니다. 설정에서 언제든 되돌릴 수 있습니다."))
             case .manual: Say(title: L("macOS 단축키를 직접 꺼 주세요"), note: L("자동으로 끄지 못했습니다. 끄면 여기서 바로 알아차립니다."))
             case .press: Say(title: L("눌러서 첫 장을 찍어 보세요"), note: model.canceled ? L("찍지 않고 돌아왔습니다. 다시 해 보거나 건너뛰어도 됩니다.") : L("찍고 싶은 곳을 끌거나 창을 클릭합니다. 이 창은 찍는 동안 비켜 있습니다."))
             case .took: Say(title: L("첫 장을 찍었습니다"), note: L("\(CardCorner.current.title) 카드를 더블클릭하면 꾸밀 수 있고, 끌면 다른 앱에 넣을 수 있습니다."))
@@ -127,8 +129,8 @@ struct WelcomeView: View {
         case .permission:
             if model.allowed { main(L("계속")) { model.go(.keys) } }
             else {
-                main(model.asked ? L("설정 열기…") : L("권한 켜기…"), action: ask)
-                if model.returned { second(L("켰다면 Peeko 다시 열기")) { WelcomeWindow.relaunch() } }
+                if model.turned { main(L("Peeko 다시 열기")) { WelcomeWindow.relaunch() } } else { main(model.asked ? L("설정 열기…") : L("권한 켜기…"), action: ask) }
+                if model.returned, !model.turned { second(L("켰다면 Peeko 다시 열기")) { WelcomeWindow.relaunch() } }
                 link(L("나중에")) { model.go(.keys) }
             }
         case .keys:
@@ -190,7 +192,7 @@ struct WelcomeView: View {
         VStack(spacing: 26) {
             if model.keys == .took, let p = model.photo { photo(p.image) } else if model.keys == .manual { manual } else {
                 let mine = model.keys != .offer
-                Text(mine ? "이 키를 누르면 **Peeko**가 찍습니다" : "지금은 이 키를 누르면 **macOS**가 찍습니다").font(.system(size: 15)).foregroundStyle(.secondary)
+                Text(mine ? "이 키를 누르면 **Peeko**가 찍습니다" : setup.conflicts.isEmpty ? "지금은 아무도 쓰지 않는 키입니다" : "지금은 이 키를 누르면 **macOS**가 찍습니다").font(.system(size: 15)).foregroundStyle(.secondary)
                     .id(mine).transition(still ? .opacity : .offset(y: 8).combined(with: .opacity))
                 if let c = combo { KeyCaps(caps: c.caps, down: model.taking, live: model.keys == .press || model.keys == .took) { if model.keys == .press { Task { await model.take() } } } }
                 KeyTicks(setup: setup)
@@ -360,6 +362,11 @@ private struct WelcomeDone: View {
         }.frame(width: 472)
         .onAppear { withAnimation(still ? nil : .spring(duration: 0.4, bounce: 0.25).delay(0.25)) { shown = true } }
     }
+    /// 단축키가 있는 것부터 보여 준다.
+    private var listed: [String] {
+        let all = ["capture-area", "capture-fullscreen", "capture-adjust", "record-area", "capture-window"], on = all.filter { setup.shortcuts.combos[$0] != nil }
+        return Array((on + all.filter { !on.contains($0) }).prefix(4))
+    }
     /// 메뉴 막대와 펼친 메뉴.
     private var desk: some View {
         let dark = scheme == .dark, shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -370,7 +377,7 @@ private struct WelcomeDone: View {
                 Image(systemName: "wifi"); Image(systemName: "battery.75percent"); Image(systemName: "switch.2")
             }.font(.system(size: 13, weight: .medium)).padding(.horizontal, 16).frame(height: 31).frame(maxWidth: .infinity, alignment: .trailing).background(dark ? Color.black.opacity(0.35) : .white.opacity(0.5))
             VStack(spacing: 0) {
-                ForEach(["capture-area", "capture-fullscreen", "capture-adjust", "record-area"], id: \.self) { id in
+                ForEach(listed, id: \.self) { id in
                     if let e = setup.shortcuts.entries.first(where: { $0.id == id }) {
                         HStack { Text(e.title); Spacer(minLength: 12); Text(setup.shortcuts.combos[id]?.title ?? "").foregroundStyle(.secondary) }.font(.system(size: 13)).lineLimit(1).padding(.horizontal, 12).frame(height: 27)
                     }

@@ -16,6 +16,8 @@ final class WelcomeModel: ObservableObject {
     @Published private(set) var photo: (image: CGImage, url: URL)?
     /// 권한을 켜러 다른 앱에 다녀왔는지. 그래도 꺼져 있으면 다시 여는 단추를 보여 준다.
     @Published private(set) var returned = false
+    /// 켰지만 앱을 다시 열어야 적용되는지.
+    @Published private(set) var turned = false
     private var left = false
     @Published private(set) var taking = false
     @Published private(set) var canceled = false
@@ -25,11 +27,11 @@ final class WelcomeModel: ObservableObject {
     @Published var opening = false
     let setup: KeySetup
     private let defaults: UserDefaults
-    private let permission: () -> Bool, request: () -> Void, capture: () async -> Actions.Shot
+    private let permission: () -> Bool, fresh: @MainActor () -> Bool, request: () -> Void, capture: () async -> Actions.Shot
 
-    init(setup: KeySetup, defaults: UserDefaults = .standard, permission: @escaping () -> Bool = { CGPreflightScreenCaptureAccess() },
+    init(setup: KeySetup, defaults: UserDefaults = .standard, permission: @escaping () -> Bool = { CGPreflightScreenCaptureAccess() }, fresh: @escaping @MainActor () -> Bool = { PermitWatch.shared.turned(.screen) },
          request: @escaping () -> Void = { _ = CGRequestScreenCaptureAccess() }, capture: @escaping () async -> Actions.Shot) {
-        self.setup = setup; self.defaults = defaults; self.permission = permission; self.request = request; self.capture = capture
+        self.setup = setup; self.defaults = defaults; self.permission = permission; self.fresh = fresh; self.request = request; self.capture = capture
         allowed = permission()
         step = Step(rawValue: defaults.integer(forKey: Pref.welcomeStep)) ?? .hello
         // 권한을 켜려고 다시 열렸다. 켰으면 눈을 뜨는 것부터, 아니면 마저 켜는 것부터 이어 간다.
@@ -76,7 +78,14 @@ final class WelcomeModel: ObservableObject {
     func back() { if left, !allowed { returned = true } }
     func tick() {
         if !allowed, permission() { allowed = true }
+        let t = !allowed && asked && fresh()
+        if t != turned { turned = t }
         setup.check()
+    }
+    /// 창을 닫았다. 권한을 켜기 전에 닫았으면 마친 것이 아니므로, 다음에 켜면 하던 곳에서 다시 나온다.
+    func closed() {
+        if !defaults.bool(forKey: Pref.welcomed), !allowed, step == .hello || step == .permission { return }
+        finished()
     }
     func finished() {
         if setup.state == .manual { setup.restore() }
@@ -93,7 +102,7 @@ enum WelcomeWindow {
     static let spot = PermitSpot()
     /// 권한 때문에 앱이 다시 열릴 때는 끝난 것으로 치지 않는다.
     static var quitting = false
-    private static let single = SingleWindow(closed: { if !quitting { model?.finished() }; model = nil; PermitCard.drop(.screen) }) {
+    private static let single = SingleWindow(closed: { if !quitting { model?.closed() }; model = nil; PermitCard.drop(.screen) }) {
         let m = WelcomeModel(setup: .shared) {
             // 찍는 동안에는 비켜 있다가, 카드가 자리를 잡으면 돌아온다.
             guard let window else { return .cancelled }
@@ -177,6 +186,13 @@ enum WelcomeWindow {
             w.animator().alphaValue = 1
             if !still { w.animator().setFrame(home, display: true) }
         }
+    }
+    /// 켜져 있는 앱을 다시 열었다. 보고 있던 안내를 앞으로 부르고, 마치지 않았으면 이어서 보여 준다.
+    static func recall() -> Bool {
+        // 찍느라 비켜 있을 때는 그대로 둔다.
+        if model?.taking == true { return true }
+        guard model != nil || !UserDefaults.standard.bool(forKey: Pref.welcomed) else { return false }
+        show(); return true
     }
     static func showIfNew() { if !UserDefaults.standard.bool(forKey: Pref.welcomed) { show() } }
 
