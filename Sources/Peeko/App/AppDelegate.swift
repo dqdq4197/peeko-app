@@ -4,6 +4,8 @@ import Carbon.HIToolbox
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
+    /// 메뉴 막대의 아이콘.
+    private(set) static weak var icon: NSStatusBarButton?
     lazy var recent = RecentMenu { [weak self] in self?.edit($0) }
     struct Command { let title: String, url: String, key: Int?; var next: String? = nil; let run: () -> Void }
 
@@ -46,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.register(defaults: [Pref.autoCopy: true, Pref.systemAudio: true, Pref.loupe: true,
                                                  Pref.recordCountdown: 3, Pref.recordClicks: true, Pref.recordDim: true, Pref.recordRaw: true, Pref.recordBar: true, Pref.cardFollows: true])
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        Self.icon = statusItem.button
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu

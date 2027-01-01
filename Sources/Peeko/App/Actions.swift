@@ -114,7 +114,7 @@ enum Actions {
         default: return .cancelled
         }
     }
-    static func area() { perform { _ = try await shootArea() } }
+    static func area() { if WelcomeWindow.takes() { return }; perform { _ = try await shootArea() } }
     /// 첫 실행 안내에서 한 장 찍는다. 취소하면 false.
     static func firstArea() async -> Bool { if case .cancelled = (try? await shootArea(L("찍고 싶은 곳을 드래그하거나 창을 클릭하세요"))) ?? .cancelled { false } else { true } }
     /// 영역을 놓고 크기, 비율, 타이머를 맞춘 뒤 할 일을 고른다.
