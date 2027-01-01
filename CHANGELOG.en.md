@@ -2,7 +2,7 @@
 
 The main changes in each version. Versions up to 0.30.0 are listed [in Korean](CHANGELOG.md).
 
-## Next version
+## 0.31.0 (2027-01-01)
 
 ### New
 
