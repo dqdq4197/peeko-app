@@ -2111,6 +2111,16 @@
         }
       }
     },
+    "Peeko는 찍은 것을 어디로도 보내지 않습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peeko never sends your captures anywhere."
+          }
+        }
+      }
+    },
     "Peeko로 ${file} 열기" : {
       "localizations" : {
         "en" : {
@@ -4155,16 +4165,6 @@
         }
       }
     },
-    "꾸미기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Style"
-          }
-        }
-      }
-    },
     "끄기" : {
       "localizations" : {
         "en" : {
@@ -4241,16 +4241,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Drag to move  ·  Snaps to corners"
-          }
-        }
-      }
-    },
-    "끌어서 찍어 보세요" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Drag to capture"
           }
         }
       }
@@ -4561,16 +4551,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "My File…"
-          }
-        }
-      }
-    },
-    "내 화면에서 쓰기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Use It on My Screen"
           }
         }
       }
@@ -5215,32 +5195,12 @@
         }
       }
     },
-    "녹화하기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Record"
-          }
-        }
-      }
-    },
     "녹화하던 창이 닫혀 다시 녹화할 수 없습니다" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The recorded window was closed, so it can’t be recorded again"
-          }
-        }
-      }
-    },
-    "녹화하면 누른 곳으로 다가갑니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recordings zoom in where you click"
           }
         }
       }
@@ -7835,16 +7795,6 @@
         }
       }
     },
-    "바로 설정하기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skip to Setup"
-          }
-        }
-      }
-    },
     "바로 저장" : {
       "localizations" : {
         "en" : {
@@ -8041,16 +7991,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Use as Background Music"
-          }
-        }
-      }
-    },
-    "배경 하나면 바로 보여 줄 만해집니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "One background and it’s ready to show"
           }
         }
       }
@@ -9075,16 +9015,6 @@
         }
       }
     },
-    "색에 마우스를 올려 보고, 마음에 드는 것을 고르세요." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Point to a color to preview it, then pick one you like."
-          }
-        }
-      }
-    },
     "서명 확인됨" : {
       "localizations" : {
         "en" : {
@@ -9921,6 +9851,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Play Sounds When Starting and Stopping"
+          }
+        }
+      }
+    },
+    "시작하기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Get Started"
           }
         }
       }
@@ -10795,16 +10735,6 @@
         }
       }
     },
-    "연습 화면" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Practice screen"
-          }
-        }
-      }
-    },
     "열 수 없습니다: %@" : {
       "localizations" : {
         "en" : {
@@ -11563,26 +11493,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Top Right"
-          }
-        }
-      }
-    },
-    "오른쪽 화면에서 찍고 싶은 곳을 끌거나, 창을 클릭합니다." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "On the right, drag over what you want, or click the window."
-          }
-        }
-      }
-    },
-    "오른쪽 화면의 아무 곳이나 눌러 보세요." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Click anywhere in the picture on the right."
           }
         }
       }
@@ -12507,6 +12417,16 @@
         }
       }
     },
+    "이 이미지 꾸미기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Style This Image"
+          }
+        }
+      }
+    },
     "이 조각 되풀이해 보기" : {
       "localizations" : {
         "en" : {
@@ -12653,16 +12573,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Go to where this sound effect plays"
-          }
-        }
-      }
-    },
-    "이걸로 하기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Use This One"
           }
         }
       }
@@ -13235,16 +13145,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Peeko is now your screenshot tool"
-          }
-        }
-      }
-    },
-    "이제 내 화면에서 해 볼까요?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Now try it on your own screen"
           }
         }
       }
@@ -13855,16 +13755,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This word was unclear"
-          }
-        }
-      }
-    },
-    "잘 찍혔어요. 카드를 눌러 보세요" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Got it. Now click the card"
           }
         }
       }
@@ -15337,26 +15227,6 @@
         }
       }
     },
-    "찍기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Capture"
-          }
-        }
-      }
-    },
-    "찍기, 꾸미기, 녹화하기. 방금 해 본 것이 전부입니다." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Capture, style, record. That’s all there is to it."
-          }
-        }
-      }
-    },
     "찍기만 하고 저장하지 않은 것을 휴지통으로 옮깁니다. 저장한 것과 완성본, 완성본의 원본은 남습니다" : {
       "localizations" : {
         "en" : {
@@ -15383,26 +15253,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The capture is only copied to the clipboard"
-          }
-        }
-      }
-    },
-    "찍은 것은 늘 이렇게 구석에 카드로 나옵니다." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Every capture lands in the corner as a card like this."
-          }
-        }
-      }
-    },
-    "찍은 것은 이 Mac 밖으로 나가지 않습니다." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your captures never leave this Mac."
           }
         }
       }
@@ -15443,16 +15293,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Captured image"
-          }
-        }
-      }
-    },
-    "찍은 이미지 카드" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Captured image card"
           }
         }
       }
@@ -15575,16 +15415,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Captures the window as it is. The area outside its rounded corners is transparent."
-          }
-        }
-      }
-    },
-    "창 찍기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Capture window"
           }
         }
       }
@@ -17731,26 +17561,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Always"
-          }
-        }
-      }
-    },
-    "해 보기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Try It"
-          }
-        }
-      }
-    },
-    "해 봄" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Done"
           }
         }
       }

@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// 먼저 안내 창 안에서 해 보고, 왜 필요한지 느낀 뒤에 권한을 켜고, 쓰던 단축키로 첫 장을 찍는다.
+/// 권한을 켜고, 쓰던 단축키로 진짜 첫 장을 찍어 본다.
 @MainActor
 final class WelcomeModel: ObservableObject {
-    enum Step: Int, CaseIterable { case hello, taste, permission, keys, done }
+    enum Step: Int, CaseIterable { case hello, permission, keys, done }
     /// 단축키 단계에서 지금 할 일.
     enum Keys { case offer, manual, press, took, set }
     @Published private(set) var step: Step
@@ -12,19 +12,23 @@ final class WelcomeModel: ObservableObject {
     @Published private(set) var asked = false
     /// 첫 캡처에 성공했는지.
     @Published private(set) var shot = false
+    /// 첫 장. 클립보드에만 넣었으면 없다.
+    @Published private(set) var photo: (image: CGImage, url: URL)?
+    /// 권한을 켜러 다른 앱에 다녀왔는지. 그래도 꺼져 있으면 다시 여는 단추를 보여 준다.
+    @Published private(set) var returned = false
+    private var left = false
     @Published private(set) var taking = false
     @Published private(set) var canceled = false
     /// 단축키를 넘겨받지 않겠다고 했는지. 그래도 지금 단축키로 첫 장은 찍어 본다.
     @Published private(set) var later = false
     /// 창이 열리는 중인지. 아이콘이 눈을 감고 모서리를 기다린다.
     @Published var opening = false
-    @Published private(set) var taste = Taste()
     let setup: KeySetup
     private let defaults: UserDefaults
-    private let permission: () -> Bool, request: () -> Void, capture: () async -> Bool
+    private let permission: () -> Bool, request: () -> Void, capture: () async -> Actions.Shot
 
     init(setup: KeySetup, defaults: UserDefaults = .standard, permission: @escaping () -> Bool = { CGPreflightScreenCaptureAccess() },
-         request: @escaping () -> Void = { _ = CGRequestScreenCaptureAccess() }, capture: @escaping () async -> Bool) {
+         request: @escaping () -> Void = { _ = CGRequestScreenCaptureAccess() }, capture: @escaping () async -> Actions.Shot) {
         self.setup = setup; self.defaults = defaults; self.permission = permission; self.request = request; self.capture = capture
         allowed = permission()
         step = Step(rawValue: defaults.integer(forKey: Pref.welcomeStep)) ?? .hello
@@ -43,7 +47,6 @@ final class WelcomeModel: ObservableObject {
     /// 지나온 단계를 다시 본다.
     func back(_ s: Step) { if s.rawValue < step.rawValue { show(s) } }
     private func show(_ s: Step) {
-        if s == .taste { taste = Taste() }
         canceled = false; step = s
         defaults.set(step.rawValue, forKey: Pref.welcomeStep)   // 권한 때문에 다시 열려도 이어서 한다
     }
@@ -61,9 +64,16 @@ final class WelcomeModel: ObservableObject {
         taking = true; canceled = false
         // 키가 눌린 것이 보인 뒤에 비킨다.
         try? await Moment.wait(0.22)
-        if await capture() { shot = true } else { canceled = true }
+        switch await capture() {
+        case .cancelled: canceled = true
+        case .none: photo = nil; shot = true
+        case let .file(url): photo = Library.loadImage(url).map { ($0.image, url) }; shot = true
+        }
         taking = false
     }
+    /// 다른 앱으로 갔다가 돌아왔다.
+    func away() { if asked { left = true } }
+    func back() { if left, !allowed { returned = true } }
     func tick() {
         if !allowed, permission() { allowed = true }
         setup.check()
@@ -86,13 +96,13 @@ enum WelcomeWindow {
     private static let single = SingleWindow(closed: { if !quitting { model?.finished() }; model = nil; PermitCard.drop(.screen) }) {
         let m = WelcomeModel(setup: .shared) {
             // 찍는 동안에는 비켜 있다가, 카드가 자리를 잡으면 돌아온다.
-            guard let window else { return false }
+            guard let window else { return .cancelled }
             await leave(window)
-            let ok = await Actions.firstArea()
-            if ok { try? await Moment.wait(0.9) }
+            let shot = await Actions.firstArea()
+            if case .cancelled = shot {} else { try? await Moment.wait(0.9) }
             NSApp.activate(ignoringOtherApps: true)
             comeBack(window)
-            return ok
+            return shot
         }
         model = m
         // 처음부터 볼 때만 영역을 고르듯 열린다. 이어 볼 때는 바로 보인다.

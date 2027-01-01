@@ -41,7 +41,7 @@ Peeko asks once before capturing or recording the full screen and before stoppin
 
 ## First launch
 
-- A guide lets you try capturing, styling, and recording right inside its window. Then it walks you through screen recording access, shortcuts and your first capture, and opening at login. You can skip any step and see it again in **Settings… > General > Welcome Guide**.
+- A guide walks you through screen recording access, shortcuts and your first capture, and opening at login. You can see that first capture up close and style it right away. You can skip any step and see it again in **Settings… > General > Welcome Guide**.
 - When you turn on access, a guide sits next to System Settings and shows what to click. It closes once access is on. If Peeko isn’t in the Screen & System Audio Recording, Input Monitoring, or Accessibility list, click “Is Peeko missing from the list?” and drag the icon into the list, or add Peeko with the + below the list.
 - “Use These Keys” turns off ⇧⌘3, ⇧⌘4, and ⇧⌘5 in macOS and assigns them to Capture Full Screen, Capture Area, and Capture Adjustable Area. Peeko never turns them off without asking. If they can’t be turned off automatically, you’re shown how to do it yourself, and Peeko picks up from there.
 - **Settings… > Shortcuts > Restore** turns the macOS shortcuts that Peeko turned off back on and returns to your previous ones. Deleting the app doesn’t turn them back on, so restore them first.

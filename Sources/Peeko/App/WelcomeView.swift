@@ -38,9 +38,11 @@ struct WelcomeView: View {
         .animation(still ? .easeOut(duration: 0.15) : .snappy(duration: 0.5), value: model.step)
         .animation(still ? nil : .snappy(duration: 0.3), value: setup.state)
         .animation(still ? nil : .snappy(duration: 0.3), value: model.keys)
-        .animation(still ? nil : .snappy(duration: 0.3), value: model.asked)
+        .animation(still ? nil : .snappy(duration: 0.3), value: model.returned)
         .animation(still ? .easeOut(duration: 0.15) : .easeOut(duration: 0.45), value: model.opening)
         .onAppear { rivals = setup.rivals() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in model.away() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.back() }
         .onReceive(clock) { _ in model.tick(); rivals = setup.rivals() }
         // 다시 열린 뒤에도 눈을 뜨는 모습은 보여 준다.
         .task(id: [model.allowed, model.step == .permission]) {
@@ -78,10 +80,7 @@ struct WelcomeView: View {
             VStack(spacing: 0) {
                 Text("화면을 보여 주는 가장 쉬운 방법").font(.system(size: 28, weight: .bold)).accessibilityAddTraits(.isHeader)
                 Text("찍고, 꾸미고, 녹화합니다.").font(.system(size: 15)).foregroundStyle(.secondary).padding(.top, 8).padding(.bottom, 30)
-                VStack(spacing: 6) {
-                    main(L("해 보기"), on: hello) { model.go(.taste) }
-                    link(L("바로 설정하기")) { model.go(.permission) }
-                }.frame(width: 190)
+                main(L("시작하기"), on: hello) { model.go(.permission) }.frame(width: 190)
             }.padding(.top, 284).opacity(model.opening ? 0 : 1).offset(y: model.opening && !still ? 12 : 0)
         }
     }
@@ -92,18 +91,10 @@ struct WelcomeView: View {
     private var say: Say {
         switch model.step {
         case .hello: Say(title: "", note: "")
-        case .taste:
-            switch model.taste.stage {
-            case .drag: Say(title: L("끌어서 찍어 보세요"), note: L("오른쪽 화면에서 찍고 싶은 곳을 끌거나, 창을 클릭합니다."))
-            case .card: Say(title: L("잘 찍혔어요. 카드를 눌러 보세요"), note: L("찍은 것은 늘 이렇게 구석에 카드로 나옵니다."))
-            case .dress: Say(title: L("배경 하나면 바로 보여 줄 만해집니다"), note: L("색에 마우스를 올려 보고, 마음에 드는 것을 고르세요."))
-            case .film: Say(title: L("녹화하면 누른 곳으로 다가갑니다"), note: L("오른쪽 화면의 아무 곳이나 눌러 보세요."))
-            case .end: Say(title: L("이제 내 화면에서 해 볼까요?"), note: L("찍기, 꾸미기, 녹화하기. 방금 해 본 것이 전부입니다."))
-            }
         case .permission:
             if model.allowed { Say(title: L("이제 화면이 보입니다"), note: L("화면 기록 권한이 켜졌습니다.")) }
             else if model.asked { Say(title: L("시스템 설정에서 Peeko를 켜 주세요"), note: L("Peeko가 한 번 다시 열릴 수 있습니다. 그래도 여기서 이어집니다.")) }
-            else { Say(title: L("눈을 뜨려면 권한이 필요합니다"), note: L("찍은 것은 이 Mac 밖으로 나가지 않습니다.")) }
+            else { Say(title: L("눈을 뜨려면 권한이 필요합니다"), note: L("Peeko는 찍은 것을 어디로도 보내지 않습니다.")) }
         case .keys:
             switch model.keys {
             case .offer: Say(title: L("쓰던 키를 그대로 쓸까요?"), note: L("macOS 대신 Peeko가 이 단축키를 받습니다. 설정에서 언제든 되돌릴 수 있습니다."))
@@ -116,51 +107,28 @@ struct WelcomeView: View {
         }
     }
     private var left: some View {
-        TasteWatch(taste: model.taste) {
-            VStack(alignment: .leading, spacing: 0) {
-                let s = say
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(s.title).font(.system(size: 21, weight: .bold)).accessibilityAddTraits(.isHeader)
-                    Text(s.note).font(.system(size: 13)).foregroundStyle(.secondary).lineSpacing(2)
-                }
-                .fixedSize(horizontal: false, vertical: true).id(s.title + s.note).transition(still ? .opacity : .asymmetric(insertion: .offset(y: 8).combined(with: .opacity), removal: .opacity))
-                if model.step == .taste { steps.padding(.top, 22).transition(.opacity) }
-                Spacer(minLength: 0)
-                VStack(spacing: 6) { buttons }
-                dots.padding(.top, 14)
+        let s = say
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(s.title).font(.system(size: 21, weight: .bold)).accessibilityAddTraits(.isHeader)
+                Text(s.note).font(.system(size: 13)).foregroundStyle(.secondary).lineSpacing(2)
             }
-            .padding(.top, 148).padding(.leading, 40).padding(.trailing, 30).padding(.bottom, 20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .animation(still ? nil : .snappy(duration: 0.3), value: say)
+            .fixedSize(horizontal: false, vertical: true).id(s.title + s.note).transition(still ? .opacity : .asymmetric(insertion: .offset(y: 8).combined(with: .opacity), removal: .opacity))
+            Spacer(minLength: 0)
+            VStack(spacing: 6) { buttons }
+            dots.padding(.top, 14)
         }
-    }
-    private var steps: some View {
-        let done = model.taste.done
-        return VStack(alignment: .leading, spacing: 11) {
-            ForEach(Array([L("찍기"), L("꾸미기"), L("녹화하기")].enumerated()), id: \.offset) { i, t in
-                HStack(spacing: 8) {
-                    Image(systemName: i < done ? "checkmark.circle.fill" : i == done ? "circle.inset.filled" : "circle").font(.system(size: 15))
-                        .foregroundStyle(i < done ? Color.green : i == done ? .accentColor : .secondary.opacity(0.6)).contentTransition(.symbolEffect(.replace))
-                    Text(t).font(.system(size: 13, weight: i == done ? .semibold : .regular)).foregroundStyle(i == done ? .primary : .secondary)
-                }.accessibilityElement(children: .combine).accessibilityValue(i < done ? "해 봄" : "")
-            }
-        }
+        .padding(.top, 148).padding(.leading, 40).padding(.trailing, 30).padding(.bottom, 20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .animation(still ? nil : .snappy(duration: 0.3), value: say)
     }
     @ViewBuilder private var buttons: some View {
         switch model.step {
         case .hello: EmptyView()
-        case .taste:
-            switch model.taste.stage {
-            case .drag, .card, .film: link(L("건너뛰기")) { model.go(.permission) }
-            case .dress:
-                main(L("이걸로 하기")) { model.taste.film() }
-                link(L("건너뛰기")) { model.go(.permission) }
-            case .end: main(L("내 화면에서 쓰기")) { model.go(.permission) }
-            }
         case .permission:
             if model.allowed { main(L("계속")) { model.go(.keys) } }
             else {
                 main(model.asked ? L("설정 열기…") : L("권한 켜기…"), action: ask)
-                if model.asked { second(L("켰다면 Peeko 다시 열기")) { WelcomeWindow.relaunch() } }
+                if model.returned { second(L("켰다면 Peeko 다시 열기")) { WelcomeWindow.relaunch() } }
                 link(L("나중에")) { model.go(.keys) }
             }
         case .keys:
@@ -175,7 +143,9 @@ struct WelcomeView: View {
                 // 단축키를 없앤 사람도 찍어 볼 수 있게 한다.
                 if combo == nil { main(L("찍어 보기")) { Task { await model.take() } } }
                 link(L("건너뛰기")) { model.go(.done) }
-            case .took, .set: main(L("계속")) { model.go(.done) }
+            case .took, .set:
+                main(L("계속")) { model.go(.done) }
+                if model.keys == .took, let p = model.photo { second(L("이 이미지 꾸미기")) { AnnotateWindow.open(p.url) } }
             }
         case .done: main(L("완료"), action: close)
         }
@@ -200,7 +170,7 @@ struct WelcomeView: View {
         ZStack {
             StageBack()
             switch model.step {
-            case .hello, .taste: TasteView(taste: model.taste).transition(.opacity)
+            case .hello: EmptyView()
             case .permission: permission.transition(.opacity)
             case .keys: keys.transition(.opacity)
             case .done: WelcomeDone(setup: setup).transition(.opacity)
@@ -210,26 +180,33 @@ struct WelcomeView: View {
     /// 눈을 감은 동안 흐리던 화면이, 권한을 켜면 또렷해진다.
     private var permission: some View {
         ZStack(alignment: .top) {
-            TasteScene().blur(radius: awake ? 0 : 16).scaleEffect(awake || still ? 1 : 1.05).opacity(awake ? 1 : 0.7).accessibilityHidden(true)
+            WelcomeScene().blur(radius: awake ? 0 : 16).scaleEffect(awake || still ? 1 : 1.05).opacity(awake ? 1 : 0.7).accessibilityHidden(true)
             PermitRow(.screen, spot, on: model.allowed).plate().frame(width: 430).offset(y: awake ? 424 : 206)
             Text("마이크 같은 다른 권한은 그 기능을 처음 쓸 때 묻습니다.").font(.system(size: 12)).foregroundStyle(.secondary).offset(y: 430).opacity(model.allowed ? 0 : 1)
-        }.frame(width: Taste.size.width, height: Taste.size.height, alignment: .top)
+        }.frame(width: WelcomeScene.size.width, height: WelcomeScene.size.height, alignment: .top)
     }
     private var combo: KeyCombo? { model.keys == .offer || model.keys == .manual ? KeySetup.targets[1].combo : setup.shortcuts.combos["capture-area"] }
     private var keys: some View {
         VStack(spacing: 26) {
-            if model.keys == .manual { manual } else {
+            if model.keys == .took, let p = model.photo { photo(p.image) } else if model.keys == .manual { manual } else {
                 let mine = model.keys != .offer
                 Text(mine ? "이 키를 누르면 **Peeko**가 찍습니다" : "지금은 이 키를 누르면 **macOS**가 찍습니다").font(.system(size: 15)).foregroundStyle(.secondary)
                     .id(mine).transition(still ? .opacity : .offset(y: 8).combined(with: .opacity))
                 if let c = combo { KeyCaps(caps: c.caps, down: model.taking, live: model.keys == .press || model.keys == .took) { if model.keys == .press { Task { await model.take() } } } }
                 KeyTicks(setup: setup)
             }
-            if !rivals.isEmpty, model.keys != .took {
+            // 단축키를 넘겨받은 뒤라야 겹친다.
+            if !rivals.isEmpty, setup.state == .on, model.keys != .took {
                 Label { Text("\(rivals.joined(separator: ", "))도 켜져 있습니다. 같은 단축키를 쓰면 함께 실행될 수 있으니 그 앱의 단축키를 끄거나 앱을 종료하세요.") } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
                     .font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(width: 400)
             }
-        }.frame(width: Taste.size.width, height: Taste.size.height)
+        }.frame(width: WelcomeScene.size.width, height: WelcomeScene.size.height)
+    }
+    /// 방금 찍은 첫 장.
+    private func photo(_ i: CGImage) -> some View {
+        let w = CGFloat(i.width), h = CGFloat(i.height), k = min(452 / w, 372 / h, 1), shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return Image(decorative: i, scale: 1).resizable().interpolation(.high).frame(width: max(w * k, 1), height: max(h * k, 1)).clipShape(shape).overlay(shape.strokeBorder(.primary.opacity(0.1), lineWidth: 0.5))
+            .shadow(color: Color.rgb(0x1E1E5A).opacity(0.28), radius: 22, y: 14).accessibilityElement().accessibilityLabel("찍은 이미지").transition(still ? .opacity : .scale(scale: 0.92).combined(with: .opacity))
     }
     private var manual: some View {
         VStack(alignment: .leading, spacing: 11) {
@@ -265,13 +242,6 @@ struct WelcomeView: View {
     private func link(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { Text(title).font(.system(size: 13)).foregroundStyle(.secondary).frame(maxWidth: .infinity).frame(height: 28).contentShape(Rectangle()) }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary))
     }
-}
-
-/// 맛보기의 단계가 바뀌면 왼쪽 글도 바뀐다.
-private struct TasteWatch<Content: View>: View {
-    @ObservedObject var taste: Taste
-    @ViewBuilder let content: () -> Content
-    var body: some View { content() }
 }
 
 /// 바탕 위에 놓인 흰 판.

@@ -48,7 +48,7 @@ enum WelcomeTest {
         let waits = k.state == .manual && s.combos["capture-area"] == KeyCombo(kVK_ANSI_4)
         k.check()
         let still = k.state == .manual
-        await shots(k, d, step: 3, "manual", dir)
+        await shots(k, d, step: 2, "manual", dir)
         on = []
         k.check()
         check("못 끄면 안내하고 직접 끄면 이어 가기", waits && still && k.state == .on && KeySetup.targets.allSatisfy(k.assigned), "")
@@ -57,19 +57,25 @@ enum WelcomeTest {
 
         // 권한 때문에 다시 열려도 이어서 한다.
         var ok = false, asked = 0, took = false, tries = 0
-        let m = WelcomeModel(setup: k, defaults: d, permission: { ok }, request: { asked += 1 }, capture: { tries += 1; return took })
+        let picture = dir.appendingPathComponent("first.png")
+        if let i = ImageRenderer(content: WelcomeScene()).cgImage { try? Library.writePNG(i, to: picture, scale: 1) }
+        let m = WelcomeModel(setup: k, defaults: d, permission: { ok }, request: { asked += 1 }, capture: { tries += 1; return took ? .file(picture) : .cancelled })
         let first = m.step == .hello
-        m.go(.permission); m.ask()
-        let again = WelcomeModel(setup: k, defaults: d, permission: { ok }, request: {}, capture: { true })
+        m.go(.permission); m.away(); m.back(); m.ask(); m.back()
+        let early = m.returned
+        m.away(); m.back()
+        check("다시 열기는 권한을 켜러 다녀온 뒤에만", !early && m.returned, "")
+        let again = WelcomeModel(setup: k, defaults: d, permission: { ok }, request: {}, capture: { .none })
         let resumed = again.step == .permission && again.asked && !again.allowed
         ok = true
-        let back = WelcomeModel(setup: k, defaults: d, permission: { ok }, request: {}, capture: { true })
+        let back = WelcomeModel(setup: k, defaults: d, permission: { ok }, request: {}, capture: { .none })
         m.tick()
         check("권한을 켜고 다시 열면 이어 가기", first && asked == 1 && resumed && back.step == .permission && back.allowed && m.allowed && m.step == .permission, "")
-        m.back(.taste); let looked = m.step == .taste
-        m.back(.keys); let held = m.step == .taste
+        m.go(.permission); let skipped = m.step == .keys
+        m.back(.permission); let looked = m.step == .permission
+        m.back(.keys); let held = m.step == .permission
         m.go(.permission)
-        check("켜져 있으면 권한은 건너뛰고, 지나온 단계만 다시 보기", looked && held && m.step == .keys && m.keys == .offer, "\(m.step)")
+        check("켜져 있으면 권한은 건너뛰고, 지나온 단계만 다시 보기", skipped && looked && held && m.step == .keys && m.keys == .offer, "\(m.step)")
         // 단축키를 넘겨받지 않아도 지금 단축키로 첫 장은 찍어 본다.
         m.skipKeys()
         let pressing = m.keys == .press && k.state == .off
@@ -78,26 +84,26 @@ enum WelcomeTest {
         let returned = m.step == .keys && m.canceled && !m.shot && tries == 1
         took = true
         await m.take()
-        check("첫 장: 두 번 불러도 한 번만, 취소하면 머물고, 찍으면 다음으로", pressing && returned && m.keys == .took && !m.canceled && !m.taking, "\(tries)")
-        let locked = WelcomeModel(setup: k, defaults: d, permission: { false }, request: {}, capture: { true })
+        check("첫 장: 두 번 불러도 한 번만, 취소하면 머물고, 찍으면 다음으로", pressing && returned && m.keys == .took && m.photo?.url == picture && !m.canceled && !m.taking, "\(tries)")
+        let locked = WelcomeModel(setup: k, defaults: d, permission: { false }, request: {}, capture: { .none })
         locked.go(.keys); k.accept(); let set = locked.keys == .set
         k.restore(); locked.skipKeys()
         check("권한이 없으면 찍어 보라고 하지 않음", set && locked.step == .done, "\(locked.step)")
         m.finished()
         check("끝나면 다시 나오지 않음", d.bool(forKey: Pref.welcomed) && d.object(forKey: Pref.welcomeStep) == nil, "")
-        await tasting(check); await opens(k, d, dir, check)
+        await opens(k, d, dir, check)
         // 창을 그대로 떠낸 그림에는 흐림이 빠진다. 글이 흐린 화면 위에서 읽히는지는 이 그림으로 본다.
-        d.set(2, forKey: Pref.welcomeStep)
+        d.set(1, forKey: Pref.welcomeStep)
         for dark in [false, true] {
-            let r = ImageRenderer(content: WelcomeView(model: WelcomeModel(setup: k, defaults: d, permission: { false }, request: {}, capture: { true }), setup: k, close: {}).environment(\.colorScheme, dark ? .dark : .light))
+            let r = ImageRenderer(content: WelcomeView(model: WelcomeModel(setup: k, defaults: d, permission: { false }, request: {}, capture: { .none }), setup: k, close: {}).environment(\.colorScheme, dark ? .dark : .light))
             r.scale = 1
             if let i = r.cgImage { try? Library.writePNG(i, to: dir.appendingPathComponent("welcome-blur-\(dark ? "dark" : "light").png"), scale: 1) }
         }
         d.removeObject(forKey: Pref.welcomeStep)
 
-        for (i, name) in [(0, "hello"), (1, "taste"), (1, "card"), (1, "dress"), (1, "film"), (2, "permission"), (3, "keys")] { await shots(k, d, step: i, name, dir) }
+        for (i, name) in [(0, "hello"), (1, "permission"), (2, "keys")] { await shots(k, d, step: i, name, dir) }
         k.accept()
-        for (i, name) in [(2, "seen"), (3, "press"), (3, "took"), (4, "done")] { await shots(k, d, step: i, name, dir) }
+        for (i, name) in [(1, "seen"), (2, "press"), (2, "took"), (3, "done")] { await shots(k, d, step: i, name, dir) }
         // 찍는 동안 비켰다가 같은 자리로 돌아온다.
         let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 200, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
@@ -119,8 +125,8 @@ enum WelcomeTest {
     }
     /// 수락한 직후의 움직임을 몇 장면으로 남긴다.
     private static func stagger(_ k: KeySetup, _ d: UserDefaults, _ dir: URL) async {
-        d.set(3, forKey: Pref.welcomeStep)
-        let m = WelcomeModel(setup: k, defaults: d, permission: { true }, request: {}, capture: { true })
+        d.set(2, forKey: Pref.welcomeStep)
+        let m = WelcomeModel(setup: k, defaults: d, permission: { true }, request: {}, capture: { .none })
         let host = NSHostingView(rootView: WelcomeView(model: m, setup: k, close: {}))
         let w = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: WelcomeView.size.width, height: WelcomeView.size.height), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
@@ -137,41 +143,11 @@ enum WelcomeTest {
         w.close()
         d.removeObject(forKey: Pref.welcomeStep)
     }
-    /// 권한을 묻기 전의 연습.
-    private static func tasting(_ check: (String, Bool, String) -> Void) async {
-        let t = Taste()
-        t.open(); t.film(); t.tap(.zero, at: .zero)
-        let waits = t.stage == .drag && t.taps.isEmpty
-        t.drag(from: CGPoint(x: 400, y: 300), to: CGPoint(x: 700, y: -40))
-        let held = t.picking == CGRect(x: 400, y: 0, width: 160, height: 300)
-        t.drop()
-        check("맛보기: 거꾸로 끌거나 밖으로 나가도 안에서 찍기", waits && held && t.stage == .card && t.shot == CGRect(x: 400, y: 0, width: 160, height: 300), "\(t.shot)")
-        let tiny = Taste(); tiny.drag(from: CGPoint(x: 90, y: 120), to: CGPoint(x: 93, y: 121)); tiny.drop()
-        check("맛보기: 누르기만 하면 창 찍기", tiny.shot == Taste.window, "\(tiny.shot)")
-        // 어떤 크기로 찍어도 카드와 배경 위의 자리가 칸 안에 있다.
-        let room = CGRect(origin: .zero, size: Taste.size)
-        let fits = [CGSize(width: 560, height: 540), CGSize(width: 560, height: 36), CGSize(width: 50, height: 540), CGSize(width: 50, height: 36)].allSatisfy { s in
-            let x = Taste(); x.drag(from: .zero, to: CGPoint(x: s.width, y: s.height)); x.drop()
-            return room.contains(x.card) && room.insetBy(dx: 40, dy: 60).contains(x.dressed)
-        }
-        check("맛보기: 카드와 펼친 자리가 칸 안에 있음", fits, "")
-        t.open(); t.choose(2); t.over = 1
-        let peek = t.shown == Taste.backs[1]
-        t.film()
-        let kept = t.shown == Taste.backs[2] && t.stage == .film && t.done == 2
-        t.tap(CGPoint(x: 10, y: 20), at: CGPoint(x: 1, y: 1))
-        let near = t.near != nil && t.stage == .end && t.done == 3
-        // 가장자리를 눌러도 찍은 것 밖이 드러나지 않는다.
-        let s = t.shot.size, z = Taste.zoom(CGPoint(x: 0, y: 0), in: s), e = Taste.zoom(CGPoint(x: s.width, y: s.height), in: s)
-        let inside = z.offset == .zero && abs(e.offset.width + s.width * 0.9) < 0.01 && abs(e.offset.height + s.height * 0.9) < 0.01 && Taste.zoom(nil, in: s).scale == 1
-        await Moment.pass(1900)
-        check("맛보기: 미리 본 배경은 고른 것으로, 눌러 다가갔다 돌아오기", peek && kept && near && inside && t.near == nil && t.taps.isEmpty, "")
-    }
     /// 영역을 고르듯 열리고, 메뉴 막대로 들어간다.
     private static func opens(_ k: KeySetup, _ d: UserDefaults, _ dir: URL, _ check: (String, Bool, String) -> Void) async {
         d.removeObject(forKey: Pref.welcomeStep)
         func window() async -> (NSWindow, WelcomeModel) {
-            let m = WelcomeModel(setup: k, defaults: d, permission: { false }, request: {}, capture: { true })
+            let m = WelcomeModel(setup: k, defaults: d, permission: { false }, request: {}, capture: { .none })
             m.opening = true
             let w = WelcomeWindow.make(m) { _ in }
             w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: .aqua); w.setFrameOrigin(CGPoint(x: -20000, y: -20000))
@@ -221,11 +197,8 @@ enum WelcomeTest {
     private static func shots(_ k: KeySetup, _ d: UserDefaults, step: Int, _ name: String, _ dir: URL) async {
         for dark in [false, true] {
             d.set(step, forKey: Pref.welcomeStep)
-            let m = WelcomeModel(setup: k, defaults: d, permission: { step >= 2 && name != "permission" }, request: {}, capture: { true })
+            let m = WelcomeModel(setup: k, defaults: d, permission: { step >= 1 && name != "permission" }, request: {}, capture: { .file(dir.appendingPathComponent("first.png")) })
             if name == "took" { await m.take() }
-            if ["card", "dress", "film"].contains(name) { m.taste.drag(from: CGPoint(x: 60, y: 90), to: CGPoint(x: 500, y: 400)); m.taste.drop() }
-            if ["dress", "film"].contains(name) { m.taste.open() }
-            if name == "film" { m.taste.film(); m.taste.tap(CGPoint(x: 330, y: 160), at: CGPoint(x: 360, y: 260)) }
             let w = WelcomeWindow.make(m) { _ in }, host = w.contentView!
             w.isReleasedWhenClosed = false; w.setFrameOrigin(CGPoint(x: -20000, y: -20000))
             w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
