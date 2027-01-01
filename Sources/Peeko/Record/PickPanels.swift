@@ -259,7 +259,7 @@ struct ClipPanel: View {
                     let from = model.source(of: c)
                     if let from { Text(from.name).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(from.name) }
                     PanelChoice(name: L("빠르기"), all: Clip.rates, value: c.rate, title: ZoomLane.name) { model.setRate(c.id, $0) }
-                    if let from, from.odd { PanelChoice(name: L("화면"), all: [false, true], value: from.fills, title: { $0 ? L("꽉 채우기") : L("모두 보이기") }) { model.setFills(from.index, $0) } }
+                    if let from, from.odd { PanelChoice(name: L("화면‖채움"), all: [false, true], value: from.fills, title: { $0 ? L("꽉 채우기") : L("모두 보이기") }) { model.setFills(from.index, $0) } }
                 } else {
                     PanelHint(model.reel.clips.count > 1 ? L("필름에서 조각을 누르면 빠르기를 바꾸거나 지울 수 있습니다.") : L("영상을 나누면 조각마다 빠르기를 바꾸거나 지울 수 있습니다."))
                 }

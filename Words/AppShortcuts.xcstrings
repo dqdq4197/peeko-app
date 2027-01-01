@@ -1,0 +1,46 @@
+{
+  "sourceLanguage" : "ko",
+  "strings" : {
+    "${applicationName} 텍스트 읽기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read text with ${applicationName}"
+          }
+        }
+      }
+    },
+    "${applicationName} 화면 녹화 끝내기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop screen recording with ${applicationName}"
+          }
+        }
+      }
+    },
+    "${applicationName} 화면 녹화 시작" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start screen recording with ${applicationName}"
+          }
+        }
+      }
+    },
+    "${applicationName} 화면 캡처" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capture screen with ${applicationName}"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

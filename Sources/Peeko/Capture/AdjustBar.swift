@@ -33,7 +33,7 @@ struct AdjustBar: View {
             }
             HStack(spacing: 8) {
                 button(L("캡처"), "camera.fill", true) { run(.capture) }
-                button(L("녹화"), "record.circle") { run(.record) }
+                button(L("녹화‖하기"), "record.circle") { run(.record) }
                 button(L("스크롤"), "arrow.up.and.down.square") { run(.scroll) }
                 button(L("텍스트"), "text.viewfinder") { run(.text) }
                 button(L("취소"), "xmark", action: cancel)

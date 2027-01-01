@@ -95,8 +95,8 @@ extension UrlGate.Ask {
     /// 괄호 안은 읽지 않는다: 텍스트 복사(OCR)를.
     static func tail(_ s: String) -> String {
         let read = s.replacingOccurrences(of: #"\([^)]*\)$"#, with: "", options: .regularExpression)
-        guard let u = read.unicodeScalars.last?.value, (0xAC00...0xD7A3).contains(u) else { return L("을(를)") }
-        return (u - 0xAC00) % 28 == 0 ? L("를") : L("을")
+        guard let u = read.unicodeScalars.last?.value, (0xAC00...0xD7A3).contains(u) else { return "을(를)" }   // 옮기지 않음: 한국어 문장에만 붙는 토씨
+        return (u - 0xAC00) % 28 == 0 ? "를" : "을"   // 옮기지 않음: 토씨
     }
 }
 

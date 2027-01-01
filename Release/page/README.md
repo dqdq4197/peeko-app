@@ -4,7 +4,7 @@
 
 <p align="center">Mac 메뉴 막대에서 화면을 찍고, 녹화하고, 바로 다듬는 앱입니다.<br>찍은 것은 이 Mac이나 직접 고른 폴더에만 남습니다. Peeko가 어디로 보내지 않습니다.</p>
 
-<p align="center"><a href="https://github.com/dqdq4197/peeko/releases/latest">내려받기</a> · <a href="GUIDE.md">사용 설명서</a> · <a href="CHANGELOG.md">변경 내용</a> · <a href="https://github.com/dqdq4197/peeko/issues/new/choose">의견 보내기</a></p>
+<p align="center"><a href="https://github.com/dqdq4197/peeko/releases/latest">내려받기</a> · <a href="GUIDE.md">사용 설명서</a> · <a href="CHANGELOG.md">변경 내용</a> · <a href="https://github.com/dqdq4197/peeko/issues/new/choose">의견 보내기</a> · <a href="README.en.md">English</a></p>
 
 ![캡처를 편집기에서 다듬는 모습](images/editor.png)
 

@@ -58,7 +58,7 @@ struct HistoryFacts: Equatable {
 final class HistoryModel: ObservableObject {
     enum Kind: CaseIterable {
         case all, image, movie
-        var name: String { switch self { case .all: L("모두"); case .image: L("이미지"); case .movie: L("동영상과 GIF") } }
+        var name: String { switch self { case .all: L("모두"); case .image: L("이미지‖여럿"); case .movie: L("동영상과 GIF") } }
     }
 
     @Published private(set) var items: [HistoryItem] = []

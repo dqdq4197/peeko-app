@@ -60,7 +60,7 @@ struct OptionBar: View {
         let form = s.styles != nil || s.fill || s.dash || s.width || s.strength || s.dim || s.lens || s.image || s.pointer
         return HStack(spacing: 9) {
             if s.many {
-                Text("\(editor.group.count)개").monospacedDigit().contentTransition(still ? .identity : .numericText()).padding(.leading, 6).accessibilityLabel("\(editor.group.count)개 선택")
+                Text(L("\(editor.group.count)개‖고른 수")).monospacedDigit().contentTransition(still ? .identity : .numericText()).padding(.leading, 6).help("\(editor.group.count)개 선택").accessibilityLabel("\(editor.group.count)개 선택")
                     .animation(still ? nil : .snappy(duration: 0.2), value: editor.group.count).transition(Self.swap)
                 if form || s.color { line.transition(Self.swap) }
             }

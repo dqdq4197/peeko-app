@@ -25,7 +25,7 @@ struct RecordSettings: View {
                 PageSwitch(L("시작과 끝을 소리로 알리기"), note: L("일시정지할 때와 이어서 녹화할 때도 작게 납니다. 이 소리는 영상에 들어가지 않습니다"), isOn: $sound)
                     .onChange(of: sound) { if sound { Cue.start.play() } }
             }
-            PageGroup(L("시작")) {
+            PageGroup(L("시작‖녹화")) {
                 PageSwitch(L("영역을 고른 뒤 설정 막대 보이기"), isOn: $bar)
                 PageLine(L("카운트다운")) {
                     Picker("카운트다운", selection: $countdown) {

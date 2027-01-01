@@ -44,7 +44,12 @@ enum Dictation {
     static let rate = 16_000
     /// 고를 수 있는 말. 이름은 그 말로 적는다.
     static let tongues: [(id: String, name: String)] = [("ko-KR", L("한국어")), ("en-US", "English"), ("ja-JP", "日本語"), ("zh-CN", "中文"), ("es-ES", "Español"), ("fr-FR", "Français"), ("de-DE", "Deutsch")]
-    static var usual: String { let l = Locale.preferredLanguages.first.map { String($0.prefix(2)) } ?? "ko"; return tongues.first { $0.id.hasPrefix(l) }?.id ?? "ko-KR" }
+    static var usual: String { usual(Tongue.mac, shown: .words) }
+    /// Mac의 말로 시작한다. 고를 수 없는 말이면 앱이 보여 주는 말을 쓴다.
+    static func usual(_ mine: [String], shown: Locale) -> String {
+        let l = mine.first.map { String($0.prefix(2)) } ?? ""
+        return tongues.first { !l.isEmpty && $0.id.hasPrefix(l) }?.id ?? (shown.language.languageCode == .korean ? "ko-KR" : "en-US")
+    }
     static func tight(_ id: String) -> Bool { id.hasPrefix("ja") || id.hasPrefix("zh") }
 
     /// 받아쓰기를 준비한다. 처음 쓰는 말이면 macOS가 자료를 내려받고, 그동안 waiting을 부른다.

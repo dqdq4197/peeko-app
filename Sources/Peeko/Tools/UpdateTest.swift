@@ -52,7 +52,7 @@ enum UpdateTest {
                 if text != told, !text.isEmpty { told = text; say("창: \(text.prefix(220))"); shot += 1; EditorTest.snapshot(w.contentView!, dir.appendingPathComponent("update-\(shot).png")) }
                 let b = views.compactMap { $0 as? NSButton }.first { ["업데이트 설치", "설치 & 재실행", "Install Update", "Install and Relaunch"].contains($0.title) && $0.isEnabled && !$0.isHidden }
                 guard let b else { continue }
-                if b.title == "설치 & 재실행" || b.title == "Install and Relaunch", hold { hold = false; Updates.shared.pretend = "시험이"; until = Date().addingTimeInterval(4); say("바쁜 척") }
+                if b.title == "설치 & 재실행" || b.title == "Install and Relaunch", hold { hold = false; Updates.shared.pretend = "시험이 끝나면 새 버전으로 다시 켭니다"; until = Date().addingTimeInterval(4); say("바쁜 척") }
                 await nap(500); say("누름: \(b.title)"); b.performClick(nil); await nap(300)
             }
             if Updates.shared.pretend != nil, Date() > until { say("아직 켜져 있음, 이제 한가함"); Updates.shared.pretend = nil }

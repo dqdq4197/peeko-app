@@ -420,7 +420,7 @@ struct ScrollPanel: View {
             HStack(spacing: 4) {
                 autoButton.disabled(model.phase == .full).opacity(model.phase == .full ? 0.4 : 1)
                 button(L("취소"), 0.08) { model.finish(save: false) }.help("저장하지 않고 닫기  esc")
-                Button { model.finish(save: true) } label: { HStack(spacing: 5) { Text("완료"); Image(systemName: "return").font(.system(size: 10, weight: .bold)).opacity(0.75).accessibilityHidden(true) }.font(.system(size: 12.5, weight: .semibold)).padding(.horizontal, 13).frame(height: 28).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle()) }
+                Button { model.finish(save: true) } label: { HStack(spacing: 5) { Text("완료").fixedSize(); Image(systemName: "return").font(.system(size: 10, weight: .bold)).opacity(0.75).accessibilityHidden(true) }.font(.system(size: 12.5, weight: .semibold)).padding(.horizontal, 13).frame(height: 28).background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle()) }
                     .buttonStyle(BarButtonStyle(fill: 0)).help("여기까지 저장  return")
             }.disabled(model.phase == .saving).opacity(model.phase == .saving ? 0.4 : 1)
         }
@@ -443,12 +443,16 @@ struct ScrollPanel: View {
                         .animation(still ? nil : .spring(duration: 0.28, bounce: 0.25), value: up)
                     Image(systemName: "pause.fill").font(.system(size: 8, weight: .bold)).opacity(model.auto ? 1 : 0)
                 }.frame(width: 17, height: 17)
-                Text(model.auto ? "멈춤" : "자동").font(.system(size: 12.5, weight: .medium)).frame(width: 24)
+                // 두 글 가운데 긴 쪽의 폭을 지켜, 바뀌어도 막대가 움직이지 않는다.
+                ZStack {
+                    Text("자동").opacity(model.auto ? 0 : 1)
+                    Text("멈추기").opacity(model.auto ? 1 : 0)
+                }.font(.system(size: 12.5, weight: .medium)).fixedSize()
             }.padding(.leading, 6).padding(.trailing, 10).frame(height: 28).contentShape(Rectangle())
         }
         .buttonStyle(BarButtonStyle(fill: model.auto ? 0.2 : 0.08))
         .help(model.auto ? "자동 스크롤 멈추기" : "\(up ? L("위로") : L("아래로")) 끝까지 스크롤하고 저장. 반대로 조금 스크롤하면 방향이 바뀝니다")
-        .accessibilityLabel(model.auto ? "멈춤" : up ? "위로 자동 스크롤" : "아래로 자동 스크롤")
+        .accessibilityLabel(model.auto ? "멈추기" : up ? "위로 자동 스크롤" : "아래로 자동 스크롤")
     }
     private func button(_ name: String, _ fill: Double, _ run: @escaping () -> Void) -> some View {
         Button(action: run) { Text(name).font(.system(size: 12.5, weight: .medium)).padding(.horizontal, 11).frame(height: 28).contentShape(Rectangle()) }.buttonStyle(BarButtonStyle(fill: fill))

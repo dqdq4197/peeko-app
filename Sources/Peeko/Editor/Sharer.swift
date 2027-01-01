@@ -230,7 +230,7 @@ struct FilmSharePanel: View {
                     if all.count > 1 { Picker("초당 장수", selection: Binding(get: { model.rate(model.quality) }, set: { model.pace = $0 })) { ForEach(all, id: \.self) { Text($0 == all[0] ? "원본 \($0)장" : "\($0)장").tag($0) } }.pickerStyle(.inline) }
                 } label: {
                     HStack(spacing: 6) {
-                        Text("화질"); Spacer(minLength: 0); Text(MovieEditorView.label(model.quality, model)).monospacedDigit().foregroundStyle(.secondary)
+                        Text("화질"); Spacer(minLength: 0); Text(MovieEditorView.label(model.quality, model)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
                         Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .heavy)).foregroundStyle(.secondary)
                     }.padding(.horizontal, 9).frame(height: 30).contentShape(Rectangle())
                 }.menuStyle(.button).menuIndicator(.hidden).buttonStyle(BarButtonStyle(fill: 0.05, tint: .primary))

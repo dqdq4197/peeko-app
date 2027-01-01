@@ -58,7 +58,7 @@ extension AppDelegate: NSMenuDelegate, NSMenuItemValidation {
         Desks.job(a, in: NSApp.keyWindow)?()
     }
     @objc private func editClipboard() { ClipboardImage.edit() }
-    @objc private func openGuide() { NSWorkspace.shared.open(AboutInfo.home.appendingPathComponent("blob/main/GUIDE.md")) }
+    @objc private func openGuide() { NSWorkspace.shared.open(AboutInfo.home.appendingPathComponent(Locale.words.language.languageCode == .korean ? "blob/main/GUIDE.md" : "blob/main/GUIDE.en.md")) }
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if let a = (item.representedObject as? String).flatMap(MenuAct.init) { item.title = Desks.of(NSApp.keyWindow)?.name(a) ?? a.title; return Desks.job(a, in: NSApp.keyWindow) != nil }
         if item.action == #selector(editClipboard) { return ClipboardImage.available() && NSApp.modalWindow == nil }
@@ -99,7 +99,7 @@ extension AppDelegate: NSMenuDelegate, NSMenuItemValidation {
         add(menu, L("설정…"), #selector(openSettings), key: ",", icon: "settings")
         add(menu, L("Peeko 정보"), #selector(openAbout), icon: "about")
         // 기다리는 동안에는 누를 것이 없다. 무엇을 기다리는지만 보인다.
-        if Updates.ready, let what = Updates.shared.pending { add(menu, Updates.promise(what), #selector(checkUpdates), icon: "update").action = nil }
+        if Updates.ready, let what = Updates.shared.pending { add(menu, what, #selector(checkUpdates), icon: "update").action = nil }
         else if Updates.ready { add(menu, Updates.shared.found.map { L("새 버전 \($0) 설치…") } ?? L("업데이트 확인…"), #selector(checkUpdates), icon: "update") }
         menu.addItem(withTitle: L("Peeko 종료"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
     }

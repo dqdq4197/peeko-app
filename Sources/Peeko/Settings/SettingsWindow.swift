@@ -50,7 +50,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     static let groups: [(title: String, panes: [SettingsPane])] = [(L("앱"), [.general, .keys, .agent]), (L("촬영"), [.capture, .record]), (L("결과물"), [.card, .file])]
     var id: Self { self }
     var title: String {
-        switch self { case .general: L("일반"); case .capture: L("캡처"); case .file: L("파일"); case .record: L("녹화"); case .card: L("카드"); case .keys: L("단축키"); case .agent: L("AI 에이전트") }
+        switch self { case .general: L("일반"); case .capture: L("캡처"); case .file: L("파일‖설정"); case .record: L("녹화"); case .card: L("카드"); case .keys: L("단축키"); case .agent: L("AI 에이전트") }
     }
     var symbol: String {
         switch self { case .general: "gearshape"; case .capture: "camera.viewfinder"; case .file: "folder"; case .record: "record.circle"; case .card: "rectangle.stack"; case .keys: "command"; case .agent: "sparkles" }

@@ -84,6 +84,7 @@ enum SelfTest {
         Ties.folder = dir.appendingPathComponent("notes-\(getpid())", isDirectory: true); Draft.folder = dir.appendingPathComponent("drafts-\(getpid())", isDirectory: true)
 
         // 앱의 시계를 손으로 넘기고, '동작 줄이기'도 이 Mac의 설정과 상관없이 정한다. 켠 것은 PEEKO_STILL로 따로 돌린다.
+        Tongue.forced = Bundle.main.preferredLocalizations
         await Moment.hold(); Motion.forced = ProcessInfo.processInfo.environment["PEEKO_STILL"] != nil
         // GitHub의 Mac처럼 화면을 그리는 줄이 가끔 멈추는 것을 흉내 낸다. 값은 가장 긴 멈춤(ms).
         if let most = ProcessInfo.processInfo.environment["PEEKO_JOLT"].flatMap({ Double($0) }) {
@@ -284,6 +285,7 @@ enum SelfTest {
             ("size", { await SizeTest.run(dir: dir, check: check) }),
             ("pace", { await PaceTest.run(dir: dir, check: check) }),
             ("words", { await WordsTest.run(check: check) }),
+            ("tongue", { await TongueTest.run(dir: dir, check: check) }),
             ("trim", { await CropTest.run(dir: dir, check: check) }),
             ("textlook", { await TextLookTest.run(dir: dir, check: check) }),
             ("shape", { await ShapeTest.run(dir: dir, check: check) }),

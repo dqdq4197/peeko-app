@@ -62,7 +62,7 @@ struct VaultSections: View {
                     RoomBar(room: keeper.room ?? .init())
                 }
             }
-            PageLine(L("오래된 캡처 정리"), note: (days == 0 ? L("켜면 ") : "") + L("찍기만 하고 저장하지 않은 것을 휴지통으로 옮깁니다. 저장한 것과 완성본, 완성본의 원본은 남습니다")) {
+            PageLine(L("오래된 캡처 정리"), note: days == 0 ? L("켜면 찍기만 하고 저장하지 않은 것을 휴지통으로 옮깁니다. 저장한 것과 완성본, 완성본의 원본은 남습니다") : L("찍기만 하고 저장하지 않은 것을 휴지통으로 옮깁니다. 저장한 것과 완성본, 완성본의 원본은 남습니다")) {
                 Picker("오래된 캡처 정리", selection: Binding(get: { days }, set: choose)) {
                     Text("하지 않음").tag(0)
                     ForEach([30, 90, 365], id: \.self) { Text($0 == 365 ? "1년이 지나면" : "\($0)일이 지나면").tag($0) }
@@ -108,7 +108,7 @@ struct VaultSections: View {
 private struct RoomBar: View {
     let room: Vault.Room
     @Still private var still
-    private var parts: [(name: String, size: Int64, tint: Color)] { [(L("동영상"), room.movies, .indigo), (L("이미지"), room.images, .teal), (L("원본"), room.sources, .gray)] }
+    private var parts: [(name: String, size: Int64, tint: Color)] { [(L("동영상‖여럿"), room.movies, .indigo), (L("이미지‖여럿"), room.images, .teal), (L("원본‖여럿"), room.sources, .gray)] }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             GeometryReader { g in

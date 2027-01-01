@@ -15,7 +15,7 @@ struct EffectsPicker: View {
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .heavy)).foregroundStyle(.white.opacity(0.6)).rotationEffect(.degrees(open ? 180 : 0))
             }.frame(width: 44, height: 30).contentShape(Rectangle())
         }
-        .buttonStyle(BarButtonStyle(fill: open ? 0.2 : 0)).help(on.isEmpty ? L("효과") : L("효과: ") + on.joined(separator: ", ")).accessibilityLabel("효과").accessibilityValue(on.isEmpty ? L("없음") : on.joined(separator: ", "))
+        .buttonStyle(BarButtonStyle(fill: open ? 0.2 : 0)).help(on.isEmpty ? L("효과") : L("효과: \(on.joined(separator: ", "))")).accessibilityLabel("효과").accessibilityValue(on.isEmpty ? L("없음") : on.joined(separator: ", "))
         .animation(still ? nil : .snappy(duration: 0.2), value: open).animation(still ? nil : .snappy(duration: 0.2), value: on)
         .popup($open, .top, editor) { EffectsPanel(editor: editor, rim: rim, shadow: shadow).foregroundStyle(Color.primary).environment(\.colorScheme, scheme) }
     }
@@ -29,14 +29,14 @@ struct EffectsPanel: View {
         VStack(spacing: 4) {
             if rim { row(L("흰 테두리"), $editor.rim) { Circle().fill(.secondary).padding(2).overlay(Circle().strokeBorder(.white, lineWidth: 2.5)).shadow(color: .black.opacity(0.35), radius: 1) } }
             if shadow { row(L("그림자"), $editor.shadow) { RoundedRectangle(cornerRadius: 4).fill(Color(white: 0.96)).padding(1).shadow(color: .black.opacity(0.55), radius: 2, y: 1.5) } }
-        }.padding(8).frame(width: 190)
+        }.padding(8).frame(width: 206)
     }
     /// 줄 어디를 눌러도 켜고 끈다.
     private func row(_ name: String, _ on: Binding<Bool>, @ViewBuilder icon: () -> some View) -> some View {
         Button { on.wrappedValue.toggle() } label: {
             HStack(spacing: 9) {
                 icon().frame(width: 18, height: 18)
-                Text(name).font(.system(size: 13))
+                Text(name).font(.system(size: 13)).lineLimit(1)
                 Spacer(minLength: 0)
                 // 시스템 스위치는 팝업이 앞 창이 아니면 켜져 있어도 회색이라 직접 그린다.
                 Capsule().fill(on.wrappedValue ? Color.accentColor : .primary.opacity(0.18)).frame(width: 30, height: 18)

@@ -130,8 +130,8 @@ final class PermitCard {
     static func size(_ f: Face, _ p: Permit, adding: Bool = false) -> CGSize {
         switch f {
         case .done: CGSize(width: 184, height: 62)
-        case .guide: CGSize(width: p.silent ? 312 : 268, height: 56 + CGFloat(p.steps.count) * 40 + (!p.addable ? 0 : adding ? 118 : 24) + (p.aside == nil ? 0 : 40))
-        default: CGSize(width: 344, height: 64)
+        case .guide: CGSize(width: p.silent ? 330 : 268, height: 56 + CGFloat(p.steps.count) * 40 + (!p.addable ? 0 : adding ? 118 : 24) + (p.aside == nil ? 0 : 40))
+        default: CGSize(width: 372, height: 64)
         }
     }
     /// 설정 창의 오른쪽, 왼쪽, 창 안의 아래 순서로 자리가 있는 곳. 권한 목록이 있는 높이에 맞춘다.
@@ -293,7 +293,7 @@ struct PermitRowFace: View {
         HStack(spacing: 12) {
             PermitBadge(symbol: on ? "checkmark" : permit.symbol, color: on ? .green : .accentColor)
             VStack(alignment: .leading, spacing: 1) {
-                Text(permit.name).font(.system(size: 13.5, weight: .semibold)).minimumScaleFactor(0.75)
+                Text(permit.name).font(.system(size: 13.5, weight: .semibold)).minimumScaleFactor(0.75).lineLimit(permit.name.count > 24 ? 2 : 1)
                 Text(on ? L("켜짐") : note ?? permit.why).font(.system(size: 12)).foregroundStyle(GateLook.quiet)
             }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             if let action, !on { Button(action.title, action: action.run).buttonStyle(PermitButton()).keyboardShortcut(.defaultAction).disabled(busy) }
@@ -308,7 +308,7 @@ private struct PermitButton: ButtonStyle {
         @LocalState private var over = false
         @Environment(\.isEnabled) private var on
         var body: some View {
-            c.label.font(.system(size: 13, weight: .medium)).foregroundStyle(.white).padding(.horizontal, 13).frame(height: 29)
+            c.label.font(.system(size: 13, weight: .medium)).fixedSize().foregroundStyle(.white).padding(.horizontal, 13).frame(height: 29)
                 .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8, style: .continuous)).brightness(c.isPressed ? -0.1 : over ? 0.06 : 0).opacity(on ? 1 : 0.4)
                 .contentShape(Rectangle()).onHover { over = $0 }
         }
@@ -364,7 +364,7 @@ struct PermitCardView: View {
     }
     private var guide: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack { Text("\(look.permit.name) 켜기").font(.system(size: 13.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85); Spacer(minLength: 6); cross }.frame(height: 24).padding(.leading, 4).padding(.bottom, 8)
+            HStack { Text("\(look.permit.name) 켜기").font(.system(size: 13.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75); Spacer(minLength: 6); cross }.frame(height: 24).padding(.leading, 4).padding(.bottom, 8)
             if look.adding {
                 VStack(spacing: 4) {
                     AppTile().frame(width: 48, height: 48)

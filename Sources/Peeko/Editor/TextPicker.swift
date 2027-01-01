@@ -38,11 +38,11 @@ struct TextPanel: View {
                             Text(Self.fonts[i]).font(.system(size: 10, weight: .medium)).foregroundStyle(on ? Color.accentColor : .secondary)
                         }.frame(width: 48, height: 46)
                             .background(on ? Color.accentColor.opacity(0.13) : .primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
-                    }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).accessibilityLabel(Self.fonts[i] + L(" 서체")).accessibilityAddTraits(on ? .isSelected : [])
+                    }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).accessibilityLabel(L("\(Self.fonts[i]) 서체")).accessibilityAddTraits(on ? .isSelected : [])
                 }
             }.frame(width: 204).padding(.top, 12)
             HStack(spacing: 8) {
-                Segments(count: 2, selected: editor.bold ? 1 : 0, tint: .primary, cell: nil, name: { [L("보통"), L("굵게")][$0] }, pick: { editor.bold = $0 == 1 }) { i in Text(["보통", "굵게"][i]).font(.system(size: 12, weight: i == 0 ? .regular : .bold)) }
+                Segments(count: 2, selected: editor.bold ? 1 : 0, tint: .primary, cell: nil, name: { [L("보통‖굵기"), L("굵게")][$0] }, pick: { editor.bold = $0 == 1 }) { i in Text([L("보통‖굵기"), L("굵게")][i]).font(.system(size: 12, weight: i == 0 ? .regular : .bold)) }
                 Segments(count: 3, selected: editor.align, tint: .primary, cell: nil, name: { [L("왼쪽 맞춤"), L("가운데 맞춤"), L("오른쪽 맞춤")][$0] }, pick: { editor.align = $0 }) { i in Image(systemName: ["text.alignleft", "text.aligncenter", "text.alignright"][i]).font(.system(size: 12, weight: .medium)) }
             }.frame(width: 204).padding(.top, 10)
             TextSizeList(editor: editor, close: close)
