@@ -437,13 +437,17 @@ final class MovieModel: Observable {
         let t = trim, from = max(t.start, min(p.at, p.hit - 0.45)), to = min(t.end, max(p.hit + 0.5, min(p.at + p.length, p.hit + 2.5)))
         move(reel.source(from)); refresh(); deck.play(from: from, until: max(from + 0.1, to))
     }
-    private func finishSample() { guard sample != nil else { return }; let n = samples; Task { [weak self] in if let self, self.samples == n, !self.playing { self.endSample() } } }
+    private func finishSample() { guard sample != nil else { return }; let n = samples; Task { [weak self] in if let self, self.samples == n, !self.playing { self.endSample(waiting: true) } } }
     /// 들어 보던 것을 치운다. 재생선을 직접 옮겼으면 돌려놓지 않는다.
-    func endSample(back: Bool = true) {
+    /// waiting이 아니면 아직 읽고 있던 소리도 울리지 않는다.
+    func endSample(back: Bool = true, waiting: Bool = false) {
+        if !waiting { hearing += 1 }
         guard sample != nil else { return }
-        sample = nil; samples += 1; stopPlaying()
+        // 들어 보던 자리를 재생선으로 여기지 않게, 멈춘 뒤에 치우고 돌아와서 가까운 장면을 찾는다.
+        stopPlaying(); sample = nil; samples += 1
         guard !closed, progress == nil else { return }
         refresh(); if back { move(sampleBack) }
+        findBeat()
     }
     /// 다른 소리로 바꾸려고 고르는 중인 효과음.
     @Watched var swapping: UUID?

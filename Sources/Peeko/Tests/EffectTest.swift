@@ -99,7 +99,10 @@ enum EffectTest {
         check("저장할 것에는 들어가지 않음", m.effects == many && m.done.count == did && m.backing?.rows.joined().contains { $0.file == pop.file } != true, "")
         for _ in 0..<SelfTest.patient(400) where m.sample != nil { span[1] = max(span[1], m.playing ? m.time : 0); await nap(10) }
         await nap(100); check("앞뒤만 들려주고 재생선은 제자리로", m.sample == nil && !m.playing && span[1] > 2.5 && span[1] < 4.2 && abs(m.time - 2.2) < 0.01, "\(span) \(m.time)")
-        m.audition(pop); for _ in 0..<SelfTest.patient(100) where !m.playing { await nap(10) }; m.audition(tone("click-tap-medium")); await nap(150); check("이어서 들으면 새 소리로 바뀜", m.sample?.file == "tone-click-tap-medium", ""); m.seek(4.4); await nap(200); check("듣다가 재생선을 옮기면 거기 머묾", m.sample == nil && abs(m.time - 4.4) < 0.3, "\(m.time)")
+        m.audition(pop); for _ in 0..<SelfTest.patient(100) where !m.playing { await nap(10) }; m.audition(tone("click-tap-medium")); for _ in 0..<SelfTest.patient(150) where m.sample?.file != "tone-click-tap-medium" { await nap(10) }; check("이어서 들으면 새 소리로 바뀜", m.sample?.file == "tone-click-tap-medium", ""); m.seek(4.4); await nap(200); check("듣다가 재생선을 옮기면 거기 머묾", m.sample == nil && abs(m.time - 4.4) < 0.3, "\(m.time)")
+        // 읽는 동안 재생선을 옮기면 뒤늦게 울리지 않고, 듣다가 끊어도 지나가던 자리의 장면을 잡지 않는다.
+        m.stopPlaying(); let late = tone("bass-sub-drop-short"); m.songs[late.file] = nil; m.audition(late); m.seek(4.4); for _ in 0..<60 { await nap(10) }; check("읽는 동안 재생선을 옮기면 울리지 않음", m.sample == nil && !m.playing && abs(m.time - 4.4) < 0.01, "\(m.time)")
+        m.seek(3.3); m.audition(pop); for _ in 0..<SelfTest.patient(150) where !m.playing || m.time < 2.87 || m.time > 3.05 { await nap(5) }; m.endSample(); check("듣다가 끊어도 재생선의 장면을 봄", m.spotlight == nil && abs(m.time - 3.3) < 0.01, "\(m.time) \(String(describing: m.spotlight))")
         m.stopPlaying(); m.seek(2.3); m.choose(pop); await settle(m, many.count + 1); check("넣으면 들은 그 자리에", m.effects.last.map { $0.file == pop.file && abs($0.at - 2.5) < 1e-6 } == true && RecentTones.all.first == pop.id, "\(m.effects.last?.at ?? -1)"); m.undo()
         m.seek(8.8); check("가까이에 아무것도 없으면 재생선에", m.spotlight == nil, ""); m.choose(pop); await settle(m, many.count + 1); check("재생선 자리에 놓임", m.effects.last.map { abs($0.at - 8.8) < 0.02 } == true, ""); m.undo()
         func look(_ n: String) async {
