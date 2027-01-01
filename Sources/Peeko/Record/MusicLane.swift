@@ -222,7 +222,7 @@ struct MusicDrop: DropDelegate {
         }
     }
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        MainActor.assumeIsolated { if model.gate != nil, model.joining == nil { let g = gate(info); if g != model.gate { if g.index != model.gate?.index { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }; model.gate = g } }; if model.landing != nil { let u = spot(info); if model.landing?.at != u { model.landing?.at = u } } }
+        MainActor.assumeIsolated { if model.gate != nil, model.joining == nil { let g = gate(info); if g != model.gate { if g.index != model.gate?.index { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }; model.gate = g } }; if let l = model.landing { let u = spot(info, lead: l.lead); if model.landing?.at != u { model.landing?.at = u } } }
         return DropProposal(operation: .copy)
     }
     func dropExited(info: DropInfo) { MainActor.assumeIsolated { model.pulling = false; model.incoming = nil; model.landing = nil; if model.joining == nil { model.gate = nil } } }

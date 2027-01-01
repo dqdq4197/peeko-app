@@ -313,7 +313,14 @@ final class MovieModel: Observable {
     @Watched var tunes: [Tune] = [] { didSet { if tunes != oldValue { if let v = tune?.level, v > 0 { loudTune = v }; hear() } } }
     private(set) var loudTune = 0.6
     /// 놓은 효과음과 그 크기. 크기는 모두 함께 바뀐다.
-    @Watched var effects: [Effect] = []
+    @Watched var effects: [Effect] = [] {
+        didSet {
+            guard effects != oldValue else { return }
+            // 바꾸려던 것이 사라졌으면 새로 넣는 것으로 본다.
+            if let id = swapping, !effects.contains(where: { $0.id == id }) { swapping = nil }
+            if effects.map(\.shape) != oldValue.map(\.shape) { hear() }
+        }
+    }
     @Watched var effectLevel = 1.0 { didSet { if effectLevel != oldValue { if effectLevel > 0 { loudEffect = effectLevel }; hear() } } }
     private(set) var loudEffect = 1.0
     /// 입힌 목소리와 그 크기, 다듬은 소리를 쓰는지.
@@ -377,7 +384,7 @@ final class MovieModel: Observable {
     /// 말하는 동안(원본의 때).
     @Watched private(set) var speech: [Calm] = []
     /// 재생하고 있는 동영상에 깔린 소리.
-    private var placed: Backing?
+    private(set) var placed: Backing?
     /// 한 번 맞춰 보았으면 끌어 보라는 안내를 거둔다.
     @Watched var aimed = false
     /// 줌 칸을 끌기 시작할 때의 재생 위치.
@@ -645,8 +652,6 @@ final class MovieModel: Observable {
         b?.voiceLevel = take?.phase == .rolling ? 0 : sayLevel
         item.audioMix = Loudness.mix(item.asset.tracks(withMediaType: .audio), levels, music: b)
     }
-    /// 효과음 하나의 크기나 서서히가 바뀌었을 때.
-    func shaped() { hear() }
     private var tuned: [String: (AVURLAsset, AVAssetTrack)] = [:]
     /// 녹음을 시작하거나 끝낼 때 소리를 다시 맞춘다.
     func hearTake() { hear() }
@@ -729,7 +734,7 @@ final class MovieModel: Observable {
 
     private func start(_ job: @escaping @MainActor () async throws -> Void) {
         guard progress == nil else { return }
-        finishWriting(); stopPlaying()
+        finishWriting(); endSample(); stopPlaying()
         progress = 0
         work = Task {
             do { try await job() }
@@ -817,7 +822,7 @@ final class MovieModel: Observable {
     func deliver() async throws -> URL {
         var made: Result<URL, Error>?
         guard progress == nil else { throw CaptureError(L("이미 저장하는 중입니다.")) }
-        finishWriting(); stopPlaying(); progress = 0
+        finishWriting(); endSample(); stopPlaying(); progress = 0
         let job = Task { do { made = .success(try await export()) } catch { made = .failure(error) }; progress = nil; crammed = false }
         work = job; await job.value
         return try made!.get()

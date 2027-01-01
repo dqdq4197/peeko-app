@@ -18,7 +18,8 @@ struct Sfx: Identifiable, Equatable, Hashable {
     /// 영상에 적어 두는 이름.
     var file: String { Self.mark + id }
     var url: URL { Self.folder.appendingPathComponent(id + ".m4a") }
-    static let folder = (Bundle.main.resourceURL ?? Bundle.main.bundleURL).appendingPathComponent("Sounds", isDirectory: true)
+    /// 앱이 알려 주는 주소는 앱을 기준으로 한 상대 주소라, 그대로 끌면 받는 쪽이 읽지 못한다.
+    static let folder = (Bundle.main.resourceURL ?? Bundle.main.bundleURL).absoluteURL.appendingPathComponent("Sounds", isDirectory: true)
 
     static func of(_ file: String) -> Sfx? { file.hasPrefix(mark) ? table[String(file.dropFirst(mark.count))] : nil }
     static func of(_ url: URL) -> Sfx? { url.deletingLastPathComponent().standardizedFileURL.path == folder.standardizedFileURL.path ? table[url.deletingPathExtension().lastPathComponent] : nil }

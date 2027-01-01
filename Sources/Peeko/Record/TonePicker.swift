@@ -86,7 +86,7 @@ struct ToneTile: View {
     @LocalState private var over = false
     @LocalState private var beat = 0
     @LocalState private var wait: Task<Void, Never>?
-    @LocalState private var pressed = Date.distantPast
+    @LocalState private var pressed = -Double.infinity
     @Still private var still
     static let height: CGFloat = 54
     private func hear() { wait?.cancel(); beat += 1; model.audition(tone) }
@@ -108,7 +108,7 @@ struct ToneTile: View {
             over = on; wait?.cancel()
             if on, hovers { wait = Task { try? await Moment.wait(0.25); if !Task.isCancelled { hear() } } }
         }
-        .onTapGesture { let now = Date(); if now.timeIntervalSince(pressed) < NSEvent.doubleClickInterval { pressed = .distantPast; put() } else { pressed = now; hear() } }.help(swaps ? "눌러서 듣고, 두 번 눌러 바꾸기" : "눌러서 듣고, 두 번 누르거나 끌어서 넣기")
+        .onTapGesture { let now = Moment.pressed; if now - pressed < NSEvent.doubleClickInterval { pressed = -.infinity; put() } else { pressed = now; hear() } }.help(swaps ? "눌러서 듣고, 두 번 눌러 바꾸기" : "눌러서 듣고, 두 번 누르거나 끌어서 넣기")
         .onDisappear { wait?.cancel() }
         .onDrag { model.endSample(); MusicDrop.carried = tone.url; return NSItemProvider(object: tone.url as NSURL) } preview: {
             Text(tone.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, 12).frame(height: 28).background(Color.effect, in: Capsule())

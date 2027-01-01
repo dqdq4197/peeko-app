@@ -268,7 +268,7 @@ extension MovieModel {
         var e = effects[i]; run(&e)
         if e.level == 1 { e.level = nil }; if e.pitch == 0 { e.pitch = nil }; if e.rise == 0 { e.rise = nil }; if e.fall == 0 { e.fall = nil }
         guard e != effects[i] else { return }
-        if before != nil { effects[i] = e; shaped() } else { edit { effects[i] = e }; shaped() }
+        if before != nil { effects[i] = e } else { edit { effects[i] = e } }
     }
 
     /// 클릭과 줌, 글과 표시가 나오는 때에 어울리는 소리. 이미 소리가 놓인 때는 건너뛴다.
@@ -295,7 +295,10 @@ extension MovieModel {
             do {
                 for f in Set(all.map(\.file)) where songs[f] == nil { let u = try Effect.url(f); let s = try await Task.detached { try await Song.load(u) }.value; songs[f] = s }
                 guard !closed, progress == nil else { return }
-                endEdit(); edit { effects += all }; layer = .effect; choosing = false
+                // 읽는 동안 놓인 소리나 바뀐 장면까지 보고 넣는다.
+                endEdit(); let all = fitting.filter { songs[$0.file] != nil }
+                guard !all.isEmpty else { return }
+                edit { effects += all }; layer = .effect; choosing = false
                 HUD.show(L("어울리는 소리 \(all.count)개를 넣었습니다"))
             } catch { HUD.show(L("소리를 넣을 수 없습니다")) }
         }

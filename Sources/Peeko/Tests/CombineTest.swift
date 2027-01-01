@@ -7,14 +7,16 @@ import SwiftUI
 final class FakeDrag: NSObject, NSDraggingInfo {
     let draggingPasteboard: NSPasteboard
     var spot: CGPoint
-    init(_ p: NSPasteboard, _ spot: CGPoint) { draggingPasteboard = p; self.spot = spot }
+    init(_ p: NSPasteboard, _ spot: CGPoint) { draggingPasteboard = p; self.spot = spot; Self.last += 1; draggingSequenceNumber = Self.last }
     var draggingLocation: NSPoint { spot }
     var draggingDestinationWindow: NSWindow? { nil }
     var draggingSourceOperationMask: NSDragOperation { .copy }
     var draggedImageLocation: NSPoint { spot }
     var draggedImage: NSImage? { nil }
     var draggingSource: Any? { nil }
-    var draggingSequenceNumber: Int { 1 }
+    /// 끌 때마다 다르다. 같으면 앞의 끌기가 이어지는 것으로 본다.
+    private static var last = 0
+    let draggingSequenceNumber: Int
     func slideDraggedImage(to screenPoint: NSPoint) {}
     var draggingFormation: NSDraggingFormation = .default
     var animatesToDestination = false
