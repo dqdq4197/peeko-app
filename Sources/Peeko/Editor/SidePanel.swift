@@ -14,6 +14,8 @@ struct SidePanel<Extra: View, Content: View>: View {
     let close: () -> Void
     /// 스크롤하지 않고 다 보이는 데 필요한 높이를 알린다.
     var needs: (CGFloat) -> Void = { _ in }
+    /// 다른 화면으로 넘어가면 맨 위부터 보인다.
+    var page = ""
     @ViewBuilder let extra: () -> Extra
     @ViewBuilder let content: () -> Content
     @LocalState private var more = false
@@ -41,6 +43,7 @@ struct SidePanel<Extra: View, Content: View>: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { needs($0 + 40) }
                         .onGeometryChange(for: Bool.self) { g in g.frame(in: .scrollView).maxY > (g.bounds(of: .scrollView)?.height ?? .infinity) + 6 } action: { more = $0 }
                 }
+                .id(page)
                 // 아래에 더 있으면 흐려져서 알려 준다. 끝까지 내리면 걷힌다.
                 .overlay(alignment: .bottom) {
                     LinearGradient(colors: [Color(nsColor: .windowBackgroundColor).opacity(0), Color(nsColor: .windowBackgroundColor)], startPoint: .top, endPoint: .bottom)

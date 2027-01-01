@@ -5645,6 +5645,26 @@
         }
       }
     },
+    "눌러서 듣고, 두 번 누르거나 끌어서 넣기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Click to listen, double-click or drag to add"
+          }
+        }
+      }
+    },
+    "눌러서 듣고, 두 번 눌러 바꾸기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Click to listen, double-click to use"
+          }
+        }
+      }
+    },
     "눌러서 듣기" : {
       "localizations" : {
         "en" : {
@@ -7095,6 +7115,16 @@
         }
       }
     },
+    "마우스를 올리면 듣기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play on Hover"
+          }
+        }
+      }
+    },
     "마이크" : {
       "localizations" : {
         "en" : {
@@ -7831,6 +7861,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "All apps must be allowed"
+          }
+        }
+      }
+    },
+    "모든 장면에 한 번에 넣기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to All Moments"
           }
         }
       }
@@ -9035,6 +9075,16 @@
         }
       }
     },
+    "비슷한 소리" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Similar Sounds"
+          }
+        }
+      }
+    },
     "비우면 지워집니다" : {
       "localizations" : {
         "en" : {
@@ -9955,16 +10005,6 @@
         }
       }
     },
-    "소리로 돌아가기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Back to Sound"
-          }
-        }
-      }
-    },
     "소리를 넣을 수 없습니다" : {
       "localizations" : {
         "en" : {
@@ -10781,6 +10821,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Use the keys you already know?"
+          }
+        }
+      }
+    },
+    "쓰임새" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Categories"
           }
         }
       }
@@ -13137,6 +13187,16 @@
         }
       }
     },
+    "이 글에 어울리는 소리" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sounds for This Text"
+          }
+        }
+      }
+    },
     "이 녹화에는 누른 곳의 기록이 없다" : {
       "localizations" : {
         "en" : {
@@ -13347,12 +13407,32 @@
         }
       }
     },
+    "이 줌에 어울리는 소리" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sounds for This Zoom"
+          }
+        }
+      }
+    },
     "이 창을 찍어서 순서대로 번호를 달아 줘" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Capture this window and number the steps"
+          }
+        }
+      }
+    },
+    "이 클릭에 어울리는 소리" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sounds for This Click"
           }
         }
       }
@@ -13403,6 +13483,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delete This Annotation"
+          }
+        }
+      }
+    },
+    "이 표시에 어울리는 소리" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sounds for This Annotation"
           }
         }
       }
@@ -14971,16 +15061,6 @@
         }
       }
     },
-    "재생선 자리에 넣기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add at playhead"
-          }
-        }
-      }
-    },
     "재생선 자리에 줌 넣기" : {
       "localizations" : {
         "en" : {
@@ -15803,16 +15883,6 @@
         }
       }
     },
-    "즐겨 쓰는 소리" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Favorites"
-          }
-        }
-      }
-    },
     "즐겨 쓰는 소리에 넣기" : {
       "localizations" : {
         "en" : {
@@ -15829,6 +15899,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove from Favorites"
+          }
+        }
+      }
+    },
+    "즐겨찾기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favorites"
           }
         }
       }
@@ -16919,6 +16999,16 @@
         }
       }
     },
+    "최근에 넣은 소리" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recently Added"
+          }
+        }
+      }
+    },
     "최근에 연 파일" : {
       "localizations" : {
         "en" : {
@@ -16975,6 +17065,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Recommended Look"
+          }
+        }
+      }
+    },
+    "추천 소리" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggested Sounds"
           }
         }
       }

@@ -219,7 +219,7 @@ final class MovieModel: Observable {
     var trim: Trim { reel.window }
     /// 재생 위치(원본의 때).
     @Watched private(set) var time = 0.0 { didSet { if time != oldValue { look() } } }
-    @Watched private(set) var playing = false { didSet { if playing { glances.end() } } }
+    @Watched private(set) var playing = false { didSet { if playing { glances.end() } else if oldValue { finishSample(); findBeat() } } }
     /// 재생하는 빠르기(음수는 거꾸로)와, 고른 것을 되풀이하고 있는지.
     @Watched private(set) var gait = 1.0
     @Watched private(set) var looping = false
@@ -415,7 +415,36 @@ final class MovieModel: Observable {
     /// 조각 패널을 직접 닫았는지.
     var hushed = false
     /// 소리 패널에서 효과음을 고르고 있는지.
-    @Watched var choosing = false { didSet { if !choosing, swapping != nil { swapping = nil } } }
+    @Watched var choosing = false { didSet { if choosing { if !oldValue { shelf = nil; findBeat() } } else { swapping = nil; endSample() } } }
+    /// 효과음 고르기에서 들어가 있는 묶음.
+    @Watched var shelf: String?
+    /// 재생선 가까이에서 일어나는 일. 어울리는 소리를 고르고, 소리를 그때에 맞춘다.
+    @Watched private(set) var spotlight: Beat?
+    func findBeat() { guard choosing, sample == nil else { return }; let b = beat(near: reel.joined(time)); if b != spotlight { spotlight = b } }
+    /// 넣기 전에 장면과 함께 들어 보는 소리. 저장할 때처럼 영상에 얹어 재생하므로 들은 그대로 들어간다.
+    private(set) var sample: Effect?
+    private var sampleBack = 0.0, samples = 0
+    var sampleHome: Double { sampleBack }
+    /// 마지막으로 들어 보려 한 것. 늦게 읽힌 앞의 소리가 뒤늦게 울리지 않게 한다.
+    var hearing = 0
+    /// 소리가 가장 세게 울리는 순간을 그 장면에 맞춰 앞뒤만 한 번 재생하고, 재생선은 있던 자리로 돌려놓는다.
+    func hear(_ e: Effect, with s: Song) {
+        guard progress == nil, take == nil, before == nil else { return }
+        let back = sample == nil ? time : sampleBack
+        finishWriting(); stopPlaying()
+        sampleBack = back; samples += 1; songs[e.file] = s; sample = e
+        guard let p = place(e) else { endSample(); return }
+        let t = trim, from = max(t.start, min(p.at, p.hit - 0.45)), to = min(t.end, max(p.hit + 0.5, min(p.at + p.length, p.hit + 2.5)))
+        move(reel.source(from)); refresh(); deck.play(from: from, until: max(from + 0.1, to))
+    }
+    private func finishSample() { guard sample != nil else { return }; let n = samples; Task { [weak self] in if let self, self.samples == n, !self.playing { self.endSample() } } }
+    /// 들어 보던 것을 치운다. 재생선을 직접 옮겼으면 돌려놓지 않는다.
+    func endSample(back: Bool = true) {
+        guard sample != nil else { return }
+        sample = nil; samples += 1; stopPlaying()
+        guard !closed, progress == nil else { return }
+        refresh(); if back { move(sampleBack) }
+    }
     /// 다른 소리로 바꾸려고 고르는 중인 효과음.
     @Watched var swapping: UUID?
     /// 소리 패널에서 펼친 줄.
@@ -559,7 +588,7 @@ final class MovieModel: Observable {
     /// 조각이나 빠르기가 바뀌었으면 이은 동영상으로 바꿔 끼운다. 보이던 장면은 새 장면이 준비될 때까지 남는다.
     @discardableResult func refresh() -> Bool {
         let raw = raw, bare = clean || raw != nil && (remakes || side == .pointer || side == .face)
-        let sound = backing
+        let sound = sample == nil ? backing : rehearsal
         guard bare != clean || stock != laid || !(sound ?? Backing()).fits(placed ?? Backing()) || reel.plan.map({ [$0.start, $0.end, $0.rate] }) != plan.map({ [$0.start, $0.end, $0.rate] }) else { return false }
         let next = reel.plan, lanes = bare ? basis.bare : basis.lanes
         func build() throws -> Cut {
@@ -604,7 +633,7 @@ final class MovieModel: Observable {
         // 놓인 자리는 재생하고 있는 동영상의 것을, 크기는 지금 것을 쓴다.
         var b = placed
         if b?.music != nil { guard let m = tune, let score else { return }; b?.music = .init(file: m.file, score: score, level: m.level) }
-        b?.level = effectLevel
+        b?.level = sample != nil && effectLevel == 0 ? 1 : effectLevel
         let now = Dictionary(effects.map { ($0.id, $0.shape) }, uniquingKeysWith: { a, _ in a })
         let rows = b?.rows ?? []
         b?.rows = rows.map { $0.map { s in var s = s; if let id = s.id, let n = now[id] { s.shape = n }; return s } }
@@ -654,7 +683,8 @@ final class MovieModel: Observable {
         rewind(); deck.play(from: trim.start, until: trim.end)
     }
     /// 원본의 때로 옮긴다.
-    func seek(_ t: Double) {
+    func seek(_ t: Double) { endSample(back: false); move(t); findBeat() }
+    private func move(_ t: Double) {
         let u = reel.joined(min(duration, max(0, t)))
         sought = true
         time = reel.isCut(t) ? reel.source(u) : min(duration, max(0, t))

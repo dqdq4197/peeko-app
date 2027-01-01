@@ -14,15 +14,15 @@ struct SoundSide: View {
     let model: MovieModel
     var close: () -> Void = {}, needs: (CGFloat) -> Void = { _ in }
     var body: some View {
-        SidePanel(title: L("소리"), key: "A", tabs: model.choosing ? AnyView(back) : nil, close: close, needs: needs) {
+        SidePanel(title: L("소리"), key: "A", tabs: model.choosing ? AnyView(back) : nil, close: close, needs: needs, page: model.choosing ? model.shelf ?? "picker" : "") {
             if model.choosing { PanelChip(name: L("내 파일…"), hint: L("내 소리 파일을 효과음으로 넣기")) { model.chooseEffect() }.transition(.opacity) }
         } content: { SoundPanel(model: model) }
     }
     private var back: some View {
-        Button { model.choosing = false } label: {
-            HStack(spacing: 5) { Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary); Text(model.swapping == nil ? L("효과음") : L("다른 소리로 바꾸기")).font(.system(size: 13, weight: .semibold)) }
+        Button { if model.shelf != nil { model.shelf = nil } else { model.choosing = false } } label: {
+            HStack(spacing: 5) { Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary); Text(model.shelf.map { $0 == TonePicker.star ? L("즐겨찾기") : $0 } ?? (model.swapping == nil ? L("효과음") : L("다른 소리로 바꾸기"))).font(.system(size: 13, weight: .semibold)) }
                 .padding(.horizontal, 7).frame(height: 28).contentShape(Rectangle())
-        }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("소리로 돌아가기").accessibilityLabel("소리로 돌아가기")
+        }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("뒤로").accessibilityLabel("뒤로")
     }
 }
 

@@ -13,6 +13,8 @@ struct Sfx: Identifiable, Equatable, Hashable {
     func hash(into h: inout Hasher) { h.combine(id) }
 
     static let mark = "tone-"
+    /// 즐겨찾기와 최근 소리를 적어 두는 곳. 점검할 때는 사용자의 설정을 건드리지 않는다.
+    @MainActor static var defaults = UserDefaults.standard
     /// 영상에 적어 두는 이름.
     var file: String { Self.mark + id }
     var url: URL { Self.folder.appendingPathComponent(id + ".m4a") }
@@ -181,7 +183,81 @@ struct Sfx: Identifiable, Equatable, Hashable {
 enum StarTones {
     static let key = "starTones"
     static var all: Set<String> {
-        get { Set(UserDefaults.standard.stringArray(forKey: key) ?? []) }
-        set { UserDefaults.standard.set(newValue.sorted(), forKey: key) }
+        get { Set(Sfx.defaults.stringArray(forKey: key) ?? []) }
+        set { Sfx.defaults.set(newValue.sorted(), forKey: key) }
     }
+}
+
+/// 최근에 넣은 효과음. 새로 넣은 것이 앞에 온다.
+@MainActor
+enum RecentTones {
+    static let key = "recentTones", most = 4
+    static var all: [String] { Sfx.defaults.stringArray(forKey: key) ?? [] }
+    static func use(_ id: String) { Sfx.defaults.set(Array(([id] + all.filter { $0 != id }).prefix(most)), forKey: key) }
+}
+
+extension Sfx {
+    /// 같은 갈래에서 길이와 울리는 모양이 가까운 소리.
+    var alike: [Sfx] {
+        func kind(_ s: Sfx) -> Substring { s.id.prefix { $0 != "-" } }
+        func far(_ s: Sfx) -> Double { (kind(s) == kind(self) ? 0 : 1) + abs(log2(max(0.05, s.seconds) / max(0.05, seconds))) * 0.3 + Double(zip(s.wave, wave).reduce(0) { $0 + abs($1.0 - $1.1) }) / 24 }
+        return Array(Self.all.filter { $0 != self && $0.group == group }.sorted { far($0) < far($1) }.prefix(4))
+    }
+    static func icon(_ group: String) -> String {
+        let all = ["wind", "sparkles", "cursorarrow.click", "bolt", "bell", "face.smiling", "gamecontroller", "textformat"], i = groups.firstIndex(of: group) ?? 0
+        return all[min(i, all.count - 1)]
+    }
+}
+
+/// 영상에서 소리를 맞출 만한 순간.
+struct Beat: Equatable {
+    enum Kind { case click, near, away, words, sign }
+    var kind: Kind
+    /// 원본의 때.
+    var at: Double
+    var name: String {
+        switch kind {
+        case .click: L("이 클릭에 어울리는 소리")
+        case .near, .away: L("이 줌에 어울리는 소리")
+        case .words: L("이 글에 어울리는 소리")
+        case .sign: L("이 표시에 어울리는 소리")
+        }
+    }
+    /// 첫 소리가 '장면에 맞는 소리 넣기'에서 쓰는 것이다.
+    static func picks(_ k: Kind?) -> [String] {
+        switch k {
+        case .click: ["click-mouse-medium", "click-button-medium", "pop-small-out", "click-tap-medium"]
+        case .near: ["move-zoom-in", "whoosh-medium-medium", "whoosh-fast-medium", "swish-medium"]
+        case .away: ["move-zoom-out", "whoosh-fast-medium", "swish-medium", "whoosh-medium-medium"]
+        case .words: ["pop-medium-out", "pop-large-out", "whoosh-fast-medium", "notification-success-chime"]
+        case .sign: ["pop-small-out", "swish-medium", "writing-marker-draw", "pop-medium-out"]
+        case nil: ["whoosh-medium-medium", "pop-medium-out", "click-mouse-medium", "notification-success-chime"]
+        }
+    }
+}
+
+extension MovieModel {
+    var beats: [Beat] {
+        clicks.map { Beat(kind: .click, at: $0.t) }
+            + (zoomOn ? zooms.flatMap { z in [Beat(kind: .near, at: (z.approach.lowerBound + z.approach.upperBound) / 2), Beat(kind: .away, at: z.end - z.fall / 2)] } : [])
+            + notes.map { Beat(kind: .words, at: $0.start) } + signs.map { Beat(kind: .sign, at: $0.start) }
+    }
+    /// u(이은 때)에서 이만큼 안에 있는 것 가운데 가장 가까운 것.
+    func beat(near u: Double, within reach: Double = 0.6) -> Beat? {
+        beats.filter { $0.at.isFinite && !reel.isCut($0.at) }.map { ($0, abs(reel.joined($0.at) - u)) }.filter { $0.1 <= reach }.min { $0.1 < $1.1 }?.0
+    }
+    /// 고른 소리가 놓일 때(이은 때). 가까이에 맞출 순간이 없으면 재생선이다.
+    private func landing(_ t: Sfx) -> Double { max(trim.start + t.hit, reel.joined(spotlight?.at ?? (sample == nil ? time : sampleHome))) }
+    /// 넣으면 들릴 그대로, 장면과 함께 들려준다.
+    func audition(_ t: Sfx) {
+        guard progress == nil, take == nil else { return }
+        Listen.note(t.file)
+        let old = effects.first { $0.id == swapping }
+        var e = old ?? Effect(file: t.file, name: t.name, at: reel.source(min(max(trim.start, trim.end - 0.05), landing(t))))
+        e.id = UUID(); e.file = t.file; e.name = t.name
+        if let s = songs[t.file] { hear(e, with: s); return }
+        hearing += 1; let n = hearing
+        Task { if let s = try? await Task.detached(operation: { try await Song.load(t.url) }).value, hearing == n, choosing, !closed { hear(e, with: s) } }
+    }
+    func choose(_ t: Sfx) { hearing += 1; let u = swapping == nil ? landing(t) : nil; endSample(); stopPlaying(); addEffect(t, at: u) }
 }

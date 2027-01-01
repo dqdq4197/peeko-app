@@ -92,6 +92,7 @@ enum Listen {
     /// 점검할 때는 소리를 내지 않는다.
     static var silent = false
     private(set) static var last: String?
+    static func note(_ file: String) { last = file }
     static func play(_ file: String, _ level: Double = 1) { play(Effect(file: file, name: "", at: 0), level) }
     /// 이 소리만의 크기와 높낮이까지 더해서 들려준다.
     static func play(_ e: Effect, _ level: Double = 1) {
@@ -186,9 +187,12 @@ extension MovieModel {
         let hit = reel.joined(e.at), at = max(0, hit - e.lead)
         return (at, s.seconds / e.rate - (at - (hit - e.lead)), hit)
     }
-    var shots: [Backing.Shot] {
+    var shots: [Backing.Shot] { shots(effects) }
+    /// 들어 보는 소리까지 더한 것. 바꿀 소리를 고르는 중이면 그 자리의 것 대신 들린다.
+    var rehearsal: Backing? { sample.map { s in Backing(music: backing?.music, rows: Backing.rows(shots(effects.filter { $0.id != swapping } + [s])), voice: voiceShots) } }
+    private func shots(_ all: [Effect]) -> [Backing.Shot] {
         let t = trim
-        return effects.compactMap { e in
+        return all.compactMap { e in
             guard let p = place(e), p.hit >= t.start - 1e-6, p.hit < t.end - 0.01 else { return nil }
             // 앞을 자른 곳에 걸치면 남은 뒤쪽만 들린다.
             let from = max(p.at, t.start), skip = from - (p.hit - e.lead)
@@ -202,7 +206,7 @@ extension MovieModel {
 
     /// u는 이은 때. 없으면 재생선 자리에 넣는다.
     func addEffect(_ c: Chime, at u: Double? = nil) { insert(name: c.name, at: u) { let u = try c.url(); return (c.file, try await Song.load(u)) } }
-    func addEffect(_ t: Sfx, at u: Double? = nil) { insert(name: t.name, at: u, lead: t.hit) { (t.file, try await Song.load(t.url)) } }
+    func addEffect(_ t: Sfx, at u: Double? = nil) { RecentTones.use(t.id); insert(name: t.name, at: u, lead: t.hit) { (t.file, try await Song.load(t.url)) } }
     func addEffect(_ url: URL, at u: Double? = nil) {
         if let t = Sfx.of(url) { addEffect(t, at: u); return }
         if let c = Chime.of(url) { addEffect(c, at: u); return }
@@ -212,6 +216,7 @@ extension MovieModel {
     }
     private func insert(name: String, at u: Double?, lead: Double = 0, _ read: @escaping @Sendable () async throws -> (String, Song)) {
         guard progress == nil else { return }
+        endSample()
         // 바꿀 소리를 고르는 중이면 자리와 설정은 두고 소리만 바꾼다.
         if let id = swapping, u == nil { swap(id, name, read); return }
         // 읽는 동안 재생선이 움직여도 누른 때의 자리에 넣는다.
