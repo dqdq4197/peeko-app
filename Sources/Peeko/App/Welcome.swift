@@ -42,12 +42,18 @@ final class WelcomeModel: ObservableObject {
         if setup.state == .off, !later { return .offer }
         return !allowed ? .set : shot ? .took : .press
     }
+    /// 넘겨받을 단축키를 늘어놓을지.
+    var listsKeys: Bool { keys == .offer || setup.state == .on }
     func go(_ s: Step) {
         // 이미 켜져 있으면 물어볼 것이 없다.
         show(s == .permission && allowed ? .keys : s)
     }
     /// 지나온 단계를 다시 본다.
-    func back(_ s: Step) { if s.rawValue < step.rawValue { show(s) } }
+    func back(_ s: Step) {
+        guard s.rawValue < step.rawValue else { return }
+        later = false   // 단축키를 다시 보러 왔으면 다시 묻는다
+        show(s)
+    }
     private func show(_ s: Step) {
         canceled = false; step = s
         defaults.set(step.rawValue, forKey: Pref.welcomeStep)   // 권한 때문에 다시 열려도 이어서 한다
@@ -57,7 +63,7 @@ final class WelcomeModel: ObservableObject {
     }
     /// 넘겨받지 않고 넘어간다.
     func skipKeys() {
-        if setup.state == .manual { setup.restore() }
+        giveBack()
         later = true
         if !allowed { go(.done) }
     }
@@ -84,11 +90,13 @@ final class WelcomeModel: ObservableObject {
     }
     /// 창을 닫았다. 권한을 켜기 전에 닫았으면 마친 것이 아니므로, 다음에 켜면 하던 곳에서 다시 나온다.
     func closed() {
-        if !defaults.bool(forKey: Pref.welcomed), !allowed, step == .hello || step == .permission { return }
+        if !defaults.bool(forKey: Pref.welcomed), !allowed, step == .hello || step == .permission { giveBack(); return }
         finished()
     }
+    /// 끄다가 만 macOS 단축키를 돌려준다.
+    private func giveBack() { if setup.state == .manual { setup.restore() } }
     func finished() {
-        if setup.state == .manual { setup.restore() }
+        giveBack()
         defaults.set(true, forKey: Pref.welcomed)
         defaults.removeObject(forKey: Pref.welcomeStep)
     }

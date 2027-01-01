@@ -17,7 +17,7 @@ final class PermissionModel: ObservableObject {
         var request: () -> Void = { _ = CGRequestScreenCaptureAccess() }
         var reset: () async -> Bool = { await PermissionModel.resetOwn() }
         var settings: () -> Void = { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!) }
-        var relaunch: @MainActor () -> Void = { WelcomeWindow.relaunch() }
+        var relaunch: @MainActor () -> Void = { Reopen.run() }
         var identity: () -> String? = { PermissionModel.identity }
     }
 

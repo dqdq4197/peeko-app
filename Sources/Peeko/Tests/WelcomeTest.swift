@@ -89,6 +89,14 @@ enum WelcomeTest {
         locked.go(.keys); k.accept(); let set = locked.keys == .set
         k.restore(); locked.skipKeys()
         check("권한이 없으면 찍어 보라고 하지 않음", set && locked.step == .done, "\(locked.step)")
+        locked.back(.keys)
+        check("거절한 뒤 돌아오면 다시 묻고, 거절한 동안에는 지정되지 않은 키를 보이지 않음", locked.keys == .offer && locked.listsKeys && m.keys == .took && !m.listsKeys, "\(locked.keys) \(m.listsKeys)")
+        // 직접 끄기를 기다리다가 권한 단계로 돌아가 닫아도 macOS 단축키를 돌려준다.
+        let was = (on, stuck, d.bool(forKey: Pref.welcomed)); stuck = true; on = Set(ids); turned = []
+        d.removeObject(forKey: Pref.welcomed); k.accept(); let hung = k.state == .manual
+        locked.back(.permission); locked.closed()
+        check("도중에 닫아도 끈 macOS 단축키를 돌려줌", hung && k.state == .off && ids.allSatisfy { turned.contains("\($0)+") } && !d.bool(forKey: Pref.welcomed), "\(k.state) \(turned)")
+        (on, stuck) = (was.0, was.1); d.set(was.2, forKey: Pref.welcomed); turned = []
         // 켰지만 다시 열어야 하는 것을 알아채고, 권한을 켜기 전에 닫으면 다음에 하던 곳부터 나온다.
         var half = false
         d.set(1, forKey: Pref.welcomeStep)

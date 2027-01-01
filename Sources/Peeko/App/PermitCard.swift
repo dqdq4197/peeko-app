@@ -10,7 +10,7 @@ final class PermitCard {
         var allowed: (Permit) -> Bool = { $0.allowed }
         /// 켰지만 앱을 다시 열어야 적용되는지.
         var turned: @MainActor (Permit) -> Bool = { PermitWatch.shared.turned($0) }
-        var reopen: @MainActor () -> Void = { WelcomeWindow.relaunch() }
+        var reopen: @MainActor () -> Void = { Reopen.run() }
         var pane: @MainActor () -> CGRect? = { SystemSettings.frame() }
         var front: @MainActor () -> Bool = { SystemSettings.front }
         /// macOS가 권한을 묻는 창이 떠 있는지.

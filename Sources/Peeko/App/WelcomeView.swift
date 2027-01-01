@@ -129,8 +129,8 @@ struct WelcomeView: View {
         case .permission:
             if model.allowed { main(L("계속")) { model.go(.keys) } }
             else {
-                if model.turned { main(L("Peeko 다시 열기")) { WelcomeWindow.relaunch() } } else { main(model.asked ? L("설정 열기…") : L("권한 켜기…"), action: ask) }
-                if model.returned, !model.turned { second(L("켰다면 Peeko 다시 열기")) { WelcomeWindow.relaunch() } }
+                if model.turned { main(L("Peeko 다시 열기")) { Reopen.run() } } else { main(model.asked ? L("설정 열기…") : L("권한 켜기…"), action: ask) }
+                if model.returned, !model.turned { second(L("켰다면 Peeko 다시 열기")) { Reopen.run() } }
                 link(L("나중에")) { model.go(.keys) }
             }
         case .keys:
@@ -195,7 +195,8 @@ struct WelcomeView: View {
                 Text(mine ? "이 키를 누르면 **Peeko**가 찍습니다" : setup.conflicts.isEmpty ? "지금은 아무도 쓰지 않는 키입니다" : "지금은 이 키를 누르면 **macOS**가 찍습니다").font(.system(size: 15)).foregroundStyle(.secondary)
                     .id(mine).transition(still ? .opacity : .offset(y: 8).combined(with: .opacity))
                 if let c = combo { KeyCaps(caps: c.caps, down: model.taking, live: model.keys == .press || model.keys == .took) { if model.keys == .press { Task { await model.take() } } } }
-                KeyTicks(setup: setup)
+                // 넘겨받지 않기로 했으면 지정되지 않은 키를 늘어놓지 않는다.
+                if model.listsKeys { KeyTicks(setup: setup) }
             }
             // 단축키를 넘겨받은 뒤라야 겹친다.
             if !rivals.isEmpty, setup.state == .on, model.keys != .took {
