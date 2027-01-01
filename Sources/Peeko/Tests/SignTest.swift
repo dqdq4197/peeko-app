@@ -23,6 +23,32 @@ enum SignTest {
     }()
     private static func pops(_ t: Double) -> Bool { t > 2 && t <= 2.5 }
 
+    /// 흐림은 칸의 경계가 보이지 않게 이어지고, 칸이 가진 색보다 많은 것을 드러내지 않는다.
+    static func haze(_ check: (String, Bool, String) -> Void) {
+        let space = ZoomPainter.film, bars: (Int, Int) -> (UInt8, UInt8, UInt8) = { x, _ in x % 4 < 2 ? (250, 250, 250) : (20, 20, 20) }
+        func row(_ i: CGImage) -> [Int] { (0..<i.width).map { Int(EditorTest.pixel(i, $0, i.height / 2)[0]) } }
+        guard let hard = Blocks.make(12, 4, space, bars), let soft = Blocks.make(12, 4, space, soft: true, bars), let even = Blocks.make(5, 1, space, soft: true, { _, _ in (90, 140, 200) }) else { check("흐린 그림 만들기", false, ""); return }
+        let r: [Int] = row(soft)
+        var bend = 0; for i in 1..<(r.count - 1) { let side: Int = r[i - 1] + r[i + 1]; bend = max(bend, abs(side - 2 * r[i])) }
+        check("모자이크는 칸 그대로", hard.width == 12 && hard.height == 4, "\(hard.width)")
+        check("흐림에 칸의 경계가 보이지 않음", r.count == 96 && bend <= 6, "\(r.count) \(bend)")
+        // 읽을 때 색 공간을 바꾸며 1쯤 어긋나므로 같은 색의 모자이크와 견준다.
+        let plain = row(hard), low = plain.min()!, high = plain.max()!
+        check("흐림이 칸의 색을 넘지 않음", r.min()! >= low && r.max()! <= high && r.max()! - r.min()! > 100, "\(r.min()!)~\(r.max()!) 칸 \(low)~\(high)")
+        let same = Blocks.make(5, 1, space) { _, _ in (90, 140, 200) }.map { EditorTest.pixel($0, 2, 0) } ?? []
+        check("한 가지 색은 흐려도 그 색", !same.isEmpty && (0..<even.width).allSatisfy { EditorTest.pixel(even, $0, 1) == same }, "\(same)")
+        // 확대해서 가림막이 화면 밖으로 이어질 때 화면 끝이 어두워지지 않는다.
+        let card = CGSize(width: 600, height: 400), veil = Sign(kind: .veil, start: 0, end: 1, ax: 0, ay: 0.2, bx: 1, by: 0.8, at: 0.5)
+        var look = veil.look; look.cover = .blur
+        if let film = SignFilm([.init(sign: veil, ride: .still, from: 0, to: 1)], reel: Reel(duration: 1), card: card, source: card, space: space) {
+            let sight = SignSight(id: veil.id, kind: .veil, look: look, a: CGPoint(x: -500, y: 80), b: CGPoint(x: 900, y: 320), alpha: 1, grown: 1, part: CGRect(x: 0, y: 0.2, width: 1, height: 0.6), word: nil)
+            let white = CIImage(color: .white).cropped(to: CGRect(origin: .zero, size: card)), out = CIContext(options: [.workingColorSpace: NSNull()]).createCGImage(film.lay([sight], over: white), from: CGRect(origin: .zero, size: card))
+            let ends = out.map { i in [1, 300, 598].map { Int(EditorTest.pixel(i, $0, 200)[0]) } } ?? []
+            check("화면 밖으로 이어져도 끝이 어두워지지 않음", ends.count == 3 && ends.allSatisfy { $0 > 245 }, "\(ends)")
+        } else { check("가림막 그리기", false, "") }
+        let t0 = CACurrentMediaTime(); for _ in 0..<10 { _ = Blocks.make(200, 200, space, soft: true, bars) }; print("INFO 가장 큰 흐림 한 장 \(Int((CACurrentMediaTime() - t0) * 100))ms")
+    }
+
     /// 머리글과 옆 막대는 가만히 있고 가운데 글만 스크롤되는 화면. 가릴 줄은 자홍색 줄무늬다.
     /// lag만큼 늦게 나오는 장면으로 만들면, 따로 찍은 화면이 어긋난 것과 같다.
     private static func film(_ url: URL, lag: Int = 0) async throws {
@@ -78,7 +104,7 @@ enum SignTest {
         let was = RawStore.folder, defaults = MovieModel.defaults, kept = MovieModel.keptSign; MovieModel.defaults = nil; MovieModel.keptSign = .init()
         RawStore.folder = dir.appendingPathComponent("sign-originals", isDirectory: true)
         defer { RawStore.folder = was; MovieModel.defaults = defaults; MovieModel.keptSign = kept }
-        sums(check)
+        sums(check); haze(check)
         let url = dir.appendingPathComponent("sign.mov"); try? FileManager.default.removeItem(at: url)
         do {
             try await film(url); await follow(url, check); try await save(url, dir, check); await window(url, dir, check)

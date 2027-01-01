@@ -253,8 +253,12 @@ struct SignFilm: @unchecked Sendable {
     }
     private func average(_ d: [UInt8], _ w: Int, _ h: Int, _ row: Int, _ s: SignSight, _ open: CGRect) -> CGImage? {
         let r = s.rect, top = card.height - open.maxY, n = SignArt.grid(s.part, source)
-        return Blocks.make(n.x, n.y, space) { x, y in
-            func edge(_ k: Int, _ n: Int, _ lo: CGFloat, _ len: CGFloat, _ from: CGFloat, _ most: Int) -> Int { min(most, max(0, Int((lo + len * CGFloat(k) / CGFloat(n) - from).rounded()))) }
+        func edge(_ k: Int, _ n: Int, _ lo: CGFloat, _ len: CGFloat, _ from: CGFloat, _ most: Int) -> Int { min(most, max(0, Int((lo + len * CGFloat(k) / CGFloat(n) - from).rounded()))) }
+        // 화면 밖으로 나간 칸은 가장 가까운 칸의 색을 쓴다. 어두운 색을 넣으면 흐릴 때 화면 끝이 검게 번진다.
+        func seen(_ n: Int, _ edge: (Int) -> Int) -> ClosedRange<Int> { let a = (0..<n).filter { edge($0) < edge($0 + 1) }; return (a.first ?? 0)...(a.last ?? 0) }
+        let across = seen(n.x) { edge($0, n.x, r.minX, r.width, open.minX, w) }, down = seen(n.y) { edge($0, n.y, r.minY, r.height, top, h) }
+        return Blocks.make(n.x, n.y, space, soft: s.look.cover == .blur) { x, y in
+            let x = min(across.upperBound, max(across.lowerBound, x)), y = min(down.upperBound, max(down.lowerBound, y))
             let x0 = edge(x, n.x, r.minX, r.width, open.minX, w), x1 = edge(x + 1, n.x, r.minX, r.width, open.minX, w), y0 = edge(y, n.y, r.minY, r.height, top, h), y1 = edge(y + 1, n.y, r.minY, r.height, top, h)
             var sum = (0, 0, 0), c = 0
             for yy in y0..<max(y0, y1) { for xx in x0..<max(x0, x1) { let i = yy * row + xx * 4; sum.0 += Int(d[i + 2]); sum.1 += Int(d[i + 1]); sum.2 += Int(d[i]); c += 1 } }
@@ -282,21 +286,47 @@ struct SignFilm: @unchecked Sendable {
     }
 }
 
-/// 칸마다 한 색인 작은 그림.
+/// 가릴 곳을 칸마다 한 색으로 줄인 작은 그림.
 enum Blocks {
-    static func make(_ w: Int, _ h: Int, _ space: CGColorSpace, _ color: (Int, Int) -> (UInt8, UInt8, UInt8)) -> CGImage? {
+    /// soft면 칸 사이를 매끄럽게 잇는다. 칸의 색만 쓰므로 흐림도 모자이크보다 많은 것을 알려 주지 않는다.
+    static func make(_ w: Int, _ h: Int, _ space: CGColorSpace, soft: Bool = false, _ color: (Int, Int) -> (UInt8, UInt8, UInt8)) -> CGImage? {
+        guard soft else { return paint(w, h, space, color) }
+        var cells = [Float](repeating: 0, count: w * h * 3)
+        for y in 0..<h { for x in 0..<w { let v = color(x, y), i = (y * w + x) * 3; cells[i] = Float(v.0); cells[i + 1] = Float(v.1); cells[i + 2] = Float(v.2) } }
+        // 가로와 세로를 따로 늘린다. 칸이 많으면 덜 늘려도 경계가 보이지 않는다.
+        let k = max(2, min(8, 640 / max(w, h))), W = w * k, H = h * k, across = spline(w, k), down = spline(h, k)
+        var wide = [Float](repeating: 0, count: W * h * 3), out = [UInt8](repeating: 0, count: W * H * 3)
+        for y in 0..<h { for x in 0..<W { let s = across[x]; for c in 0..<3 {
+            var v: Float = 0; for j in 0..<4 { v += cells[(y * w + s.at[j]) * 3 + c] * s.by[j] }
+            wide[(y * W + x) * 3 + c] = v
+        } } }
+        for y in 0..<H { let s = down[y]; for i in 0..<(W * 3) {
+            var v: Float = 0; for j in 0..<4 { v += wide[s.at[j] * W * 3 + i] * s.by[j] }
+            out[y * W * 3 + i] = UInt8(min(255, max(0, v.rounded())))
+        } }
+        return paint(W, H, space) { x, y in let i = (y * W + x) * 3; return (out[i], out[i + 1], out[i + 2]) }
+    }
+    /// 칸 n개를 k배로 늘린 점마다 섞을 네 칸과 그 몫. 색도 기울기도 이어지는 3차 B-스플라인이라 칸의 경계가 남지 않는다.
+    private static func spline(_ n: Int, _ k: Int) -> [(at: SIMD4<Int>, by: SIMD4<Float>)] {
+        (0..<(n * k)).map { i in
+            let p = (Float(i) + 0.5) / Float(k) - 0.5, f = p.rounded(.down), t = p - f, u = 1 - t, b = Int(f)
+            func cell(_ j: Int) -> Int { min(n - 1, max(0, b + j)) }
+            return (SIMD4(cell(-1), cell(0), cell(1), cell(2)), SIMD4(u * u * u, 3 * t * t * t - 6 * t * t + 4, 3 * u * u * u - 6 * u * u + 4, t * t * t) / 6)
+        }
+    }
+    private static func paint(_ w: Int, _ h: Int, _ space: CGColorSpace, _ color: (Int, Int) -> (UInt8, UInt8, UInt8)) -> CGImage? {
         guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), let p = c.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
         for y in 0..<h { for x in 0..<w { let v = color(x, y), i = (y * w + x) * 4; p[i] = v.2; p[i + 1] = v.1; p[i + 2] = v.0; p[i + 3] = 255 } }
         return c.makeImage()
     }
     /// 재생기가 준 장면에서 바로 읽는다. part는 바로 세운 화면의 0~1, turn은 동영상이 돌아가 있는 만큼.
-    static func read(_ b: CVPixelBuffer, _ part: CGRect, _ n: (x: Int, y: Int), turn: CGAffineTransform = .identity) -> CGImage? {
+    static func read(_ b: CVPixelBuffer, _ part: CGRect, _ n: (x: Int, y: Int), soft: Bool = false, turn: CGAffineTransform = .identity) -> CGImage? {
         guard CVPixelBufferGetPixelFormatType(b) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange else { return nil }
         CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
         guard let yy = CVPixelBufferGetBaseAddressOfPlane(b, 0)?.assumingMemoryBound(to: UInt8.self), let cc = CVPixelBufferGetBaseAddressOfPlane(b, 1)?.assumingMemoryBound(to: UInt8.self) else { return nil }
         let w = CVPixelBufferGetWidthOfPlane(b, 0), h = CVPixelBufferGetHeightOfPlane(b, 0), yr = CVPixelBufferGetBytesPerRowOfPlane(b, 0), cr = CVPixelBufferGetBytesPerRowOfPlane(b, 1)
         let own = CGRect(x: 0, y: 0, width: w, height: h), stood = own.applying(turn), back = turn.inverted()
-        return make(n.x, n.y, ZoomPainter.film) { x, y in
+        return make(n.x, n.y, ZoomPainter.film, soft: soft) { x, y in
             let u = CGRect(x: stood.minX + (part.minX + part.width * Double(x) / Double(n.x)) * stood.width, y: stood.minY + (part.minY + part.height * Double(y) / Double(n.y)) * stood.height, width: part.width / Double(n.x) * stood.width, height: part.height / Double(n.y) * stood.height)
             let r = u.applying(back).intersection(own)
             guard !r.isNull, r.width > 0, r.height > 0 else { return (18, 18, 18) }

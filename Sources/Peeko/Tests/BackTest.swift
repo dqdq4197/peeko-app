@@ -5,6 +5,8 @@ import AppKit
 @MainActor
 enum BackTest {
     static func run(image: CGImage, dir: URL, check: (String, Bool, String) -> Void) async {
+        // Dock에 내려 둔 창을 살피려면 일반 앱이어야 한다.
+        AppWindows.docked = true; defer { AppWindows.docked = false }
         let fm = FileManager.default, work = dir.appendingPathComponent("back", isDirectory: true), home = work.appendingPathComponent("home", isDirectory: true)
         let was = (Vault.home, Ties.folder, RawStore.folder, Draft.folder), stores = (MovieModel.defaults, Editor.store)
         try? fm.removeItem(at: work); try? fm.createDirectory(at: home, withIntermediateDirectories: true)

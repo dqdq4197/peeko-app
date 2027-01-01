@@ -2,6 +2,12 @@
 
 The main changes in each version. Versions up to 0.30.0 are listed [in Korean](CHANGELOG.md).
 
+## Next version
+
+### Fixed
+
+- **Smoother blur.** Blurred areas in videos no longer show blocky squares, and the edges of the screen stay clean when zoomed in.
+
 ## 0.31.0 (2027-01-01)
 
 ### New

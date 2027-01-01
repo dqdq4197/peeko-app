@@ -97,7 +97,7 @@ final class SignLayers {
             o.host.contentsGravity = .resize; o.host.magnificationFilter = s.look.cover == .blur ? .linear : .nearest
             // 아직 읽지 못했으면 검게 덮어 둔다. 읽는 동안에도 아래가 보이면 안 된다.
             if s.look.cover == .solid { o.host.contents = nil }
-            else if let frame { if fresh || was?.part != s.part { o.host.contents = Blocks.read(frame, s.part, SignArt.grid(s.part, model.size), turn: model.deck.item?.videoComposition == nil ? model.main.video.preferredTransform : .identity) } }
+            else if let frame { if fresh || was?.part != s.part || was?.look.cover != s.look.cover { o.host.contents = Blocks.read(frame, s.part, SignArt.grid(s.part, model.size), soft: s.look.cover == .blur, turn: model.deck.item?.videoComposition == nil ? model.main.video.preferredTransform : .identity) } }
             else { o.host.contents = nil }
             return
         }
