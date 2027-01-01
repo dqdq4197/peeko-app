@@ -15,6 +15,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp "$BIN/Peeko" "$APP/Contents/MacOS/Peeko"
 Release/words.py --pack "$APP/Contents/Resources"
+mkdir "$APP/Contents/Resources/Sounds"; cp Sounds/*.m4a Sounds/index.json "$APP/Contents/Resources/Sounds/"
 cat > "$APP/Contents/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

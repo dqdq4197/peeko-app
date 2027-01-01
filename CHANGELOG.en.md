@@ -4,6 +4,12 @@ The main changes in each version. Versions up to 0.30.0 are listed [in Korean](C
 
 ## Next version
 
+### New
+
+- **All-new sound effects.** Search 119 sounds for transitions, clicks, alerts, games, and more, and keep your favorites together. Each sound’s loudest moment lands right on your click or zoom.
+- **Fine-tune every sound.** Change the volume, pitch, and fades of each effect, or swap in another sound without moving it.
+- **Add matching sounds in one click.** Peeko places fitting sounds on your clicks, zooms, and text.
+
 ### Fixed
 
 - **Smoother blur.** Blurred areas in videos no longer show blocky squares, and the edges of the screen stay clean when zoomed in.

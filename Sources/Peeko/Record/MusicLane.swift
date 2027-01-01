@@ -217,8 +217,8 @@ struct MusicDrop: DropDelegate {
     func dropEntered(info: DropInfo) {
         MainActor.assumeIsolated {
             guard let f = Self.file else { if !Self.films.isEmpty { model.stopPlaying(); model.gate = gate(info) }; return }
-            model.pulling = true; model.incoming = Chime.of(f)?.name ?? MovieModel.title(f)
-            model.landing = Song.isShort(f) ? .init(at: spot(info), length: Self.length(f)) : nil
+            model.pulling = true; model.incoming = Effect.file(f).flatMap(Effect.name) ?? MovieModel.title(f)
+            model.landing = Song.isShort(f) ? .init(at: spot(info, lead: Sfx.of(f)?.hit ?? 0), length: Sfx.of(f)?.seconds ?? Self.length(f), lead: Sfx.of(f)?.hit ?? 0) : nil
         }
     }
     func dropUpdated(info: DropInfo) -> DropProposal? {
@@ -228,11 +228,11 @@ struct MusicDrop: DropDelegate {
     func dropExited(info: DropInfo) { MainActor.assumeIsolated { model.pulling = false; model.incoming = nil; model.landing = nil; if model.joining == nil { model.gate = nil } } }
     @MainActor private static func length(_ f: URL) -> Double { (try? AVAudioFile(forReading: f)).map { Double($0.length) / max(1, $0.fileFormat.sampleRate) } ?? 0.5 }
     /// 시간 줄 가까이에서는 가리킨 때에, 영상 위에서는 재생선 자리에 놓인다.
-    @MainActor private func spot(_ info: DropInfo) -> Double {
+    @MainActor private func spot(_ info: DropInfo, lead: Double = 0) -> Double {
         let r = model.strip, grip = MovieTimeline.grip, t = model.trim
-        guard r.width > grip * 2, info.location.y > r.minY - Perch.room, info.location.x > r.minX - 8, info.location.x < r.maxX + 8 else { return model.reel.joined(model.time) }
+        guard r.width > grip * 2, info.location.y > r.minY - Perch.room, info.location.x > r.minX - 8, info.location.x < r.maxX + 8 else { return max(t.start + lead, model.reel.joined(model.time)) }
         let ruler = model.ruler(r.width), per = ruler.per, u = ruler.u(info.location.x - r.minX)
-        return min(max(t.start, t.end - 0.1), max(t.start, model.snapped(u, 5 * per)))
+        return min(max(t.start, t.end - 0.1), max(t.start + lead, model.snapped(u, 5 * per)))
     }
     @MainActor private func gate(_ info: DropInfo) -> MovieModel.Gate {
         let r = model.strip, end = MovieModel.Gate(at: model.trim.end, index: model.reel.clips.count)

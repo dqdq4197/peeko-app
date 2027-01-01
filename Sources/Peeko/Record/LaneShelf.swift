@@ -67,7 +67,7 @@ extension MovieModel {
             return effects.compactMap { e in
                 guard let p = place(e) else { return nil }
                 let w = max(EffectLane.least, CGFloat(min(p.length, max(0.05, duration - p.at)) / r.per))
-                return r.cut(r.x(p.at), r.x(p.at) + w).map { Bar(x: $0.x, w: $0.w, faint: p.at < t.start - 1e-6 || p.at >= t.end - 0.01) }
+                return r.cut(r.x(p.at), r.x(p.at) + w).map { Bar(x: $0.x, w: $0.w, faint: p.hit < t.start - 1e-6 || p.hit >= t.end - 0.01) }
             }
         }
     }

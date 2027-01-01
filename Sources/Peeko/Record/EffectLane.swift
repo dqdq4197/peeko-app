@@ -36,7 +36,7 @@ struct EffectLane: View {
                 }
                 if let l = model.landing {
                     RoundedRectangle(cornerRadius: 6).fill(Color.music.opacity(0.2)).overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.music, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])) }
-                        .frame(width: max(Self.least, CGFloat(l.length / per)), height: Self.height).offset(x: ruler.x(l.at)).zIndex(2).allowsHitTesting(false).transition(.opacity)
+                        .frame(width: max(Self.least, CGFloat(l.length / per)), height: Self.height).offset(x: ruler.x(l.at - l.lead)).zIndex(2).allowsHitTesting(false).transition(.opacity)
                 }
             }
             .frame(width: g.size.width, height: Self.height, alignment: .topLeading).contentShape(Rectangle())
@@ -57,9 +57,9 @@ struct EffectLane: View {
         return (ruler.x(p.at), max(Self.least, CGFloat(min(p.length, max(0.05, model.duration - p.at)) / ruler.per)))
     }
     private func chip(_ e: Effect, _ w: CGFloat) -> EffectChip {
-        let s = model.songs[e.file], at = model.place(e)?.at, t = model.trim
+        let s = model.songs[e.file], p = model.place(e), at = p?.hit, t = model.trim
         return EffectChip(effect: e, width: w, on: e.id == model.pickedEffect, over: over == e.id, out: at.map { $0 < t.start - 1e-6 || $0 >= t.end - 0.01 } ?? true, at: (at ?? 0) - t.start,
-                          level: model.effectLevel, many: model.effects.count > 1, wave: s?.wave ?? [], seconds: s?.seconds ?? 0, model: model)
+                          level: model.effectLevel, many: model.effects.count > 1, wave: s?.wave ?? [], seconds: s?.seconds ?? 0, peak: p.flatMap { Sfx.of(e.file) == nil ? nil : ($0.hit - $0.at) / max(0.01, $0.length) }, model: model)
     }
     /// 파일을 끌어 오면 놓일 때를, 가리키면 이름과 길이를 보여 준다. 칸을 끄는 동안의 때는 눈금에 나온다.
     @ViewBuilder private func bubble(_ ruler: Ruler, _ all: CGFloat) -> some View {
@@ -87,14 +87,14 @@ struct EffectLane: View {
         let ruler = model.ruler(width), per = ruler.per
         if held == nil, !moved {
             guard let e = hit(v.startLocation.x, ruler), let p = model.place(e) else { return }
-            held = (e.id, p.at); model.pickedEffect = e.id
+            held = (e.id, p.hit); model.pickedEffect = e.id
         }
         guard let h = held else { return }
         if !moved {
             guard abs(v.translation.width) > 3 else { return }
             moved = true; model.stopPlaying(); model.beginEdit(); NSCursor.closedHand.set()
             if NSEvent.modifierFlags.contains(.option), let e = model.effects.first(where: { $0.id == h.id }) {
-                let c = Effect(file: e.file, name: e.name, at: e.at)
+                var c = e; c.id = UUID()
                 model.effects.append(c); held = (c.id, h.at); model.pickedEffect = c.id
             }
         }
@@ -106,7 +106,7 @@ struct EffectLane: View {
     }
     private func finish(_ v: DragGesture.Value) {
         model.letGo()
-        if let h = held { if moved { model.endEdit() } else if let e = model.effects.first(where: { $0.id == h.id }) { Listen.play(e.file, model.effectLevel) } }
+        if let h = held { if moved { model.endEdit() } else if let e = model.effects.first(where: { $0.id == h.id }) { Listen.play(e, model.effectLevel) } }
         else if abs(v.translation.width) < 4 { model.pickedEffect = nil }
         if model.pickedEffect != nil { model.follow(.sound) }
         held = nil; moved = false; stuck = nil; NSCursor.arrow.set()
@@ -115,30 +115,33 @@ struct EffectLane: View {
 
 /// 효과음 한 칸. 달라진 칸만 다시 그린다.
 private struct EffectChip: View, Equatable {
-    let effect: Effect, width: CGFloat, on: Bool, over: Bool, out: Bool, at: Double, level: Double, many: Bool, wave: [Float], seconds: Double, model: MovieModel
+    let effect: Effect, width: CGFloat, on: Bool, over: Bool, out: Bool, at: Double, level: Double, many: Bool, wave: [Float], seconds: Double, peak: Double?, model: MovieModel
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.effect == b.effect && a.width == b.width && a.on == b.on && a.over == b.over && a.out == b.out && a.at == b.at && a.level == b.level && a.many == b.many && a.wave.count == b.wave.count
+        a.effect == b.effect && a.width == b.width && a.on == b.on && a.over == b.over && a.out == b.out && a.at == b.at && a.level == b.level && a.many == b.many && a.wave.count == b.wave.count && a.peak == b.peak
     }
     var body: some View {
         let e = effect, w = width
         return RoundedRectangle(cornerRadius: 6).fill(Color.effect)
-            .overlay { if !wave.isEmpty { EffectWave(file: e.file, wave: wave, seconds: seconds, level: level, width: w).equatable() } }
+            .overlay { if !wave.isEmpty { EffectWave(file: e.file, wave: wave, seconds: seconds, level: level * (e.level ?? 1), width: w).equatable() } }
+            // 가장 세게 울리는 순간. 이 선이 클릭이나 줌에 붙는다.
+            .overlay(alignment: .leading) { if let peak, w > 22 { Capsule().fill(Color(red: 1, green: 0.87, blue: 0.42)).frame(width: 2, height: EffectLane.height - 8).offset(x: min(w - 5, max(3, CGFloat(peak) * w - 1))) } }
             .overlay { RoundedRectangle(cornerRadius: 6).fill(.white.opacity(over && !on ? 0.12 : 0)) }
             // 겹쳐 놓아도 하나하나 가려볼 수 있게 가장자리를 둔다.
             .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(on ? Color.primary.opacity(0.9) : .black.opacity(0.28), lineWidth: on ? 2 : 1) }
             .frame(width: w, height: EffectLane.height).opacity(out ? 0.35 : 1)
             .animation(.easeOut(duration: 0.12), value: on).animation(.easeOut(duration: 0.12), value: over)
             .contextMenu {
-                Button("들어 보기") { Listen.play(e.file, model.effectLevel) }
+                Button("들어 보기") { Listen.play(e, model.effectLevel) }
+                Button("다른 소리로 바꾸기") { model.replace(e) }
                 Button("하나 더 놓기") { model.copyEffect(e) }
-                if Chime.of(e.file) == nil { Button("배경 음악으로 쓰기") { model.useAsMusic(e) } }
+                if !Effect.owns(e.file) { Button("배경 음악으로 쓰기") { model.useAsMusic(e) } }
                 Divider()
                 Button("효과음 빼기", role: .destructive) { model.removeEffect(e.id) }
                 if model.effects.count > 1 { Button("효과음 모두 빼기", role: .destructive) { model.removeEffects() } }
             }
             .accessibilityElement().accessibilityLabel("효과음 \(e.title)").accessibilityValue(out ? "잘라 낸 곳" : "\(MovieModel.seconds(at))에")
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityAction { model.pickedEffect = e.id }
-            .accessibilityAction(named: "들어 보기") { Listen.play(e.file, model.effectLevel) }.accessibilityAction(named: "빼기") { model.removeEffect(e.id) }
+            .accessibilityAction(named: "들어 보기") { Listen.play(e, model.effectLevel) }.accessibilityAction(named: "빼기") { model.removeEffect(e.id) }
     }
 }
 
@@ -156,52 +159,5 @@ struct EffectWave: View, Equatable {
             }
             c.fill(p, with: .color(.white.opacity(0.85)))
         }.allowsHitTesting(false).accessibilityHidden(true)
-    }
-}
-
-/// 효과음 고르기. 누르면 들리고, +로 넣는다. 시간 줄로 끌어도 된다.
-struct ChimePicker: View {
-    let model: MovieModel
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(Chime.groups, id: \.name) { g in
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(g.name).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 3), spacing: 5) { ForEach(g.all) { ChimeChip(model: model, chime: $0) } }
-                }
-            }
-            Text("누르면 들립니다. +를 누르면 재생선 자리에 들어가고, 시간 줄로 끌어다 놓아도 됩니다.").font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
-struct ChimeChip: View {
-    let model: MovieModel
-    let chime: Chime
-    @LocalState private var over = false
-    @LocalState private var overAdd = false
-    @LocalState private var beat = 0
-    @Still private var still
-    var body: some View {
-        HStack(spacing: 0) {
-            Text(chime.name).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85).padding(.leading, 9).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            Button { model.stopPlaying(); model.addEffect(chime) } label: {
-                Image(systemName: "plus").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Color.linkText).frame(width: 24, height: 24)
-                    .background(Color.accentColor.opacity(overAdd ? 0.25 : 0), in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
-            }.buttonStyle(.plain).onHover { overAdd = $0 }.padding(.trailing, 3).help("재생선 자리에 넣기").accessibilityLabel("\(chime.name) 넣기")
-        }
-        .frame(height: 30).background(Color.primary.opacity(over ? 0.12 : 0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous)).contentShape(Rectangle())
-        .keyframeAnimator(initialValue: 1.0, trigger: beat) { v, s in v.scaleEffect(still ? 1 : s) } keyframes: { _ in CubicKeyframe(0.95, duration: 0.07); SpringKeyframe(1, duration: 0.3, spring: .bouncy) }
-        .onHover { over = $0 }.animation(.easeOut(duration: 0.1), value: over)
-        .onTapGesture { beat += 1; model.stopPlaying(); Listen.play(chime.file, model.effectLevel == 0 ? 1 : model.effectLevel) }
-        .onDrag {
-            guard let u = try? chime.url() else { return NSItemProvider() }
-            MusicDrop.carried = u
-            return NSItemProvider(object: u as NSURL)
-        } preview: {
-            Text(chime.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, 12).frame(height: 28).background(Color.effect, in: Capsule())
-        }
-        .accessibilityElement(children: .combine).accessibilityLabel(chime.name).accessibilityHint("눌러서 듣기").accessibilityAddTraits(.isButton)
-        .accessibilityAction { Listen.play(chime.file) }.accessibilityAction(named: "재생선 자리에 넣기") { model.addEffect(chime) }
     }
 }

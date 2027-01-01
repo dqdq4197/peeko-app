@@ -57,7 +57,7 @@ extension MovieModel {
             else if let s = pickedPart { drag(s, .whole, by: seconds) }
             else if let n = pickedWords { drag(n, .whole, by: seconds) }
             else if let s = pickedMark { drag(s, .whole, by: seconds) }
-            else if let e = effects.first(where: { $0.id == pickedEffect }), let p = place(e) { moveEffect(e.id, to: p.at + seconds) }
+            else if let e = effects.first(where: { $0.id == pickedEffect }), let p = place(e) { moveEffect(e.id, to: p.hit + seconds) }
             else if let p = spoken.first(where: { $0.say.id == pickedSay }) { dragSay(p, .whole, by: seconds) }
             else if let t = tune, let s = songs[t.file] { let p = t.span(trim.length, s.seconds); dragMusic(.whole, t, a: p.from, b: p.to, by: seconds) }
         }

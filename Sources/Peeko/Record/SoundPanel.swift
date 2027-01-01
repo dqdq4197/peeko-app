@@ -20,7 +20,7 @@ struct SoundSide: View {
     }
     private var back: some View {
         Button { model.choosing = false } label: {
-            HStack(spacing: 5) { Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary); Text("효과음").font(.system(size: 13, weight: .semibold)) }
+            HStack(spacing: 5) { Image(systemName: "chevron.left").font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary); Text(model.swapping == nil ? L("효과음") : L("다른 소리로 바꾸기")).font(.system(size: 13, weight: .semibold)) }
                 .padding(.horizontal, 7).frame(height: 28).contentShape(Rectangle())
         }.buttonStyle(BarButtonStyle(fill: 0, tint: .primary)).help("소리로 돌아가기").accessibilityLabel("소리로 돌아가기")
     }
@@ -31,7 +31,7 @@ struct SoundPanel: View {
     @Still private var still
     var body: some View {
         ZStack(alignment: .top) {
-            if model.choosing { ChimePicker(model: model).transition(still ? .opacity : .move(edge: .trailing).combined(with: .opacity)) }
+            if model.choosing { TonePicker(model: model).transition(still ? .opacity : .move(edge: .trailing).combined(with: .opacity)) }
             else { lines.transition(still ? .opacity : .move(edge: .leading).combined(with: .opacity)) }
         }
         .animation(still ? .easeOut(duration: 0.12) : .snappy(duration: 0.26), value: model.choosing)
@@ -89,7 +89,9 @@ struct SoundPanel: View {
                     .onChange(of: model.pickedEffect, initial: true) { _, id in if let id { withAnimation(still ? nil : .easeOut(duration: 0.2)) { r.scrollTo(id) } } }
             }
         } else { VStack(spacing: 0) { rows(all) } }
-        PanelButton(title: L("효과음 추가"), symbol: "plus") { model.choosing = true }
+        if let e = all.first(where: { $0.effect.id == model.pickedEffect })?.effect { EffectTune(model: model, effect: e).transition(.opacity) }
+        PanelButton(title: L("효과음 추가"), symbol: "plus") { model.swapping = nil; model.choosing = true }
+        PanelButton(title: L("장면에 맞는 소리 넣기"), symbol: "wand.and.stars") { model.fitEffects() }.help("클릭, 줌, 글이 나오는 때에 어울리는 소리를 놓습니다")
     }
     private func rows(_ all: [(effect: Effect, at: Double)]) -> some View { ForEach(all, id: \.effect.id) { EffectItem(model: model, effect: $0.effect, at: $0.at) } }
 }
@@ -171,7 +173,7 @@ private struct EffectItem: View {
     var body: some View {
         let on = model.pickedEffect == effect.id
         HStack(spacing: 4) {
-            icon("play.fill", L("들어 보기")) { Listen.play(effect.file, model.effectLevel == 0 ? 1 : model.effectLevel) }
+            icon("play.fill", L("들어 보기")) { Listen.play(effect, model.effectLevel == 0 ? 1 : model.effectLevel) }
             Button { model.pickedEffect = effect.id; model.seek(effect.at) } label: { Text(effect.title).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(.plain).help("이 효과음이 나오는 장면으로 가기")
             if over {
                 icon("plus.square.on.square", L("하나 더 놓기")) { model.copyEffect(effect) }

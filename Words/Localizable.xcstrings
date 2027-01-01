@@ -2861,6 +2861,16 @@
         }
       }
     },
+    "가게 종" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shop Bell"
+          }
+        }
+      }
+    },
     "가늘게" : {
       "localizations" : {
         "en" : {
@@ -3001,6 +3011,16 @@
         }
       }
     },
+    "가벼운 탁" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Light Tap"
+          }
+        }
+      }
+    },
     "가볍게" : {
       "localizations" : {
         "en" : {
@@ -3037,6 +3057,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Drag the middle to scroll, or the ends to zoom in and out"
+          }
+        }
+      }
+    },
+    "가위" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scissors"
           }
         }
       }
@@ -3281,6 +3311,16 @@
         }
       }
     },
+    "게임" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Game"
+          }
+        }
+      }
+    },
     "결과물" : {
       "localizations" : {
         "en" : {
@@ -3297,6 +3337,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Read the warning and allow it"
+          }
+        }
+      }
+    },
+    "계산대" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cash Register"
           }
         }
       }
@@ -3785,6 +3835,16 @@
         }
       }
     },
+    "그래프" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chart"
+          }
+        }
+      }
+    },
     "그렇게 자르면 남는 장면이 없다" : {
       "localizations" : {
         "en" : {
@@ -3935,6 +3995,16 @@
         }
       }
     },
+    "글·화면" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text & Screen"
+          }
+        }
+      }
+    },
     "글은 %lld자까지다" : {
       "localizations" : {
         "en" : {
@@ -4061,6 +4131,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shows text only"
+          }
+        }
+      }
+    },
+    "금속 충격" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metal Hit"
           }
         }
       }
@@ -4195,12 +4275,52 @@
         }
       }
     },
+    "긴 고조" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Long Riser"
+          }
+        }
+      }
+    },
     "긴 그림이라 조금 걸립니다" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Long images take a moment"
+          }
+        }
+      }
+    },
+    "긴 바람" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Long Whoosh"
+          }
+        }
+      }
+    },
+    "긴 타자" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Long Typing"
+          }
+        }
+      }
+    },
+    "길게 빨려 들기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Long Suck In"
           }
         }
       }
@@ -4251,6 +4371,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Off"
+          }
+        }
+      }
+    },
+    "꽃가루" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confetti"
           }
         }
       }
@@ -4731,6 +4861,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wide"
+          }
+        }
+      }
+    },
+    "넘기기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swipe"
           }
         }
       }
@@ -5375,6 +5515,26 @@
         }
       }
     },
+    "높낮이" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pitch"
+          }
+        }
+      }
+    },
+    "높은 딩" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High Ding"
+          }
+        }
+      }
+    },
     "높이" : {
       "localizations" : {
         "en" : {
@@ -5431,16 +5591,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hold to see the original  \\"
-          }
-        }
-      }
-    },
-    "누르면 들립니다. +를 누르면 재생선 자리에 들어가고, 시간 줄로 끌어다 놓아도 됩니다." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Click to listen. Press + to add it at the playhead, or drag it to the timeline."
           }
         }
       }
@@ -5545,6 +5695,16 @@
         }
       }
     },
+    "다가가기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoom In"
+          }
+        }
+      }
+    },
     "다듬기" : {
       "localizations" : {
         "en" : {
@@ -5611,6 +5771,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Other color…"
+          }
+        }
+      }
+    },
+    "다른 소리로 바꾸기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace Sound"
           }
         }
       }
@@ -6075,6 +6245,16 @@
         }
       }
     },
+    "달성" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Achieved"
+          }
+        }
+      }
+    },
     "담아 두기" : {
       "localizations" : {
         "en" : {
@@ -6445,6 +6625,36 @@
         }
       }
     },
+    "동전" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coin"
+          }
+        }
+      }
+    },
+    "동전 돌기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coin Spin"
+          }
+        }
+      }
+    },
+    "동전 쏟아짐" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coins Pour"
+          }
+        }
+      }
+    },
     "되돌렸습니다" : {
       "localizations" : {
         "en" : {
@@ -6535,6 +6745,26 @@
         }
       }
     },
+    "둥" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boom Hit"
+          }
+        }
+      }
+    },
+    "둥 내려앉음" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boom Drop"
+          }
+        }
+      }
+    },
     "둥근" : {
       "localizations" : {
         "en" : {
@@ -6615,6 +6845,16 @@
         }
       }
     },
+    "뒤집기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flip"
+          }
+        }
+      }
+    },
     "드래그하거나 창을 클릭해 영역을 고른 뒤 크기를 맞추세요" : {
       "localizations" : {
         "en" : {
@@ -6645,6 +6885,16 @@
         }
       }
     },
+    "등장" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appear"
+          }
+        }
+      }
+    },
     "디스크를 다시 연결하면" : {
       "localizations" : {
         "en" : {
@@ -6665,12 +6915,32 @@
         }
       }
     },
+    "딩" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ding"
+          }
+        }
+      }
+    },
     "딩동" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ding"
+          }
+        }
+      }
+    },
+    "딩딩" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ding Ding"
           }
         }
       }
@@ -6691,6 +6961,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Warm"
+          }
+        }
+      }
+    },
+    "따뜻한 완료" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warm Success"
           }
         }
       }
@@ -6781,6 +7061,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open Peeko at login"
+          }
+        }
+      }
+    },
+    "마우스" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mouse"
           }
         }
       }
@@ -6995,6 +7285,16 @@
         }
       }
     },
+    "마커 긋기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marker"
+          }
+        }
+      }
+    },
     "막대" : {
       "localizations" : {
         "en" : {
@@ -7011,6 +7311,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Blocked"
+          }
+        }
+      }
+    },
+    "막힘" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denied"
           }
         }
       }
@@ -7155,6 +7465,16 @@
         }
       }
     },
+    "맞는 소리가 없습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No matching sounds."
+          }
+        }
+      }
+    },
     "맞추기" : {
       "localizations" : {
         "en" : {
@@ -7171,6 +7491,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nothing to Adjust"
+          }
+        }
+      }
+    },
+    "맞출 곳에 이미 소리가 있습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These moments already have sounds"
           }
         }
       }
@@ -7311,6 +7641,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Messages"
+          }
+        }
+      }
+    },
+    "메시지 받음" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message In"
+          }
+        }
+      }
+    },
+    "메시지 보냄" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message Out"
           }
         }
       }
@@ -7805,6 +8155,36 @@
         }
       }
     },
+    "물 똑똑" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Water Drips"
+          }
+        }
+      }
+    },
+    "물러나기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoom Out"
+          }
+        }
+      }
+    },
+    "물방울" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bubble"
+          }
+        }
+      }
+    },
     "미리보기에 마우스를 올리고 눌러 보세요. 모양 칸은 올리기만 해도 움직입니다. 오른쪽 클릭은 물결이 두 번 퍼집니다" : {
       "localizations" : {
         "en" : {
@@ -7885,6 +8265,16 @@
         }
       }
     },
+    "바람 빠짐" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deflate"
+          }
+        }
+      }
+    },
     "바로" : {
       "localizations" : {
         "en" : {
@@ -7935,6 +8325,16 @@
         }
       }
     },
+    "박수" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applause"
+          }
+        }
+      }
+    },
     "반대로 스크롤하면 방향이 바뀝니다" : {
       "localizations" : {
         "en" : {
@@ -7951,6 +8351,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sparkle"
+          }
+        }
+      }
+    },
+    "반짝임" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shimmer"
           }
         }
       }
@@ -8011,6 +8421,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Highlights"
+          }
+        }
+      }
+    },
+    "밝은 마무리" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bright Sting"
           }
         }
       }
@@ -8165,6 +8585,16 @@
         }
       }
     },
+    "버튼" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Button"
+          }
+        }
+      }
+    },
     "번호" : {
       "localizations" : {
         "en" : {
@@ -8301,6 +8731,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "View"
+          }
+        }
+      }
+    },
+    "보너스" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bonus"
           }
         }
       }
@@ -8505,12 +8945,32 @@
         }
       }
     },
+    "분필" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chalk"
+          }
+        }
+      }
+    },
     "분홍" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pink"
+          }
+        }
+      }
+    },
+    "불꽃놀이" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fireworks"
           }
         }
       }
@@ -8685,6 +9145,16 @@
         }
       }
     },
+    "빙글" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spin"
+          }
+        }
+      }
+    },
     "빛" : {
       "localizations" : {
         "en" : {
@@ -8705,12 +9175,32 @@
         }
       }
     },
+    "빠른 타자" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick Typing"
+          }
+        }
+      }
+    },
     "빨강" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Red"
+          }
+        }
+      }
+    },
+    "빨려 들기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suck In"
           }
         }
       }
@@ -8751,6 +9241,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pop"
+          }
+        }
+      }
+    },
+    "삐비빅" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pips"
+          }
+        }
+      }
+    },
+    "삑" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blip"
           }
         }
       }
@@ -9135,6 +9645,26 @@
         }
       }
     },
+    "서서히 작아지기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fade Out"
+          }
+        }
+      }
+    },
+    "서서히 커지기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fade In"
+          }
+        }
+      }
+    },
     "서체, 맞춤, 글자 크기  [  ]" : {
       "localizations" : {
         "en" : {
@@ -9355,6 +9885,16 @@
         }
       }
     },
+    "센 휙" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hard Whoosh"
+          }
+        }
+      }
+    },
     "소리" : {
       "localizations" : {
         "en" : {
@@ -9381,6 +9921,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No sound"
+          }
+        }
+      }
+    },
+    "소리 옆의 별을 누르면 여기에 모입니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Click the star next to a sound to keep it here."
           }
         }
       }
@@ -9425,6 +9975,16 @@
         }
       }
     },
+    "소리를 맞출 클릭이나 줌, 글이 없습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are no clicks, zooms, or text to match"
+          }
+        }
+      }
+    },
     "소리를 쓰지 못했습니다." : {
       "localizations" : {
         "en" : {
@@ -9461,6 +10021,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "There’s no room to read the sound."
+          }
+        }
+      }
+    },
+    "손가락 딱" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finger Snap"
           }
         }
       }
@@ -9515,6 +10085,26 @@
         }
       }
     },
+    "숫자 딱" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Number Lands"
+          }
+        }
+      }
+    },
+    "숫자 오름" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Count Up"
+          }
+        }
+      }
+    },
     "숫자가 끝나면 말하세요" : {
       "localizations" : {
         "en" : {
@@ -9535,12 +10125,32 @@
         }
       }
     },
+    "슉" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swish"
+          }
+        }
+      }
+    },
     "슝" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Swoosh"
+          }
+        }
+      }
+    },
+    "스르르 나타남" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Materialize"
           }
         }
       }
@@ -9571,6 +10181,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Switch"
+          }
+        }
+      }
+    },
+    "스위치 끔" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch Off"
+          }
+        }
+      }
+    },
+    "스위치 켬" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch On"
+          }
+        }
+      }
+    },
+    "스캔" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan"
           }
         }
       }
@@ -10005,6 +10645,16 @@
         }
       }
     },
+    "실패 뚜웅" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wobbly Fail"
+          }
+        }
+      }
+    },
     "실행 취소" : {
       "localizations" : {
         "en" : {
@@ -10021,6 +10671,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Undo (⌘Z)"
+          }
+        }
+      }
+    },
+    "쌩 나감" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zip Out"
+          }
+        }
+      }
+    },
+    "쌩 들어옴" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zip In"
           }
         }
       }
@@ -10111,6 +10781,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Use the keys you already know?"
+          }
+        }
+      }
+    },
+    "쓱" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soft Swipe"
           }
         }
       }
@@ -10211,6 +10891,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Down Arrow"
+          }
+        }
+      }
+    },
+    "아쉬움" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sad Fall"
           }
         }
       }
@@ -10321,6 +11011,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unknown"
+          }
+        }
+      }
+    },
+    "알람" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alarm"
           }
         }
       }
@@ -10461,6 +11161,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opens anywhere, transparent areas turn white"
+          }
+        }
+      }
+    },
+    "어울리는 소리 %lld개를 넣었습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added matching sounds: %lld"
           }
         }
       }
@@ -10665,6 +11375,16 @@
         }
       }
     },
+    "엔터" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Return Key"
+          }
+        }
+      }
+    },
     "여기까지" : {
       "localizations" : {
         "en" : {
@@ -10831,6 +11551,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Choose an agent to connect"
+          }
+        }
+      }
+    },
+    "연기 펑" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Smoke Poof"
+          }
+        }
+      }
+    },
+    "연필 긋기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pencil"
           }
         }
       }
@@ -11451,6 +12191,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Area or Window"
+          }
+        }
+      }
+    },
+    "영화 예고편" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Movie Trailer"
           }
         }
       }
@@ -12443,6 +13193,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove This Preset"
+          }
+        }
+      }
+    },
+    "이 소리로 바꾸기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use This Sound"
           }
         }
       }
@@ -13839,6 +14599,16 @@
         }
       }
     },
+    "작아지기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shrink"
+          }
+        }
+      }
+    },
     "잘 못 들은 말로 가기" : {
       "localizations" : {
         "en" : {
@@ -13899,12 +14669,52 @@
         }
       }
     },
+    "잠금" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lock"
+          }
+        }
+      }
+    },
+    "잠금 풀림" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlocked"
+          }
+        }
+      }
+    },
     "잠시 멈췄습니다" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Paused"
+          }
+        }
+      }
+    },
+    "잡음" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Static"
+          }
+        }
+      }
+    },
+    "장난스러운 마무리" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playful Sting"
           }
         }
       }
@@ -13947,6 +14757,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Freeze Video"
+          }
+        }
+      }
+    },
+    "장면에 맞는 소리 넣기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Matching Sounds"
           }
         }
       }
@@ -14007,6 +14827,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Measuring"
+          }
+        }
+      }
+    },
+    "재미" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fun"
           }
         }
       }
@@ -14207,6 +15037,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Freeze at Playhead"
+          }
+        }
+      }
+    },
+    "저음 낙하" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bass Drop"
           }
         }
       }
@@ -14451,6 +15291,26 @@
         }
       }
     },
+    "전원 꺼짐" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Power Down"
+          }
+        }
+      }
+    },
+    "전원 켜짐" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Power Up"
+          }
+        }
+      }
+    },
     "전체" : {
       "localizations" : {
         "en" : {
@@ -14547,6 +15407,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Phone"
+          }
+        }
+      }
+    },
+    "전환" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transitions"
           }
         }
       }
@@ -14763,6 +15633,16 @@
         }
       }
     },
+    "종이 스윽" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paper Slide"
+          }
+        }
+      }
+    },
     "좌우 가운데를 한 줄로" : {
       "localizations" : {
         "en" : {
@@ -14779,6 +15659,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mirror"
+          }
+        }
+      }
+    },
+    "주목" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attention"
           }
         }
       }
@@ -14909,6 +15799,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Recovered an interrupted recording (%@)"
+          }
+        }
+      }
+    },
+    "즐겨 쓰는 소리" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favorites"
+          }
+        }
+      }
+    },
+    "즐겨 쓰는 소리에 넣기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to Favorites"
+          }
+        }
+      }
+    },
+    "즐겨 쓰는 소리에서 빼기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove from Favorites"
           }
         }
       }
@@ -15197,6 +16117,16 @@
         }
       }
     },
+    "지지직" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Glitch"
+          }
+        }
+      }
+    },
     "직선" : {
       "localizations" : {
         "en" : {
@@ -15267,12 +16197,32 @@
         }
       }
     },
+    "진동" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vibration"
+          }
+        }
+      }
+    },
     "진하기" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Saturation"
+          }
+        }
+      }
+    },
+    "진행" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Progress"
           }
         }
       }
@@ -15307,12 +16257,62 @@
         }
       }
     },
+    "짜잔" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta-da"
+          }
+        }
+      }
+    },
+    "짝" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clap"
+          }
+        }
+      }
+    },
     "짠" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ta-Da"
+          }
+        }
+      }
+    },
+    "짧은 고조" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Short Riser"
+          }
+        }
+      }
+    },
+    "짧은 저음" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Short Bass"
+          }
+        }
+      }
+    },
+    "짧은 휙" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Short Whoosh"
           }
         }
       }
@@ -15739,6 +16739,16 @@
         }
       }
     },
+    "책장 넘김" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Page Turn"
+          }
+        }
+      }
+    },
     "처음 모습으로" : {
       "localizations" : {
         "en" : {
@@ -15799,6 +16809,26 @@
         }
       }
     },
+    "천둥" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thunder"
+          }
+        }
+      }
+    },
+    "첨벙" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Splash"
+          }
+        }
+      }
+    },
     "첫 장을 찍었습니다" : {
       "localizations" : {
         "en" : {
@@ -15835,6 +16865,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Green"
+          }
+        }
+      }
+    },
+    "초인종" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doorbell"
           }
         }
       }
@@ -15915,6 +16955,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add"
+          }
+        }
+      }
+    },
+    "추락" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Falling"
           }
         }
       }
@@ -16281,6 +17331,16 @@
         }
       }
     },
+    "커지기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grow"
+          }
+        }
+      }
+    },
     "컴퓨터 소리" : {
       "localizations" : {
         "en" : {
@@ -16411,6 +17471,66 @@
         }
       }
     },
+    "콤보 1" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Combo 1"
+          }
+        }
+      }
+    },
+    "콤보 2" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Combo 2"
+          }
+        }
+      }
+    },
+    "콤보 3" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Combo 3"
+          }
+        }
+      }
+    },
+    "콤보 4" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Combo 4"
+          }
+        }
+      }
+    },
+    "콤보 5" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Combo 5"
+          }
+        }
+      }
+    },
+    "쾅" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slam"
+          }
+        }
+      }
+    },
     "쿵" : {
       "localizations" : {
         "en" : {
@@ -16481,6 +17601,26 @@
         }
       }
     },
+    "큰 물방울" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Big Bubble"
+          }
+        }
+      }
+    },
+    "큰 박수" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Big Applause"
+          }
+        }
+      }
+    },
     "클릭 통과" : {
       "localizations" : {
         "en" : {
@@ -16497,6 +17637,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Turn Off Click-Through"
+          }
+        }
+      }
+    },
+    "클릭, 줌, 글이 나오는 때에 어울리는 소리를 놓습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Places matching sounds on clicks, zooms, and text"
           }
         }
       }
@@ -16681,6 +17831,16 @@
         }
       }
     },
+    "키 하나" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Single Key"
+          }
+        }
+      }
+    },
     "키를 누르세요" : {
       "localizations" : {
         "en" : {
@@ -16741,6 +17901,16 @@
         }
       }
     },
+    "탁" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knock"
+          }
+        }
+      }
+    },
     "터미널에 붙여 넣고 %@를 새로 열면 연결됩니다" : {
       "localizations" : {
         "en" : {
@@ -16787,6 +17957,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Theme"
+          }
+        }
+      }
+    },
+    "테이프" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tape"
           }
         }
       }
@@ -17081,6 +18261,16 @@
         }
       }
     },
+    "펑 등장" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Burst In"
+          }
+        }
+      }
+    },
     "펜" : {
       "localizations" : {
         "en" : {
@@ -17097,6 +18287,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pen · Hold still to straighten"
+          }
+        }
+      }
+    },
+    "펜 쓰기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pen"
           }
         }
       }
@@ -17429,6 +18629,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Slightly larger pointer with smoother motion"
+          }
+        }
+      }
+    },
+    "폭죽" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Party Popper"
           }
         }
       }
@@ -18465,6 +19675,16 @@
         }
       }
     },
+    "효과음 찾기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find Sound Effects"
+          }
+        }
+      }
+    },
     "효과음 추가" : {
       "localizations" : {
         "en" : {
@@ -18631,6 +19851,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "White"
+          }
+        }
+      }
+    },
+    "힘 빠짐" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Power Loss"
           }
         }
       }

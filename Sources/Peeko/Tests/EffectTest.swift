@@ -11,8 +11,9 @@ enum EffectTest {
         let real = MusicStore.folder, made = Chime.folder, fm = FileManager.default
         MusicStore.folder = dir.appendingPathComponent("effect-store-\(getpid())", isDirectory: true); Chime.folder = dir.appendingPathComponent("chimes-\(getpid())", isDirectory: true); Listen.silent = true
         defer { try? fm.removeItem(at: MusicStore.folder); try? fm.removeItem(at: Chime.folder); MusicStore.folder = real; Chime.folder = made; Listen.silent = false }
-        sounds(check)
+        sounds(check); kit(check)
         do { try await mixing(dir, check) } catch { check("효과음 섞기", false, "\(error)") }
+        do { try await shaping(dir, check) } catch { check("효과음 다듬기", false, "\(error)") }
         do { try await window(dir, check) } catch { check("효과음 줄", false, "\(error)") }
     }
     private static func sounds(_ check: (String, Bool, String) -> Void) {
@@ -32,6 +33,69 @@ enum EffectTest {
         let r = Backing.rows([shot("peeko-tap", 3, 1), shot("peeko-ding", 0, 2), shot("peeko-click", 1, 1), shot("a.wav", 5, 1), shot("peeko-pop", 2, 0.5)])
         check("겹치는 소리는 다른 줄로", r.map { $0.map(\.at) } == [[0, 2, 3], [1], [5]], "\(r.map { $0.map(\.at) })")
         check("손상된 값은 버림", Effect(file: "peeko-ding", name: "", at: 1).checked(10) != nil && Effect(file: "peeko-none", name: "", at: 1).checked(10) == nil && Effect(file: "../a.wav", name: "", at: 1).checked(10) == nil && Effect(file: "peeko-ding", name: "", at: 11).checked(10) == nil && Effect(file: "peeko-ding", name: "", at: .nan).checked(10) == nil, "")
+    }
+    private static func tone(_ id: String) -> Sfx { Sfx.of(Sfx.mark + id)! }
+    private static func kit(_ check: (String, Bool, String) -> Void) {
+        let all = Sfx.all
+        var bad: [String] = []
+        for s in all {
+            let f = try? AVAudioFile(forReading: s.url), long = f.map { Double($0.length) / $0.fileFormat.sampleRate } ?? 0
+            if f == nil || long < s.seconds || long > s.seconds + 0.2 || s.hit < 0 || s.hit > s.seconds || s.wave.count != 24 || f?.fileFormat.channelCount != 2 || f?.fileFormat.sampleRate != 48_000 { bad.append(s.id) }
+        }
+        check("새 소리 119개가 모두 앱에 들어 있음", all.count == 119 && bad.isEmpty && Set(all.map(\.id)).count == 119, "\(all.count) \(bad)")
+        check("이름이 겹치지 않고 묶음마다 소리가 있음", Set(all.map(\.name)).count == 119 && Sfx.groups.count == 8 && Sfx.groups.allSatisfy { g in all.contains { $0.group == g } }, "\(Dictionary(grouping: all, by: \.name).filter { $1.count > 1 }.keys)")
+        check("이름과 쓰임새로 찾음", Sfx.find("휙").count == 3 && Sfx.find("빨려들기").count == 2 && Sfx.find("전환").count >= 15 && Sfx.find("없는 소리").isEmpty && Sfx.find("", in: Sfx.groups[1]).allSatisfy { $0.group == Sfx.groups[1] } && Sfx.find("", only: ["pop-medium-out"]).map(\.id) == ["pop-medium-out"], "\(Sfx.find("휙").map(\.name))")
+        let u = tone("pop-medium-out").url; check("파일로 넘어와도 알아봄", Sfx.of(u)?.id == "pop-medium-out" && Effect.file(u) == "tone-pop-medium-out" && Song.isShort(u) && Sfx.of("tone-../x") == nil, "")
+        let kept = StarTones.all; StarTones.all = ["pop-medium-out", "whoosh-medium-medium"]; check("즐겨 쓰는 소리를 기억함", StarTones.all == ["pop-medium-out", "whoosh-medium-medium"], ""); StarTones.all = kept
+        var e = Effect(file: "tone-pop-medium-out", name: "", at: 1); let plain = String(decoding: (try? JSONEncoder().encode(e)) ?? Data(), as: UTF8.self)
+        check("그대로인 설정은 적지 않음", !["level", "pitch", "rise", "fall"].contains { plain.contains($0) }, plain)
+        check("전에 적은 효과음도 읽음", (try? JSONDecoder().decode(Effect.self, from: Data(#"{"id":"\#(UUID().uuidString)","file":"peeko-ding","name":"딩동","at":2}"#.utf8)))?.checked(10)?.shape == .init(), "")
+        e.pitch = 40; e.level = .nan; e.rise = 0.3; e.fall = -1; let c = e.checked(10); check("벗어난 설정만 버림", c != nil && c?.pitch == nil && c?.level == nil && c?.rise == 0.3 && c?.fall == nil, "")
+        e = Effect(file: "tone-whoosh-medium-medium", name: "", at: 1, level: 0.5, pitch: 12, rise: 0.1); let d = Listen.bake((try? Effect.url(e.source)) ?? URL(fileURLWithPath: "/없음"), e.shape), pl = d.flatMap { try? AVAudioPlayer(data: $0) }, raw = (try? AVAudioPlayer(contentsOf: tone("whoosh-medium-medium").url))?.duration ?? 0
+        check("들어 볼 때도 높낮이가 바뀜", pl.map { abs($0.duration - raw / 2) < 0.02 } == true, "\(pl?.duration ?? -1) \(raw)")
+        check("짧은 소리는 서서히도 짧게", Effect.Shape(level: 1, rise: 1, fall: 1).gain(0.1, 0.2) == 1 && Effect.Shape(level: 2, rise: 0.1).gain(0.05, 1) == 1, "")
+    }
+    /// 소리 하나의 크기와 높낮이, 서서히가 저장한 소리에 그대로 남는지, 세게 울리는 순간이 제자리인지.
+    private static func shaping(_ dir: URL, _ check: (String, Bool, String) -> Void) async throws {
+        let url = try await MusicTest.film(dir, "effect-shape.mov"), a = dir.appendingPathComponent("음.wav"), out = dir.appendingPathComponent("effect-shape-out.mov"); MovieNote.setClicks([ClickSpot(t: 2.5, x: 0.5, y: 0.5), ClickSpot(t: 6, x: 0.4, y: 0.5)], url)
+        try MusicTest.tone(a, 2000, 1) { _ in 0.4 }
+        guard let m = await MovieModel.load(url) else { check("다듬기 점검용 영상", false, ""); return }
+        defer { m.close() }
+        for _ in 0..<SelfTest.patient(200) where !m.listened { await nap(20) }
+        m.addEffect(a, at: 4); await settle(m, 1); m.addEffect(a, at: 7); await settle(m, 2)
+        let one = m.effects[0].id, n = m.done.count
+        m.beginEdit(); m.changeEffect(one) { $0.pitch = 5 }; m.changeEffect(one) { $0.pitch = 12 }; m.endEdit(); check("막대를 끄는 동안은 한 번의 일", m.done.count == n + 1 && m.effects[0].pitch == 12, "")
+        var f: AVAsset = AVURLAsset(url: out)
+        func save() async throws { try await MovieExport.run(url, to: out, trim: m.trim, quality: .tiny, muted: m.muted, levels: m.levels, plan: m.reel.plan, music: m.backing); f = AVURLAsset(url: out) }
+        func size(_ hz: Double, _ x: Double, _ y: Double) async throws -> Double { try await MusicTest.loud(f, hz, x, y) }
+        try await save(); let up = try await size(4000, 4.05, 4.4), old = try await size(2000, 4.05, 4.4), gone = try await size(4000, 4.6, 5), next = try await size(2000, 7.1, 7.9)
+        check("높이면 한 옥타브 위로, 길이는 절반으로", abs(up - 0.4) < 0.05 && old < 0.02 && gone < 0.01 && abs(next - 0.4) < 0.04, String(format: "%.3f %.3f %.3f %.3f", up, old, gone, next))
+        if let i = m.player.currentItem { let p = try await MusicTest.loud(i.asset, 4000, 4.05, 4.4, mix: i.audioMix); check("미리 듣기에서도 높낮이가 같음", abs(p - up) < 0.05, String(format: "%.3f", p)) }
+        m.undo(); let two = m.effects[1].id, was = m.player.currentItem
+        m.changeEffect(two) { $0.level = 0.5; $0.fall = 0.5 }
+        if let i = m.player.currentItem { let p = try await MusicTest.loud(i.asset, 2000, 7.1, 7.4, mix: i.audioMix) * 2.0.squareRoot(); check("크기는 동영상을 다시 잇지 않고 바로 들림", i === was && abs(p - 0.2) < 0.03, String(format: "%.3f", p)) }
+        try await save(); let half = try await size(2000, 7.1, 7.4), low = try await size(2000, 7.85, 7.95), other = try await size(2000, 4.1, 4.9)
+        check("고른 소리만 작아지고 끝이 서서히 사라짐", abs(half - 0.2) < 0.03 && low < 0.07 && abs(other - 0.4) < 0.04, String(format: "%.3f %.3f %.3f", half, low, other)); m.undo()
+        // 세게 울리는 순간
+        let w = tone("whoosh-slow-medium"); m.addEffect(w, at: 5); await settle(m, 3); let id = m.effects[2].id
+        func spot() -> (at: Double, length: Double, hit: Double) { m.place(m.effects.first { $0.id == id }!) ?? (-1, -1, -1) }
+        check("세게 울리는 순간이 그 장면에 놓임", abs(spot().hit - 5) < 1e-6 && abs(spot().at - (5 - w.hit)) < 1e-6, "\(spot())")
+        m.changeEffect(id) { $0.pitch = 12 }; check("높낮이를 바꿔도 그 순간은 그대로", abs(spot().hit - 5) < 1e-6 && abs(spot().at - (5 - w.hit / 2)) < 1e-6, "\(spot())"); m.undo()
+        m.setStart(4.9); let cut = m.shots.first { $0.id == id }; check("앞을 자르면 남은 뒤쪽만", cut.map { abs($0.at - 4.9) < 1e-6 && abs($0.skip - (w.hit - 0.1)) < 1e-4 } == true, "\(cut?.skip ?? -1)"); try await save(); check("걸친 소리도 저장됨", (try? await f.load(.duration).seconds).map { abs($0 - 5.1) < 0.1 } == true, ""); m.undo()
+        m.addEffect(w, at: 0); await settle(m, 4); check("맨 앞에 넣어도 앞이 잘리지 않음", m.effects.last.map { abs($0.at - w.hit) < 0.02 } == true && m.shots.allSatisfy { $0.skip < 1e-6 }, "\(m.effects.last?.at ?? -1)"); m.undo()
+        // 바꾸기
+        m.changeEffect(id) { $0.level = 0.6 }; let at = m.effects.first { $0.id == id }!.at
+        m.replace(m.effects.first { $0.id == id }!); check("다른 소리를 고르는 화면으로", m.choosing && m.swapping == id && m.side == .sound, ""); m.addEffect(tone("pop-large-out")); for _ in 0..<SelfTest.patient(100) where m.swapping != nil { await nap(20) }
+        check("자리와 크기는 두고 소리만 바뀜", m.effects.count == 3 && m.effects.first { $0.id == id }.map { $0.file == "tone-pop-large-out" && $0.at == at && $0.level == 0.6 } == true && !m.choosing, "")
+        m.replace(m.effects.first { $0.id == id }!); m.choosing = false; check("그만두면 바꾸기도 끝", m.swapping == nil, "")
+        // 장면에 맞는 소리
+        m.edit { m.effects = [] }; m.edit { m.zooms = [Zoom(start: 3, end: 5, stops: [.init(t: 5, x: 0.5, y: 0.5)])] }; m.setZoom(true); let steps = m.done.count
+        m.fitEffects(); await settle(m, 4); let z = m.zooms.first
+        func has(_ id: String, _ t: Double) -> Bool { m.effects.contains { $0.file == Sfx.mark + id && abs($0.at - t) < 0.02 } }
+        check("클릭과 줌에 어울리는 소리가 놓임", m.effects.count == 4 && has("click-mouse-medium", 2.5) && has("click-mouse-medium", 6) && z.map { has("move-zoom-in", ($0.approach.lowerBound + $0.approach.upperBound) / 2) && has("move-zoom-out", $0.end - $0.fall / 2) } == true, "\(m.effects.map { "\($0.file)@\($0.at)" })")
+        m.fitEffects(); await nap(150); check("두 번 눌러도 겹쳐 놓지 않음", m.effects.count == 4 && m.fitting.isEmpty, "\(m.effects.count)"); check("한 번에 되돌림", m.done.count == steps + 1, ""); m.undo(); check("모두 사라짐", m.effects.isEmpty, "")
+        m.edit { m.reel.split(2); m.reel.split(3); m.reel.remove(m.reel.clips[1].id) }; check("잘라 낸 장면에는 놓지 않음", !m.fitting.contains { abs($0.at - 2.5) < 0.1 } && m.fitting.count == 3, "\(m.fitting.map(\.at))")
+        while m.canUndo { m.undo() }
     }
     private static func settle(_ m: MovieModel, _ n: Int) async { for _ in 0..<SelfTest.patient(200) where m.effects.count < n { await nap(20) } }
 
@@ -136,14 +200,16 @@ enum EffectTest {
         for (n, v) in [("duck", AnyView(PanelHelp(name: "말할 때 작게", text: "목소리가 나오는 동안 음악을 줄였다가, 말이 끝나면 되돌립니다.", show: AnyView(DuckPicture())).card))] {
             let p = NSHostingView(rootView: v.background(Color(nsColor: .windowBackgroundColor))); p.appearance = NSAppearance(named: .darkAqua); p.frame = CGRect(origin: .zero, size: p.fittingSize); await nap(150); EditorTest.snapshot(p, dir.appendingPathComponent("effect-help-\(n).png"))
         }
-        for (n, v, dark) in [("panel", AnyView(SoundPanel(model: m).frame(width: 235).padding(18)), true), ("picker", AnyView(ChimePicker(model: m).font(.system(size: 12.5)).padding(10).frame(width: 290)), true), ("picker-light", AnyView(ChimePicker(model: m).font(.system(size: 12.5)).padding(10).frame(width: 290)), false)] {
+        for (n, v, dark) in [("panel", AnyView(SoundPanel(model: m).frame(width: 235).padding(18)), true), ("picker", AnyView(ScrollView { TonePicker(model: m).font(.system(size: 12.5)).padding(10) }.frame(width: 290, height: 560)), true), ("picker-light", AnyView(ScrollView { TonePicker(model: m).font(.system(size: 12.5)).padding(10) }.frame(width: 290, height: 560)), false), ("tune", AnyView(EffectTune(model: m, effect: m.effects[0]).frame(width: 235).padding(18)), true)] {
             let p = FirstMouseHost(rootView: AnyView(v.background(Color(nsColor: .windowBackgroundColor)))), pw = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 290, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
             pw.isReleasedWhenClosed = false; pw.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); let size = p.fittingSize; pw.setContentSize(size); pw.contentView = p; pw.orderFrontRegardless(); await nap(200); EditorTest.snapshot(p, dir.appendingPathComponent("effect-\(n).png"))
             if n == "picker" {
-                check("고르는 패널이 작은 화면에도 들어감", size.height < 520, "\(size)")
                 func tap(_ px: CGFloat, _ py: CGFloat) async { for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { pw.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: px, y: size.height - py), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: pw.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); await nap(40) }; await nap(250) }
-                let k = m.effects.count; await tap(30, 44); check("이름을 누르면 들리기만 함", Listen.last == "peeko-click" && m.effects.count == k, "\(Listen.last ?? "")")
-                m.seek(3.3); await nap(120); await tap(83, 44); await settle(m, k + 1); check("+를 누르면 재생선 자리에 들어감", m.effects.last.map { $0.file == "peeko-click" && abs($0.at - 3.3) < 0.05 } == true, "\(m.effects.last?.at ?? -1) \(m.effects.count - k)")
+                // 묶음 이름의 줄 수는 언어에 따라 다르므로 첫 소리가 있는 높이를 찾는다.
+                let k = m.effects.count; Listen.play("peeko-tap"); var row: CGFloat = 130
+                while row < 300, Listen.last == "peeko-tap" { await tap(70, row); if Listen.last == "peeko-tap" { row += 14 } }
+                let first = Listen.last ?? ""; check("이름을 누르면 들리기만 함", Sfx.of(first) != nil && m.effects.count == k, "\(Listen.last ?? "") \(row)")
+                m.seek(3.3); await nap(120); await tap(271, row + 10); await settle(m, k + 1); check("+를 누르면 재생선 자리에 들어감", m.effects.last.map { $0.file == first && abs($0.at - 3.3) < 0.05 } == true, "\(m.effects.last?.at ?? -1) \(m.effects.count - k)")
             }
             pw.close()
         }
@@ -172,9 +238,10 @@ enum EffectTest {
         m.choosing = true; await nap(900); await save(w, "picker")
         check("효과음 고르기가 화면 안에 있음", w.screen.map { $0.frame.contains(w.frame) } == true, "\(w.frame)")
         let gray = { (i: CGImage) in Int(EditorTest.pixel(i, i.width / 4, i.height / 3)[0]) }, before = await shot(w).map(gray) ?? 0
-        // 첫 줄 첫 칸의 +. 패널 머리 47+40, 묶음 이름 13+5.
-        let cell = (PanelSize.width - 1 - PanelSize.inset * 2 - 10) / 3
-        await tap(w, w.frame.width - SideRail.width - PanelSize.width + 1 + PanelSize.inset + cell - 15, 47 + 40 + 18 + 15); var seen: [Int] = []; for _ in 0..<12 { if let i = await shot(w) { seen.append(gray(i)) }; await nap(8) }
+        // 패널 오른쪽 끝의 +. 첫 소리가 있는 높이를 이름을 눌러 찾는다.
+        let right = w.frame.width - SideRail.width - PanelSize.inset; var row: CGFloat = 170; Listen.play("peeko-tap")
+        while row < 420, Listen.last == "peeko-tap" { await tap(w, right - 150, row); await nap(60); if Listen.last == "peeko-tap" { row += 14 } }
+        await tap(w, right - 9, row + 10); var seen: [Int] = []; for _ in 0..<12 { if let i = await shot(w) { seen.append(gray(i)) }; await nap(8) }
         await settle(m, 1); await nap(300)
         check("+를 누르면 들어가고 고르기는 남음", m.effects.first.map { abs($0.at - 5.5) < 0.05 } == true && m.side == .sound && m.choosing, "\(m.effects.first?.name ?? "없음") \(m.effects.first?.at ?? -1)"); await save(w, "added")
         check("넣을 때 영상이 깜빡이지 않음", seen.allSatisfy { abs($0 - before) < 6 }, "\(before) → \(seen)")

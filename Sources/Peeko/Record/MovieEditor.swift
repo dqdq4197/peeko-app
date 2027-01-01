@@ -355,7 +355,8 @@ final class MovieModel: Observable {
     @Watched var incoming: String?
     /// 끌어 온 효과음이 들어갈 자리(이은 때)와 길이. 없으면 음악이다.
     @Watched var landing: Landing?
-    struct Landing: Equatable { var at: Double, length: Double }
+    /// at은 가장 세게 울리는 순간이 놓일 때, lead는 그 앞의 길이다.
+    struct Landing: Equatable { var at: Double, length: Double, lead = 0.0 }
     /// 한 장면의 길이. 화살표로 옮길 때 쓴다.
     private(set) var beat = 1.0 / 60
     /// 고른 것을 화살표로 마지막에 옮긴 때와 그것. 이어서 누르면 한 번에 취소된다.
@@ -414,7 +415,9 @@ final class MovieModel: Observable {
     /// 조각 패널을 직접 닫았는지.
     var hushed = false
     /// 소리 패널에서 효과음을 고르고 있는지.
-    @Watched var choosing = false
+    @Watched var choosing = false { didSet { if !choosing, swapping != nil { swapping = nil } } }
+    /// 다른 소리로 바꾸려고 고르는 중인 효과음.
+    @Watched var swapping: UUID?
     /// 소리 패널에서 펼친 줄.
     @Watched var layer: Layer? { didSet { if let l = layer, l != oldValue { unfold(l == .voice ? .say : l == .music ? .music : .effect) } } }
     var showsBackdrop: Bool { side == .backdrop }
@@ -468,7 +471,7 @@ final class MovieModel: Observable {
         if let t = note?.tunes, t.contains(where: { songs[$0.file] == nil }) { note?.tunes = t.filter { songs[$0.file] != nil }; HUD.show(L("넣었던 음악 파일을 찾을 수 없습니다")) }
         for f in Set((note?.says ?? []).flatMap { [$0.file, $0.clean].compactMap { $0 } }) { songs[f] = try? await Song.load(MusicStore.url(f)); MusicStore.touch(f) }
         if let s = note?.says, s.contains(where: { songs[$0.file] == nil && $0.clean.flatMap { songs[$0] } == nil }) { note?.says = s.filter { songs[$0.file] != nil || $0.clean.flatMap { songs[$0] } != nil }; HUD.show(L("입혔던 목소리 파일을 찾을 수 없습니다")) }
-        for e in note?.effects ?? [] where songs[e.file] == nil { if let u = try? Effect.url(e.file) { songs[e.file] = try? await Song.load(u) }; if Chime.of(e.file) == nil { MusicStore.touch(e.file) } }
+        for e in note?.effects ?? [] where songs[e.file] == nil { if let u = try? Effect.url(e.file) { songs[e.file] = try? await Song.load(u) }; if !Effect.owns(e.file) { MusicStore.touch(e.file) } }
         if let e = note?.effects, e.contains(where: { songs[$0.file] == nil }) { note?.effects = e.filter { songs[$0.file] != nil }; HUD.show(L("넣었던 효과음 파일을 찾을 수 없습니다")) }
         let m = MovieModel(main, pieces, poster: poster, note: note, songs: songs, film: film)
         if let film, let t = Ties.find(film) {
@@ -562,7 +565,7 @@ final class MovieModel: Observable {
         func build() throws -> Cut {
             if next.isEmpty, !bare, sound == nil, stock.isPlain { return Cut(film: main.asset) }
             let made = try Reel.compose(lanes, next.isEmpty ? [Clip(start: 0, end: duration)] : next, size: size)
-            if let sound { try Reel.lay(sound, { songs[$0]?.track }, into: made.film) }
+            if let sound { try Reel.lay(sound, { self.songs[$0]?.track ?? self.pitched($0) }, into: made.film) }
             return Cut(film: made.film, canvas: made.canvas)
         }
         guard let film = try? build() else { HUD.show(L("동영상을 이을 수 없습니다")); return false }
@@ -575,6 +578,14 @@ final class MovieModel: Observable {
         deck.load(item, at: reel.joined(time))
         hear()
         return true
+    }
+    /// 높낮이를 바꾼 소리. 한 번 연 것은 들고 있는다.
+    private func pitched(_ name: String) -> AVAssetTrack? {
+        if let t = tuned[name] { return t.1 }
+        guard Pitched.split(name) != nil, let u = try? Effect.url(name) else { return nil }
+        let a = AVURLAsset(url: u, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        guard let t = a.tracks(withMediaType: .audio).first else { return nil }
+        tuned[name] = (a, t); return t
     }
     /// 얼굴 영상도 같은 조각으로 이어 둔다.
     private func seat() {
@@ -594,10 +605,16 @@ final class MovieModel: Observable {
         var b = placed
         if b?.music != nil { guard let m = tune, let score else { return }; b?.music = .init(file: m.file, score: score, level: m.level) }
         b?.level = effectLevel
+        let now = Dictionary(effects.map { ($0.id, $0.shape) }, uniquingKeysWith: { a, _ in a })
+        let rows = b?.rows ?? []
+        b?.rows = rows.map { $0.map { s in var s = s; if let id = s.id, let n = now[id] { s.shape = n }; return s } }
         // 다시 녹음하는 동안에는 바뀔 말이 들리지 않게 한다.
         b?.voiceLevel = take?.phase == .rolling ? 0 : sayLevel
         item.audioMix = Loudness.mix(item.asset.tracks(withMediaType: .audio), levels, music: b)
     }
+    /// 효과음 하나의 크기나 서서히가 바뀌었을 때.
+    func shaped() { hear() }
+    private var tuned: [String: (AVURLAsset, AVAssetTrack)] = [:]
     /// 녹음을 시작하거나 끝낼 때 소리를 다시 맞춘다.
     func hearTake() { hear() }
     /// 녹음하는 동안의 재생 위치.
