@@ -44,7 +44,7 @@ enum Dictation {
     static let rate = 16_000
     /// 고를 수 있는 말. 이름은 그 말로 적는다.
     static let tongues: [(id: String, name: String)] = [("ko-KR", L("한국어")), ("en-US", "English"), ("ja-JP", "日本語"), ("zh-CN", "中文"), ("es-ES", "Español"), ("fr-FR", "Français"), ("de-DE", "Deutsch")]
-    static var usual: String { usual(Locale.preferredLanguages, shown: .words) }
+    static var usual: String { usual(Tongue.mac, shown: .words) }
     /// Mac의 말로 시작한다. 고를 수 없는 말이면 앱이 보여 주는 말을 쓴다.
     static func usual(_ mine: [String], shown: Locale) -> String {
         let l = mine.first.map { String($0.prefix(2)) } ?? ""

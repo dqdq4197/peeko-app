@@ -9,8 +9,8 @@ enum WordsTest {
         check("끼워 넣은 수에 자릿점이 없음", L("\(w)×\(w * 10) \(name)") == "1920×19200 50% 새 창", L("\(w)×\(w * 10) \(name)"))
         check("초는 딱 떨어지면 소수점 없이", MovieModel.whole(20) == "20초" && MovieModel.whole(13.4) == "13.4초" && MovieModel.whole(65) == "1:05", "\(MovieModel.whole(20)) \(MovieModel.whole(13.4)) \(MovieModel.whole(65))")
         let at = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 2, hour: 15, minute: 4))!
-        let time = at.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: .words))
-        check("시각은 앱이 보여 주는 말로", time == "오후 3:04", time)
+        let time = [("ko", Locale.HourCycle.oneToTwelve), ("ko", .zeroToTwentyThree), ("en", .oneToTwelve), ("en", .zeroToTwentyThree)].map { at.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: .words($0.0, hours: $0.1))).replacingOccurrences(of: "\u{202F}", with: " ") }
+        check("시각은 앱이 보여 주는 말로, 24시간제는 Mac에서 고른 대로", time == ["오후 3:04", "15:04", "3:04 PM", "15:04"] && Locale.words.language.languageCode == .korean && Locale.words.hourCycle == Locale.current.hourCycle, "\(time)")
         check("Peeko에 든 효과음은 적어 둔 이름 대신 지금 말로", Effect(file: "peeko-ding", name: "Ding", at: 1).title == "딩동" && Effect(file: "a.wav", name: "내 소리", at: 1).title == "내 소리", "")
         // 0.30.0까지 완성본과 다시 열 창에 적은 값이다. 바꾸면 예전 파일의 화질을 잊는다.
         let old = ["원본 화질", "작게", "아주 작게"].map { MovieExport.Quality(saved: $0) }

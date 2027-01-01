@@ -105,13 +105,16 @@ enum WelcomeWindow {
     static func showIfNew() { if !UserDefaults.standard.bool(forKey: Pref.welcomed) { show() } }
 
     /// 화면 기록 권한은 앱을 다시 열어야 적용된다.
-    static func relaunch() {
+    /// quiet면 다른 앱을 쓰고 있을 때 그 앞으로 나오지 않는다.
+    static func relaunch(quiet: Bool = false, failed: @escaping @MainActor () -> Void = {}) {
         // 새 앱이 먼저 켜지므로, 기다릴 것이 있다고 미리 적어 둔다.
-        Comeback.due = true; Comeback.save()
+        let active = NSApp.isActive
+        Comeback.due = true; Comeback.active = active; Comeback.save()
         let c = NSWorkspace.OpenConfiguration()
+        c.activates = active || !quiet
         c.createsNewApplicationInstance = true
         NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: c) { app, _ in
-            DispatchQueue.main.async { if app != nil { NSApp.terminate(nil) } else { Comeback.due = false; Comeback.drop() } }
+            DispatchQueue.main.async { if app != nil { NSApp.terminate(nil) } else { Comeback.due = false; Comeback.settings = false; Comeback.active = nil; Comeback.drop(); failed() } }
         }
     }
 }
@@ -257,7 +260,7 @@ struct WelcomeView: View {
                     HStack {
                         Text("켰는데 넘어가지 않나요?").note()
                         Spacer()
-                        Button("Peeko 다시 열기", action: WelcomeWindow.relaunch)
+                        Button("Peeko 다시 열기") { WelcomeWindow.relaunch() }
                     }.padding(.horizontal, 4)
                 }
                 Text("누른 키 표시와 마이크 권한은 그 기능을 처음 쓸 때 묻습니다.").note()

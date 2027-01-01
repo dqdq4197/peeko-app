@@ -20,6 +20,8 @@ enum Comeback {
     /// 앞에 있던 창부터 적는다. active는 다시 켜질 때 Peeko를 쓰고 있었는지.
     struct Book: Codable {
         var pid = getpid(), active = true, cards: [Card] = []
+        /// 설정에서 언어를 바꾸고 다시 켜졌다.
+        var settings: Bool?
         var at: Date
     }
     /// 적은 뒤 이만큼 지나면 쓰지 않는다. 다시 켜지는 데는 몇 초면 된다.
@@ -27,16 +29,20 @@ enum Comeback {
 
     /// 곧 다시 켜진다.
     static var due = false
+    /// 다시 켜지면 설정을 연다. 언어를 바꾼 사람이 보던 곳으로 돌아온다.
+    static var settings = false
+    /// 다시 켜기 시작할 때 Peeko를 쓰고 있었는지. 새 앱이 앞에 나온 뒤에 적으면 늘 아니라고 적힌다.
+    static var active: Bool?
     static var file: URL { Library.home.appendingPathComponent("windows.json") }
     private static func read() -> Book? { (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Book.self, from: $0) } }
 
     /// 열린 창을 적는다.
     static func save() {
         let cards = (AnnotateWindow.front.map { ($0.depth, $0.card()) } + MovieEditor.front.map { ($0.depth, $0.card()) }).sorted { $0.0 < $1.0 }.map(\.1)
-        guard !cards.isEmpty else { drop(); return }
+        guard !cards.isEmpty || settings else { drop(); return }
         do {
             try FileManager.default.createDirectory(at: Library.home, withIntermediateDirectories: true)
-            try JSONEncoder().encode(Book(active: NSApp.isActive, cards: cards, at: Moment.date)).write(to: file, options: .atomic)
+            try JSONEncoder().encode(Book(active: active ?? NSApp.isActive, cards: cards, settings: settings ? true : nil, at: Moment.date)).write(to: file, options: .atomic)
         } catch { NSLog("열린 창을 적지 못했습니다: %@", error.localizedDescription) }
     }
     static func drop() { try? FileManager.default.removeItem(at: file) }
@@ -84,6 +90,7 @@ enum Comeback {
         }
         // 쓰던 앱에서 끌어오지 않게, Peeko를 쓰고 있었을 때만 실제로 열린 것 가운데 맨 앞의 창을 부른다.
         if book.active { front?() }
+        if book.settings == true, book.active { SettingsWindow.last = .general; SettingsWindow.show() }
         // 창이 그대로 돌아온 것은 알리지 않는다. 돌아오지 못한 것만 알린다.
         let lost = gone + bare
         if lost.count > 1 { HUD.show(L("창 \(lost.count)개를 그대로 되살리지 못했습니다")) }

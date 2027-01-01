@@ -6,9 +6,15 @@ import Foundation
 /// 빠진 문구는 Release/words.py가 찾는다.
 /// 한국어로는 같은 말이 다른 말에서는 갈릴 때 "굵게‖선"처럼 뒤에 뜻을 적는다. 앱에 넣는 번역 파일을 만들 때 ‖부터 떼므로 화면에는 보이지 않는다.
 func L(_ words: String.LocalizationValue) -> String { String(localized: words, locale: plain) }
+/// 지금 보여 주는 말이 아닌 다른 말로 찾는다.
+func L(_ words: String.LocalizationValue, in tongue: String) -> String {
+    String(localized: words, bundle: Bundle.main.path(forResource: tongue, ofType: "lproj").flatMap(Bundle.init(path:)) ?? .main, locale: plain)
+}
 private let plain = Locale(identifier: "en_US_POSIX")
 
 extension Locale {
     /// 앱이 지금 보여 주는 말. 문구 사이에 넣는 날짜와 시각을 같은 말로 적는다. Mac의 지역 설정을 쓰면 한국어 문구에 영어 날짜가 섞일 수 있다.
-    static let words = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "ko")
+    /// 24시간제로 볼지는 Mac에서 고른 것을 따른다.
+    static let words = words(Bundle.main.preferredLocalizations.first ?? "ko", hours: Locale.current.hourCycle)
+    static func words(_ tongue: String, hours: HourCycle) -> Locale { var c = Components(identifier: tongue); c.hourCycle = hours; return Locale(components: c) }
 }

@@ -8,6 +8,7 @@ struct GeneralSettings: View {
     @ObservedObject private var updates = Updates.shared
     var updating = Updates.ready
     @ObservedObject var book = UrlBook.shared
+    @ObservedObject var tongue = Tongue.shared
     /// 주소로 부르는 동작의 이름.
     var title: (String) -> String? = { Shortcuts.shared.title($0) }
     @Still private var still
@@ -20,8 +21,9 @@ struct GeneralSettings: View {
                 if let note = login.note { PageLine(note) { Button("시스템 설정 열기") { SMAppService.openSystemSettingsLoginItems() } } }
                 PageLine(L("시작 안내"), note: L("단축키와 권한을 처음부터 다시 봅니다")) { Button("다시 보기", action: WelcomeWindow.show) }
             }
-            PageGroup(L("모양‖앱")) {
+            PageGroup(L("모양과 언어")) {
                 PageLine(L("테마"), note: L("Peeko의 창에 적용됩니다. 캡처 카드는 늘 Mac의 모양을 따릅니다")) { LookPicker(choice: $look) }
+                TongueLines(tongue: tongue)
             }
             if updating {
                 PageGroup(L("업데이트")) {
@@ -43,8 +45,10 @@ struct GeneralSettings: View {
         }
         .animation(still ? nil : .easeOut(duration: 0.28), value: book.allowed)
         .animation(still ? nil : .easeOut(duration: 0.28), value: book.on)
+        .animation(still ? nil : .easeOut(duration: 0.28), value: tongue.next)
+        .onAppear { tongue.refresh() }
         .onChange(of: look) { (Look(rawValue: look) ?? .system).apply() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in login.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in login.refresh(); tongue.refresh() }
     }
     private func name(_ key: String) -> String {
         key == UrlBook.all ? L("모든 동작") : key == UrlBook.stop ? L("녹화 중지") : title(key) ?? key

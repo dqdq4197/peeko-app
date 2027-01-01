@@ -1851,6 +1851,16 @@
         }
       }
     },
+    "Mac 설정 따르기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Match Mac"
+          }
+        }
+      }
+    },
     "M월 d일 EEEE" : {
       "localizations" : {
         "en" : {
@@ -2087,6 +2097,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open with Peeko"
+          }
+        }
+      }
+    },
+    "Peeko를 다시 켜면 바뀝니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes when Peeko reopens"
+          }
+        }
+      }
+    },
+    "Peeko를 다시 켜지 못했습니다. 종료한 뒤 직접 열어 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peeko couldn’t reopen. Quit it, then open it again"
           }
         }
       }
@@ -4935,6 +4965,16 @@
         }
       }
     },
+    "녹화가 끝나면 다시 켭니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peeko will reopen when recording ends"
+          }
+        }
+      }
+    },
     "녹화가 끝나면 새 버전으로 다시 켭니다" : {
       "localizations" : {
         "en" : {
@@ -7375,12 +7415,12 @@
         }
       }
     },
-    "모양‖앱" : {
+    "모양과 언어" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Appearance"
+            "value" : "Appearance & Language"
           }
         }
       }
@@ -7481,6 +7521,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Voice"
+          }
+        }
+      }
+    },
+    "목소리 녹음이 끝나면 다시 켭니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peeko will reopen when voice recording ends"
           }
         }
       }
@@ -9465,6 +9515,16 @@
         }
       }
     },
+    "스크롤 캡처가 끝나면 다시 켭니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peeko will reopen when the scrolling capture ends"
+          }
+        }
+      }
+    },
     "스크롤 캡처가 끝나면 새 버전으로 다시 켭니다" : {
       "localizations" : {
         "en" : {
@@ -10325,6 +10385,16 @@
         }
       }
     },
+    "언어" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Language"
+          }
+        }
+      }
+    },
     "얼굴을 끌면 다른 구석으로 옮겨집니다" : {
       "localizations" : {
         "en" : {
@@ -10791,6 +10861,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stop keeping open"
+          }
+        }
+      }
+    },
+    "열어 둔 창에서 고르기가 끝나면 다시 켭니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peeko will reopen after you respond to the open dialog"
           }
         }
       }
@@ -13439,6 +13519,16 @@
         }
       }
     },
+    "자막 만들기가 끝나면 다시 켭니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peeko will reopen when captions are done"
+          }
+        }
+      }
+    },
     "자막 만들기가 끝나면 새 버전으로 다시 켭니다" : {
       "localizations" : {
         "en" : {
@@ -14101,6 +14191,16 @@
         }
       }
     },
+    "저장이 끝나면 다시 켭니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peeko will reopen when saving is done"
+          }
+        }
+      }
+    },
     "저장이 끝나면 새 버전으로 다시 켭니다" : {
       "localizations" : {
         "en" : {
@@ -14651,6 +14751,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "지금 다시 켜기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reopen Now"
           }
         }
       }

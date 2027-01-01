@@ -222,7 +222,8 @@ Pinned images stay above other windows.
 - Rest the pointer on a look or background to preview it.
 - Pick other colors in the popover: drag in the square and strip, enter a code (#3B82F6), or use the eyedropper. Your last 7 colors are kept. Save up to 20 in “My Colors” with +, and remove one with − or a right-click.
 - Drag anywhere on a slider’s row to change it, and double-click to reset it.
-- Choose System, Light, or Dark in **Settings… > General > Appearance**. This applies to Peeko’s windows. Capture cards always match your Mac.
+- Peeko follows your Mac’s language and appears in English or Korean. To use the other one, choose it in **Settings… > General > Language**, then click **Reopen Now**. If you’re recording or saving, Peeko waits until that’s done, and your open editors come back as they were.
+- Choose System, Light, or Dark in **Settings… > General > Theme**. This applies to Peeko’s windows. Capture cards always match your Mac.
 - From macOS 26, floating bars use Liquid Glass. On earlier versions, or with Reduce Transparency on, they’re solid and dark.
 - Choose an aspect ratio (1:1, 4:3, 3:2, 16:9, 9:16) and one of 9 positions. “Center Content” evens out the empty space on all four sides.
 - Save a background you like to “My Presets”, and have it applied to new images automatically. Background photos are saved in project files.

@@ -284,6 +284,7 @@ enum SelfTest {
             ("size", { await SizeTest.run(dir: dir, check: check) }),
             ("pace", { await PaceTest.run(dir: dir, check: check) }),
             ("words", { await WordsTest.run(check: check) }),
+            ("tongue", { await TongueTest.run(dir: dir, check: check) }),
             ("trim", { await CropTest.run(dir: dir, check: check) }),
             ("textlook", { await TextLookTest.run(dir: dir, check: check) }),
             ("shape", { await ShapeTest.run(dir: dir, check: check) }),
