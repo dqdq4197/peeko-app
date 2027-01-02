@@ -266,7 +266,7 @@ enum EffectTest {
         for _ in 0..<SelfTest.patient(60) where MovieEditor.open[url] == nil { await nap(50) }
         guard let m = MovieEditor.open[url]?.model, let w = NSApp.windows.first(where: { $0.title == url.lastPathComponent }) else { check("편집 창", false, ""); return }
         await nap(900); m.seek(5.5); await nap(300)
-        func shot(_ v: NSWindow) async -> CGImage? { try? await Capture.image(ofWindow: CGWindowID(v.windowNumber), scale: 2) }
+        func shot(_ v: NSWindow) async -> CGImage? { OwnWindow.image(CGWindowID(v.windowNumber)) }
         func save(_ v: NSWindow, _ n: String) async { if let i = await shot(v) { try? Library.writePNG(i, to: dir.appendingPathComponent("live-\(n).png"), scale: 2) } }
         func tap(_ v: NSWindow, _ px: CGFloat, _ top: CGFloat) async {
             for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { v.sendEvent(NSEvent.mouseEvent(with: t, location: CGPoint(x: px, y: v.frame.height - top), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: v.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!); await nap(40) }
@@ -275,18 +275,58 @@ enum EffectTest {
         await nap(900); check("A로 소리 패널이 옆에 열림", m.side == .sound && !m.choosing, "\(w.frame.size)"); await save(w, "panel")
         m.choosing = true; await nap(900); await save(w, "picker")
         check("효과음 고르기가 화면 안에 있음", w.screen.map { $0.frame.contains(w.frame) } == true, "\(w.frame)")
-        let gray = { (i: CGImage) in Int(EditorTest.pixel(i, i.width / 4, i.height / 3)[0]) }, before = await shot(w).map(gray) ?? 0
         // 추천 첫 칸의 +. 그 칸이 있는 높이를 이름을 눌러 찾는다.
         let edge = w.frame.width - SideRail.width - PanelSize.width + PanelSize.inset, wide = (PanelSize.width - PanelSize.inset * 2 - 6) / 2; var row: CGFloat = 170; Listen.note("peeko-tap")
         while row < 420, Listen.last == "peeko-tap" { await tap(w, edge + 30, row); await nap(60); if Listen.last == "peeko-tap" { row += 14 } }
-        await save(w, "hearing"); m.endSample(); await nap(300); await tap(w, edge + wide - 14, row + 22); var seen: [Int] = []; for _ in 0..<12 { if let i = await shot(w) { seen.append(gray(i)) }; await nap(8) }
-        await settle(m, 1); await nap(300)
+        await save(w, "hearing"); m.endSample(); await nap(500)
+        // 누르기 조금 전부터 화면에 나오는 그대로 쉬지 않고 찍는다. 영상이 비거나 어두워지면 밝기가 떨어진다.
+        let film = OwnWindow.Film(CGWindowID(w.windowNumber), CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.3))
+        await nap(200); film.note("넣기"); await tap(w, edge + wide - 14, row + 22); await settle(m, 1); await nap(700)
+        film.note("듣기"); await tap(w, edge + 30, row); for _ in 0..<SelfTest.patient(100) where !m.playing { await nap(10) }; await nap(500)
+        film.note("끊기"); m.endSample(); await nap(600); let seen = await film.stop()
         check("+를 누르면 들어가고 고르기는 남음", m.effects.first.map { abs($0.at - 5.5) < 0.05 } == true && m.side == .sound && m.choosing, "\(m.effects.first?.name ?? "없음") \(m.effects.first?.at ?? -1)"); await save(w, "added")
-        check("넣을 때 영상이 깜빡이지 않음", seen.allSatisfy { abs($0 - before) < 6 }, "\(before) → \(seen)")
+        let still = seen.first?.light ?? 0, low = seen.map(\.light).min() ?? 0, high = seen.map(\.light).max() ?? 0, gaps = zip(seen, seen.dropFirst()).map { $1.at - $0.at }.max() ?? 9
+        check("넣고 듣는 동안 영상이 깜빡이지 않음", seen.count > 60 && still > 20 && low > still - 6 && high < still + 6, "\(seen.count)장, 밝기 \(still) → \(low)~\(high), 가장 벌어진 간격 \(Int(gaps * 1000))ms, 어긋난 때 \(seen.filter { abs($0.light - still) >= 6 }.prefix(12).map { "\($0.part)+\(Int($0.since * 1000))ms:\($0.light)" })")
         m.follow(.sound); await nap(500); check("시간 줄에서 고르면 그 효과음의 설정이 나옴", !m.choosing && m.pickedEffect == m.effects.first?.id, ""); await save(w, "picked")
         m.toggle(.sound); await nap(700); check("닫힘", m.side == nil, "")
         m.addEffect(.click, at: 7); await settle(m, 2); m.muted = true; m.seek(5); await nap(300); m.togglePlay(); var times: [Double] = [], ahead = 0.0; let left = Deck.clock; for _ in 0..<100 { await nap(16); let t = m.time; times.append(t); ahead = max(ahead, t - 5 - (Deck.clock - left)) }; m.togglePlay()
         check("효과음을 지나며 멈칫하지 않음", (times.last ?? 0) > 6.2 && zip(times, times.dropFirst()).allSatisfy { $1 >= $0 && $1 - $0 < SelfTest.slack(0.2) } && ahead < 0.05, String(format: "%.2f초까지, 앞선 때 %.3f", times.last ?? 0, ahead))
         while m.canUndo { m.undo() }; w.close()
+    }
+}
+
+/// 이 앱의 창을 화면에 나오는 그대로 찍는다. 자기 창이라 화면 기록 권한이 없어도 된다.
+enum OwnWindow {
+    private typealias Make = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+    private static let make = dlopen(nil, RTLD_LAZY).flatMap { dlsym($0, "CGWindowListCreateImage") }.map { unsafeBitCast($0, to: Make.self) }
+    /// 창 하나만(8), 그림자 없이(1).
+    static func image(_ id: CGWindowID) -> CGImage? { make?(.null, 8, id, 1)?.takeRetainedValue() }
+
+    /// 창의 한 곳이 얼마나 밝은지를 멈출 때까지 쉬지 않고 적는다.
+    final class Film: @unchecked Sendable {
+        struct Shot { var at: Double, part: String, since: Double, light: Int }
+        private let lock = NSLock(), done = DispatchSemaphore(value: 0)
+        private var shots: [Shot] = [], part = "처음", from = ProcessInfo.processInfo.systemUptime, live = true
+        init(_ id: CGWindowID, _ area: CGRect) {
+            Thread.detachNewThread { [self] in
+                while lock.withLock({ live }) {
+                    autoreleasepool {
+                        let t = ProcessInfo.processInfo.systemUptime
+                        if let i = OwnWindow.image(id), let c = i.cropping(to: CGRect(x: area.minX * CGFloat(i.width), y: area.minY * CGFloat(i.height), width: area.width * CGFloat(i.width), height: area.height * CGFloat(i.height)).integral) {
+                            let v = Self.light(c); lock.withLock { shots.append(Shot(at: t, part: part, since: t - from, light: v)) }
+                        }
+                    }
+                    usleep(4000)
+                }
+                done.signal()
+            }
+        }
+        func note(_ s: String) { lock.withLock { part = s; from = ProcessInfo.processInfo.systemUptime } }
+        func stop() async -> [Shot] { lock.withLock { live = false }; while done.wait(timeout: .now()) != .success { try? await Task.sleep(for: .milliseconds(5)) }; return lock.withLock { shots } }
+        private static func light(_ i: CGImage) -> Int {
+            var p: UInt8 = 0
+            guard let c = CGContext(data: &p, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0) else { return 0 }
+            c.interpolationQuality = .medium; c.draw(i, in: CGRect(x: 0, y: 0, width: 1, height: 1)); return Int(p)
+        }
     }
 }
