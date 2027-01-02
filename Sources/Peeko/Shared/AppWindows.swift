@@ -32,17 +32,34 @@ enum AppWindows {
     enum Arrival { case front, behind, dock }
     /// 마지막으로 앞으로 부른 창.
     private static weak var latest: NSWindow?
+    /// Dock으로 내려가는 중인 창과, 그사이 다시 앞으로 부른 창. 움직임이 끝날 때까지 macOS는 내려간 창이 아니라고 답하고, 올리라고 해도 듣지 않는다.
+    private static var sinking: [ObjectIdentifier: Double] = [:], called: [ObjectIdentifier: Double] = [:]
+    private static var watch: [NSObjectProtocol] = []
+    private static func watchDock() {
+        guard watch.isEmpty else { return }
+        func on(_ name: Notification.Name, _ act: @escaping @MainActor (NSWindow) -> Void) {
+            watch.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { n in MainActor.assumeIsolated { if let w = n.object as? NSWindow { act(w) } } })
+        }
+        on(NSWindow.willMiniaturizeNotification) { sinking[ObjectIdentifier($0)] = Moment.now }
+        on(NSWindow.didMiniaturizeNotification) { w in
+            let id = ObjectIdentifier(w); sinking[id] = nil
+            if let t = called.removeValue(forKey: id), Moment.now - t < 10 { w.deminiaturize(nil); w.makeKeyAndOrderFront(nil) }
+        }
+        on(NSWindow.willCloseNotification) { sinking[ObjectIdentifier($0)] = nil; called[ObjectIdentifier($0)] = nil }
+    }
     static func present(_ window: NSWindow, _ how: Arrival = .front) {
+        watchDock()
         open.insert(ObjectIdentifier(window))
         if !regular { unclaimed = true }
         regular = true
         switch how {
         case .front: break
         case .behind: window.orderFront(nil); return
-        case .dock: window.miniaturize(nil); return
+        case .dock: sinking[ObjectIdentifier(window)] = Moment.now; window.miniaturize(nil); return
         }
         latest = window
         if window.isMiniaturized { window.deminiaturize(nil) }
+        else if let t = sinking.removeValue(forKey: ObjectIdentifier(window)), Moment.now - t < 10 { called[ObjectIdentifier(window)] = t }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         if unclaimed { unclaimed = false; Moment.after(0.15) { claimMenuBar(window) } }

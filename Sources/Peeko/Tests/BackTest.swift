@@ -44,6 +44,7 @@ enum BackTest {
         func end() { if let seen { NotificationCenter.default.removeObserver(seen) }; seen = nil }
         var text: String { note + " / " + steps.joined(separator: " | ") }
     }
+    private final class Dip: NSWindow { var rises = 0; override func deminiaturize(_ s: Any?) { rises += 1 } }
     private static var order: [String] { (AnnotateWindow.front.map { ($0.depth, $0.title) } + MovieEditor.front.map { ($0.depth, $0.title) }).sorted { $0.0 < $1.0 }.map(\.1) }
 
     private static func go(_ picture: CGImage, _ work: URL, _ check: (String, Bool, String) -> Void) async throws {
@@ -110,7 +111,15 @@ enum BackTest {
         let away = work.appendingPathComponent("치움.png"); AnnotateWindow.open(plain)
         // Dock에 내려가 있었으면 올라오는 데 시간이 걸린다.
         await SelfTest.until(SelfTest.patient(4000)) { window(names[2])?.isMiniaturized == false && order.first == names[2] }
-        check("내려 둔 창의 파일을 다시 열면 올라와 앞에 섬", window(names[2])?.isMiniaturized == false && order.first == names[2], "내렸음 \(small) \(order)")
+        check("내려 둔 창의 파일을 다시 열면 올라와 앞에 섬", window(names[2])?.isMiniaturized == false && order.first == names[2], "내렸음 \(small), 지금 \(window(names[2])?.isMiniaturized == true) \(order)")
+        // 내려가는 중에는 macOS가 아직 내려간 창이 아니라고 답한다. 창이 Dock으로 내려가지 않는 환경에서도 보려고 알림을 흉내 낸다.
+        let dip = Dip(contentRect: CGRect(x: -20000, y: -20000, width: 200, height: 120), styleMask: [.titled, .miniaturizable], backing: .buffered, defer: false); dip.isReleasedWhenClosed = false
+        func tell(_ n: Notification.Name) { NotificationCenter.default.post(name: n, object: dip) }
+        AppWindows.present(dip, .behind); tell(NSWindow.willMiniaturizeNotification); tell(NSWindow.didMiniaturizeNotification); let calm = dip.rises
+        tell(NSWindow.willMiniaturizeNotification); AppWindows.present(dip); let early = dip.rises; tell(NSWindow.didMiniaturizeNotification); let rose = dip.rises
+        tell(NSWindow.willMiniaturizeNotification); tell(NSWindow.didMiniaturizeNotification)
+        check("내려가는 중에 다시 부르면 다 내려간 뒤 올라옴", calm == 0 && early == 0 && rose == 1 && dip.rises == 1, "\(calm) \(early) \(rose) \(dip.rises)")
+        dip.close(); AppWindows.closed(dip); AnnotateWindow.open(plain)
         let top = order.first
         let one = await { () -> [String] in
             Comeback.due = true; Comeback.leave(); quit(); Draft.leaving = false; Comeback.due = false; try? fm.moveItem(at: plain, to: away)

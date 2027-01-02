@@ -132,12 +132,14 @@ enum SecretTest {
             }
             let worst = runs.compactMap { r in r.bad.first.map { "\(r.seed)번 \(r.bad.count)장 \($0) \(r.bad.last!)" } }, odd = runs.flatMap(\.odd), few = runs.map(\.count).min() ?? 0, most = runs.map(\.count).max() ?? 0
             check("흔들어 본 것이 모두 끝남", runs.count == seeds.count, "\(runs.count)")
-            check("인식이 놓치고 흔들려도 드러나지 않음", worst.isEmpty, "\(worst.count)가지 \(worst)")
+            check("인식이 놓치고 흔들려도 드러나지 않음", worst.isEmpty, "\(worst.count)가지 \(worst) \(reads(Dictionary(uniqueKeysWithValues: Set(all.joined().map(\.text)).sorted().enumerated().map { ($0.offset, $0.element) })))")
             check("인식이 흔들려도 수는 거의 같음", few >= 53 && most <= 58, "\(few)~\(most) \(runs.filter { $0.count > 58 || $0.count < 53 }.map { "\($0.seed)번" })")
             let twice = runs.flatMap(\.twice); check("훑어볼 그림에는 곳마다 한 번씩만", twice.isEmpty, "\(twice.count) \(twice.prefix(8))")
             check("훑어볼 장면의 곳은 그때 모두 덮여 있음", odd.isEmpty, "\(odd.prefix(8))")
         } catch { check("흔들어 볼 영상", false, "\(error)") }
     }
+    /// 다른 Mac에서만 실패할 때 무엇을 다르게 읽었는지 알 수 있게 적는다. 점검 영상의 글은 모두 지어낸 것이다.
+    private static func reads(_ names: [Int: String]) -> String { names.values.sorted().joined(separator: " | ") }
     private struct Shaken: Sendable { var seed: Int, count: Int, bad: [String], odd: [String], twice: [String] }
     /// 읽은 것에서 몇을 빼고 상자를 흔들어 다시 찾고, 가림막 밖에 남은 비밀을 센다.
     nonisolated private static func shake(_ url: URL, _ seed: Int, _ read: [[Privacy.Finding]], _ times: [Double], _ frames: [(t: Double, at: [CGPoint])], told: Bool) async -> Shaken? {
@@ -404,7 +406,7 @@ enum SecretTest {
         check("다 찾으면 보던 때로", abs(m.time - 2.4) < 0.05, "\(m.time)")
         print(String(format: "      찾기 %.2f초, %d곳, 장면 %d, 구간 %d", took, s.count, s.shots.count, s.spots.count), s.kinds.map { "\($0.name) \(s.count($0))" })
         check("종류마다 찾음", Set(s.kinds.map(\.rawValue)) == Set([Privacy.Kind.email, .phone, .card, .id].map(\.rawValue)), "\(s.kinds)")
-        check("같은 곳을 두 번 세지 않음", s.count == 55 && s.count(.email) == 28 && s.count(.phone) == 25 && s.count(.card) == 1, "\(s.count) \(s.count(.phone))")
+        check("같은 곳을 두 번 세지 않음", s.count == 55 && s.count(.email) == 28 && s.count(.phone) == 25 && s.count(.card) == 1, "\(s.count) \(s.count(.phone)) \(reads(m.secretNames))")
         check("장면은 몇 개로 추림", (3...8).contains(s.shots.count), "\(s.shots.map(\.t))")
         // 화면이 바뀌는 사이에는 앞뒤를 함께 덮지만, 훑어볼 그림에는 그 장면의 것만 한 번씩 보여야 한다.
         let drawn = s.shots.map { v in SignFilm.shown(m.secretItems(v).filter { $0.word! >= 0 }, m.reel.joined(v.t), v.t, view: .unit, card: size, source: size, live: false).count }, told = s.shots.map { s.count($0) }
