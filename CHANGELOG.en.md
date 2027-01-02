@@ -2,6 +2,17 @@
 
 The main changes in each version. Versions up to 0.30.0 are listed [in Korean](CHANGELOG.md).
 
+## Next version
+
+### Fixed
+
+- **Smoother blur.** Blurred areas in videos no longer show blocky squares, and the edges of the screen stay clean when zoomed in.
+- **Redactions leave with the window.** When a window with personal details fades out, no blurry patch stays behind and no band flashes across the screen.
+- **Cleaner background photos.** Skies and gradients no longer show blocky patterns in 4K exports. Add the photo again to apply this.
+- **Handles go away with their shape.** Handles of an arrow or box no longer stay on the video after you deselect or undo it.
+- **Marks fit large images.** Arrows, numbers, and text are no longer hairline-thin on big images from the web or a phone.
+- **Icons stay icons.** When you edit text in an image, icons next to the text are less likely to be mistaken for letters.
+
 ## 0.31.0 (2027-01-01)
 
 ### New

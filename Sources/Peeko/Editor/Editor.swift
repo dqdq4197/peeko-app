@@ -36,6 +36,13 @@ final class Editor: ObservableObject {
 
     let renderer: Renderer
     let scale: CGFloat
+    /// 표시의 1pt가 이미지에서 몇 화소인지. 보통은 scale과 같다.
+    /// 웹이나 휴대폰에서 온 큰 이미지는 배율이 적혀 있지 않아, 그대로 쓰면 선과 글자가 실처럼 가늘다. 화면에 들어온 만큼 줄었을 때를 기준으로 키운다.
+    let unit: CGFloat
+    static func unit(_ w: Int, _ h: Int, scale: CGFloat) -> CGFloat {
+        // 길게 이어 붙인 이미지는 긴 쪽이 아니라 좁은 쪽으로 본다.
+        scale > 1 ? scale : max(scale, min(CGFloat(max(w, h)), CGFloat(min(w, h)) * 1.6) / 1920)
+    }
     var drawing = Drawing() { willSet { if !quiet { objectWillChange.send() } } }
     /// 표시를 옮기는 동안에는 자리만 바뀌므로 막대들을 다시 그리지 않는다. 놓으면 한 번 알린다.
     var quiet = false { didSet { if oldValue, !quiet { objectWillChange.send() } } }
@@ -133,7 +140,7 @@ final class Editor: ObservableObject {
     private var redoStack: [Drawing] = []
 
     init(image: CGImage, scale: CGFloat, defaults: UserDefaults? = nil) {
-        renderer = Renderer(image); self.scale = scale; self.defaults = defaults
+        renderer = Renderer(image); self.scale = scale; unit = Self.unit(image.width, image.height, scale: scale); self.defaults = defaults
         presets = PresetStore.of(defaults)
         exporter = Exporter(defaults: defaults)
         memory = defaults?.data(forKey: Self.memoryKey).flatMap { try? JSONDecoder().decode(Memory.self, from: $0) } ?? Memory()
@@ -143,7 +150,7 @@ final class Editor: ObservableObject {
         findText()
     }
 
-    var markWidth: CGFloat { thickness * scale }
+    var markWidth: CGFloat { thickness * unit }
 
     // MARK: 글자 크기
 
@@ -203,7 +210,7 @@ final class Editor: ObservableObject {
             // 섞여 있으면 맨 위 표시의 모양을 보여 준다.
             let all = pickedMarks
             if let m = all.last(where: { $0.tool.hasColor }) { color = Color(cgColor: m.color) }
-            if let m = all.last(where: { Self.strokes.contains($0.tool) }) ?? all.last { thickness = m.width / scale }
+            if let m = all.last(where: { Self.strokes.contains($0.tool) }) ?? all.last { thickness = m.width / unit }
             if let m = all.last(where: \.canFill) { filled = m.filled; sheer = m.sheer }
             if let m = all.last(where: \.canDash) { dash = m.dash }
             if let m = all.last(where: { $0.tool.hasShadow }) { shadow = m.shadow }
@@ -211,7 +218,7 @@ final class Editor: ObservableObject {
             if styledTool != .select, let m = all.last { style = m.style; font = m.font; bold = m.isBold; align = m.align; strength = m.strength; if m.isLens { power = m.zoom } }
         } else if let m = selectedMark {
             color = Color(cgColor: m.color)
-            thickness = m.width / scale
+            thickness = m.width / unit
             if m.canFill { filled = m.filled; sheer = m.sheer }
             style = m.style
             if m.tool.canDash { dash = m.dash }
@@ -413,7 +420,7 @@ final class Editor: ObservableObject {
         var new = copies(of: pickedMarks)
         guard !new.isEmpty else { return }
         checkpoint()
-        for i in new.indices { new[i].offset(14 * scale, -14 * scale) }
+        for i in new.indices { new[i].offset(14 * unit, -14 * unit) }
         drawing.marks += new
         pick(Set(new.map(\.id)))
     }

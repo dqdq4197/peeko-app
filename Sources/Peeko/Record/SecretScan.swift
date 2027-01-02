@@ -46,7 +46,8 @@ enum SecretScan {
                     let new = watch.steps[seen...]
                     // 화면이 통째로 넘어가는데 앞의 것을 아직 읽지 않았으면 먼저 읽는다.
                     if let h = held, stir.from != nil, new.contains(where: { $0.kind != .move }), h.t - read > 0.08 { await look(h.b, h.t, h.sheet) }
-                    stir.add(diff.at, t, sheet.v.count, new)
+                    // 앞의 장면을 읽은 다음에 더한다. 먼저 더하면 그때 함께 지워져, 밀려 나가는 화면이 제자리에서 흐려진 것으로 보인다.
+                    trail.pass(t, sheet); stir.add(diff.at, t, sheet.v.count, new)
                     old = sheet
                 }
                 held = (b, t, sheet)
@@ -143,18 +144,34 @@ extension GlideWatch {
             for x in x0...x1 {
                 var u: [Double] = [], v: [Double] = [], off = 0
                 for y in y0...y1 { let i = (y - a.top) * cols + x, j = (y + by + d - b.top) * cols + x; guard i >= 0, i < a.v.count, j >= 0, j < b.v.count else { continue }; let p = Double(a.v[i]), q = Double(b.v[j]); u.append(p); v.append(q); if abs(p - q) > 8 { off += 1 } }
+                // 비쳐 보이는 바탕의 완만한 명암은 글자가 아니다. 기울기를 빼고 획만 본다.
+                let flat = level(u[...])
                 // 글자가 없는 칸은 무엇으로 덮여도 알 수 없다.
-                guard let lo = u.min(), let hi = u.max(), hi - lo > 10 else { continue }
+                guard let lo = flat.min(), let hi = flat.max(), hi - lo > 10 else { continue }
                 n += 1
+                // 바탕만 비슷한 것은 글이 남은 것이 아니다. 획이 지나는 데가 반은 그대로여야 한다.
+                let paper = u.sorted()[u.count / 2], ink = u.indices.filter { abs(u[$0] - paper) > 8 }, lost = ink.count { abs(u[$0] - v[$0]) > 8 }
+                // 반만 덮였으면 덮인 쪽의 명암이 섞이지 않게 견주는 데마다 따로 뺀다.
+                func same(_ r: Range<Int>) -> Bool { alike(level(u[r])[...], level(v[r])[...]) }
+                // 글자가 지나지 않는 반쪽은 바탕의 명암끼리 비슷할 뿐이다.
+                func inked(_ n: Int) -> Bool { n > 1 && n * 3 >= ink.count }
                 let half = u.count / 2
                 // 위나 아래만 덮여도 나머지 반으로 글자를 짐작할 수 있다.
-                if off * 10 < u.count * 3 || alike(u[...], v[...]) || half > 5 && (alike(u[..<half], v[..<half]) || alike(u[(u.count - half)...], v[(u.count - half)...])) { kept.append(x) }
+                if off * 10 < u.count * 3 && lost * 2 <= ink.count || same(0..<u.count) || half > 5 && (inked(ink.count { $0 < half }) && same(0..<half) || inked(ink.count { $0 >= u.count - half }) && same(u.count - half..<u.count)) { kept.append(x) }
             }
             return (n, kept)
         }
         guard let best = tries.max(by: { $0.kept.count < $1.kept.count }), let l = best.kept.first, let r = best.kept.last else { return nil }
         // 칸 하나에 걸쳐 덮인 것까지 가리도록 한 칸씩 넓힌다.
         return (Double(best.kept.count) / Double(best.n), max(rb.minX, Double(l - 1) / Double(cols))...min(rb.maxX, Double(r + 2) / Double(cols)))
+    }
+    /// 위에서 아래로 고르게 밝아지거나 어두워지는 만큼을 뺀 것.
+    private static func level(_ part: ArraySlice<Double>) -> [Double] {
+        let u = Array(part)
+        let n = Double(u.count), c = (n - 1) / 2, all = n * (n * n - 1) / 12
+        guard all > 0 else { return u }
+        let k = u.indices.reduce(0) { $0 + (Double($1) - c) * u[$1] } / all
+        return u.indices.map { u[$0] - k * (Double($0) - c) }
     }
     /// 같은 글이 놓여 있는 몫. 어두워진 것도, 어두웠다가 밝아진 것도 같은 것으로 본다.
     /// 스크롤은 한 줄보다 잘게도 움직여 글자의 위아래가 달리 번진다. 그래서 조금씩 밀어 보며 가장 잘 맞는 데서 견준다.
@@ -189,6 +206,20 @@ extension GlideWatch {
         let mid = best
         for d in [-0.25, 0.25, -0.5, 0.5, -0.75, 0.75] where test(mid + d) { return (most, best / h) }
         return (most, best / h)
+    }
+    /// 줄 r에서 a가 b로 서서히 바뀌었으면 사이의 화면마다 b가 섞인 몫(0~1). 그때 사이의 화면은 모두 둘을 섞은 것이다. 옆으로 밀려 나간 것은 그렇지 않아 nil이다.
+    static func melts(_ a: Sheet, _ b: Sheet, _ mid: [Sheet], _ r: CGRect) -> [Double]? {
+        guard !mid.isEmpty, a.h > 0, a.h == b.h, a.top == 0, b.top == 0 else { return nil }
+        let at = cells(CGRect(x: 0, y: r.minY, width: 1, height: r.height), a.h).map { $0.y * cols + $0.x }, by = at.map { Double(b.v[$0]) - Double(a.v[$0]) }, all = by.reduce(0) { $0 + $1 * $1 }
+        guard all > 0 else { return nil }
+        var out: [Double] = []
+        for m in mid {
+            guard m.h == a.h, m.top == 0 else { return nil }
+            let d = at.map { Double(m.v[$0]) - Double(a.v[$0]) }, k = max(0, min(1, zip(d, by).reduce(0) { $0 + $1.0 * $1.1 } / all))
+            guard zip(d, by).count(where: { abs($0 - $1 * k) > 10 }) * 50 <= at.count else { return nil }
+            out.append(k)
+        }
+        return out
     }
     /// 밝기만 고르게 달라진 같은 무늬인지.
     private static func alike(_ u: ArraySlice<Double>, _ v: ArraySlice<Double>) -> Bool {

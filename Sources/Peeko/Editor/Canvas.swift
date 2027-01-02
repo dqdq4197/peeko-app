@@ -865,8 +865,8 @@ final class CanvasView: NSView, NSTextViewDelegate {
                     // 대각선 방향으로 끈 만큼만 본다. 크기는 1pt씩 바뀐다.
                     let a = old.handles[2 + i % 4], v = CGPoint(x: grip.x - a.x, y: grip.y - a.y)
                     let k = ((q.x - a.x) * v.x + (q.y - a.y) * v.y) / max(1, v.x * v.x + v.y * v.y)
-                    let pt = (old.fontSize / editor.scale * k).rounded(), limits = Editor.textLimits
-                    let size = min(CGFloat(limits.upperBound), max(CGFloat(limits.lowerBound), pt)) * editor.scale
+                    let pt = (old.fontSize / editor.unit * k).rounded(), limits = Editor.textLimits
+                    let size = min(CGFloat(limits.upperBound), max(CGFloat(limits.lowerBound), pt)) * editor.unit
                     update(m.id) { $0 = old.resized(fontSize: size, corner: i) }
                     editor.syncStyle()
                 }

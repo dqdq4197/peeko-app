@@ -4,6 +4,9 @@ import AppKit
 @MainActor
 enum AppWindows {
     private static var open: Set<ObjectIdentifier> = []
+    /// 점검과 도구는 끈다. 여럿이 함께 돌며 창을 열 때마다 쓰는 사람의 Dock에 아이콘이 늘어선다.
+    static var docked = true
+    private static var regular = false { didSet { if docked, regular != oldValue { NSApp.setActivationPolicy(regular ? .regular : .accessory) } } }
     /// 일반 앱으로 바뀐 뒤 아직 메뉴 막대를 넘겨받지 않았는지. 뒤에 연 창이 있으면 앞으로 부르는 창은 나중에 온다.
     private(set) static var unclaimed = false
     /// 기억한 자리나 화면 가운데에 놓되, 먼저 연 창과 똑같이 겹치면 조금씩 비켜 놓는다.
@@ -31,8 +34,8 @@ enum AppWindows {
     private static weak var latest: NSWindow?
     static func present(_ window: NSWindow, _ how: Arrival = .front) {
         open.insert(ObjectIdentifier(window))
-        if NSApp.activationPolicy() != .regular { unclaimed = true }
-        NSApp.setActivationPolicy(.regular)
+        if !regular { unclaimed = true }
+        regular = true
         switch how {
         case .front: break
         case .behind: window.orderFront(nil); return
@@ -45,7 +48,7 @@ enum AppWindows {
         if unclaimed { unclaimed = false; Moment.after(0.15) { claimMenuBar(window) } }
     }
     /// 앞에 나왔는데도 메뉴 막대가 다른 앱의 것인지. 그새 다른 앱으로 옮겨 갔으면 끌어오지 않는다. 점검에서는 넘겨받아야 하는 때를 흉내 낸다.
-    static var lacks: () -> Bool = { NSApp.isActive && NSWorkspace.shared.menuBarOwningApplication != .current }
+    static var lacks: () -> Bool = { docked && NSApp.isActive && NSWorkspace.shared.menuBarOwningApplication != .current }
     /// 메뉴 막대 앱에서 일반 앱으로 바뀌며 나오면 메뉴 막대에 앞 앱의 메뉴가 남는다. 다시 앞으로 불러도 그대로라, Dock에 잠깐 넘겼다가 돌려받는다.
     private static func claimMenuBar(_ window: NSWindow) {
         guard window.isVisible, lacks(),
@@ -62,7 +65,7 @@ enum AppWindows {
     }
     static func closed(_ window: NSWindow) {
         open.remove(ObjectIdentifier(window))
-        if open.isEmpty { NSApp.setActivationPolicy(.accessory) }
+        if open.isEmpty { regular = false }
     }
 }
 

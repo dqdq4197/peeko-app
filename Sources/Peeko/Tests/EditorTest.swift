@@ -683,6 +683,14 @@ enum EditorTest {
         rep?.size = view.bounds.size
         return rep
     }
+    /// 모니터와 상관없이 늘 같은 색으로 그린 그림. 색으로 자리를 찾는 점검은 이것을 본다. 모니터의 색 프로파일대로 그리면 같은 보라색도 값이 다르다.
+    static func plain(_ view: NSView, by k: CGFloat = 2) -> NSBitmapImageRep? {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * k), pixelsHigh: Int(view.bounds.height * k), bitsPerSample: 8, samplesPerPixel: 4,
+                                   hasAlpha: true, isPlanar: false, colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0)?.retagging(with: .sRGB)
+        rep?.size = view.bounds.size
+        if let rep { view.cacheDisplay(in: view.bounds, to: rep) }
+        return rep
+    }
     static func snapshot(_ view: NSView, _ url: URL) {
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)

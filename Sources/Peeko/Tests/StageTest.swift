@@ -94,6 +94,15 @@ enum StageTest {
         try? Project.png(photo)!.write(to: url)
         let name = PictureStore.add(url), again = PictureStore.add(url)
         try? Data("사진 아님".utf8).write(to: file)
+        // 아주 완만한 그러데이션. 저장한 것이 본래 색에서 벗어나거나 네모난 계단이 생기면 안 된다.
+        if let c = Renderer.bitmap(3840, 400) {
+            for x in 0..<3840 { let g = 0.1 + 0.15 * Double(x) / 3840; c.setFillColor(CGColor(srgbRed: g * 0.6, green: g * 0.8, blue: g, alpha: 1)); c.fill(CGRect(x: x, y: 0, width: 1, height: 400)) }
+            let smooth = mine.appendingPathComponent("smooth.png"); try? FileManager.default.createDirectory(at: mine, withIntermediateDirectories: true); try? Library.writePNG(c.makeImage()!, to: smooth, scale: 1)
+            let n = PictureStore.add(smooth), kept = n.flatMap(PictureStore.image); try? FileManager.default.removeItem(at: smooth)
+            let off = kept.map { k in stride(from: 0, to: min(3840, k.width), by: 7).map { x in zip(EditorTest.pixel(k, x, 200), EditorTest.pixel(c.makeImage()!, x, 200)).map { abs(Int($0) - Int($1)) }.max() ?? 99 }.max() ?? 99 } ?? 99
+            check("큰 배경 사진도 줄지 않고 고움", kept?.width == 3840 && off <= 3, "\(kept?.width ?? 0) \(off)")
+            if let n { try? FileManager.default.removeItem(at: mine.appendingPathComponent(n + ".jpg")) }; PictureStore.forget()
+        }
         check("배경 사진 보관", name != nil && name == again && PictureStore.all() == [name!] && PictureStore.add(file) == nil && PictureStore.data("../../etc/passwd") == nil, "")
         d = Drawing(stage: Stage(backdrop: Stage.picked, picture: name, padding: 0.1))
         let sharp = r.export(d)!

@@ -48,6 +48,10 @@ enum ClipTest {
         check("새로 연 창에는 늘 처음 자리", starts == ["\(set()[0].rect)"], "\(starts.count)가지")
 
         // 배율이 다른 화면: 보던 크기와 왼쪽 위에서 잰 자리를 지킨다.
+        // 배율이 적히지 않은 큰 이미지의 표시도 붙인 곳에서 같은 굵기다.
+        let vast = editor(4000, 2400, 1); vast.tool = .arrow; let thin = vast.newMark(CGPoint(x: 900, y: 900)); vast.drawing.marks = [thin]; vast.selected = thin.id; copy(vast)
+        let shot = editor(2000, 1400, 2); if let big = MarkClip.ready(on: pb) { shot.paste(big) }
+        check("큰 이미지에서 복사한 표시도 굵기 그대로", shot.pickedMarks.first.map { abs($0.width / shot.unit - thin.width / vast.unit) < 0.01 } == true, "\(thin.width / vast.unit) \(shot.pickedMarks.first?.width ?? 0)")
         let c = editor(2000, 1400, 2); c.paste(clip)
         let r = c.pickedMarks[0]
         check("레티나 이미지에서도 보던 크기", r.width == 16 && near(r.rect, CGRect(x: 200, y: 1200, width: 400, height: 160)), "\(r.rect) \(r.width)")

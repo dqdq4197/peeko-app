@@ -195,6 +195,11 @@ struct GlideWatch {
                 }
                 guard let s = best, fits(s) else { return nil }
             }
+            // 글이 옮겨 가면 떠난 자리와 온 자리가 함께 바뀐다. 모두 밝아지거나 모두 어두워진 것은 그 자리에서 나타나거나 사라진 것이다.
+            let up = many.count { b[Int($0)] > a[Int($0)] }
+            if min(up, many.count - up) * 12 < many.count { return nil }
+            // 스크롤이면 있던 것이 옮겨 간 자리에도 보인다. 글이 사라진 빈 자리는 어느 빈 자리와도 맞으므로, 새 화면이 맞는 것만으로는 알 수 없다.
+            if let s = best { let went = Self.cost(b, a, many, -s); if went.seen >= 0.2, went.cost >= diff.mean * 0.6 { return nil } }
             guard let s = best, let pane = Self.pane(a, b, diff.at, s, h) else { return nil }
             return (Self.fine(s) { Self.cost(a, b, many, $0).cost }, pane)
         } }

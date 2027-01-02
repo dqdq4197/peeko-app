@@ -150,6 +150,13 @@ enum ShapeTest {
         let inside = CGRect(x: 230, y: 160, width: 20, height: 20)
         check("비치는 사각형 고르기", !m.hit(P(250, 180), inside: false) && m.hit(P(250, 180)) && m.hit(P(250, 80), inside: false) && m.touches(inside) && !mark(.rect, r, 1).touches(inside), "")
 
+        // 배율이 적히지 않은 큰 이미지에서는 표시가 이미지에 맞춰 커진다. 캡처한 것과 보통 크기, 길게 이은 것은 그대로다.
+        let screens: [(Int, Int, CGFloat, CGFloat)] = [(3840, 2400, 1, 2), (2400, 3840, 1, 2), (3840, 2400, 2, 2), (1600, 1000, 1, 1), (1200, 20000, 1, 1), (5760, 3600, 1, 3)]
+        let wrong = screens.filter { abs(Editor.unit($0.0, $0.1, scale: $0.2) - $0.3) > 1e-9 }
+        let wide = Editor(image: CGContext(data: nil, width: 3840, height: 2400, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!, scale: 1, defaults: nil)
+        wide.tool = .arrow; let bold = wide.newMark(P(10, 10)); wide.drawing.marks = [bold]; wide.thickness = 9; wide.selected = bold.id
+        check("큰 이미지에서는 표시도 굵게", wrong.isEmpty && bold.width == 8 && wide.thickness == 4 && wide.scale == 1, "\(wrong) \(bold.width) \(wide.thickness)")
+
         // 막대에서 고르기
         let c = CGContext(data: nil, width: 600, height: 400, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         let name = "peeko.shape.\(UUID().uuidString)", box = UserDefaults.box(name)

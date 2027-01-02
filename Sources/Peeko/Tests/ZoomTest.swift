@@ -175,7 +175,7 @@ enum ZoomTest {
         func find<T: NSView>(_ v: NSView, _ t: T.Type) -> T? { v as? T ?? v.subviews.lazy.compactMap { find($0, t) }.first }
         let laneY = CGFloat(14 + 28 + 12 + 13), span = 900 - 28 - 10 - 24.0
         // 재생 단추의 폭은 시스템이 정하므로 줌 칸의 왼쪽 끝을 접근성 정보 대신 화면에서 찾는다.
-        let bits = host.bitmapImageRepForCachingDisplay(in: host.bounds)!; host.cacheDisplay(in: host.bounds, to: bits)
+        let bits = EditorTest.plain(host)!
         let k = CGFloat(bits.pixelsWide) / 900
         func purple(_ x: CGFloat, _ y: CGFloat) -> Bool { let c = bits.colorAt(x: Int(x * k), y: Int((700 - y) * k))?.usingColorSpace(.sRGB); return c.map { $0.blueComponent > $0.greenComponent + 0.18 && $0.redComponent > $0.greenComponent + 0.05 } ?? false }
         var ys: [CGFloat] = []; for y in stride(from: 20.0, to: 110, by: 1) where (0..<900).filter({ purple(CGFloat($0), y) }).count > 200 { ys.append(y) }
