@@ -134,7 +134,7 @@ private struct EffectChip: View, Equatable {
                 Button("들어 보기") { Listen.play(e, model.effectLevel) }
                 Button("다른 소리로 바꾸기") { model.replace(e) }
                 Button("하나 더 놓기") { model.copyEffect(e) }
-                if !Effect.owns(e.file) { Button("배경 음악으로 쓰기") { model.useAsMusic(e) } }
+                if Sfx.of(e.file) == nil { Button("배경 음악으로 쓰기") { model.useAsMusic(e) } }
                 Divider()
                 Button("효과음 빼기", role: .destructive) { model.removeEffect(e.id) }
                 if model.effects.count > 1 { Button("효과음 모두 빼기", role: .destructive) { model.removeEffects() } }

@@ -511,7 +511,7 @@ final class MovieModel: Observable {
         if let t = note?.tunes, t.contains(where: { songs[$0.file] == nil }) { note?.tunes = t.filter { songs[$0.file] != nil }; HUD.show(L("넣었던 음악 파일을 찾을 수 없습니다")) }
         for f in Set((note?.says ?? []).flatMap { [$0.file, $0.clean].compactMap { $0 } }) { songs[f] = try? await Song.load(MusicStore.url(f)); MusicStore.touch(f) }
         if let s = note?.says, s.contains(where: { songs[$0.file] == nil && $0.clean.flatMap { songs[$0] } == nil }) { note?.says = s.filter { songs[$0.file] != nil || $0.clean.flatMap { songs[$0] } != nil }; HUD.show(L("입혔던 목소리 파일을 찾을 수 없습니다")) }
-        for e in note?.effects ?? [] where songs[e.file] == nil { if let u = try? Effect.url(e.file) { songs[e.file] = try? await Song.load(u) }; if !Effect.owns(e.file) { MusicStore.touch(e.file) } }
+        for e in note?.effects ?? [] where songs[e.file] == nil { if let u = try? Effect.url(e.file) { songs[e.file] = try? await Song.load(u) }; if Sfx.of(e.file) == nil { MusicStore.touch(e.file) } }
         if let e = note?.effects, e.contains(where: { songs[$0.file] == nil }) { note?.effects = e.filter { songs[$0.file] != nil }; HUD.show(L("넣었던 효과음 파일을 찾을 수 없습니다")) }
         let m = MovieModel(main, pieces, poster: poster, note: note, songs: songs, film: film)
         if let film, let t = Ties.find(film) {

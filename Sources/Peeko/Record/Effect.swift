@@ -23,21 +23,17 @@ struct Effect: Codable, Equatable, Identifiable {
     struct Shape: Sendable, Equatable { var level = 1.0, rise = 0.0, fall = 0.0 }
 
     /// 화면에 보일 이름. Peeko에 든 소리는 적어 둔 이름 대신 앱이 지금 보여 주는 말로 부른다.
-    var title: String { Self.name(file) ?? name }
+    var title: String { Sfx.of(file)?.name ?? name }
     func checked(_ duration: Double) -> Effect? {
-        guard Self.owns(file) || MusicStore.valid(file), at.isFinite, at >= 0, at <= duration + 0.01 else { return nil }
+        guard Sfx.of(file) != nil || MusicStore.valid(file), at.isFinite, at >= 0, at <= duration + 0.01 else { return nil }
         func kept(_ v: Double?, _ r: ClosedRange<Double>) -> Double? { v.flatMap { $0.isFinite && r.contains($0) ? $0 : nil } }
         var e = self
         e.level = kept(level, Loudness.range); e.pitch = kept(pitch, Self.pitches); e.rise = kept(rise, 0...Self.longest); e.fall = kept(fall, 0...Self.longest)
         return e
     }
-    /// 앱에 든 소리인지. 예전에 들어 있던 소리(Chime)도 그 소리로 만든 영상을 위해 남겨 둔다.
-    static func owns(_ file: String) -> Bool { Sfx.of(file) != nil || Chime.of(file) != nil }
-    static func name(_ file: String) -> String? { Sfx.of(file)?.name ?? Chime.of(file)?.name }
-    static func file(_ url: URL) -> String? { Sfx.of(url)?.file ?? Chime.of(url)?.file }
     static func url(_ file: String) throws -> URL {
         if let p = Pitched.split(file) { return try Pitched.url(p.file, p.pitch) }
-        return try Sfx.of(file)?.url ?? Chime.of(file)?.url() ?? MusicStore.url(file)
+        return try Sfx.of(file)?.url ?? MusicStore.url(file)
     }
 }
 
@@ -57,7 +53,7 @@ struct Backing: Sendable, Equatable {
     /// 겹치는 소리는 다른 줄로 보낸다. 형식이 다른 파일은 한 줄에 섞지 않는다.
     static func rows(_ shots: [Shot]) -> [[Shot]] {
         var out: [[Shot]] = []
-        func kind(_ f: String) -> String { Pitched.split(f) != nil ? Pitched.mark : Sfx.of(f) != nil ? Sfx.mark : Chime.of(f) != nil ? Chime.mark : f }
+        func kind(_ f: String) -> String { Pitched.split(f) != nil ? Pitched.mark : Sfx.of(f) != nil ? Sfx.mark : f }
         for s in shots.sorted(by: { ($0.at, $0.file) < ($1.at, $1.file) }) {
             if let i = out.firstIndex(where: { $0.last!.at + $0.last!.length <= s.at + 1e-6 && kind($0.last!.file) == kind(s.file) }) { out[i].append(s) } else { out.append([s]) }
         }
@@ -116,7 +112,8 @@ enum Listen {
 /// 바꾼 소리를 여느 소리 파일로 만들어 두고 미리 듣기와 저장, 들어 보기가 모두 그 파일을 쓴다.
 enum Pitched {
     static let mark = "pitch"
-    static var folder: URL { Chime.folder.deletingLastPathComponent().appendingPathComponent("pitch-1", isDirectory: true) }
+    /// 만드는 법을 고치면 숫자를 올려 새로 만든다.
+    static var folder: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("io.github.dqdq4197.peeko/pitch-1", isDirectory: true)
     /// 높낮이까지 적은 이름. 예: pitch+5_tone-pop-medium-out
     static func file(_ file: String, _ pitch: Double) -> String { pitch == 0 ? file : "\(mark)\(pitch > 0 ? "+" : "")\(pitch)_\(file)" }
     static func split(_ name: String) -> (file: String, pitch: Double)? {
@@ -205,11 +202,9 @@ extension MovieModel {
     }
 
     /// u는 이은 때. 없으면 재생선 자리에 넣는다.
-    func addEffect(_ c: Chime, at u: Double? = nil) { insert(name: c.name, at: u) { let u = try c.url(); return (c.file, try await Song.load(u)) } }
     func addEffect(_ t: Sfx, at u: Double? = nil) { RecentTones.use(t.id); insert(name: t.name, at: u, lead: t.hit) { (t.file, try await Song.load(t.url)) } }
     func addEffect(_ url: URL, at u: Double? = nil) {
         if let t = Sfx.of(url) { addEffect(t, at: u); return }
-        if let c = Chime.of(url) { addEffect(c, at: u); return }
         guard MusicStore.canAdd(url) else { HUD.show(L("소리 파일만 넣을 수 있습니다")); incoming = nil; return }
         let keep = keeps
         insert(name: Self.title(url), at: u) { let f = try MusicStore.add(url, keep: keep); return (f, try await Song.load(MusicStore.url(f))) }

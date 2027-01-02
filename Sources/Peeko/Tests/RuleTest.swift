@@ -27,7 +27,7 @@ enum RuleTest {
         defer { w.close(); m.close() }
         for _ in 0..<SelfTest.patient(100) where m.thumbs.count < 12 { await nap(30) }
         m.roomy = true; m.setZoom(true); m.edit { m.zooms = [Zoom(start: 4, end: 6, scale: 1.7, stops: [.init(t: 4, x: 0.5, y: 0.5)])] }
-        m.addEffect(.ding, at: 8); m.picked = nil; m.pickedEffect = nil; m.side = nil; await nap(500)
+        m.addEffect(Sfx.of("tone-props-doorbell")!, at: 8); m.picked = nil; m.pickedEffect = nil; m.side = nil; await nap(500)
         func find<T: NSView>(_ v: NSView, _ t: T.Type) -> T? { v as? T ?? v.subviews.lazy.compactMap { find($0, t) }.first }
         guard let pad = find(host, Aim.Pad.self) else { check("마우스를 받는 자리", false, ""); return }
         func snap(_ n: String) { EditorTest.snapshot(host, dir.appendingPathComponent("rule-\(n).png")) }

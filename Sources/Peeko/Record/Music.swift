@@ -149,7 +149,7 @@ struct Song: @unchecked Sendable {
 
     /// 읽기 전에 길이만 어림한다. 큰 파일은 볼 것도 없이 길다.
     static func isShort(_ url: URL) -> Bool {
-        if Effect.file(url) != nil { return true }
+        if Sfx.of(url) != nil { return true }
         guard let n = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, n < 6_000_000, let f = try? AVAudioFile(forReading: url), f.fileFormat.sampleRate > 0 else { return false }
         return Double(f.length) / f.fileFormat.sampleRate < Tune.effect
     }

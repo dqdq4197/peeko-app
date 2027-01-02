@@ -6725,16 +6725,6 @@
         }
       }
     },
-    "두구두구" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Drumroll"
-          }
-        }
-      }
-    },
     "두둥" : {
       "localizations" : {
         "en" : {
@@ -6945,32 +6935,12 @@
         }
       }
     },
-    "딩동" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ding"
-          }
-        }
-      }
-    },
     "딩딩" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ding Ding"
-          }
-        }
-      }
-    },
-    "따닥" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Double"
           }
         }
       }
@@ -6995,16 +6965,6 @@
         }
       }
     },
-    "딸깍" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Click"
-          }
-        }
-      }
-    },
     "또렷하게" : {
       "localizations" : {
         "en" : {
@@ -7021,16 +6981,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tick"
-          }
-        }
-      }
-    },
-    "띠링" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chime"
           }
         }
       }
@@ -10175,16 +10125,6 @@
         }
       }
     },
-    "슝" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Swoosh"
-          }
-        }
-      }
-    },
     "스르르 나타남" : {
       "localizations" : {
         "en" : {
@@ -10195,32 +10135,12 @@
         }
       }
     },
-    "스르륵" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Slide"
-          }
-        }
-      }
-    },
     "스스로 밝힌 이름" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Calls Itself"
-          }
-        }
-      }
-    },
-    "스위치" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch"
           }
         }
       }
@@ -12633,16 +12553,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Files are smaller and appear at the size you saw on screen when pasted."
-          }
-        }
-      }
-    },
-    "움직임" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Motion"
           }
         }
       }
@@ -15683,16 +15593,6 @@
         }
       }
     },
-    "종" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bell"
-          }
-        }
-      }
-    },
     "종류" : {
       "localizations" : {
         "en" : {
@@ -16353,16 +16253,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Clap"
-          }
-        }
-      }
-    },
-    "짠" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ta-Da"
           }
         }
       }
@@ -17947,16 +17837,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Press keys"
-          }
-        }
-      }
-    },
-    "키보드" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keyboard"
           }
         }
       }
@@ -19831,16 +19711,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Listen and choose sound effects"
-          }
-        }
-      }
-    },
-    "효과음을 만들 수 없습니다." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The sound effect couldn’t be created."
           }
         }
       }

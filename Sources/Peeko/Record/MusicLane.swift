@@ -217,7 +217,7 @@ struct MusicDrop: DropDelegate {
     func dropEntered(info: DropInfo) {
         MainActor.assumeIsolated {
             guard let f = Self.file else { if !Self.films.isEmpty { model.stopPlaying(); model.gate = gate(info) }; return }
-            model.pulling = true; model.incoming = Effect.file(f).flatMap(Effect.name) ?? MovieModel.title(f)
+            model.pulling = true; model.incoming = Sfx.of(f)?.name ?? MovieModel.title(f)
             model.landing = Song.isShort(f) ? .init(at: spot(info, lead: Sfx.of(f)?.hit ?? 0), length: Sfx.of(f)?.seconds ?? Self.length(f), lead: Sfx.of(f)?.hit ?? 0) : nil
         }
     }

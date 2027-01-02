@@ -66,12 +66,12 @@ enum EyeTest {
         m.edit { m.captions = (0..<8).map { l in Caption(file: nil, words: (0..<4).map { let t = Double(l) * 2.4 + Double($0) * 0.45; return Caption.Word("자막\($0)", t, t + 0.4) }) } }
         m.setZoom(true); m.seek(3); await nap(200); m.insertZoom(); m.seek(9); await nap(200); m.insertZoom()
         let song = dir.appendingPathComponent("song.wav"); try? MusicTest.tone(song, 500, 12) { 0.2 + 0.6 * abs(sin($0 * 3)) }; m.addSound(song, at: nil)
-        for i in 0..<5 { m.addEffect(i % 2 == 0 ? .ding : .whoosh, at: 1 + Double(i) * 3) }
+        for i in 0..<5 { m.addEffect(i % 2 == 0 ? Sfx.of("tone-props-doorbell")! : Sfx.of("tone-whoosh-medium-medium")!, at: 1 + Double(i) * 3) }
         await nap(1800); say("줄 \(m.lanes) 효과음 \(m.effects.count) 줌 \(m.zooms.count)")
         eye.pill = Int((m.strip.minY - Perch.room + HeadTime.height / 2) * k); eye.gap = Int((m.strip.minY - Perch.room + HeadTime.height + 8.5) * k); eye.first = dir.appendingPathComponent("eye2.png")
         m.open(nil); m.dropPick(); m.seek(1); await nap(900)
         for _ in 0..<3 { await round("다 넣음") }
-        m.addEffect(.ding, at: 5); await nap(60); await round("효과음 넣자마자"); await round("이어서")
+        m.addEffect(Sfx.of("tone-props-doorbell")!, at: 5); await nap(60); await round("효과음 넣자마자"); await round("이어서")
         m.seek(4); await nap(300); m.open(.zoom); m.pick(m.zooms[0].id); await nap(500); await round("줌 고른 채"); m.edit { m.setScale(3) }; await round("줌 바꾸자마자"); m.undo(); await round("되돌리자마자")
         m.pickCaption(m.shownCaptions[3].id); m.follow(.note); await nap(500); await round("자막 고른 채"); m.typeCaption(m.shownCaptions[4].id); await nap(300); m.stopPlaying(); m.togglePlay(); await nap(500); m.togglePlay(); await round("자막 고친 뒤")
         m.open(.sound); await nap(400); await round("소리 패널"); m.open(.pointer); await nap(300); await round("포인터 패널"); m.open(nil); m.dropPick(); await nap(400); await round("패널 닫고")
