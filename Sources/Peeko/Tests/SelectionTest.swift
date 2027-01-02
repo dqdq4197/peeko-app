@@ -296,6 +296,19 @@ enum SelectionTest {
     }
 
     /// 등록한 전역 Esc가 눌렸을 때 시스템이 보내는 이벤트를 그대로 보낸다.
+    /// 보이는 선택 창에서 영역 하나를 끈다. 창은 여기서만 쥐어, 고른 뒤에 남는지 볼 때 걸리지 않게 한다.
+    private static func drag(on screen: NSScreen) async -> Bool {
+        var found: NSWindow?
+        for _ in 0..<SelfTest.patient(50) where found == nil {
+            await Moment.pass(100)
+            found = NSApp.windows.first { $0.isVisible && $0.contentView is SelectionView && $0.frame == screen.frame }
+        }
+        guard let w = found else { return false }
+        for (t, p) in [(NSEvent.EventType.leftMouseDown, CGPoint(x: 300, y: 300)), (.leftMouseDragged, CGPoint(x: 450, y: 400)), (.leftMouseDragged, CGPoint(x: 620, y: 500)), (.leftMouseUp, CGPoint(x: 620, y: 500))] {
+            w.sendEvent(NSEvent.mouseEvent(with: t, location: p, modifierFlags: .control, timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+        }
+        return true
+    }
     /// 찍고 바로 편집, 고정, 저장을 실제 화면에서 끝까지 해 본다. 만든 파일은 지우고 설정은 되돌린다.
     static func next(dir: URL) async {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -306,15 +319,7 @@ enum SelectionTest {
         for next in Actions.Next.allCases {
             let before = Set(NSApp.windows.map(\.windowNumber))
             async let made = Actions.pick(then: next)
-            var found: (NSWindow, SelectionView)?
-            for _ in 0..<SelfTest.patient(50) where found == nil {
-                await Moment.pass(100)
-                for w in NSApp.windows { if let v = w.contentView as? SelectionView, w.frame == screen.frame { found = (w, v) } }
-            }
-            guard let (w, _) = found else { check("선택 화면: \(next)", false, ""); continue }
-            for (t, p) in [(NSEvent.EventType.leftMouseDown, CGPoint(x: 300, y: 300)), (.leftMouseDragged, CGPoint(x: 450, y: 400)), (.leftMouseDragged, CGPoint(x: 620, y: 500)), (.leftMouseUp, CGPoint(x: 620, y: 500))] {
-                w.sendEvent(NSEvent.mouseEvent(with: t, location: p, modifierFlags: .control, timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
-            }
+            guard await drag(on: screen) else { check("선택 화면: \(next)", false, ""); NSApp.windows.compactMap { $0.contentView as? SelectionView }.forEach { $0.onFinish(nil) }; continue }
             let files = (try? await made) ?? []
             await Moment.pass(600)
             let fresh = NSApp.windows.filter { !before.contains($0.windowNumber) && $0.isVisible }, size = files.first.flatMap(Library.loadImage)
@@ -327,6 +332,10 @@ enum SelectionTest {
             }
             for u in files { try? FileManager.default.removeItem(at: u) }
         }
+        // 화면만 한 그림을 쥔 창이라 닫힌 뒤에 남으면 찍을 때마다 메모리가 쌓인다.
+        var left = 1
+        for _ in 0..<SelfTest.patient(30) where left > 0 { await Moment.pass(100); left = NSApp.windows.filter { $0.contentView is SelectionView }.count }
+        check("고른 뒤에 선택 창을 놓아 줌", left == 0, "\(left)개")
         check("클립보드는 그대로", NSPasteboard.general.changeCount == board, "")
         if let last { UserDefaults.standard.set(last, forKey: Pref.lastArea) } else { UserDefaults.standard.removeObject(forKey: Pref.lastArea) }
         if let areas { UserDefaults.standard.set(areas, forKey: Pref.lastAreas) } else { UserDefaults.standard.removeObject(forKey: Pref.lastAreas) }

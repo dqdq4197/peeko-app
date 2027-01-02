@@ -1,0 +1,51 @@
+# 공개한 앱을 다른 Mac에서 점검한다. 개발하는 Mac과 평소 점검은 macOS 26의 Apple Silicon뿐이라, 이전 macOS와 진짜 인텔 Mac은 여기서 본다.
+# 사용자가 받는 파일을 그대로 내려받아 돌리므로 다시 빌드하지 않는다. 비밀 값은 쓰지 않는다.
+# GitHub에는 macOS 14가 없어 그것은 보지 못한다.
+name: 다른 Mac에서 점검
+run-name: 다른 Mac에서 점검 ${{ inputs.version || '(최신)' }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "점검할 버전 (예: 0.32.0). 비우면 최신"
+        default: ""
+  # 이 파일을 고칠 때 main에 넣기 전에 돌려 본다.
+  push:
+    branches: [other-macs]
+permissions:
+  contents: read
+concurrency:
+  group: others-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    name: ${{ matrix.mac }} ${{ matrix.part }}
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15, macos-15-intel, macos-26-intel]
+        part: ["1 2", "3 4", "5 6"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 공개한 앱 받기
+        env:
+          V: ${{ inputs.version }}
+        run: |
+          [ -n "$V" ] || V=$(curl -fsSL --retry 3 https://github.com/dqdq4197/peeko/releases/latest/download/appcast.xml | sed -n 's|.*<sparkle:shortVersionString>\(.*\)</.*|\1|p')
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "버전이 이상합니다: $V" >&2; exit 1; }
+          curl -fsSL --retry 3 -o app.zip "https://github.com/dqdq4197/peeko/releases/download/v$V/Peeko-$V.zip"
+          mkdir -p build && ditto -x -k app.zip build
+          sw_vers; uname -m; sysctl -n machdep.cpu.brand_string
+          codesign --verify --deep --strict build/Peeko.app
+          echo "Peeko $(plutil -extract CFBundleShortVersionString raw build/Peeko.app/Contents/Info.plist)"
+      # GitHub의 인텔 Mac은 느려서 넉넉히 기다린다.
+      - name: 점검
+        env:
+          PARTS: 6
+          PART: ${{ matrix.part }}
+          PEEKO_SLOW: ${{ contains(matrix.mac, 'intel') && '1' || '' }}
+        run: '[ -n "$PEEKO_SLOW" ] || unset PEEKO_SLOW; Release/selftest.sh build/Peeko.app'

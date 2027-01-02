@@ -209,6 +209,8 @@ enum RecordTest {
         await Recorder.start(rect, on: screen, options: RecordOptions(), url: url)
         await Moment.pass(1200)
         await Recorder.current?.stop()
+        // 모니터를 뽑은 뒤 마우스를 움직이기 전에는 포인터가 없어진 화면 쪽에 남아 있다. 그때는 영상에도 없는 것이 맞다.
+        let gone = !screen.frame.contains(m)
         guard let raw = RawStore.find(url), let track = RawStore.track(raw), let s = track.spot(0.6), track.shapes.indices.contains(s.shape) else { check("진짜 포인터 자리", false, "기록 없음"); return }
         func frame(_ u: URL) async -> CGImage? {
             let g = AVAssetImageGenerator(asset: AVURLAsset(url: u)); g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
@@ -224,6 +226,7 @@ enum RecordTest {
             if (0..<3).contains(where: { abs(Int(p[$0]) - Int(q[$0])) > 60 }) { box = box.union(CGRect(x: x, y: 179 - y, width: 1, height: 1)) }
         } }
         let shape = track.shapes[s.shape], want = CGRect(x: s.x * 240 - shape.hotX, y: s.y * 180 - shape.hotY, width: shape.width, height: shape.height)
+        if gone { check("화면 밖의 포인터는 담지 않음", box.isNull, "\(m)"); return }
         check("진짜 포인터 자리", !box.isNull && want.insetBy(dx: -2, dy: -2).contains(box) && box.width > 3 && hypot(box.minX - s.x * 240, box.minY - s.y * 180) < 4, "다른 곳 \(box), 기록 \(want)")
     }
     /// 전체 화면을 한 벌만 찍을 때와 두 벌 찍을 때의 부담을 잰다.
@@ -372,7 +375,7 @@ enum RecordTest {
             let tones = (0..<frames).compactMap { CGImageSourceCreateImageAtIndex(src, $0, nil) }.map { i -> Int in
                 let k = CGFloat(i.width) / 400, p = EditorTest.pixel(i, Int(108 * k), Int(200 * k)); return (Int(p[0]) + Int(p[1])) / 2 - Int(p[2])
             }
-            let base = tones.first ?? 0, lit = tones.filter { $0 > base + 25 }.count
+            let base = tones.sorted()[tones.count / 2], lit = tones.filter { $0 > base + 25 }.count
             check("클릭할 때는 누른 순간만 물결", (2...9).contains(lit) && abs((tones.last ?? 99) - base) < 15, "\(tones)")
         }
         // 방금 녹화한 영상을 편집기로 열어 포인터를 바꾼다.
