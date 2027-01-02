@@ -6,7 +6,7 @@ import AppKit
 /// 한 시간마다 자막 1,200줄, 줌 60개, 효과음 40개, 글 20개, 지운 곳 30군데를 넣는다.
 @MainActor
 enum LoadTest {
-    private static let chimes = Chime.groups.flatMap(\.all)
+    private static let chimes = Sfx.all
     private static func nap(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
     /// 이 앱이 쓰는 메모리(MB). 활성 상태 보기에 나오는 값과 같다.
     nonisolated static var memory: Double {

@@ -25,7 +25,12 @@ enum Loudness {
             var rest = tracks.suffix(music.count)
             if let m = music.music, let t = rest.popFirst() { let p = AVMutableAudioMixInputParameters(track: t); m.score.apply(p, level: m.level); mix.inputParameters.append(p) }
             let talk = music.voice.isEmpty ? nil : rest.popLast()
-            for t in rest { let p = AVMutableAudioMixInputParameters(track: t); p.setVolume(Float(music.level), at: .zero); mix.inputParameters.append(p) }
+            for (t, row) in zip(rest, music.rows) {
+                let p = AVMutableAudioMixInputParameters(track: t)
+                p.setVolume(Float(music.level), at: .zero)
+                if row.contains(where: { $0.shape != .init() || $0.skip > 0 }) { for s in row { shape(s, music.level, p) } }
+                mix.inputParameters.append(p)
+            }
             if let talk {
                 // 잘린 곳에서 톡 튀지 않게 아주 짧게 키우고 줄인다. 같은 녹음이 이어지는 곳은 그대로 둔다.
                 let p = AVMutableAudioMixInputParameters(track: talk), v = Float(music.voiceLevel), soft = 0.008
@@ -42,6 +47,22 @@ enum Loudness {
             }
         }
         return mix
+    }
+}
+
+extension Loudness {
+    /// 효과음 하나의 크기와 서서히. 앞이 잘린 소리는 톡 튀지 않게 아주 짧게 키운다.
+    fileprivate static func shape(_ s: Backing.Shot, _ level: Double, _ p: AVMutableAudioMixInputParameters) {
+        let all = s.skip + s.length, r = s.shape.ramps(all), v = s.shape.level * level
+        func at(_ t: Double) -> Float { Float(s.shape.gain(t, all) * level) }
+        func ramp(_ a: Double, _ b: Double, _ from: Float, _ to: Float) {
+            let x = CMTime(seconds: s.at + a - s.skip, preferredTimescale: 48_000), y = CMTime(seconds: s.at + b - s.skip, preferredTimescale: 48_000)
+            if y > x { p.setVolumeRamp(fromStartVolume: from, toEndVolume: to, timeRange: CMTimeRange(start: x, end: y)) }
+        }
+        var t = s.skip
+        if r.rise > t { ramp(t, r.rise, at(t), Float(v)); t = r.rise } else if s.skip > 0 { let e = min(all, t + 0.004); ramp(t, e, 0, at(e)); t = e }
+        let end = max(t, all - r.fall)
+        ramp(t, end, Float(v), Float(v)); ramp(end, all, at(end), r.fall > 0 ? 0 : Float(v))
     }
 }
 

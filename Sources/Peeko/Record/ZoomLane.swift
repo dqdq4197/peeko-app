@@ -56,6 +56,7 @@ extension MovieModel {
         guard let b = before else { return }
         if !stock.isPlain { var r = reel; r.mend(); if r != reel { reel = r } }
         before = nil; stageTouch = nil; lookTouch = nil; faceTouch = nil
+        defer { findBeat() }
         let now = now
         guard b != now else { return }
         undone = []; done.append(b)

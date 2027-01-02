@@ -1,6 +1,6 @@
 import AVFoundation
 
-/// 앱이 내는 짧은 소리. 캡처는 나무 스위치, 녹화는 칼림바다. 영상에 얹는 효과음(Chime)과는 따로다.
+/// 앱이 내는 짧은 소리. 캡처는 나무 스위치, 녹화는 칼림바다. 영상에 얹는 효과음(Sfx)과는 따로다.
 /// 녹화하는 영상에는 섞이지 않는다. 컴퓨터 소리에서는 macOS가 우리 앱의 소리를 빼 주고, 마이크에는 녹화가 멈춰 있는 동안에만 내서 들어가지 않는다.
 enum Cue: String, CaseIterable, Identifiable {
     case tick, low, pop, snap

@@ -48,7 +48,7 @@ enum JoinTry {
         m.seek(11.3); m.togglePlay(); var seen: [Double] = []; for _ in 0..<16 { await nap(0.1); seen.append(m.time) }; await shot("6"); m.stopPlaying()
         print(zip(seen, seen.dropFirst()).allSatisfy { $1 >= $0 && $1 - $0 < 0.35 } && seen.last! > 12.3 ? "PASS" : "FAIL", " 이음매를 끊김 없이 재생", seen.map { String(format: "%.2f", $0) }.joined(separator: " "))
         // 시간 눈금: 필름 위의 장면, 줄 위의 때, 끄는 칸.
-        m.edit { m.notes = [] }; m.insertNote(at: 20); m.finishWriting(); m.addEffect(.ding, at: 8); m.addEffect(.whoosh, at: 22); m.roomy = true; m.dropPick(); m.side = nil; m.seek(9); await nap(1.2)
+        m.edit { m.notes = [] }; m.insertNote(at: 20); m.finishWriting(); m.addEffect(Sfx.of("tone-props-doorbell")!, at: 8); m.addEffect(Sfx.of("tone-whoosh-medium-medium")!, at: 22); m.roomy = true; m.dropPick(); m.side = nil; m.seek(9); await nap(1.2)
         let wide = m.strip.width, r = m.ruler(wide), lane = TimeRule.film + 8 + TimeRule.room + 13
         await shot("rule-rest")
         m.aim(CGPoint(x: r.x(18.4), y: 24)); await nap(0.7); await shot("rule-film")

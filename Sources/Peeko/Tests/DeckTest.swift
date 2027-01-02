@@ -47,7 +47,7 @@ enum DeckTest {
             case 7: did.append("이어 옮기기"); for k in 0..<6 { m.seek(min(m.duration, u + Double(k) * 0.05)); await nap(4) }
             case 8: did.append("나누기"); m.split()
             case 9: did.append("조각 빼기"); if m.reel.clips.count > 2 { m.removeClip(m.reel.clips[1].id) }
-            case 10: did.append("효과음"); m.addEffect(.click, at: u)
+            case 10: did.append("효과음"); m.addEffect(Sfx.of("tone-click-mouse-medium")!, at: u)
             case 11: did.append("빠르게"); if let c = m.reel.clips.first { m.setRate(c.id, c.rate == 1 ? 2 : 1) }
             case 14, 15: let way = n == 14 ? 1.0 : -1; did.append(way > 0 ? "앞으로" : "거꾸로"); m.shuttle(way)
             case 16: did.append("되풀이"); m.pickClip(m.reel.clips.randomElement(using: &dice)?.id); m.replay()

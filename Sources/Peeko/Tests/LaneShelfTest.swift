@@ -34,7 +34,7 @@ enum LaneShelfTest {
         m.addSound(song, at: nil); for _ in 0..<SelfTest.patient(150) where m.tune == nil { await nap(20) }
         await nap(500); let three = m.strip.minY
         check("셋째 줄이 생겨도 영상이 작아지지 않음", m.folds && m.openLane == .music && three >= two && three - two < 9, "\(two) \(three)")
-        m.addEffect(.whoosh, at: 2); m.addEffect(.ding, at: 7); for _ in 0..<SelfTest.patient(150) where m.effects.count < 2 { await nap(20) }
+        m.addEffect(Sfx.of("tone-whoosh-medium-medium")!, at: 2); m.addEffect(Sfx.of("tone-props-doorbell")!, at: 7); for _ in 0..<SelfTest.patient(150) where m.effects.count < 2 { await nap(20) }
         m.open(nil); m.dropPick(); await nap(700); let base = m.strip.minY
         check("새로 넣은 줄이 펼쳐짐", m.lanes == [.zoom, .caption, .music, .effect] && m.openLane == .effect && abs(three - base - 13) < 0.5, "\(three) \(base)"); snap("effect")
 

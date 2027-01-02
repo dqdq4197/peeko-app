@@ -173,11 +173,13 @@ Pinned images stay above other windows.
   - Songs shorter than the video loop, and music fades out at the end. It gets quieter while someone is speaking. The waveform shows what you’ll hear.
   - Files shorter than 10 seconds become sound effects. Right-click to switch between music and sound effect.
   - A video can have one song, and dropping another replaces it. Peeko keeps a copy, so you can move or delete the file. Copy-protected songs, such as downloads from subscription apps, can’t be added.
-- **Sound effects:** Click “Add” in the Sound Effects row for 24 built-in sounds. Click a name to listen and + to add it at the playhead. You can also drag one to the timeline or choose your own with “My File…”.
+- **Sound effects:** Click “Add” in the Sound Effects row for 119 built-in sounds. Sounds that suit the click, zoom, or text near the playhead come first, and the rest are grouped by category. Search by name, or star the ones you like.
+  - Click a sound to hear it with the scene. Click + or double-click to add it, or drag it to the timeline. If there’s a click or zoom nearby, the sound lands right on it. Choose your own with “My File…”.
+  - “Add to All Moments” places matching sounds on every click, zoom, and text.
   - Add as many as you like, even overlapping. They snap to clicks and the playhead. Hold ⌥ while dragging to add another.
-  - Click one to listen, and press Delete to remove it. The level in the panel applies to all of them.
+  - Click one to listen, and press Delete to remove it. Each sound has its own volume, pitch, fade in, and fade out, and “Replace Sound” swaps it without moving it. The level in the panel applies to all of them.
   - They belong to their scene. They still play there after you trim or speed up earlier parts, and they go and come back with the scene.
-  - Peeko made the built-in sounds, so you can use them freely in your videos. No network is needed.
+  - The built-in sounds come from SFX Kit, which is free for anyone to use (CC0), so you can use them in your videos. No network is needed.
 - **Text:** Press T and type. `⌘C` or `cmd+C` turns into keys, and “Keys” adds arrow keys. Drag to move and drag a corner to resize. Set when it appears with the pink item on the timeline, and reuse it elsewhere with ⌘C and ⌘V. It stays in place when the view zooms in.
   - Choose “Bubble” to attach it to where you clicked at that moment. Drag the box away and a thin line connects them. Drag the pink dot to point somewhere else.
   - “Number Every Click” numbers your clicks in order. Type a note and press Tab for the next one.

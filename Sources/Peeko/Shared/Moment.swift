@@ -14,6 +14,14 @@ enum Moment {
     static var held: Bool { hand != nil }
     static var date: Date { hand.map { Date(timeIntervalSinceReferenceDate: $0) } ?? Date() }
 
+    /// 지금 다루는 누름이 실제로 일어난 때. 앱이 바빠 늦게 다뤄도 누른 사이의 간격이 늘어나지 않는다.
+    /// 마우스에서 온 것이 아니면 남아 있는 옛 일의 때를 읽지 않는다.
+    static var pressed: Double {
+        if let hand { return hand }
+        guard let e = NSApp.currentEvent, e.type == .leftMouseUp || e.type == .leftMouseDown else { return now }
+        return e.timestamp
+    }
+
     static func after(_ s: Double, _ run: @escaping @MainActor () -> Void) {
         guard let hand else { DispatchQueue.main.asyncAfter(deadline: .now() + s) { MainActor.assumeIsolated(run) }; return }
         count += 1; due.append((hand + max(0, s), count, run))

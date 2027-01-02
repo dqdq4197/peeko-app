@@ -219,7 +219,7 @@ final class MovieModel: Observable {
     var trim: Trim { reel.window }
     /// 재생 위치(원본의 때).
     @Watched private(set) var time = 0.0 { didSet { if time != oldValue { look() } } }
-    @Watched private(set) var playing = false { didSet { if playing { glances.end() } } }
+    @Watched private(set) var playing = false { didSet { if playing { glances.end() } else if oldValue { finishSample(); findBeat() } } }
     /// 재생하는 빠르기(음수는 거꾸로)와, 고른 것을 되풀이하고 있는지.
     @Watched private(set) var gait = 1.0
     @Watched private(set) var looping = false
@@ -313,7 +313,14 @@ final class MovieModel: Observable {
     @Watched var tunes: [Tune] = [] { didSet { if tunes != oldValue { if let v = tune?.level, v > 0 { loudTune = v }; hear() } } }
     private(set) var loudTune = 0.6
     /// 놓은 효과음과 그 크기. 크기는 모두 함께 바뀐다.
-    @Watched var effects: [Effect] = []
+    @Watched var effects: [Effect] = [] {
+        didSet {
+            guard effects != oldValue else { return }
+            // 바꾸려던 것이 사라졌으면 새로 넣는 것으로 본다.
+            if let id = swapping, !effects.contains(where: { $0.id == id }) { swapping = nil }
+            if effects.map(\.shape) != oldValue.map(\.shape) { hear() }
+        }
+    }
     @Watched var effectLevel = 1.0 { didSet { if effectLevel != oldValue { if effectLevel > 0 { loudEffect = effectLevel }; hear() } } }
     private(set) var loudEffect = 1.0
     /// 입힌 목소리와 그 크기, 다듬은 소리를 쓰는지.
@@ -355,7 +362,8 @@ final class MovieModel: Observable {
     @Watched var incoming: String?
     /// 끌어 온 효과음이 들어갈 자리(이은 때)와 길이. 없으면 음악이다.
     @Watched var landing: Landing?
-    struct Landing: Equatable { var at: Double, length: Double }
+    /// at은 가장 세게 울리는 순간이 놓일 때, lead는 그 앞의 길이다.
+    struct Landing: Equatable { var at: Double, length: Double, lead = 0.0 }
     /// 한 장면의 길이. 화살표로 옮길 때 쓴다.
     private(set) var beat = 1.0 / 60
     /// 고른 것을 화살표로 마지막에 옮긴 때와 그것. 이어서 누르면 한 번에 취소된다.
@@ -376,7 +384,7 @@ final class MovieModel: Observable {
     /// 말하는 동안(원본의 때).
     @Watched private(set) var speech: [Calm] = []
     /// 재생하고 있는 동영상에 깔린 소리.
-    private var placed: Backing?
+    private(set) var placed: Backing?
     /// 한 번 맞춰 보았으면 끌어 보라는 안내를 거둔다.
     @Watched var aimed = false
     /// 줌 칸을 끌기 시작할 때의 재생 위치.
@@ -414,7 +422,42 @@ final class MovieModel: Observable {
     /// 조각 패널을 직접 닫았는지.
     var hushed = false
     /// 소리 패널에서 효과음을 고르고 있는지.
-    @Watched var choosing = false
+    @Watched var choosing = false { didSet { if choosing { if !oldValue { shelf = nil; findBeat() } } else { swapping = nil; endSample() } } }
+    /// 효과음 고르기에서 들어가 있는 묶음.
+    @Watched var shelf: String?
+    /// 재생선 가까이에서 일어나는 일. 어울리는 소리를 고르고, 소리를 그때에 맞춘다.
+    @Watched private(set) var spotlight: Beat?
+    func findBeat() { guard choosing, sample == nil else { return }; let b = beat(near: reel.joined(time)); if b != spotlight { spotlight = b } }
+    /// 넣기 전에 장면과 함께 들어 보는 소리. 저장할 때처럼 영상에 얹어 재생하므로 들은 그대로 들어간다.
+    private(set) var sample: Effect?
+    private var sampleBack = 0.0, samples = 0
+    var sampleHome: Double { sampleBack }
+    /// 마지막으로 들어 보려 한 것. 늦게 읽힌 앞의 소리가 뒤늦게 울리지 않게 한다.
+    var hearing = 0
+    /// 소리가 가장 세게 울리는 순간을 그 장면에 맞춰 앞뒤만 한 번 재생하고, 재생선은 있던 자리로 돌려놓는다.
+    func hear(_ e: Effect, with s: Song) {
+        guard progress == nil, take == nil, before == nil else { return }
+        let back = sample == nil ? time : sampleBack
+        finishWriting(); stopPlaying()
+        sampleBack = back; samples += 1; songs[e.file] = s; sample = e
+        guard let p = place(e) else { endSample(); return }
+        let t = trim, from = max(t.start, min(p.at, p.hit - 0.45)), to = min(t.end, max(p.hit + 0.5, min(p.at + p.length, p.hit + 2.5)))
+        move(reel.source(from)); refresh(); deck.play(from: from, until: max(from + 0.1, to))
+    }
+    private func finishSample() { guard sample != nil else { return }; let n = samples; Task { [weak self] in if let self, self.samples == n, !self.playing { self.endSample(waiting: true) } } }
+    /// 들어 보던 것을 치운다. 재생선을 직접 옮겼으면 돌려놓지 않는다.
+    /// waiting이 아니면 아직 읽고 있던 소리도 울리지 않는다.
+    func endSample(back: Bool = true, waiting: Bool = false) {
+        if !waiting { hearing += 1 }
+        guard sample != nil else { return }
+        // 들어 보던 자리를 재생선으로 여기지 않게, 멈춘 뒤에 치우고 돌아와서 가까운 장면을 찾는다.
+        stopPlaying(); sample = nil; samples += 1
+        guard !closed, progress == nil else { return }
+        refresh(); if back { move(sampleBack) }
+        findBeat()
+    }
+    /// 다른 소리로 바꾸려고 고르는 중인 효과음.
+    @Watched var swapping: UUID?
     /// 소리 패널에서 펼친 줄.
     @Watched var layer: Layer? { didSet { if let l = layer, l != oldValue { unfold(l == .voice ? .say : l == .music ? .music : .effect) } } }
     var showsBackdrop: Bool { side == .backdrop }
@@ -468,7 +511,7 @@ final class MovieModel: Observable {
         if let t = note?.tunes, t.contains(where: { songs[$0.file] == nil }) { note?.tunes = t.filter { songs[$0.file] != nil }; HUD.show(L("넣었던 음악 파일을 찾을 수 없습니다")) }
         for f in Set((note?.says ?? []).flatMap { [$0.file, $0.clean].compactMap { $0 } }) { songs[f] = try? await Song.load(MusicStore.url(f)); MusicStore.touch(f) }
         if let s = note?.says, s.contains(where: { songs[$0.file] == nil && $0.clean.flatMap { songs[$0] } == nil }) { note?.says = s.filter { songs[$0.file] != nil || $0.clean.flatMap { songs[$0] } != nil }; HUD.show(L("입혔던 목소리 파일을 찾을 수 없습니다")) }
-        for e in note?.effects ?? [] where songs[e.file] == nil { if let u = try? Effect.url(e.file) { songs[e.file] = try? await Song.load(u) }; if Chime.of(e.file) == nil { MusicStore.touch(e.file) } }
+        for e in note?.effects ?? [] where songs[e.file] == nil { if let u = try? Effect.url(e.file) { songs[e.file] = try? await Song.load(u) }; if Sfx.of(e.file) == nil { MusicStore.touch(e.file) } }
         if let e = note?.effects, e.contains(where: { songs[$0.file] == nil }) { note?.effects = e.filter { songs[$0.file] != nil }; HUD.show(L("넣었던 효과음 파일을 찾을 수 없습니다")) }
         let m = MovieModel(main, pieces, poster: poster, note: note, songs: songs, film: film)
         if let film, let t = Ties.find(film) {
@@ -556,13 +599,13 @@ final class MovieModel: Observable {
     /// 조각이나 빠르기가 바뀌었으면 이은 동영상으로 바꿔 끼운다. 보이던 장면은 새 장면이 준비될 때까지 남는다.
     @discardableResult func refresh() -> Bool {
         let raw = raw, bare = clean || raw != nil && (remakes || side == .pointer || side == .face)
-        let sound = backing
+        let sound = sample == nil ? backing : rehearsal
         guard bare != clean || stock != laid || !(sound ?? Backing()).fits(placed ?? Backing()) || reel.plan.map({ [$0.start, $0.end, $0.rate] }) != plan.map({ [$0.start, $0.end, $0.rate] }) else { return false }
         let next = reel.plan, lanes = bare ? basis.bare : basis.lanes
         func build() throws -> Cut {
             if next.isEmpty, !bare, sound == nil, stock.isPlain { return Cut(film: main.asset) }
             let made = try Reel.compose(lanes, next.isEmpty ? [Clip(start: 0, end: duration)] : next, size: size)
-            if let sound { try Reel.lay(sound, { songs[$0]?.track }, into: made.film) }
+            if let sound { try Reel.lay(sound, { self.songs[$0]?.track ?? self.pitched($0) }, into: made.film) }
             return Cut(film: made.film, canvas: made.canvas)
         }
         guard let film = try? build() else { HUD.show(L("동영상을 이을 수 없습니다")); return false }
@@ -575,6 +618,14 @@ final class MovieModel: Observable {
         deck.load(item, at: reel.joined(time))
         hear()
         return true
+    }
+    /// 높낮이를 바꾼 소리. 한 번 연 것은 들고 있는다.
+    private func pitched(_ name: String) -> AVAssetTrack? {
+        if let t = tuned[name] { return t.1 }
+        guard Pitched.split(name) != nil, let u = try? Effect.url(name) else { return nil }
+        let a = AVURLAsset(url: u, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        guard let t = a.tracks(withMediaType: .audio).first else { return nil }
+        tuned[name] = (a, t); return t
     }
     /// 얼굴 영상도 같은 조각으로 이어 둔다.
     private func seat() {
@@ -593,11 +644,15 @@ final class MovieModel: Observable {
         // 놓인 자리는 재생하고 있는 동영상의 것을, 크기는 지금 것을 쓴다.
         var b = placed
         if b?.music != nil { guard let m = tune, let score else { return }; b?.music = .init(file: m.file, score: score, level: m.level) }
-        b?.level = effectLevel
+        b?.level = sample != nil && effectLevel == 0 ? 1 : effectLevel
+        let now = Dictionary(effects.map { ($0.id, $0.shape) }, uniquingKeysWith: { a, _ in a })
+        let rows = b?.rows ?? []
+        b?.rows = rows.map { $0.map { s in var s = s; if let id = s.id, let n = now[id] { s.shape = n }; return s } }
         // 다시 녹음하는 동안에는 바뀔 말이 들리지 않게 한다.
         b?.voiceLevel = take?.phase == .rolling ? 0 : sayLevel
         item.audioMix = Loudness.mix(item.asset.tracks(withMediaType: .audio), levels, music: b)
     }
+    private var tuned: [String: (AVURLAsset, AVAssetTrack)] = [:]
     /// 녹음을 시작하거나 끝낼 때 소리를 다시 맞춘다.
     func hearTake() { hear() }
     /// 녹음하는 동안의 재생 위치.
@@ -637,7 +692,8 @@ final class MovieModel: Observable {
         rewind(); deck.play(from: trim.start, until: trim.end)
     }
     /// 원본의 때로 옮긴다.
-    func seek(_ t: Double) {
+    func seek(_ t: Double) { endSample(back: false); move(t); findBeat() }
+    private func move(_ t: Double) {
         let u = reel.joined(min(duration, max(0, t)))
         sought = true
         time = reel.isCut(t) ? reel.source(u) : min(duration, max(0, t))
@@ -678,7 +734,7 @@ final class MovieModel: Observable {
 
     private func start(_ job: @escaping @MainActor () async throws -> Void) {
         guard progress == nil else { return }
-        finishWriting(); stopPlaying()
+        finishWriting(); endSample(); stopPlaying()
         progress = 0
         work = Task {
             do { try await job() }
@@ -766,7 +822,7 @@ final class MovieModel: Observable {
     func deliver() async throws -> URL {
         var made: Result<URL, Error>?
         guard progress == nil else { throw CaptureError(L("이미 저장하는 중입니다.")) }
-        finishWriting(); stopPlaying(); progress = 0
+        finishWriting(); endSample(); stopPlaying(); progress = 0
         let job = Task { do { made = .success(try await export()) } catch { made = .failure(error) }; progress = nil; crammed = false }
         work = job; await job.value
         return try made!.get()
