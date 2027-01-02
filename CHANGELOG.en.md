@@ -2,11 +2,11 @@
 
 The main changes in each version. Versions up to 0.30.0 are listed [in Korean](CHANGELOG.md).
 
-## Next version
+## 0.32.0 (2027-01-02)
 
 ### New
 
-- **All-new sound effects.** Search 119 sounds for transitions, clicks, alerts, games, and more, and keep your favorites together. Each sound’s loudest moment lands right on your click or zoom.
+- **All-new sound effects.** Search 119 sounds for transitions, clicks, alerts, games, and more, and keep your favorites together. Each sound’s loudest moment lands right on your click or zoom. The earlier sounds are gone, so edits that used them open without those sounds.
 - **Hear it with the scene first.** Click a sound to play it along with the click or zoom near the playhead. Sounds that fit that moment are suggested at the top.
 - **Fine-tune every sound.** Change the volume, pitch, and fades of each effect, or swap in another sound without moving it.
 - **Add matching sounds in one click.** Peeko places fitting sounds on your clicks, zooms, and text.
