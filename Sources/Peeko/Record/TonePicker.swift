@@ -146,7 +146,7 @@ struct EffectTune: View {
     private func time(_ v: CGFloat) -> String { v < 0.005 ? L("없음") : MovieModel.seconds(Double(v)) }
     var body: some View {
         VStack(spacing: 5) {
-            bar(L("크기"), effect.level ?? 1, 0...2, 1, text: { "\(Int(($0 * 100).rounded()))%" }) { $0.level = ($1 * 20).rounded() / 20 }
+            bar(L("소리 크기"), effect.level ?? 1, 0...2, 1, text: { "\(Int(($0 * 100).rounded()))%" }) { $0.level = ($1 * 20).rounded() / 20 }
             bar(L("높낮이"), effect.pitch ?? 0, -12...12, 0, middle: true, text: { let n = Int($0.rounded()); return n > 0 ? "+\(n)" : "\(n)" }) { $0.pitch = $1.rounded() }
             bar(L("서서히 커지기"), effect.rise ?? 0, 0...1, 0, text: time) { $0.rise = ($1 * 20).rounded() / 20 }
             bar(L("서서히 작아지기"), effect.fall ?? 0, 0...1, 0, text: time) { $0.fall = ($1 * 20).rounded() / 20 }
