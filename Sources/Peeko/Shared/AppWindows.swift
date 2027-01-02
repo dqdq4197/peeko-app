@@ -34,6 +34,8 @@ enum AppWindows {
     private static weak var latest: NSWindow?
     /// Dock으로 내려가는 중인 창과, 그사이 다시 앞으로 부른 창. 움직임이 끝날 때까지 macOS는 내려간 창이 아니라고 답하고, 올리라고 해도 듣지 않는다.
     private static var sinking: [ObjectIdentifier: Double] = [:], called: [ObjectIdentifier: Double] = [:]
+    private static var rising: [ObjectIdentifier: Double] = [:]
+    private static func rise(_ w: NSWindow) { rising[ObjectIdentifier(w)] = Moment.now; w.deminiaturize(nil); w.makeKeyAndOrderFront(nil) }
     private static var watch: [NSObjectProtocol] = []
     private static func watchDock() {
         guard watch.isEmpty else { return }
@@ -43,9 +45,11 @@ enum AppWindows {
         on(NSWindow.willMiniaturizeNotification) { sinking[ObjectIdentifier($0)] = Moment.now }
         on(NSWindow.didMiniaturizeNotification) { w in
             let id = ObjectIdentifier(w); sinking[id] = nil
-            if let t = called.removeValue(forKey: id), Moment.now - t < 10 { w.deminiaturize(nil); w.makeKeyAndOrderFront(nil) }
+            if let t = called.removeValue(forKey: id), Moment.now - t < 10 { rise(w) }
         }
-        on(NSWindow.willCloseNotification) { sinking[ObjectIdentifier($0)] = nil; called[ObjectIdentifier($0)] = nil }
+        // 올라오는 동안 앞으로 부른 것은 macOS 15에서 듣지 않아, 다 올라온 뒤에 한 번 더 부른다. 그새 다른 창을 불렀으면 그것이 앞이다.
+        on(NSWindow.didDeminiaturizeNotification) { w in if rising.removeValue(forKey: ObjectIdentifier(w)) != nil, latest === w { lift(w) } }
+        on(NSWindow.willCloseNotification) { let id = ObjectIdentifier($0); sinking[id] = nil; called[id] = nil; rising[id] = nil }
     }
     static func present(_ window: NSWindow, _ how: Arrival = .front) {
         watchDock()
@@ -58,7 +62,7 @@ enum AppWindows {
         case .dock: sinking[ObjectIdentifier(window)] = Moment.now; window.miniaturize(nil); return
         }
         latest = window
-        if window.isMiniaturized { window.deminiaturize(nil) }
+        if window.isMiniaturized { rise(window) }
         else if let t = sinking.removeValue(forKey: ObjectIdentifier(window)), Moment.now - t < 10 { called[ObjectIdentifier(window)] = t }
         lift(window)
         if unclaimed { unclaimed = false; Moment.after(0.15) { claimMenuBar(window) } }

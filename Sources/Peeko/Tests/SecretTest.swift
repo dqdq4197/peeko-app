@@ -6,13 +6,13 @@ import SwiftUI
 /// 영상에서 개인정보를 찾아 가리기.
 @MainActor
 enum SecretTest {
-    private static let size = CGSize(width: 1200, height: 750), head = 60.0, count = 270
+    nonisolated private static let size = CGSize(width: 1200, height: 750), head = 60.0, count = 270
     private static let ink = NSColor(srgbRed: 0.85, green: 0, blue: 0.85, alpha: 1)
-    private static let names = ["haneul", "doyun", "seoa", "jiho", "minseo", "yuna"]
-    private static func mail(_ i: Int) -> String { "\(names[i % 6])\(i * 37 % 90 + 10)@\(["naver.com", "gmail.com", "moa.travel"][i % 3])" }
-    private static func call(_ i: Int) -> String { "010-\(i * 7919 % 9000 + 1000)-\(i * 5431 % 9000 + 1000)" }
+    nonisolated private static let names = ["haneul", "doyun", "seoa", "jiho", "minseo", "yuna"]
+    nonisolated private static func mail(_ i: Int) -> String { "\(names[i % 6])\(i * 37 % 90 + 10)@\(["naver.com", "gmail.com", "moa.travel"][i % 3])" }
+    nonisolated private static func call(_ i: Int) -> String { "010-\(i * 7919 % 9000 + 1000)-\(i * 5431 % 9000 + 1000)" }
     /// 스크롤된 만큼.
-    private static let path: [Double] = {
+    nonisolated private static let path: [Double] = {
         var y = 0.0
         return (0..<count).map { i in
             let t = Double(i) / 30
@@ -100,7 +100,7 @@ enum SecretTest {
         let was = RawStore.folder, defaults = MovieModel.defaults, kept = MovieModel.keptSign; MovieModel.defaults = nil; MovieModel.keptSign = .init()
         RawStore.folder = dir.appendingPathComponent("secret-originals", isDirectory: true)
         defer { RawStore.folder = was; MovieModel.defaults = defaults; MovieModel.keptSign = kept }
-        rules(check); sums(check); await hard(dir, check); await melts(dir, check); await flick(dir, check)
+        rules(check); sums(check); await hard(dir, check); await melts(dir, check); await melts(dir, { check("화면이 덜 가라앉아도 " + $0, $1, $2) }, settle: true); await flick(dir, check)
         let url = dir.appendingPathComponent("secret.mov"); try? FileManager.default.removeItem(at: url)
         do { try await film(url); try await window(url, dir, check) } catch { check("영상 개인정보", false, "\(error)") }
     }
@@ -120,8 +120,9 @@ enum SecretTest {
             guard await SecretScan.run(url, 0...9, book: .init(), read: { let f = await Privacy.scan($0); _ = read.add(f); return f }, tell: { r in _ = times0.add(r.t) }) != nil else { check("흔들어 볼 영상", false, ""); return }
             let frames = try await FrameCount.all(url, 8.95) { i in ink.add(points(i)) }.map { (t: $0.0, at: ink.items[$0.1]) }
             check("드러날 글이 있는 장면", frames.filter { !$0.at.isEmpty }.count > 150, "\(frames.count)")
+            // 46과 58은 같은 글이 두 줄에 있을 때 한 줄이 드러났던 것이다.
             let times = times0.items
-            let all = read.items, frame = frames, seeds = ProcessInfo.processInfo.environment["PEEKO_SEED"].flatMap(Int.init).map { [$0] } ?? Array(0...30).map { $0 + 31 * (Int(ProcessInfo.processInfo.environment["PEEKO_SEEDS"] ?? "") ?? 0) }
+            let all = read.items, frame = frames, seeds = ProcessInfo.processInfo.environment["PEEKO_SEED"].flatMap(Int.init).map { [$0] } ?? ProcessInfo.processInfo.environment["PEEKO_SEEDS"].flatMap(Int.init).map { k in (0...30).map { $0 + 31 * k } } ?? Array(0...30) + [46, 58]
             // 서로 상관없으므로 몇씩 함께 돌린다.
             let runs = await withTaskGroup(of: Shaken?.self) { g in
                 var out: [Shaken] = [], next = 0
@@ -133,25 +134,40 @@ enum SecretTest {
             let worst = runs.compactMap { r in r.bad.first.map { "\(r.seed)번 \(r.bad.count)장 \($0) \(r.bad.last!)" } }, odd = runs.flatMap(\.odd), few = runs.map(\.count).min() ?? 0, most = runs.map(\.count).max() ?? 0
             check("흔들어 본 것이 모두 끝남", runs.count == seeds.count, "\(runs.count)")
             check("인식이 놓치고 흔들려도 드러나지 않음", worst.isEmpty, "\(worst.count)가지 \(worst) \(reads(Dictionary(uniqueKeysWithValues: Set(all.joined().map(\.text)).sorted().enumerated().map { ($0.offset, $0.element) })))")
-            check("인식이 흔들려도 수는 거의 같음", few >= 53 && most <= 58, "\(few)~\(most) \(runs.filter { $0.count > 58 || $0.count < 53 }.map { "\($0.seed)번" })")
+            // 잘못 읽은 글은 따로 세질 수도, 이어진 덕에 세지지 않을 수도 있다.
+            check("인식이 흔들려도 수는 거의 같음", runs.allSatisfy { $0.count >= 53 && $0.count - $0.wrong <= 58 }, "\(few)~\(most) \(runs.filter { $0.count - $0.wrong > 58 || $0.count < 53 }.map { "\($0.seed)번" })")
             let twice = runs.flatMap(\.twice); check("훑어볼 그림에는 곳마다 한 번씩만", twice.isEmpty, "\(twice.count) \(twice.prefix(8))")
             check("훑어볼 장면의 곳은 그때 모두 덮여 있음", odd.isEmpty, "\(odd.prefix(8))")
         } catch { check("흔들어 볼 영상", false, "\(error)") }
     }
     /// 다른 Mac에서만 실패할 때 무엇을 다르게 읽었는지 알 수 있게 적는다. 점검 영상의 글은 모두 지어낸 것이다.
     private static func reads(_ names: [Int: String]) -> String { names.values.sorted().joined(separator: " | ") }
-    private struct Shaken: Sendable { var seed: Int, count: Int, bad: [String], odd: [String], twice: [String] }
+    /// 영상에 적은 적이 없는 글, 곧 잘못 읽은 것의 수.
+    nonisolated private static func misread(_ names: some Collection<String>) -> Int {
+        func bare(_ s: String) -> String { s.lowercased().filter { $0 != " " } }
+        let real = Set(((0..<36).flatMap { [mail($0), call($0)] } + ["4242 4242 4242 4242", "help.desk@moa.travel", "219-09-9999", "new.member@gmail.com", "owner77@moa.travel"]).map(bare))
+        return names.filter { !real.contains(bare($0)) }.count
+    }
+    private struct Shaken: Sendable { var seed: Int, count: Int, wrong: Int, bad: [String], odd: [String], twice: [String] }
     /// 읽은 것에서 몇을 빼고 상자를 흔들어 다시 찾고, 가림막 밖에 남은 비밀을 센다.
     nonisolated private static func shake(_ url: URL, _ seed: Int, _ read: [[Privacy.Finding]], _ times: [Double], _ frames: [(t: Double, at: [CGPoint])], told: Bool) async -> Shaken? {
         var n = UInt64(seed) &* 0x9E37_79B9_7F4A_7C15
         func dice() -> Double { n ^= n >> 12; n ^= n << 25; n ^= n >> 27; return Double((n &* 2_685_821_657_736_338_717) >> 11) / 9_007_199_254_740_992 }
-        let miss = seed == 0 ? 0 : seed % 3 == 0 ? 0.25 : seed % 3 == 1 ? 0.05 : 0.12, faulty = Box<[Privacy.Finding]>()
+        let miss = seed == 0 ? 0 : seed % 3 == 0 ? 0.25 : seed % 3 == 1 ? 0.05 : 0.12, faulty = Box<[Privacy.Finding]>(), slips = seed % 4 == 2
         // 한 번도 읽히지 않은 글은 알 길이 없다. 그 자리에서 한 번은 읽히고, 세 번 잇달아 놓치지는 않는다.
-        func key(_ f: Privacy.Finding) -> String { "\(f.text) \(Int(f.rect.minX / 20))" }
-        var left: [String: Int] = [:], row: [String: Int] = [:]; for f in read.joined() { left[key(f), default: 0] += 1 }
-        for all in read {
-            let kept = all.filter { f in let k = key(f); if dice() >= miss || left[k]! < 2 || row[k, default: 0] > 1 { row[k] = 0; return true }; left[k]! -= 1; row[k, default: 0] += 1; return false }
-            _ = faulty.add(seed == 0 ? kept : kept.map { var f = $0; f.rect = f.rect.offsetBy(dx: (dice() - 0.5) * 4, dy: (dice() - 0.5) * f.rect.height * 0.2); return f })
+        // 같은 글을 때마다 다르게 읽는 Mac이 있어, 글이 아니라 목록의 몇 번째 줄인지로 센다.
+        func key(_ f: Privacy.Finding, _ t: Double) -> String {
+            let side = Int(f.rect.minX / 300)
+            guard t < 4.5, !(2.6...3.1).contains(t) else { return "\(t < 4.5 ? "창" : "뒤") \(Int(f.rect.midY / 20)) \(side)" }
+            // 창이 떴다 닫히면 이어지지 않으므로 앞뒤를 따로 센다.
+            return "\(t < 2.6 ? "앞줄" : "줄") \(Int(((size.height - f.rect.midY + 6 - head - 40 + path[min(path.count - 1, Int((t * 30).rounded()))]) / 48).rounded())) \(side)"
+        }
+        // 글자를 잘못 읽거나 앞을 놓치고 읽는 것도 섞는다.
+        func slip(_ s: String) -> String { guard slips, dice() < 0.15, s.count > 8 else { return s }; var c = Array(s); let i = Int(dice() * 6); if dice() < 0.3, s.contains("@") { return String(c.dropFirst(i + 1)) }; c[i] = c[i] == "7" ? "1" : "7"; return String(c) }
+        var left: [String: Int] = [:], row: [String: Int] = [:]; for (n, all) in read.enumerated() { for f in all { left[key(f, times[n]), default: 0] += 1 } }
+        for (n, all) in read.enumerated() {
+            let kept = all.filter { f in let k = key(f, times[n]); if dice() >= miss || left[k]! < 2 || row[k, default: 0] > 1 { row[k] = 0; return true }; left[k]! -= 1; row[k, default: 0] += 1; return false }
+            _ = faulty.add(seed == 0 ? kept : kept.map { var f = $0; f.text = slip(f.text); f.rect = f.rect.offsetBy(dx: (dice() - 0.5) * 4, dy: (dice() - 0.5) * f.rect.height * 0.2); return f })
         }
         guard let r = await SecretScan.run(url, 0...9, book: .init(), read: { _ in faulty.take() ?? [] }) else { return nil }
         let s = r.found
@@ -161,13 +177,15 @@ enum SecretTest {
             return left.count > 12 ? String(format: "%.2f:%d(%.2f,%.2f)", f.t, left.count, left.map(\.x).min()!, left.map(\.y).min()!) : nil
         }
         if told {
+            for (k, n) in Dictionary(grouping: read.enumerated().flatMap { n, all in all.map { (key($0, times[n]), times[n]) } }, by: \.0).sorted(by: { $0.key < $1.key }) { print("LINE", k, n.map(\.1)) }
             for v in r.steps where v.kind != .move { print("STEP", v.t, v.kind, v.rect) }
             for (n, all) in faulty.items.enumerated() { print("READ", n, times[n], "뺌", read[n].filter { f in !all.contains { $0.text == f.text } }.map { "\($0.text) \($0.rect.minY)" }) }
             for k in s.spots { print("SPOT", r.book.names[k.word] ?? "-", k.start, k.end, k.at, k.y, k.rides, "x", k.x, k.w) }
         }
         let odd = s.shots.filter { v in !v.places.isSubset(of: Set(s.spots.filter { $0.rides && $0.start <= v.t && $0.end > v.t }.map(\.place))) }.map { "\(seed)번 \($0.t)" }
-        let twice = s.shots.filter { v in s.here(v).count { $0.place >= 0 } != v.places.count }.map { v in "\(seed)번 \(v.t) \(s.here(v).count { $0.place >= 0 })/\(v.places.count)" }
-        return Shaken(seed: seed, count: s.count, bad: bad, odd: odd, twice: twice)
+        // 잘못 읽은 글은 같은 자리에 겹쳐 놓이므로 그만큼은 더 있을 수 있다.
+        let wrong = Self.misread(r.book.names.values), twice = s.shots.filter { v in !(0...wrong).contains(s.here(v).count { $0.place >= 0 } - v.places.count) }.map { v in "\(seed)번 \(v.t) \(s.here(v).count { $0.place >= 0 })/\(v.places.count)" }
+        return Shaken(seed: seed, count: s.count, wrong: Self.misread(r.book.names.values), bad: bad, odd: odd, twice: twice)
     }
     /// 비밀의 색이 있는 자리(0~1). 가로세로 하나씩 건너 본다.
     nonisolated private static func points(_ i: CGImage) -> [CGPoint] {
@@ -214,7 +232,8 @@ enum SecretTest {
         } catch { check("한 장만 거쳐 넘어가는 화면", false, "\(error)") }
     }
     /// 얼룩진 어두운 바탕에 뜬 창이 제자리에서 서서히 사라진다. 창이 사라진 뒤에는 아무것도 가리지 않아야 한다.
-    private static func melts(_ dir: URL, _ check: (String, Bool, String) -> Void) async {
+    /// settle이면 거칠게 압축한 영상처럼, 다 사라진 뒤에도 구석이 한동안 조금씩 달라진다.
+    private static func melts(_ dir: URL, _ check: (String, Bool, String) -> Void, settle: Bool = false) async {
         let url = dir.appendingPathComponent("secret-melt.mov"), W = 1120, H = 700, out = 1.5, end = 1.75; try? FileManager.default.removeItem(at: url)
         do {
             guard let writer = try? MovieWriter(url: url, width: W, height: H, fps: 60, tracks: []), let back = Renderer.bitmap(W, H), let card = Renderer.bitmap(W, H) else { check("사라지는 창", false, ""); return }
@@ -230,6 +249,7 @@ enum SecretTest {
                 CVPixelBufferCreate(nil, W, H, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [String: Any]()] as CFDictionary, &p); CVPixelBufferLockBaseAddress(p!, [])
                 let c = CGContext(data: CVPixelBufferGetBaseAddress(p!), width: W, height: H, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(p!), space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
                 c.draw(a, in: all); c.setAlpha(1 - k * k * (3 - 2 * k)); if k < 1 { c.draw(b, in: all) }
+                if settle, k >= 1, t < end + 0.9 { c.setAlpha(1); c.setFillColor(gray: i % 2 == 0 ? 0.1 : 0.22, alpha: 1); c.fill(CGRect(x: 20, y: 640, width: 60, height: 40)) }
                 CVPixelBufferUnlockBaseAddress(p!, []); try await writer.add(p!, at: CMTime(value: Int64(i), timescale: 60))
             }
             try await writer.finish(at: CMTime(value: 180, timescale: 60))
@@ -237,7 +257,7 @@ enum SecretTest {
             let all3 = r.found.spots, last = { (w: Int) in all3.filter { $0.word == w }.map(\.end).max() ?? 0 }
             check("서서히 사라지는 창의 글 셋을 찾음", Set(all3.map(\.word)).count == 3, "\(all3.count)")
             check("거의 사라질 때까지 가림", (0..<3).allSatisfy { last($0) > end - 0.07 }, "\((0..<3).map(last))")
-            check("창이 사라지면 가림도 끝남", all3.allSatisfy { $0.end < end + 0.05 }, "\(all3.map { ($0.end, $0.w) })")
+            check("창이 사라지면 가림도 끝남", all3.allSatisfy { $0.end < end + 0.05 }, "\(all3.map { ($0.start, $0.end, $0.w) }) 단계 \(r.steps.map { ($0.t, $0.kind) }) 글 \(r.book.names.values.sorted())")
             check("제자리에서 사라지면 줄을 통째로 덮지 않음", all3.allSatisfy { $0.w < 0.5 }, "\(all3.map { ($0.start, $0.w) })")
         } catch { check("사라지는 창", false, "\(error)") }
     }
@@ -406,11 +426,14 @@ enum SecretTest {
         check("다 찾으면 보던 때로", abs(m.time - 2.4) < 0.05, "\(m.time)")
         print(String(format: "      찾기 %.2f초, %d곳, 장면 %d, 구간 %d", took, s.count, s.shots.count, s.spots.count), s.kinds.map { "\($0.name) \(s.count($0))" })
         check("종류마다 찾음", Set(s.kinds.map(\.rawValue)) == Set([Privacy.Kind.email, .phone, .card, .id].map(\.rawValue)), "\(s.kinds)")
-        check("같은 곳을 두 번 세지 않음", s.count == 55 && s.count(.email) == 28 && s.count(.phone) == 25 && s.count(.card) == 1, "\(s.count) \(s.count(.phone)) \(reads(m.secretNames))")
+        // 잘못 읽은 글은 따로 센다. 정말 다른 번호일 수 있어 합치면 안 되고, 둘 다 가려진다. macOS마다 잘못 읽는 글이 달라 그만큼은 빼고 센다.
+        let odd = misread(m.secretNames.values), phones = s.count(.phone)
+        if odd > 0 { print("INFO  잘못 읽은 글 \(odd)개") }
+        check("같은 곳을 두 번 세지 않음", (0...odd).contains(s.count - 55) && (0...odd).contains(s.count(.email) + phones - 53) && s.count(.card) == 1, "\(s.count) \(s.count(.phone)) \(reads(m.secretNames))")
         check("장면은 몇 개로 추림", (3...8).contains(s.shots.count), "\(s.shots.map(\.t))")
         // 화면이 바뀌는 사이에는 앞뒤를 함께 덮지만, 훑어볼 그림에는 그 장면의 것만 한 번씩 보여야 한다.
         let drawn = s.shots.map { v in SignFilm.shown(m.secretItems(v).filter { $0.word! >= 0 }, m.reel.joined(v.t), v.t, view: .unit, card: size, source: size, live: false).count }, told = s.shots.map { s.count($0) }
-        check("훑어볼 그림에는 그 장면의 것만", drawn == told && told.allSatisfy { $0 > 0 && $0 <= 30 }, "\(drawn) \(told) \(s.shots.map(\.t))")
+        check("훑어볼 그림에는 그 장면의 것만", zip(drawn, told).allSatisfy { (0...odd).contains($0 - $1) } && told.allSatisfy { $0 > 0 && $0 <= 30 }, "\(drawn) \(told) \(s.shots.map(\.t))")
         // 같은 글이 두 줄에 있으면 두 줄 모두 가린다.
         var twin = s; let first = s.spots.first { $0.rides && $0.place >= 0 && s.shots[0].places.contains($0.place) && $0.start <= s.shots[0].t && $0.end > s.shots[0].t + 0.1 }!; var two = first; two.id = UUID(); two.x = 0.8; two.at += 0.001; twin.spots.append(two)
         m.secrets = twin; check("같은 글이 두 줄이면 그림에서도 둘 다 가림", Set(m.secretItems(s.shots[0]).map(\.sign.id)).isSuperset(of: [first.id, two.id]), ""); m.secrets = s
@@ -427,7 +450,7 @@ enum SecretTest {
         await click(spot); check("누르면 그 글만 빠짐", m.secrets!.bare == [item.word!] && m.secrets!.count < before && m.secrets!.count >= before - 2 && !m.playing && m.signs.isEmpty, "\(m.secrets!.count)")
         hover(at(0.02, 0.98)); await run(400); snap("spared"); check("뺀 글의 이름이 보임", m.secrets!.spared.count == 1 && m.secretNames[item.word!]?.contains("@") == true, "")
         await click(spot); check("다시 누르면 가려짐", m.secrets!.bare.isEmpty && m.done.count == done + 2, "")
-        m.setSecrets(.email, false); check("종류를 끄면 모두 빠짐", m.secrets!.count(.email) == 0 && m.secrets!.count(.phone) == 25, ""); m.toggleSecret(m.secrets!.spots.first { $0.kind == 1 && $0.word >= 0 }!.word); m.setSecrets(.phone, true); check("종류를 켜면 뺀 것도 가림", m.secrets!.count(.phone) == 25, ""); m.setSecrets(.email, true); check("켜면 처음과 같음", m.secrets == s, "")
+        m.setSecrets(.email, false); check("종류를 끄면 모두 빠짐", m.secrets!.count(.email) == 0 && m.secrets!.count(.phone) == phones, ""); m.toggleSecret(m.secrets!.spots.first { $0.kind == 1 && $0.word >= 0 }!.word); m.setSecrets(.phone, true); check("종류를 켜면 뺀 것도 가림", m.secrets!.count(.phone) == phones, ""); m.setSecrets(.email, true); check("켜면 처음과 같음", m.secrets == s, "")
         hover(at(0.02, 0.98))
 
         // 훑어보기

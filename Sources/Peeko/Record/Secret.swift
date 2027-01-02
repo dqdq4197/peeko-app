@@ -153,10 +153,14 @@ struct SecretTrail {
 
     init(from: Double, book: Book) { self.from = from; self.book = book }
 
-    /// 앞서 읽은 뒤에 읽지 않고 지나간 화면들. 너무 많으면 세지 않는다.
+    /// 앞서 읽은 뒤에 읽지 않고 지나간 화면들. 많아지면 하나씩 건너 솎는다.
+    /// 거칠게 압축한 영상은 다 바뀐 뒤에도 한동안 조금씩 달라져, 몇십 장이 쌓인다.
     private var passed: [(t: Double, sheet: GlideWatch.Sheet)] = []
-    private static let most = 40
-    mutating func pass(_ t: Double, _ sheet: GlideWatch.Sheet) { if passed.count <= Self.most { passed.append((t, sheet)) } }
+    private static let most = 80
+    mutating func pass(_ t: Double, _ sheet: GlideWatch.Sheet) {
+        if passed.count >= Self.most { passed = passed.indices.filter { $0 % 2 == 1 }.map { passed[$0] } }
+        passed.append((t, sheet))
+    }
     /// t의 화면에서 찾은 것을 잇는다. stir은 앞서 읽은 뒤 화면이 처음 바뀐 때, touched는 그 자리가 처음 바뀐 때.
     ///
     /// 글자 인식은 같은 그림에서도 이따금 한두 줄을 놓친다. 그래서 읽은 것만 믿지 않고, 앞서 읽은 모양이 화면에 있으면 있는 것으로 본다.
@@ -245,7 +249,8 @@ struct SecretTrail {
             let place = f.place ?? old?.spot.place ?? book.place(word, f.rect.midX, besides: here); keep(f, place, t, sheet)
             var s = Secret(kind: f.kind.rawValue, word: word, place: place, start: from, end: t, at: t, x: f.rect.minX, y: f.rect.minY, w: f.rect.width, h: f.rect.height, sure: f.sure)
             let all = past(f.rect, t, sheet, steps, stir, touched); s.start = all[0].start
-            for p in all.dropFirst() where !tracks.contains(where: { $0.spot.place == place && $0.spot.start <= p.at && $0.spot.end >= p.at }) {
+            // 같은 글이 두 줄에 있으면 곳도 같다. 다른 줄이 가려져 있다고 이 줄까지 가려진 것은 아니므로 자리도 본다.
+            for p in all.dropFirst() where !tracks.contains(where: { $0.spot.place == place && $0.spot.start <= p.at && $0.spot.end >= p.at && Self.meets(Self.move($0.spot.rect, steps, from: $0.spot.at, to: p.at).0, p.rect) }) {
                 var b = s; b.id = UUID(); b.put(p.rect); b.start = p.start; b.end = p.end; b.at = p.at
                 tracks.append(Track(spot: b, last: p.at, rect: p.rect, sheet: GlideWatch.Sheet(), ends: 0...1, open: false))
             }
@@ -258,7 +263,8 @@ struct SecretTrail {
         }
         if let slid {
             for (g, o) in gone.enumerated() where !pairs.contains(where: { $0.old == g }) {
-                let r = o.rect.offsetBy(dx: slid.dx, dy: slid.dy)
+                // 글자 상자는 읽을 때마다 조금씩 흔들린다. 그만한 차이는 정말 움직인 것인지 알 수 없으므로 두 자리를 모두 덮는다.
+                let moved = o.rect.offsetBy(dx: slid.dx, dy: slid.dy), r = abs(slid.dy) < o.rect.height * 0.3 ? moved.union(o.rect.offsetBy(dx: slid.dx, dy: 0)) : moved
                 sweep(o.spot, o.rect.union(r), since, t)
                 if r.maxX > 0.003, r.minX < 0.997, r.maxY > 0, r.minY < 1, Self.inked(sheet, r) { add(o.spot, r, t, sheet, from: since, part: true, ends: o.ends) }
             }
@@ -270,7 +276,7 @@ struct SecretTrail {
         if !looks.isEmpty { looks[looks.count - 1].until = since }
         let mid = passed; passed = []
         var melted: Set<Int> = []
-        if let before = looks.last, mid.count <= Self.most {
+        if let before = looks.last {
             for (place, s) in sights where t - s.t < 2 {
                 guard let mixed = GlideWatch.melts(before.sheet, sheet, mid.map(\.sheet), s.found.rect) else { continue }
                 melted.insert(place)
@@ -399,9 +405,11 @@ struct SecretTrail {
         // 창이 일부만 덮고 있던 동안에 남은 글자. 그 앞에서 온전한 것을 보아야 그 글인 줄 안다.
         var half: [(start: Double, end: Double, at: Double, rect: CGRect)] = []; let here = Self.ends(steps, t)
         func like(_ l: Look, _ q: CGRect) -> Double { GlideWatch.like(l.sheet, q, Self.ends(steps, l.t), sheet, r, here, need: 0.7).share }
+        // 바로 앞 장면이 끝난 때는 아직 적히지 않았다. 지금 화면으로 바뀌기 시작한 때다.
+        func until(_ l: Look) -> Double { l.until ?? (next == t ? stir : nil) ?? next }
         func whole(_ l: Look, _ q: CGRect) {
-            if open { out[out.count - 1].start = min(out[out.count - 1].start, l.until ?? next) }
-            var from = l.until ?? next; for h in half.reversed() { out.append((from, h.end, h.at, h.rect)); from = h.end }; half = []; out.append((l.t, l.until ?? next, l.t, q)); open = true
+            if open { out[out.count - 1].start = min(out[out.count - 1].start, until(l)) }
+            var from = until(l); for h in half.reversed() { out.append((from, h.end, h.at, h.rect)); from = h.end }; half = []; out.append((l.t, until(l), l.t, q)); open = true
         }
         for (n, l) in looks.reversed().enumerated() {
             guard l.sheet.h > 0 else { return out }
@@ -419,7 +427,7 @@ struct SecretTrail {
             if open, out.count == 1 { out[0].start = n == 0 ? max(l.t, (moved ? stir : touched(r) ?? stir) ?? l.t) : l.until ?? l.t }
             open = false
             if spot.lost || !moved, let p = GlideWatch.rest(sheet, r, l.sheet, base.rect), p.share > 0.1 {
-                half.append((l.t, l.until ?? next, l.t, CGRect(x: p.span.lowerBound, y: base.rect.minY, width: p.span.upperBound - p.span.lowerBound, height: base.rect.height)))
+                half.append((l.t, until(l), l.t, CGRect(x: p.span.lowerBound, y: base.rect.minY, width: p.span.upperBound - p.span.lowerBound, height: base.rect.height)))
             }
         }
         if open { out[out.count - 1].start = from }

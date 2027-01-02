@@ -44,7 +44,7 @@ enum BackTest {
         func end() { if let seen { NotificationCenter.default.removeObserver(seen) }; seen = nil }
         var text: String { note + " / " + steps.joined(separator: " | ") }
     }
-    private final class Dip: NSWindow { var rises = 0; override func deminiaturize(_ s: Any?) { rises += 1 } }
+    private final class Dip: NSWindow { var rises = 0, fronts = 0; override func deminiaturize(_ s: Any?) { rises += 1 }; override func orderFrontRegardless() { fronts += 1; super.orderFrontRegardless() } }
     private static var order: [String] { (AnnotateWindow.front.map { ($0.depth, $0.title) } + MovieEditor.front.map { ($0.depth, $0.title) }).sorted { $0.0 < $1.0 }.map(\.1) }
 
     private static func go(_ picture: CGImage, _ work: URL, _ check: (String, Bool, String) -> Void) async throws {
@@ -117,6 +117,8 @@ enum BackTest {
         func tell(_ n: Notification.Name) { NotificationCenter.default.post(name: n, object: dip) }
         AppWindows.present(dip, .behind); tell(NSWindow.willMiniaturizeNotification); tell(NSWindow.didMiniaturizeNotification); let calm = dip.rises
         tell(NSWindow.willMiniaturizeNotification); AppWindows.present(dip); let early = dip.rises; tell(NSWindow.didMiniaturizeNotification); let rose = dip.rises
+        let low = dip.fronts; tell(NSWindow.didDeminiaturizeNotification); let high = dip.fronts; tell(NSWindow.didDeminiaturizeNotification)
+        check("다 올라오면 한 번 더 앞으로", high == low + 1 && dip.fronts == high, "\(low) \(high) \(dip.fronts)")
         tell(NSWindow.willMiniaturizeNotification); tell(NSWindow.didMiniaturizeNotification)
         check("내려가는 중에 다시 부르면 다 내려간 뒤 올라옴", calm == 0 && early == 0 && rose == 1 && dip.rises == 1, "\(calm) \(early) \(rose) \(dip.rises)")
         dip.close(); AppWindows.closed(dip); AnnotateWindow.open(plain)

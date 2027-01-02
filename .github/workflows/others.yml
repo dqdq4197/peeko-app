@@ -67,11 +67,17 @@ jobs:
           sw_vers; uname -m; sysctl -n machdep.cpu.brand_string
           codesign --verify --deep --strict build/Peeko.app
           echo "Peeko $(plutil -extract CFBundleShortVersionString raw build/Peeko.app/Contents/Info.plist)"
+      # 이 가상 Mac은 파일 아이콘을 그리는 macOS의 프로그램이 계속 꺼져, 아이콘을 물은 앱이 영영 기다린다(actions/runner-images#14751). 꺼 두면 바로 기본 아이콘을 받는다.
+      - name: 아이콘 프로그램 끄기
+        if: contains(matrix.mac, 'intel')
+        run: |
+          launchctl bootout "gui/$UID/com.apple.iconservices.iconservicesagent" || true
+          launchctl disable "gui/$UID/com.apple.iconservices.iconservicesagent"
       # GitHub의 인텔 Mac은 느려서 넉넉히 기다린다.
       - name: 점검
         env:
           PARTS: 6
           PART: ${{ matrix.part }}
-          LIMIT: 3600
+          LIMIT: 2700
           PEEKO_SLOW: ${{ contains(matrix.mac, 'intel') && '1' || '' }}
         run: '[ -n "$PEEKO_SLOW" ] || unset PEEKO_SLOW; Release/selftest.sh build/Peeko.app'
