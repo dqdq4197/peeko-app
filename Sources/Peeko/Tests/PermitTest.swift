@@ -13,8 +13,8 @@ enum PermitTest {
 
         let area = CGRect(x: -22000, y: -22000, width: 1600, height: 1000), row = CGRect(x: -20900, y: -21500, width: 344, height: 64)
         var on = false, pane: CGRect?, front = false, asking = false, opened: [Permit] = [], asked: [Permit] = [], told = 0
-        var half = false, reopened = 0
-        PermitCard.world = .init(allowed: { _ in on }, turned: { _ in half }, reopen: { reopened += 1 }, pane: { pane }, front: { front }, asking: { asking }, open: { opened.append($0) }, ask: { asked.append($0); return $0 == .keys }, defaults: d, level: .normal, area: { _ in area })
+        var half = false, reopened = 0, raised = 0, pointed = 0
+        PermitCard.world = .init(allowed: { _ in on }, turned: { _ in half }, reopen: { reopened += 1 }, pane: { pane }, front: { front }, asking: { asking }, open: { opened.append($0) }, raise: { raised += 1 }, point: { pointed += 1 }, ask: { asked.append($0); return $0 == .keys }, defaults: d, level: .normal, area: { _ in area })
         func card() -> CGRect { PermitCard.current?.panel.frame ?? .null }
         func near(_ a: CGRect, _ b: CGRect) -> Bool { abs(a.minX - b.minX) < 1 && abs(a.minY - b.minY) < 1 && abs(a.width - b.width) < 1 && abs(a.height - b.height) < 1 }
         func seat(_ p: Permit = .screen) -> CGRect { PermitCard.seat(PermitCard.size(.guide, p), by: pane!, in: area) }
@@ -24,7 +24,13 @@ enum PermitTest {
         await Moment.pass(300)
         let stays = opened == [.screen] && PermitCard.current?.out == false && PermitCard.away.permit == nil && PermitCard.current?.panel.isVisible == false
         pane = CGRect(x: -21900, y: -21700, width: 700, height: 600); await Moment.pass(300)
-        let behind = PermitCard.current?.out == false
+        let behind = PermitCard.current?.out == false, hasty = raised
+        await Moment.pass(1100); let nudged = raised; await Moment.pass(1500)
+        check("설정이 뒤에 열리면 한 번만 앞으로 부름", hasty == 0 && nudged == 1 && raised == 1, "\(hasty) \(nudged) \(raised)")
+        func win(_ n: String, _ r: CGRect, _ layer: Int = 0) -> [String: Any] { [kCGWindowOwnerName as String: n, kCGWindowLayer as String: layer, kCGWindowBounds as String: r.dictionaryRepresentation] }
+        let q = win("UserNotificationCenter", CGRect(x: 300, y: 200, width: 260, height: 300)), big = win("Chrome", CGRect(x: 0, y: 0, width: 1200, height: 900))
+        let hides = [SystemSettings.covered([big, q]), SystemSettings.covered([q, big]), SystemSettings.covered([win("Chrome", CGRect(x: 0, y: 0, width: 400, height: 900)), q]), SystemSettings.covered([win("WindowManager", CGRect(x: 0, y: 0, width: 1200, height: 900)), q]), SystemSettings.covered([big])]
+        check("묻는 창이 가려졌을 때만 알림", hides == [true, false, false, false, false], "\(hides)")
         front = true; await SelfTest.until(2000) { PermitCard.current?.out == true }
         let left = PermitCard.away.permit == .screen
         await SelfTest.until(3000) { near(card(), seat()) }

@@ -162,7 +162,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         panel.allowedContentTypes = [Project.type]
         panel.nameFieldStringValue = (window.title as NSString).deletingPathExtension + ".peeko"
         panel.message = L("모자이크나 자르기로 가린 부분도 원본 그대로 들어갑니다. 다른 사람에게는 PNG로 보내세요.")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard AppWindows.ask(panel) == .OK, let url = panel.url else { return }
         do {
             guard let png = original else { throw CaptureError(L("원본 이미지를 담지 못했습니다.")) }
             try Project(scale: editor.scale, png: png, drawing: editor.drawing).write(to: url)
@@ -206,7 +206,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [editor.exporter.options.format.type]
         panel.nameFieldStringValue = (window.title as NSString).deletingPathExtension + "." + editor.exporter.options.format.ext
-        guard panel.runModal() == .OK, let url = panel.url, let u = export() else { return }
+        guard AppWindows.ask(panel) == .OK, let url = panel.url, let u = export() else { return }
         Ties.keep(u)
         do {
             guard let (data, note) = encoded(u) else { throw CaptureError(L("이미지를 만들지 못했습니다.")) }
@@ -230,7 +230,7 @@ final class AnnotateWindow: NSObject, NSWindowDelegate {
         alert.addButton(withTitle: L("저장"))
         alert.addButton(withTitle: L("취소"))
         alert.addButton(withTitle: L("저장 안 함"))
-        switch alert.runModal() {
+        switch AppWindows.ask(alert) {
         case .alertFirstButtonReturn: save(); return editor.drawing == saved
         case .alertThirdButtonReturn: return true
         default: return false

@@ -30,7 +30,7 @@ final class WelcomeModel: ObservableObject {
     private let permission: () -> Bool, fresh: @MainActor () -> Bool, request: () -> Void, capture: () async -> Actions.Shot
 
     init(setup: KeySetup, defaults: UserDefaults = .standard, permission: @escaping () -> Bool = { CGPreflightScreenCaptureAccess() }, fresh: @escaping @MainActor () -> Bool = { PermitWatch.shared.turned(.screen) },
-         request: @escaping () -> Void = { _ = CGRequestScreenCaptureAccess() }, capture: @escaping () async -> Actions.Shot) {
+         request: @escaping @MainActor () -> Void = { _ = CGRequestScreenCaptureAccess(); SystemSettings.point() }, capture: @escaping () async -> Actions.Shot) {
         self.setup = setup; self.defaults = defaults; self.permission = permission; self.fresh = fresh; self.request = request; self.capture = capture
         allowed = permission()
         step = Step(rawValue: defaults.integer(forKey: Pref.welcomeStep)) ?? .hello
@@ -187,7 +187,7 @@ enum WelcomeWindow {
         let home = w.frame
         w.alphaValue = 0
         if !still { w.setFrame(home.offsetBy(dx: 0, dy: -14), display: false) }
-        w.makeKeyAndOrderFront(nil)
+        w.makeKeyAndOrderFront(nil); w.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { c in
             c.duration = still ? 0.12 : 0.36
             c.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)

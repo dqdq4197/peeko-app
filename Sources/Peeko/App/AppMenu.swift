@@ -143,8 +143,7 @@ extension AppDelegate: NSMenuDelegate, NSMenuItemValidation {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image, Project.type] + MovieEditor.types
         panel.allowsMultipleSelection = true
-        NSApp.activate(ignoringOtherApps: true)
-        if panel.runModal() == .OK { edit(panel.urls) }
+        if AppWindows.ask(panel) == .OK { edit(panel.urls) }
     }
     /// Finder에서 많은 파일을 골라 열어도 창이 끝없이 뜨지 않게 한다.
     static let most = 10

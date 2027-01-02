@@ -60,8 +60,7 @@ enum AppWindows {
         latest = window
         if window.isMiniaturized { window.deminiaturize(nil) }
         else if let t = sinking.removeValue(forKey: ObjectIdentifier(window)), Moment.now - t < 10 { called[ObjectIdentifier(window)] = t }
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+        lift(window)
         if unclaimed { unclaimed = false; Moment.after(0.15) { claimMenuBar(window) } }
     }
     /// 앞에 나왔는데도 메뉴 막대가 다른 앱의 것인지. 그새 다른 앱으로 옮겨 갔으면 끌어오지 않는다. 점검에서는 넘겨받아야 하는 때를 흉내 낸다.
@@ -76,8 +75,45 @@ enum AppWindows {
             // 돌려받는 사이에 새로 부른 창이 있으면 그것이 앞이다.
             let top = latest === called ? key : latest ?? key
             guard top.isVisible else { return }
-            NSApp.activate(ignoringOtherApps: true)
-            top.makeKeyAndOrderFront(nil)
+            lift(top)
+        }
+    }
+    /// macOS에 앞을 달라고 한다. 시험에서는 거절당하는 쪽으로 바꾼다.
+    static var urge: () -> Void = { NSApp.activate(ignoringOtherApps: true) }
+    /// 앞으로 부른다. macOS는 다른 앱을 쓰는 동안 앞을 내주지 않을 때가 있고, 그러면 창이 모든 앱의 뒤에 놓인다.
+    /// 그래서 창만은 따로 올린다. 입력은 쓰던 앱에 남아 치던 글자가 들어오지 않고, 다른 창을 누르면 평소처럼 뒤로 간다.
+    static func lift(_ w: NSWindow) {
+        urge()
+        w.makeKeyAndOrderFront(nil)
+        w.orderFrontRegardless()
+    }
+
+    // MARK: 답을 기다리는 창
+
+    /// 알림은 답할 때까지 다른 앱 위에 둔다. 묻혀 있으면 앱이 멈춘 것처럼 보인다.
+    static func ask(_ a: NSAlert) -> NSApplication.ModalResponse { urge(); return above({ a.window }, stays: true) { a.runModal() } }
+    /// 파일을 고르는 창은 한 번만 올린다. 고르다가 다른 앱을 보러 갈 수 있다.
+    static func ask(_ p: NSSavePanel) -> NSApplication.ModalResponse { urge(); return above({ p }, stays: false) { p.runModal() } }
+    /// 답을 기다리는 동안에는 창이 언제 나오는지 알 수 없어, 도는 때마다 본다.
+    static func above<T>(_ w: @escaping () -> NSWindow, stays: Bool, _ run: () -> T) -> T {
+        var up = false
+        let beat = Moment.every(0.1) {
+            let w = w(); guard w.isVisible else { return }
+            if !up { up = true; w.orderFrontRegardless(); if NSApp.isActive { w.makeKey() } }
+            // 다른 앱으로 옮겨 가면 macOS가 층을 내린다.
+            if stays, w.level.rawValue < NSWindow.Level.modalPanel.rawValue { w.level = .modalPanel; w.orderFrontRegardless() }
+        }
+        defer { beat.invalidate() }
+        return run()
+    }
+    /// 우리가 만들지 않는 창(업데이트)이 나오면 한 번씩 올린다.
+    private static var lookout: Moment.Rhythm?
+    static func expect(for long: Double = 30) {
+        lookout?.invalidate()
+        var had = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init)); let from = Moment.now
+        lookout = Moment.every(0.15) {
+            for w in NSApp.windows where w.isVisible && w.styleMask.contains(.titled) && had.insert(ObjectIdentifier(w)).inserted { lift(w) }
+            if Moment.now - from > long { lookout?.invalidate(); lookout = nil }
         }
     }
     static func closed(_ window: NSWindow) {

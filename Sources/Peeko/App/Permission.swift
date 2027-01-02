@@ -14,7 +14,7 @@ final class PermissionModel: ObservableObject {
     struct System {
         var allowed: () -> Bool = { CGPreflightScreenCaptureAccess() }
         var turned: @MainActor () -> Bool = { PermitWatch.shared.turned(.screen) }
-        var request: () -> Void = { _ = CGRequestScreenCaptureAccess() }
+        var request: @MainActor () -> Void = { _ = CGRequestScreenCaptureAccess(); SystemSettings.point() }
         var reset: () async -> Bool = { await PermissionModel.resetOwn() }
         var settings: () -> Void = { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!) }
         var relaunch: @MainActor () -> Void = { Reopen.run() }

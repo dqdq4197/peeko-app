@@ -40,7 +40,7 @@ extension MovieModel {
         stopPlaying()
         let p = NSOpenPanel()
         p.allowedContentTypes = MovieEditor.types; p.allowsMultipleSelection = true; p.message = L("뒤에 이어 붙일 동영상을 고르세요"); p.prompt = L("이어 붙이기")
-        if p.runModal() == .OK { join(p.urls) }
+        if AppWindows.ask(p) == .OK { join(p.urls) }
     }
     /// 고른 차례대로 넣는다. 자리를 주지 않으면 맨 뒤에 붙인다. 하나씩 취소할 수 있다.
     func join(_ files: [URL], at gate: Gate? = nil) {

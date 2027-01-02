@@ -162,7 +162,32 @@ enum SystemSettings {
     /// 권한을 묻는 macOS의 창. 손쉬운 사용은 앞의 것이, 나머지는 뒤의 것이 띄운다.
     @MainActor static var asking: Bool {
         let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        return all.contains { ["universalAccessAuthWarn", "UserNotificationCenter"].contains($0[kCGWindowOwnerName as String] as? String) }
+        return all.contains { askers.contains($0[kCGWindowOwnerName as String] as? String ?? "") }
     }
+    /// 묻는 창이 다른 창에 반 넘게 가렸는지. 앞의 것부터 온다.
+    static func covered(_ all: [[String: Any]]) -> Bool {
+        func box(_ w: [String: Any]) -> CGRect { (w[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } ?? .null }
+        var over: [CGRect] = []
+        for w in all {
+            let who = w[kCGWindowOwnerName as String] as? String ?? ""
+            if askers.contains(who) { let r = box(w); return over.contains { let c = $0.intersection(r); return !c.isNull && c.width * c.height > r.width * r.height / 2 } }
+            // 메뉴 막대와 Dock처럼 화면을 덮고도 비쳐 보이는 것은 빼고, 보통 창만 센다.
+            if (w[kCGWindowLayer as String] as? Int) == 0, who != "WindowManager", (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.5 { over.append(box(w)) }
+        }
+        return false
+    }
+    private static let askers = ["universalAccessAuthWarn", "UserNotificationCenter"]
+    /// 묻는 창은 macOS의 것이라 옮길 수 없다. 가려져 있는 동안 어디를 볼지 알린다.
+    @MainActor private static var pointing: Moment.Rhythm?
+    @MainActor static func point() {
+        pointing?.invalidate(); let from = Moment.now; var said = -10.0
+        pointing = Moment.every(0.5) {
+            let now = Moment.now
+            guard now - from < 60 else { pointing?.invalidate(); pointing = nil; return }
+            guard now - said > 5, covered(CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []) else { return }
+            said = now; HUD.show(L("macOS가 권한을 묻고 있습니다. 다른 창 뒤에 있는 창에서 답해 주세요"))
+        }
+    }
+    @MainActor static func raise() { NSRunningApplication.runningApplications(withBundleIdentifier: app).first?.activate() }
     @MainActor static var front: Bool { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == app }
 }

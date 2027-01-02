@@ -38,6 +38,9 @@ extension AppDelegate {
         if let i = args.firstIndex(of: "--ocr-test"), i + 1 < args.count {
             Task { await OCRTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }
+        if let i = args.firstIndex(of: "--front-test"), i + 1 < args.count {
+            Task { await FrontTry.run(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+        }
         if let i = args.firstIndex(of: "--window-test"), i + 1 < args.count {
             Task { await WindowStyleTest.live(dir: URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
         }

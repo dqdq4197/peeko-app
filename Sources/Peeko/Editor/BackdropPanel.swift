@@ -172,7 +172,7 @@ struct BackdropPanel<Host: BackdropHost>: View {
     private func choose() {
         let p = NSOpenPanel()
         p.allowedContentTypes = [.image]
-        if p.runModal() == .OK, let u = p.url { editor.usePicture(u) }
+        if AppWindows.ask(p) == .OK, let u = p.url { editor.usePicture(u) }
     }
     private func useDesktop() {
         guard let screen = NSApp.keyWindow?.screen ?? NSScreen.main, let u = NSWorkspace.shared.desktopImageURL(for: screen) else { HUD.show(L("바탕화면 사진을 찾을 수 없습니다")); return }

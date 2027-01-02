@@ -27,7 +27,7 @@ final class Updates: NSObject, ObservableObject {
     }
     /// 메뉴나 설정에서 직접 고른 때. 그것으로 새 버전을 본 것이므로 알림을 지운다.
     /// Sparkle은 창이 맨 앞에 와야만 봤다고 알려 주는데, 다른 앱이 앞을 내주지 않으면 그때가 오지 않아 알림이 남는다.
-    func check() { NSApp.activate(ignoringOtherApps: true); control?.checkForUpdates(nil); found = nil }
+    func check() { NSApp.activate(ignoringOtherApps: true); AppWindows.expect(); control?.checkForUpdates(nil); found = nil }
     var automatic: Bool {
         get { control?.updater.automaticallyChecksForUpdates ?? false }
         set { objectWillChange.send(); control?.updater.automaticallyChecksForUpdates = newValue }

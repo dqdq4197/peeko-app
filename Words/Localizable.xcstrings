@@ -2481,6 +2481,16 @@
         }
       }
     },
+    "macOS가 권한을 묻고 있습니다. 다른 창 뒤에 있는 창에서 답해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS is asking for permission. Answer in the window behind your other windows"
+          }
+        }
+      }
+    },
     "macOS가 물으면 '시스템 설정 열기'를 누르세요" : {
       "localizations" : {
         "en" : {

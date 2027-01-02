@@ -195,7 +195,7 @@ extension MovieModel {
         popup.close(); stopPlaying()
         let p = NSOpenPanel()
         p.allowedContentTypes = [.audio]; p.message = L("영상에 넣을 음악을 고르세요"); p.prompt = L("넣기")
-        if p.runModal() == .OK, let u = p.url { addMusic(u) }
+        if AppWindows.ask(p) == .OK, let u = p.url { addMusic(u) }
     }
 }
 

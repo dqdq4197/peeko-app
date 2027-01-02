@@ -784,7 +784,7 @@ final class MovieModel: Observable {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [Project.type]; panel.nameFieldStringValue = title + "." + Project.ext
         panel.message = L("잘라 낸 장면과 소리의 원본도 들어갑니다. 다른 사람에게는 완성본을 보내세요.")
-        guard panel.runModal() == .OK, let to = panel.url else { return }
+        guard AppWindows.ask(panel) == .OK, let to = panel.url else { return }
         start { [self] in try await pack(to); HUD.show(L("이어서 편집할 파일을 저장했습니다")) }
     }
 

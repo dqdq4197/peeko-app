@@ -316,6 +316,6 @@ extension MovieModel {
         popup.close(); stopPlaying()
         let p = NSOpenPanel()
         p.allowedContentTypes = [.audio]; p.message = L("효과음으로 쓸 소리를 고르세요"); p.prompt = L("넣기")
-        if p.runModal() == .OK, let u = p.url { addEffect(u) }
+        if AppWindows.ask(p) == .OK, let u = p.url { addEffect(u) }
     }
 }

@@ -2,6 +2,13 @@
 
 The main changes in each version. Versions up to 0.30.0 are listed [in Korean](CHANGELOG.md).
 
+## Next version
+
+### Fixed
+
+- **Windows no longer hide behind other apps.** Settings, editors, file pickers, and alerts could open behind your browser or another app. If a macOS permission prompt is covered, Peeko now tells you where to look.
+- **Minimized windows come right back.** Reopening a file while its window was still moving to the Dock could leave it there.
+
 ## 0.32.0 (2027-01-02)
 
 ### New

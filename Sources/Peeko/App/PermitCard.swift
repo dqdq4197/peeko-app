@@ -16,6 +16,10 @@ final class PermitCard {
         /// macOS가 권한을 묻는 창이 떠 있는지.
         var asking: @MainActor () -> Bool = { SystemSettings.asking }
         var open: (Permit) -> Void = { NSWorkspace.shared.open($0.settings) }
+        /// 뒤에 열린 설정을 앞으로 부른다.
+        var raise: @MainActor () -> Void = { SystemSettings.raise() }
+        /// 묻는 창이 다른 창에 가려지면 알린다.
+        var point: @MainActor () -> Void = { SystemSettings.point() }
         /// 한 번 물어야 목록에 Peeko가 생기는 권한이면 묻고 true.
         var ask: (Permit) -> Bool = { guard $0 == .keys else { return false }; KeyAccess.request(); return true }
         var defaults = UserDefaults.standard
@@ -62,12 +66,12 @@ final class PermitCard {
         current?.close()
         if world.allowed(p) { then(); return }
         current = PermitCard(p, face, from ?? touch, home, then)
-        if open { world.open(p) } else { current?.wait() }
+        if open { current?.go() } else { current?.wait() }
     }
     /// macOS가 묻는 창을 띄우는지 보고, 띄우지 않으면 설정을 연다.
     /// 설정이 이미 앞에 있었으면 다른 화면일 수 있으므로, 제 화면을 열기 전에는 따라가지 않는다.
     private func wait() {
-        held = Self.world.front()
+        held = Self.world.front(); Self.world.point()
         Moment.after(Self.asks) { [weak self] in self?.check() }
     }
     private func check() {
@@ -78,8 +82,11 @@ final class PermitCard {
             return
         }
         guard held || !Self.world.front() else { return }
-        held = false; Self.world.open(look.permit)
+        held = false; go()
     }
+    /// 설정을 열고, 창이 나왔는데도 앞에 오지 않으면 한 번만 앞으로 부른다.
+    private func go() { opened = Moment.now; Self.world.open(look.permit) }
+    private var opened: Double?
     private var held = false
     /// 묻는 창이 뜨기를 기다리는 때.
     static let asks = 0.8
@@ -122,7 +129,7 @@ final class PermitCard {
     /// 카드의 단추를 누른다.
     func press(_ a: Act) {
         switch a {
-        case .open: sent = true; begun = Moment.now; if Self.world.ask(look.permit) { wait() } else { Self.world.open(look.permit) }
+        case .open: sent = true; begun = Moment.now; if Self.world.ask(look.permit) { wait() } else { go() }
         case .close: Task { await back(allowed: false) }
         case .reopen: keep(); Self.world.reopen()
         case .add:
@@ -169,6 +176,7 @@ final class PermitCard {
         let seen = Self.world.pane()
         guard out else {
             if sent, !held, let seen, Self.world.front() { pane = seen; depart() }
+            else if let t = opened, seen != nil, now - t > 1, !Self.world.asking() { opened = nil; Self.world.raise() }
             // 묻는 창에서 거절했거나 다른 일을 하러 갔다.
             else if now - begun > (sent ? 120 : 20) { close() }
             return

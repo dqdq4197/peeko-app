@@ -344,13 +344,13 @@ final class VaultKeeper: ObservableObject {
         p.prompt = L("여기에 두기"); p.message = L("찍거나 녹화한 것을 둘 폴더를 고르세요. iCloud Drive나 외장 디스크도 됩니다.")
         p.directoryURL = Vault.isSet ? Vault.folder : nil
         let done = { (r: NSApplication.ModalResponse) in if r == .OK, let u = p.url { Task { @MainActor in self.change(to: u) } } }
-        if let w = Self.front { p.beginSheetModal(for: w, completionHandler: done) } else { done(p.runModal()) }
+        if let w = Self.front { p.beginSheetModal(for: w, completionHandler: done) } else { done(AppWindows.ask(p)) }
     }
     /// 설정 창에 붙여 띄운다. 창이 없으면 따로 띄운다.
     private static var front: NSWindow? { NSApp.keyWindow.flatMap { $0.isVisible && $0.attachedSheet == nil && !($0 is NSPanel) ? $0 : nil } }
     static func ask(_ a: NSAlert) async -> NSApplication.ModalResponse {
         if let w = front { return await a.beginSheetModal(for: w) }
-        return a.runModal()
+        return AppWindows.ask(a)
     }
     func change(to u: URL?) {
         guard (u ?? Vault.inside).real.path != Vault.folder.path || u == nil && Vault.isSet else { return }
